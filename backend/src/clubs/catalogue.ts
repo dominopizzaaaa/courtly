@@ -25,8 +25,8 @@ type Catalogue<Input extends Record<string, unknown>, Item extends Listed> = {
   path: string;
   /** "class", for sentences in the history. */
   noun: string;
-  input: z.ZodType<Input, z.ZodTypeDef, unknown>;
-  patch: z.ZodType<Partial<Input>, z.ZodTypeDef, unknown>;
+  input: z.ZodType<Input, unknown>;
+  patch: z.ZodType<Partial<Input>, unknown>;
   /** Fields that only make sense as a set, so one person cannot change the price while another changes what it buys. */
   together: ReadonlyArray<keyof Input & string>;
   list: (db: Tx, where: { businessId: string; id?: string }) => Promise<Item[]>;

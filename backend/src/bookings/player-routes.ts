@@ -19,12 +19,12 @@ const target = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('TABLE'), outletId: id, startAt: instant, minutes, tableId: id.nullable(), tierId: id.nullable() }).strict(),
   z.object({ kind: z.literal('CLASS'), bookingId: id }).strict(),
   z.object({ kind: z.literal('COACHING'), coachingTypeId: id, memberId: id, outletId: id, startAt: instant }).strict(),
-]) satisfies z.ZodType<BookingTarget, z.ZodTypeDef, unknown>;
+]) satisfies z.ZodType<BookingTarget, unknown>;
 
 const create = z.object({
   target, method: z.enum(['CREDITS', 'CARD', 'PASS']), passId: id.optional(), expectedPrice: cents, guest: guest.optional(), idempotencyKey: z.string().min(8).max(100),
-}).strict() satisfies z.ZodType<CreateBookingInput, z.ZodTypeDef, unknown>;
-const move = z.object({ startAt: instant, tableId: id.nullable().optional(), expectedPrice: cents }).strict() satisfies z.ZodType<MoveBookingInput, z.ZodTypeDef, unknown>;
+}).strict() satisfies z.ZodType<CreateBookingInput, unknown>;
+const move = z.object({ startAt: instant, tableId: id.nullable().optional(), expectedPrice: cents }).strict() satisfies z.ZodType<MoveBookingInput, unknown>;
 
 const mine = async (userId: string, placeId: string): Promise<MyBooking> => {
   const { booking, place } = await myPlace(userId, placeId);

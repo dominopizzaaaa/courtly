@@ -518,8 +518,9 @@ export type CancelEffect = {
 export type AddPlaceInput = { for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; price?: number };
 /** POST /manage/places/:id/accept | /decline { reason }. The session's coach, or BOOKINGS. Also answers move requests. */
 /** POST /manage/places/:id/cancel. `giveBack` overrides the cancellation limit,
- *  also for a place that was already cancelled late. */
-export type StaffCancelPlaceInput = { reason: string; giveBack: boolean };
+ *  also for a place that was already cancelled late. `byClub` takes one person
+ *  out of a class in the club's own name: everything comes back, always. */
+export type StaffCancelPlaceInput = { reason: string; giveBack: boolean; byClub?: boolean };
 /** POST /manage/places/:id/attendance { attendance } once the session has started. */
 /** PATCH /manage/bookings/:id { notes?, notesWere?, coachPayDue? }. `notesWere` is
  *  the text that was on screen: 409 when someone changed it since. */

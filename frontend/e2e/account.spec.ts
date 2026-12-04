@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { installFakeApi } from './fixtures';
-import { expectGoodPage, fillSignIn } from './fixtures/pages';
+import { expectGoodPage, fillSignIn, sampleOwner, signIn } from './fixtures/pages';
 
 test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
@@ -83,6 +83,17 @@ test('two-step sign-in can be turned on and then guards the account', async ({ p
   await page.getByRole('button', { name: 'Create account' }).click();
   await page.getByRole('button', { name: 'Set it up' }).click();
   const secret = (await page.locator('code').textContent())!;
+  // The same key three ways. None of them may leave the page in a request.
+  const asked: string[] = [];
+  page.on('request', request => asked.push(request.url()));
+  const picture = page.getByRole('img', { name: /^QR code/u });
+  await expect(picture).toBeVisible();
+  expect((await picture.boundingBox())!.width).toBeGreaterThan(180);
+  const address = new URL((await page.getByRole('link', { name: 'open the app on this device' }).getAttribute('href'))!);
+  expect([address.protocol, address.searchParams.get('secret'), address.searchParams.get('issuer'), decodeURIComponent(address.pathname.split('/').at(-1)!)])
+    .toEqual(['otpauth:', secret, 'Courtly', `Courtly:${person.email}`]);
+  await expectGoodPage(page, 'two-step setup');
+  expect(asked.filter(url => url.includes(secret))).toEqual([]);
   await page.getByLabel('6-digit code').fill(authenticatorCode(secret));
   await page.getByRole('button', { name: 'Turn on' }).click();
   await expect(page.getByText('Save these recovery codes now')).toBeVisible();
@@ -101,6 +112,28 @@ test('two-step sign-in can be turned on and then guards the account', async ({ p
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.waitForURL('/notifications');
   await expect(page.getByText('Nothing yet')).toBeVisible();
+});
+
+test('the first Tab in club tools can skip the menu', async ({ page }) => {
+  await signIn(page, '/manage/sample-club/packages', sampleOwner);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const skip = page.getByRole('link', { name: 'Skip to content' });
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+
+  // On a phone an open menu covers the page, so skipping has to close it.
+  const menu = page.getByRole('button', { name: 'Menu' });
+  if (!await menu.isVisible()) return;
+  await menu.click();
+  await skip.focus();
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('main')).toBeFocused();
 });
 
 const newPerson = (password: string) => ({ email: `site.${Date.now()}.${Math.random().toString(36).slice(2, 8)}@example.test`, password });

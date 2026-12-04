@@ -107,7 +107,7 @@ async function isOwnPrice(businessId: string, memberId: string, price: number) {
 
 const bookFor = z.union([
   z.object({ userId: id, guest: guest.optional() }).strict(), z.object({ walkIn: z.string().trim().min(1, 'Enter the walk-in’s name.').max(120) }).strict(),
-]) satisfies z.ZodType<BookFor, z.ZodTypeDef, unknown>;
+]) satisfies z.ZodType<BookFor, unknown>;
 const staffMethod = z.enum(['FREE', 'CREDITS', 'COUNTER']);
 const tableIds = z.array(id).max(60);
 const common = { outletId: id, startAt: instant, tableIds, weeks: z.number().int().min(1).max(52), notes: z.string().trim().max(2000), leaveOut: z.array(instant).max(51).optional() };
@@ -116,11 +116,11 @@ const create = z.discriminatedUnion('kind', [
   z.object({ ...common, kind: z.literal('BLOCK'), minutes: longMinutes, title: z.string().trim().max(120) }).strict(),
   z.object({ ...common, kind: z.literal('CLASS'), classTypeId: id, memberId: id.nullable() }).strict(),
   z.object({ ...common, kind: z.literal('COACHING'), coachingTypeId: id, memberId: id, for: bookFor, method: staffMethod, price: cents.optional() }).strict(),
-]) satisfies z.ZodType<StaffBookingInput, z.ZodTypeDef, unknown>;
-const move = z.object({ startAt: instant, minutes: longMinutes.optional(), tableIds, memberId: id.nullable().optional(), series: z.boolean(), was: z.object({ startAt: instant, endAt: instant, tableIds, memberId: id.nullable() }).strict().optional() }).strict() satisfies z.ZodType<StaffMoveInput, z.ZodTypeDef, unknown>;
-const cancel = z.object({ reason, series: z.boolean() }).strict() satisfies z.ZodType<StaffCancelInput, z.ZodTypeDef, unknown>;
-const placeInput = z.object({ for: bookFor, method: staffMethod, price: cents.optional() }).strict() satisfies z.ZodType<AddPlaceInput, z.ZodTypeDef, unknown>;
-const cancelPlace = z.object({ reason, giveBack: z.boolean() }).strict() satisfies z.ZodType<StaffCancelPlaceInput, z.ZodTypeDef, unknown>;
+]) satisfies z.ZodType<StaffBookingInput, unknown>;
+const move = z.object({ startAt: instant, minutes: longMinutes.optional(), tableIds, memberId: id.nullable().optional(), series: z.boolean(), was: z.object({ startAt: instant, endAt: instant, tableIds, memberId: id.nullable() }).strict().optional() }).strict() satisfies z.ZodType<StaffMoveInput, unknown>;
+const cancel = z.object({ reason, series: z.boolean() }).strict() satisfies z.ZodType<StaffCancelInput, unknown>;
+const placeInput = z.object({ for: bookFor, method: staffMethod, price: cents.optional() }).strict() satisfies z.ZodType<AddPlaceInput, unknown>;
+const cancelPlace = z.object({ reason, giveBack: z.boolean(), byClub: z.boolean().optional() }).strict() satisfies z.ZodType<StaffCancelPlaceInput, unknown>;
 
 // The engine decides what a coach without BOOKINGS may do with their own 1-1s.
 bookingsTeamRouter.post('/bookings', asyncRoute<TeamRequest>(async (req, res) => {

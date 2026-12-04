@@ -7,6 +7,7 @@ import { BadgeCheck, Banknote, Bell, CalendarDays, CreditCard, ExternalLink, Gra
 import { CourtlyLogo } from '@/components/courtly-logo';
 import { Badge, EmptyState, Loading, Notice, PageHeader } from '@/components/ui/surface';
 import { RequireSignIn } from './require-sign-in';
+import { SkipLink } from './skip-link';
 import type { ClubPermission, MyClubRole } from '@/lib/contract';
 import { may, useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
@@ -90,7 +91,7 @@ function Shell({ slug, children }: { slug: string; children: ReactNode }) {
       <li><Link href="/bookings" className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-muted hover:bg-sunken"><Users size={18} aria-hidden />My own bookings</Link></li>
     </ul></div>
   </nav>;
-  return <RoleContext.Provider value={role}><a href="#club-page-content" className="sr-only fixed left-3 top-3 z-50 rounded-lg bg-surface px-4 py-3 font-semibold shadow-lg focus:not-sr-only focus:fixed">Skip to the page</a><div className="lg:grid lg:min-h-dvh lg:grid-cols-[17rem_1fr]">
+  return <RoleContext.Provider value={role}>{/* An open menu covers the page and switches it off, so close it first. */}<SkipLink to="club-page-content" onClick={() => setOpen(false)} /><div className="lg:grid lg:min-h-dvh lg:grid-cols-[17rem_1fr]">
     <aside className="sticky top-0 hidden h-dvh overflow-y-auto border-r border-line bg-surface p-4 lg:block"><Link href="/" aria-label="Courtly home" className="mb-1 block px-3 py-2"><CourtlyLogo /></Link><p className="mb-6 px-3 font-semibold">{role.name}</p>{nav}</aside>
     <div className="min-w-0">
       <header className="sticky top-0 z-40 flex h-14 items-center gap-3 border-b border-line bg-surface px-4 lg:hidden"><p className="mr-auto truncate font-semibold">{role.name}</p>

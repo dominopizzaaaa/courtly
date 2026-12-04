@@ -47,7 +47,9 @@ tennis. Do not bring them back without an owner decision.
 - Nothing a club sells is deleted. It is archived, and can be brought back.
 - When a session ends on an open page, the person signs in again there and goes on.
   If someone else signs in, nothing the first person typed is kept or sent.
-- Booking for a child: tick "This is for someone else" and type name and age.
+- Booking for a child: choose "Someone else" under "Who is it for" and type their
+  name, and an age if wanted. A class only asks for the name: Courtly never checks
+  ages, and "Under 16" is only what the club says about it.
   The booker's account pays and gets the emails. The child has no account.
 
 ## 3. Money and credits
@@ -179,7 +181,8 @@ Returned credits whose lot has expired get 30 more days.
 Before the limit a player can move a table booking (the price difference is
 taken or returned in credits) or ask to move a 1-1, which the coach must accept
 again. Classes are cancelled and rebooked. If the club or coach cancels, the
-player always gets everything back. Someone who asks staff to cancel counts as
+player always gets everything back. That includes one person the club takes out of
+a class in its own name while the class goes on. Someone who asks staff to cancel counts as
 cancelling themselves: the usual limit decides, staff can give it back anyway, and
 the message says it was at their request. Before cancelling later dates of a series
 too, staff see how many people on how many dates are affected, and all of them get
