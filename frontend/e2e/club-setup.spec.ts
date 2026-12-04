@@ -125,3 +125,109 @@ test('a new owner sets up a club and submits it', async ({ page }) => {
   await page.goto(`/c/${slug}`);
   await expect(page.getByRole('heading', { name: 'We couldn’t find that club' })).toBeVisible();
 });
+
+test('changes are not lost by leaving, or by an older window', async ({ page, context }) => {
+  await signUp(page);
+  const call = async (method: 'post' | 'put' | 'get', path: string, data?: object) => { const response = await page.request[method](`/api${path}`, data ? { data } : {}); expect(response.ok(), await response.text()).toBe(true); return response.json(); };
+  const { slug } = await call('post', '/clubs', { name: `Two Windows ${Date.now()}` });
+  const base = `/clubs/${slug}/manage`;
+  const outlet = await call('post', `${base}/outlets`, { name: 'Main outlet', address: '1 Lorong 1', directions: '', mapsUrl: '', openingHours: [] });
+  const tier = await call('post', `${base}/tiers`, { name: 'Normal', description: '', color: '#2f7d5b', hourlyPrice: 1200, peakPrices: [] });
+  await call('put', `${base}/outlets/${outlet.id}/map`, { version: outlet.mapVersion, floors: [{ ...outlet.floors[0], tables: [{ number: 1, tierId: tier.id, x: 500, y: 500, rotation: 90 }] }] });
+
+  // On a phone the menu covers the page, so the keyboard must not get behind it.
+  const follow = async (name: string) => { if (await page.getByRole('button', { name: 'Menu' }).isVisible()) await page.getByRole('button', { name: 'Menu' }).click(); await page.getByRole('link', { name, exact: true }).click(); };
+  const asked = page.getByRole('heading', { name: 'Leave without saving?' });
+  await page.goto(`/manage/${slug}`);
+  if (await page.getByRole('button', { name: 'Menu' }).isVisible()) {
+    await page.getByRole('button', { name: 'Menu' }).press('Enter');
+    await page.getByRole('link', { name: 'My own bookings' }).focus();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('main')))).toBe(false);
+    await page.getByRole('link', { name: 'Calendar', exact: true }).focus();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Menu' })).toBeFocused();
+  }
+
+  await follow('Club page and rules');
+  const about = page.getByLabel('About your club');
+  await about.fill('Not saved yet');
+  for (const leave of [() => follow('Calendar'), () => page.evaluate(() => window.history.back())]) {
+    await leave();
+    await expect(asked).toBeVisible();
+    await page.getByRole('button', { name: 'Go back' }).click();
+    await expect(about).toHaveValue('Not saved yet');
+    expect(new URL(page.url()).pathname).toBe(`/manage/${slug}/settings`);
+  }
+  await page.evaluate(() => window.history.back());
+  await page.getByRole('button', { name: 'Leave without saving' }).click();
+  await page.waitForURL(`**/manage/${slug}`);
+
+  // Two windows, each changing its own field.
+  const other = await context.newPage();
+  for (const one of [page, other]) await one.goto(`/manage/${slug}/settings`);
+  await about.fill('From the first window');
+  await page.getByRole('button', { name: 'Save club page' }).click();
+  await expect(page.getByText('Club page saved')).toBeVisible();
+  await other.getByLabel('One short line').fill('From the second window');
+  await other.getByRole('button', { name: 'Save club page' }).click();
+  await expect(other.getByText('Club page saved')).toBeVisible();
+  expect(await call('get', `${base}/settings`)).toMatchObject({ description: 'From the first window', tagline: 'From the second window' });
+  await follow('Outlets and tables');
+  await expect(asked).toBeHidden();
+
+  // Two windows with the same map: the older one may not write over the newer.
+  await other.goto(`/manage/${slug}/tables`);
+  for (const one of [page, other]) await one.getByRole('button', { name: 'Edit map' }).click();
+  for (const one of [page, page, other]) {
+    await one.getByRole('button', { name: 'Table 1, Normal' }).focus();
+    await one.keyboard.press('Shift+ArrowRight');
+    const answer = one.waitForResponse(response => response.url().endsWith('/map'));
+    await one.getByRole('button', { name: 'Save map' }).click();
+    expect((await answer).status()).toBe(one === page ? 200 : 409);
+    // The map can't be touched until the answer is on screen.
+    await expect(one.locator('[inert]')).toHaveCount(0);
+  }
+  await expect(other.getByRole('alert').filter({ hasText: 'Someone else changed this map.' })).toBeVisible();
+  await expect(other.getByRole('button', { name: 'Save map' })).toBeEnabled();
+  expect((await call('get', `${base}/outlets`))[0].floors[0].tables[0].x).toBe(700);
+});
+
+test('two fingers zoom the map and never turn a table', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium' || !(await page.evaluate(() => navigator.maxTouchPoints > 0)), 'needs real touch events');
+  await signUp(page);
+  await page.goto('/create-club');
+  await page.getByLabel('Club name').fill(`Two Fingers ${Date.now()}`);
+  await page.getByLabel('Where do people play?').fill('1 Lorong 1');
+  await page.getByRole('button', { name: 'Create club' }).click();
+  await page.waitForURL('**/settings');
+  const slug = /\/manage\/([^/]+)/.exec(page.url())![1];
+  expect((await page.request.post(`/api/clubs/${slug}/manage/tiers`, { data: { name: 'Normal', description: '', color: '#2f7d5b', hourlyPrice: 1200, peakPrices: [] } })).ok()).toBe(true);
+  await page.goto(`/manage/${slug}/tables`);
+  await page.getByRole('button', { name: 'Place your tables' }).click();
+  await page.getByRole('button', { name: 'Lay them out' }).click();
+  await page.getByRole('button', { name: 'Save map' }).click();
+  await expect(page.getByText('Map saved')).toBeVisible();
+
+  const table = page.getByRole('button', { name: 'Table 1, Normal' });
+  const touch = await page.context().newCDPSession(page);
+  const fingers = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: number[][]) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x: x!, y: y!, id })) });
+  const before = (await table.boundingBox())!; const where = await table.getAttribute('transform');
+  const [x, y] = [before.x + before.width / 2, before.y + before.height / 2];
+  await fingers('touchStart', [[x, y]]);
+  await fingers('touchMove', [[x, y + 12]]);
+  await expect(table).not.toHaveAttribute('transform', where!);
+  await fingers('touchStart', [[x, y + 12], [x + 45, y]]);
+  for (let step = 1; step <= 5; step += 1) await fingers('touchMove', [[x, y + 12], [x + 45 + 10 * step, y]]);
+  await fingers('touchEnd', []);
+  await expect(table).toHaveAttribute('transform', where!);
+  await expect(page.getByRole('button', { name: 'Save map' })).toBeDisabled();
+  expect((await table.boundingBox())!.width).toBeGreaterThan(before.width * 1.3);
+
+  await page.getByRole('button', { name: 'Fit' }).click();
+  await fingers('touchStart', [[x, y]]);
+  for (let step = 1; step <= 5; step += 1) await fingers('touchMove', [[x, y + 6 * step]]);
+  await fingers('touchEnd', []);
+  await expect(table).not.toHaveAttribute('transform', where!);
+  await expect(page.getByRole('button', { name: 'Save map' })).toBeEnabled();
+});

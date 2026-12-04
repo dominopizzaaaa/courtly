@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useClubRole } from '@/components/shell/manage-shell';
+import { useUnsaved } from '@/components/shell/unsaved-guard';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/form';
 import { Card, Loading, LoadError, Notice, PageHeader } from '@/components/ui/surface';
@@ -30,6 +31,7 @@ function Words({ page, save }: { page: MyCoachPage; save: (input: { coachTitle: 
   const [coachBio, setBio] = useState(page.coachBio);
   const saving = useSave();
   const changed = coachTitle !== page.coachTitle || coachBio !== page.coachBio;
+  useUnsaved(changed);
   return <form className="space-y-5" onSubmit={event => { event.preventDefault(); void saving.run(() => save({ coachTitle, coachBio }), 'Saved'); }}>
     <Field label="Title" optional hint="Such as Head coach"><input value={coachTitle} onChange={event => setTitle(event.target.value)} maxLength={80} /></Field>
     <Field label="About you" optional hint="Experience, who you teach, languages"><textarea rows={6} value={coachBio} onChange={event => setBio(event.target.value)} maxLength={1500} /></Field>

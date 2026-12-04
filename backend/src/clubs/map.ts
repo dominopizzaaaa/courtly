@@ -1,8 +1,9 @@
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import type { MapDecoration, SaveMapInput } from '../contract.js';
+import type { FloorMap, MapDecoration, SaveMapInput } from '../contract.js';
 import { HttpError } from '../http.js';
 import { id, listed, name, plural, text } from './input.js';
+import { floorJson, mapVersion, outletInclude } from './json.js';
 
 /** Saving the whole map of one outlet. The caller holds lockOutlets(), so no
  * booking can land on a table while it is being removed. */
@@ -26,7 +27,8 @@ const floor = z.object({
 const duplicates = <T>(values: T[]) => [...new Set(values.filter((value, index) => values.indexOf(value) !== index))];
 const points = (item: MapDecoration) => item.type === 'WALL' ? [[item.x1, item.y1], [item.x2, item.y2]] : [[item.x, item.y]];
 
-export const saveMapInput = z.object({ floors: z.array(floor).min(1, 'Keep at least one room').max(20, 'An outlet can have up to 20 rooms') }).strict()
+/** A page opened before maps had a version sends none, and is told to reload. */
+export const saveMapInput = z.object({ version: z.string().max(64).default(''), floors: z.array(floor).min(1, 'Keep at least one room').max(20, 'An outlet can have up to 20 rooms') }).strict()
   .superRefine(({ floors }, context) => {
     const problem = (message: string) => context.addIssue({ code: 'custom', message });
     const tables = floors.flatMap(room => room.tables);
@@ -56,17 +58,23 @@ const reload = () => new HttpError(409, 'Someone else changed this map. Reload t
 
 /** Returns a sentence for the club's history, or null when nothing changed. */
 export async function saveMap(tx: Prisma.TransactionClient, { businessId, outletId, outletName }: { businessId: string; outletId: string; outletName: string }, input: SaveMapInput) {
-  const [oldFloors, oldTables, tiers] = await Promise.all([
-    tx.floor.findMany({ where: { outletId } }),
-    tx.playTable.findMany({ where: { outletId, businessId, active: true } }),
+  const [oldFloors, tiers] = await Promise.all([
+    tx.floor.findMany({ where: { outletId }, ...outletInclude.floors }),
     tx.tableTier.findMany({ where: { businessId, active: true }, select: { id: true, name: true } }),
   ]);
+  // The request holds the whole map, so saving one drawn from an older map would
+  // silently take back whatever someone else did since.
+  const stored = oldFloors.map(floorJson);
+  if (input.version !== mapVersion(stored)) {
+    if (alreadyStored(stored, input.floors)) return null;
+    throw reload();
+  }
+  const oldTables = oldFloors.flatMap(floor => floor.tables);
   const floorById = new Map(oldFloors.map(row => [row.id, row]));
   const tableById = new Map(oldTables.map(row => [row.id, row]));
   const tierById = new Map(tiers.map(row => [row.id, row]));
   const wanted = input.floors.flatMap(room => room.tables);
-  // An id that is not an active one of this outlet belongs to another club, or
-  // was removed in another window. Both look the same from here.
+  // An id that is not an active one of this outlet belongs to another club.
   if (input.floors.some(room => room.id && !floorById.has(room.id)) || wanted.some(table => table.id && !tableById.has(table.id))) throw reload();
   if (wanted.some(table => !tierById.has(table.tierId))) throw new HttpError(400, 'Choose a price for every table');
 
@@ -129,6 +137,15 @@ export async function saveMap(tx: Prisma.TransactionClient, { businessId, outlet
   ].filter(Boolean) as string[];
   return changes.length ? `Map of ${outletName}: ${listed(changes)}` : null;
 }
+
+/** A save whose answer got lost is sent again with the old version, and its new
+ * rooms and tables still without ids. It is done, not someone else's change. */
+const alreadyStored = (stored: FloorMap[], wanted: SaveMapInput['floors']) => stored.length === wanted.length && wanted.every((room, index) => {
+  const own = stored[index]!;
+  return (!room.id || room.id === own.id) && room.name === own.name && room.width === own.width && room.height === own.height && sameJson(own.decorations, room.decorations)
+    && room.tables.length === own.tables.length && room.tables.every(table => own.tables.some(other => (!table.id || table.id === other.id)
+      && table.number === other.number && table.tierId === other.tierId && table.x === other.x && table.y === other.y && table.rotation === other.rotation));
+});
 
 /** PostgreSQL returns JSON keys in its own order. */
 function sameJson(stored: unknown, next: MapDecoration[]) {

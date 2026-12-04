@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/form';
 import { Notice } from '@/components/ui/surface';
 import { apiPut } from '@/lib/api';
-import type { ManageOutlet, ManageTier } from '@/lib/contract';
+import type { ManageOutlet, ManageTier, SaveMapInput } from '@/lib/contract';
 import { cn, money } from '@/lib/utils';
 import { ConfirmDialog, FormDialog } from '../form-dialog';
 import { WholeNumber } from '../number-field';
@@ -21,6 +21,8 @@ export default function MapEditor({ outlet, tiers, slug, onSaved, onClose }: {
   outlet: ManageOutlet; tiers: ManageTier[]; slug: string; onSaved: (outlet: ManageOutlet) => void; onClose: () => void;
 }) {
   const [state, dispatch] = useReducer(reduce, outlet.floors, initialState);
+  // Of the map the changes are drawn on, which the page behind may already have replaced.
+  const [version, setVersion] = useState(outlet.mapVersion);
   const [zoom, setZoom] = useState(1);
   const [several, setSeveral] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -35,8 +37,8 @@ export default function MapEditor({ outlet, tiers, slug, onSaved, onClose }: {
     const problem = problemWith(state);
     if (problem) { save.setError(problem); return false; }
     return save.run(async () => {
-      const saved = await apiPut<ManageOutlet>(`/clubs/${slug}/manage/outlets/${outlet.id}/map`, toSaveInput(state));
-      dispatch({ type: 'loaded', floors: saved.floors });
+      const saved = await apiPut<ManageOutlet>(`/clubs/${slug}/manage/outlets/${outlet.id}/map`, { version, ...toSaveInput(state) } satisfies SaveMapInput);
+      dispatch({ type: 'loaded', floors: saved.floors }); setVersion(saved.mapVersion);
       onSaved(saved);
     }, 'Map saved');
   }

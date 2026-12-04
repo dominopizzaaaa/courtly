@@ -9,6 +9,7 @@ export function TablePicker({ tables, value, taken, onChange, legend = 'Tables',
 }) {
   const tiers = [...new Set(tables.map(table => table.tierName))];
   return <fieldset><legend className="text-sm font-semibold">{legend}</legend>{hint && <p className="mt-0.5 text-sm text-muted">{hint}</p>}
+    {!tables.length && <p className="mt-1.5 text-sm text-muted">This outlet has no tables yet.</p>}
     <div className="mt-1.5 space-y-2">{tiers.map(tier => <div key={tier} className="flex flex-wrap items-center gap-1.5"><span className="w-20 truncate text-sm text-muted">{tier}</span>
       {tables.filter(table => table.tierName === tier).map(table => {
         const chosen = value.includes(table.id); const off = taken.has(table.id) && !chosen;

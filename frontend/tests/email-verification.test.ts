@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { consumeVerificationToken } from '../src/lib/email-verification';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { clubWaitsForEmail, consumeVerificationToken, setClubWaitsForEmail } from '../src/lib/email-verification';
 
 describe('email verification fragment', () => {
   it('extracts the bearer and removes the entire fragment before callers can send it', () => {
@@ -21,5 +21,23 @@ describe('email verification fragment', () => {
       pathname: '/account/verify-email', search: '', hash: '',
     }, replaceState)).toBe('');
     expect(replaceState).not.toHaveBeenCalled();
+  });
+});
+
+describe('a club waiting for a confirmed email', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('is remembered in this browser until it is created', () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('window', { localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) } });
+    expect(clubWaitsForEmail()).toBe(false);
+    setClubWaitsForEmail(true);
+    expect(clubWaitsForEmail()).toBe(true);
+    setClubWaitsForEmail(false);
+    expect(clubWaitsForEmail()).toBe(false);
+  });
+  it('is simply forgotten where nothing can be stored', () => {
+    vi.stubGlobal('window', { get localStorage() { throw new Error('SecurityError'); } });
+    expect(() => setClubWaitsForEmail(true)).not.toThrow();
+    expect(clubWaitsForEmail()).toBe(false);
   });
 });

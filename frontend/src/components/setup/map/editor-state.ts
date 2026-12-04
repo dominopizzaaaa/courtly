@@ -31,7 +31,7 @@ export type EditorAction =
   | { type: 'select'; ids: string[]; add?: boolean } | { type: 'toggle'; id: string } | { type: 'selectAll' }
   | { type: 'layOut'; count: number; tierId: string }
   | { type: 'addTable'; tierId: string } | { type: 'addWall' } | { type: 'addDoor' } | { type: 'addLabel'; text: string }
-  | { type: 'dragStart' } | { type: 'dragEnd' }
+  | { type: 'dragStart' } | { type: 'dragEnd' } | { type: 'dragCancel' }
   | { type: 'dragMove'; dx: number; dy: number; leadId: string; reach: number; snap: boolean }
   | { type: 'dragTurn'; id: string; rotation: number }
   | { type: 'dragWallEnd'; id: string; end: 1 | 2; x: number; y: number }
@@ -69,7 +69,7 @@ export function freeNumbers(rooms: Room[], count: number) {
 }
 
 /** New rooms and tables go up without an id, which is how the API knows. */
-export function toSaveInput(state: EditorState): SaveMapInput {
+export function toSaveInput(state: EditorState): Pick<SaveMapInput, 'floors'> {
   const kept = (id: string) => (id.startsWith(NEW) ? {} : { id });
   return { floors: state.rooms.map(room => ({
     ...kept(room.id), name: room.name.trim(), width: room.width, height: room.height, decorations: room.decorations,
@@ -200,6 +200,7 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
       // A press without a move must not count as a change.
       return same ? { ...state, rooms: before, drag: null, guides: [] } : { ...commit({ ...state, rooms: before }, state.rooms), drag: null, guides: [] };
     }
+    case 'dragCancel': return state.drag ? { ...state, rooms: state.drag, drag: null, guides: [] } : state;
 
     case 'nudge': {
       const items = selectedItems(state);

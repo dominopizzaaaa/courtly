@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useClubRole } from '@/components/shell/manage-shell';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import { useApi } from '@/lib/use-api';
 import { atClubMinute, credits, dateKey, duration, money, shortDate, time } from '@/lib/utils';
 import { tablesOf, type NewBooking } from './shared';
 import { TablePicker } from './table-picker';
+import { useKeepTyped } from './use-keep-typed';
 import { usePreview } from './use-preview';
 import { WhenFields } from './when-fields';
 import { nobody, whoInput, WhoFields, withoutPass, type Who } from './who-fields';
@@ -51,7 +52,8 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
   const [weeks, setWeeks] = useState(4);
   const [leftOut, setLeftOut] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ input: string; reason: string } | null>(null);
+  const { guard } = useKeepTyped();
 
   const classType = options.classTypes.find(type => type.id === classTypeId);
   const coachingType = options.coachingTypes.find(type => type.id === coachingTypeId);
@@ -83,23 +85,28 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
   const { preview, error: previewError, checking } = usePreview(role.slug, complete);
   const blocked = !complete || Boolean(preview?.clashes.length) || preview?.enough === false || Boolean(previewError);
 
+  // Only about what was sent: choosing something else starts afresh.
+  const failure = failed && failed.input === JSON.stringify(complete) ? failed.reason : null;
+  const failureBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (failure) failureBox.current?.scrollIntoView({ block: 'nearest' }); }, [failure]);
+
   const leaveOut = (dates: StaffBookingPreview['clashes']) => setLeftOut([...skipped, ...dates.map(one => one.startAt)]);
 
   async function submit() {
     if (!complete) return;
-    setBusy(true); setFailure(null);
+    setBusy(true); setFailed(null);
     try {
       const { bookings } = await apiPost<{ bookings: CalendarBooking[] }>(`/clubs/${role.slug}/manage/bookings`, complete);
       toast.success(bookings.length > 1 ? `Booked ${bookings.length} dates` : `Booked for ${shortDate(startAt, timezone)}, ${time(startAt, timezone)}`);
       onBooked(bookings);
     } catch (cause) {
-      setFailure(errorMessage(cause));
+      setFailed({ input: JSON.stringify(complete), reason: errorMessage(cause) });
       void day.reload();
     } finally { setBusy(false); }
   }
 
   const noSessions = kind === 'CLASS' ? !options.classTypes.length && 'Add a class under “Classes and 1-1” first.' : kind === 'COACHING' ? !options.coachingTypes.length && 'Add a 1-1 session under “Classes and 1-1” first.' : false;
-  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="sm:max-w-xl">
+  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="sm:max-w-xl" {...guard}>
     <DialogTitle className="text-xl font-semibold">{desk ? 'New booking' : 'Book a 1-1 session'}</DialogTitle>
     <DialogDescription className="mt-1 text-sm text-muted">{desk ? 'You can book outside opening hours and any time ahead.' : 'You can book outside opening hours. The table is included.'}</DialogDescription>
     <form className="mt-5 space-y-5" onSubmit={event => { event.preventDefault(); void submit(); }}>
@@ -119,7 +126,8 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
         <Field label="Notes for your team" optional><textarea rows={2} maxLength={2000} value={notes} onChange={event => setNotes(event.target.value)} /></Field>
       </>}
       <div aria-live="polite" className="space-y-3">
-        {failure && <Notice tone="danger">{failure}</Notice>}
+        {/* Clear of the buttons that stay at the bottom. */}
+        {failure && <div ref={failureBox} className="scroll-mb-28"><Notice tone="danger">{failure}</Notice></div>}
         {!failure && previewError && <Notice tone="danger">{previewError}</Notice>}
         {preview && preview.clashes.length > 0 && <Dates tone="danger" title={!weekly ? 'This time clashes' : `${count(preview.clashes, 'date clashes', 'dates clash')}, so nothing can be booked yet`} dates={preview.clashes} onLeaveOut={weekly ? leaveOut : undefined} />}
         {preview && preview.closed.length > 0 && <Dates tone="warning" title={!weekly ? 'The club is closed then. You can still book it.' : `The club is closed on ${count(preview.closed, 'date', 'dates')}. You can still book.`} dates={preview.closed} onLeaveOut={weekly ? leaveOut : undefined} />}
@@ -129,6 +137,8 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
       <div className="sticky -bottom-6 -mx-6 -mb-6 flex items-center justify-between gap-3 border-t border-line bg-surface px-6 py-4">
         <p className="text-sm">{'missing' in input ? <span className="text-muted">{input.missing}</span> : checking ? <span className="text-muted">Checking…</span>
           // The whole story is above, perhaps out of view.
+          : failure ? <span className="font-medium text-danger">Something went wrong. See above.</span>
+          : previewError ? <span className="font-medium text-danger">This can’t be booked. See why above.</span>
           : preview?.clashes.length ? <span className="font-medium text-danger">{weekly ? count(preview.clashes, 'date clashes', 'dates clash') : 'This time clashes'}</span>
           : preview?.enough === false ? <span className="font-medium text-danger">Not enough credits</span>
           : preview && <><strong>{time(startAt, timezone)} – {time(endAt, timezone)}</strong>{preview.total > 0 && <>, {kind !== 'CLASS' && payer.method === 'CREDITS' ? credits(preview.total) : money(preview.total, currency)}{preview.each.length > 1 && ' in all'}</>}</>}</p>

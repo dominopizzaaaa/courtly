@@ -28,6 +28,18 @@ export function consumeWindowVerificationToken() {
   return token || pendingFragmentToken || '';
 }
 
+/**
+ * The emailed link opens a fresh page, so this browser remembers that a club was
+ * waiting for it. Where nothing can be stored, the page just says it is confirmed.
+ */
+const clubWaitsKey = 'courtly:club-waits-for-email';
+export function setClubWaitsForEmail(waits: boolean) {
+  try { if (waits) window.localStorage.setItem(clubWaitsKey, '1'); else window.localStorage.removeItem(clubWaitsKey); } catch { /* Storage can be unavailable. */ }
+}
+export function clubWaitsForEmail() {
+  try { return window.localStorage.getItem(clubWaitsKey) === '1'; } catch { return false; }
+}
+
 export function releaseWindowVerificationToken(token: string) {
   if (pendingFragmentToken === token) pendingFragmentToken = null;
 }
