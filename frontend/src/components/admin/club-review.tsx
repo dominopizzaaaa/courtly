@@ -37,6 +37,11 @@ export function ClubReview({ mayDecide, onChanged, onSignedOut }: { mayDecide: b
             ['Set up', `${club.counts.outlets} ${club.counts.outlets === 1 ? 'outlet' : 'outlets'}, ${club.counts.tables} ${club.counts.tables === 1 ? 'table' : 'tables'}`], ['Use', `${club.counts.players} players, ${club.counts.bookings} bookings`],
             [club.submittedAt ? 'Submitted' : 'Created', shortDate(club.submittedAt ?? club.createdAt)],
           ].map(([label, text]) => <div key={label} className="min-w-0"><dt className="text-muted">{label}</dt><dd className="break-words font-medium">{text}</dd></div>)}</dl>
+          <details className="mt-4 text-sm" open={club.status === 'PENDING'}><summary className="font-semibold">What its page says</summary><div className="mt-2 space-y-2 break-words">
+            {club.page.tagline && <p className="font-medium">{club.page.tagline}</p>}<p className="whitespace-pre-line">{club.page.description || 'No description'}</p>
+            <ul>{[...club.page.addresses, ...club.page.contact].map(line => <li key={line}>{line}</li>)}</ul>
+            {club.page.pictures.length > 0 && <ul className="flex flex-wrap gap-2">{club.page.pictures.map(picture => <li key={picture.url}><a href={picture.url} target="_blank" rel="noreferrer"><img src={picture.url} alt={picture.alt || 'Picture from the club'} loading="lazy" className="h-24 rounded-xl border border-line" /></a></li>)}</ul>}
+          </div></details>
           {club.statusNote && <p className="mt-4 rounded-xl bg-sunken p-3 text-sm"><span className="font-semibold">Last note: </span>{club.statusNote}</p>}
           <div className="mt-5 flex flex-wrap gap-2">{(Object.keys(actions) as Action[]).filter(action => actions[action].on.includes(club.status)).map(action => <Button key={action} size="sm" variant={action === 'approve' ? 'default' : action === 'suspend' ? 'destructive' : 'outline'} disabled={!mayDecide} onClick={() => setDeciding({ club, action })}>{actions[action].label}<span className="sr-only"> {club.name}</span></Button>)}
             {club.status === 'LIVE' && <Button asChild size="sm" variant="ghost"><a href={`/c/${club.slug}`} target="_blank" rel="noreferrer">Open its page</a></Button>}</div></Card></li>)}</ul>}

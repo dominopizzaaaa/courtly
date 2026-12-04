@@ -9,6 +9,7 @@ import { sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError } from './http.js';
 import type { AdminClub, AdminOverview } from './contract.js';
 import { recordAudit } from './audit.js';
+import { byOrder, imageFields, imageJson } from './clubs/json.js';
 import { notify } from './notify.js';
 import { verifyTotp } from './account-security-crypto.js';
 
@@ -178,6 +179,8 @@ async function adminClubs(where: Prisma.BusinessWhereInput): Promise<AdminClub[]
     where, orderBy: [{ submittedAt: 'asc' }, { createdAt: 'desc' }], take: 200,
     include: {
       members: { where: { isOwner: true }, include: { user: { select: { name: true, email: true } } } },
+      outlets: { where: { active: true }, select: { name: true, address: true }, orderBy: byOrder },
+      images: { select: imageFields, orderBy: byOrder },
       _count: { select: { outlets: { where: { active: true } }, tables: { where: { active: true } }, players: true, bookings: true } },
     },
   });
@@ -186,6 +189,10 @@ async function adminClubs(where: Prisma.BusinessWhereInput): Promise<AdminClub[]
     ownerName: club.members[0]?.user.name ?? '', ownerEmail: club.members[0]?.user.email ?? '',
     legalName: club.legalName, registrationNumber: club.registrationNumber,
     submittedAt: club.submittedAt?.toISOString() ?? null, createdAt: club.createdAt.toISOString(), counts: club._count,
+    page: {
+      tagline: club.tagline, description: club.description, contact: [club.whatsapp && `WhatsApp +${club.whatsapp}`, club.publicPhone, club.publicEmail, club.websiteUrl].filter(Boolean),
+      addresses: club.outlets.map(outlet => `${outlet.name}: ${outlet.address}`), pictures: club.images.map(imageJson).map(({ url, alt }) => ({ url, alt })),
+    },
   }));
 }
 const clubStatus = z.enum(['DRAFT', 'PENDING', 'LIVE', 'SUSPENDED']);

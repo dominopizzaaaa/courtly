@@ -73,7 +73,7 @@ describe('a new club', () => {
     // The checklist says which outlet is not ready, and what is left of the page.
     const left = async () => ((await owner.get(`${base}/settings`)).body as ClubSettings).checklist.filter(item => item.required && !item.done).map(item => item.label);
     const second = (await owner.post(`${base}/outlets`).send({ ...outletInput, name: 'Hougang' })).body;
-    await owner.patch(`${base}/settings`).send({ whatsapp: '' }).expect(200);
+    await owner.patch(`${base}/settings`).send({ whatsapp: '', publicEmail: '' }).expect(200);
     expect(await left()).toEqual(['Set opening hours: Hougang', 'Set table prices and place your tables on the map: Hougang', 'Add a WhatsApp number, phone or email players can reach you on']);
     await owner.delete(`${base}/outlets/${second.id}`).expect(200);
     await owner.patch(`${base}/settings`).send({ whatsapp: '8123 4567' }).expect(200);
@@ -90,7 +90,7 @@ describe('a new club', () => {
     await prisma.rateLimitCounter.deleteMany({ where: { namespace: 'admin-login' } });
     const admin = request.agent(app);
     await admin.post('/api/admin/login').send({ email: operator.email, password: 'Courtly-operator-123', totpCode: generateTotpCode(operator.totpSecret) }).expect(200);
-    expect((await admin.get('/api/admin/clubs?status=PENDING')).body).toContainEqual(expect.objectContaining({ slug, legalName: 'Toa Payoh TT', ownerName: 'New Owner' }));
+    expect((await admin.get('/api/admin/clubs?status=PENDING')).body).toContainEqual(expect.objectContaining({ slug, legalName: 'Toa Payoh TT', ownerName: 'New Owner', page: expect.objectContaining({ description: 'Friendly tables.', contact: expect.arrayContaining(['WhatsApp +6581234567']), addresses: ['Toa Payoh: 1 Lorong 1'] }) }));
     await admin.post(`/api/admin/clubs/${slug}/send-back`).send({}).expect(400);
     await admin.post(`/api/admin/clubs/${slug}/send-back`).send({ note: 'Please add a photo.' }).expect(200);
     expect((await owner.get(`${base}/settings`)).body).toMatchObject({ status: 'DRAFT', statusNote: 'Please add a photo.' });
