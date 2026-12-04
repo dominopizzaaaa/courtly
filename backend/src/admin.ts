@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { prisma } from './db.js';
 import { config, production, skipRateLimits } from './config.js';
 import { accountKey, PostgresRateLimitStore, sharedRateLimit } from './rate-limit.js';
+import { takesCards } from './bookings/online-payment.js';
 import { asyncRoute, HttpError } from './http.js';
 import type { AdminClub, AdminOverview } from './contract.js';
 import { recordAudit } from './audit.js';
@@ -211,9 +212,11 @@ adminRouter.get('/admin/clubs', requireAdmin, asyncRoute(async (req, res) => {
   res.json(await adminClubs(status ? { status } : {}));
 }));
 
+/** Said when a club goes live, because a new player would otherwise be stuck. */
+const PAY_AT_CLUB = ' Online payment isn’t on yet, so new players can’t book by themselves until you sell them credits or a membership. You can turn it on under Online payment.';
 /** Clubs reach players and money only through one of these decisions. */
 const decisions = {
-  approve: { from: ['PENDING', 'SUSPENDED'], to: 'LIVE', title: 'Your club is live', body: (name: string, note: string) => note || `${name} is approved. Players can now find it and book.` },
+  approve: { from: ['PENDING', 'SUSPENDED'], to: 'LIVE', title: 'Your club is live', body: (name: string, note: string) => note || `${name} is approved. Players can now find it.` },
   'send-back': { from: ['PENDING'], to: 'DRAFT', title: 'Your club needs a change before it can go live', body: (_name: string, note: string) => note },
   suspend: { from: ['LIVE'], to: 'SUSPENDED', title: 'Your club is hidden for now', body: (_name: string, note: string) => note },
 } as const;
@@ -235,7 +238,7 @@ for (const [action, decision] of Object.entries(decisions)) {
         businessId: club.id, action: `club.${action}`, resourceType: 'club', resourceId: club.id, summary: decision.title,
       });
       await notify(tx, club.members.map(member => member.userId), {
-        type: 'CLUB_STATUS', businessId: club.id, title: decision.title, body: decision.body(club.name, note), href: `/manage/${club.slug}`,
+        type: 'CLUB_STATUS', businessId: club.id, title: decision.title, body: `${decision.body(club.name, note)}${decision.to !== 'LIVE' || await takesCards(tx, { ...club, status: 'LIVE' }, 1000) ? '' : PAY_AT_CLUB}`, href: `/manage/${club.slug}`,
         email: { key: `club-status:${club.id}:${Date.now()}`, essential: true, actionLabel: 'Open your club' },
       });
     });

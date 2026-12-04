@@ -111,6 +111,7 @@ describe('a new club', () => {
 
     expect((await owner.post(`${base}/submit`).send({})).body).toMatchObject({ status: 'PENDING', statusNote: '' });
     await admin.post(`/api/admin/clubs/${slug}/approve`).send({}).expect(200);
+    expect((await prisma.notification.findFirstOrThrow({ where: { business: { slug }, title: 'Your club is live' } })).body).toContain('Online payment isn’t on yet');
     expect((await request(app).get(`/api/public/clubs/${slug}`)).body).toMatchObject({ status: 'LIVE', onlinePayment: false, tiers: [{ name: 'Normal' }] });
     const listed = (await request(app).get(`/api/public/clubs?search=${encodeURIComponent(clubName)}`)).body.items;
     expect(listed).toEqual([expect.objectContaining({ slug, fromHourlyPrice: 1200, outlets: [{ name: 'Toa Payoh', address: '1 Lorong 1' }] })]);

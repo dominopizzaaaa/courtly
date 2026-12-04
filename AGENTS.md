@@ -93,7 +93,8 @@ backend/                Express + Prisma API (TypeScript, ESM), PostgreSQL
 frontend/               Next.js App Router, Tailwind
   src/lib/contract.ts   Re-exports the backend contract's types
   src/lib/api.ts        The only way to call the API; use-api.ts loads one endpoint
-  src/lib/session.tsx   Who is signed in and their club roles
+  src/lib/session.tsx   Who is signed in and their club roles, shared between
+                        tabs. sign-in-coordinator.ts asks again when a session ends
   src/components/ui/    Button, Dialog, Field, Card, Badge, Notice, EmptyState …
   src/components/map/   FloorMap: the one drawing of tables
   src/components/calendar/ Today, calendar, tables now, booking form and drawer
@@ -129,6 +130,9 @@ frontend/               Next.js App Router, Tailwind
 - A place's own `cancelHours` decides when it was free to cancel, through
   `freeCancelUntil()`. What came back is `placeReturned()` in `bookings/ending.ts`:
   never show the price instead.
+- A request without a live session answers 401 with the code `SIGNED_OUT`. The browser
+  asks to sign in over the page and sends the request again, so a route must not have
+  done anything before it answers that.
 - `TIME_NOT_BOOKABLE` means nobody took that time (closed, too soon, too far).
   `SLOT_TAKEN` means someone did. The page's heading follows the code.
 - A staff write that moves money carries an `idempotencyKey`; `alreadyDone()` claims
@@ -171,6 +175,10 @@ frontend/               Next.js App Router, Tailwind
 - What a player has chosen lives in the address, so it survives signing in.
   Names and ages of guests never do: `lib/booking/guest.ts` keeps them in the tab
   until booked or signed out. Anything that signs a person out calls `forgetGuest()`.
+- Only a 401 means signed out. Use `SessionLoading` where a page waits for `me`; it
+  shows an outage. Every dialog panel is `DialogContent` or `DialogPanel`, which give
+  the focus back. `border-brand` and `outline-brand` are the club's colour, or dark
+  ink when that is too light: use them, not `--brand`, for a choice, an edge or focus.
 - `StartAtTop` in the root layout makes every opened page start at its top.
 - A form with its own Save calls `useUnsaved(changed)` from `shell/unsaved-guard.tsx`,
   and a settings form sends only what changed (`useEdits`). A dialog people type in
