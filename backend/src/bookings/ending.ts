@@ -50,7 +50,7 @@ export async function giveBack(tx: Tx, booking: FullBooking, place: FullPlace, a
   const paid = place.orders.find(order => order.status === 'PAID');
   const rest = paid ? amount - returned : 0;
   if (rest > 0) await grantCredits(tx, holder, {
-    amount: rest, source: 'REFUND', label: `From ${bookingName(booking)}, ${bookingWhen(booking)}`, expiresAt: null, placeId: place.id, actorId,
+    amount: rest, source: 'REFUND', label: `From ${bookingName(booking)}, ${bookingWhen(booking)}`, usableFor: [], expiresAt: null, placeId: place.id, actorId,
     // Names the payment it came from, so refunding that payment takes it back.
     orderId: amount === placeValue(place) && !paid!.creditLot ? paid!.id : null,
   });

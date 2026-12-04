@@ -1104,20 +1104,22 @@ model Place {
 
 /// A credit package on sale. Edits never change what was already bought.
 model Package {
-  id           String   @id @default(cuid())
+  id           String      @id @default(cuid())
   businessId   String
-  business     Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business     Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
   name         String
-  description  String   @default("")
+  description  String      @default("")
   /// Heading it is listed under, such as "Table rental".
-  category     String   @default("")
+  category     String      @default("")
   price        Int
   /// Credit cents granted.
   credits      Int
   /// Null never expires.
   validityDays Int?
-  active       Boolean  @default(true)
-  sortOrder    Int      @default(0)
+  /// Empty works for everything.
+  usableFor    CreditUse[] @default([])
+  active       Boolean     @default(true)
+  sortOrder    Int         @default(0)
   orders       Order[]
 
   @@unique([id, businessId])
@@ -1182,6 +1184,13 @@ model Pass {
   @@index([userId, businessId, endsAt])
 }
 
+/// What credits may pay for. An empty list on a package or lot means anything.
+enum CreditUse {
+  TABLE
+  CLASS
+  COACHING
+}
+
 enum CreditSource {
   PACKAGE
   /// Given by the club without a package.
@@ -1199,6 +1208,8 @@ model CreditLot {
   user           User          @relation(fields: [userId], references: [id], onDelete: Restrict)
   source         CreditSource
   label          String
+  /// Copied from the package when bought. Empty works for everything.
+  usableFor      CreditUse[]   @default([])
   granted        Int
   remaining      Int
   expiresAt      DateTime?

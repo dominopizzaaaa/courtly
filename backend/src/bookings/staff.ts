@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Business, Prisma } from '@prisma/client';
 import { can } from '../access.js';
-import type { AddPlaceInput, BookFor, StaffBookingInput, StaffCancelInput, StaffMoveInput } from '../contract.js';
+import type { AddPlaceInput, BookFor, CreditUse, StaffBookingInput, StaffCancelInput, StaffMoveInput } from '../contract.js';
 import { atClubMinute, clubDate, clubWhen, localTime, minuteOfDay, weeksLater } from '../club-time.js';
 import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
@@ -63,7 +63,7 @@ export async function createByStaff(actor: Actor, input: StaffBookingInput): Pro
       ? input.method === 'FREE' ? 0 : input.method === 'COUNTER' && input.price !== undefined ? input.price
         : input.kind === 'TABLE' ? listPrice(club, tablesAt[index]!, slot.startAt, plan.minutes) : plan.price
       : 0);
-    if (player?.userId && 'method' in input && input.method === 'CREDITS') await assertEnoughCredits(tx, club.id, player.userId, prices.reduce((sum, price) => sum + price, 0), now);
+    if (player?.userId && 'method' in input && input.method === 'CREDITS') await assertEnoughCredits(tx, club.id, player.userId, input.kind, prices.reduce((sum, price) => sum + price, 0), now);
 
     const seriesId = slots.length > 1 ? randomUUID() : null;
     const ids: string[] = [];
@@ -115,15 +115,15 @@ async function whoFor(club: Business, who: BookFor, method: 'FREE' | 'CREDITS' |
   return { userId: who.userId, guestName: who.guest?.name ?? '', guestAge: who.guest?.age ?? null };
 }
 /** Never says how many credits there are: coaches may only know "not enough". */
-async function assertEnoughCredits(tx: Tx, businessId: string, userId: string, needed: number, now: Date) {
-  if (await creditBalance(tx, { businessId, userId }, now) < needed) throw new HttpError(409, 'This player does not have enough credits.', { code: 'NOT_ENOUGH_CREDITS' });
+async function assertEnoughCredits(tx: Tx, businessId: string, userId: string, use: CreditUse, needed: number, now: Date) {
+  if (await creditBalance(tx, { businessId, userId }, use, now) < needed) throw new HttpError(409, 'This player does not have enough credits for this.', { code: 'NOT_ENOUGH_CREDITS' });
 }
 
 async function addConfirmedPlace(tx: Tx, actor: Actor, bookingId: string, player: Player, method: 'FREE' | 'CREDITS' | 'COUNTER', price: number, now: Date) {
   const place = await tx.place.create({ data: { businessId: actor.club.id, bookingId, ...player, status: 'CONFIRMED', method, price } });
   if (player.userId) await rememberPlayer(tx, actor.club.id, player.userId);
-  if (method === 'CREDITS') await spendCredits(tx, { businessId: actor.club.id, userId: player.userId! }, price, place.id, actor.user.id, now);
   const booking = await reload(tx, bookingId);
+  if (method === 'CREDITS') await spendCredits(tx, { businessId: actor.club.id, userId: player.userId! }, booking.kind as CreditUse, price, place.id, actor.user.id, now);
   if (method === 'COUNTER') await recordCounterPlaceOrder(tx, place, named(actor.club, bookingName(booking), booking.startAt), actor.user.id);
   if (player.userId !== actor.user.id) await tellConfirmed(tx, booking, booking.places.find(row => row.id === place.id)!);
   return place;
@@ -295,7 +295,7 @@ export async function addPlace(actor: Actor, bookingId: string, input: AddPlaceI
     if (places.length >= booking.capacity!) throw new HttpError(409, 'This class is full.');
     if (player.userId && places.some(place => place.userId === player.userId && place.guestName === player.guestName)) throw new HttpError(409, 'They already have a place in this class.');
     const price = input.method === 'FREE' ? 0 : input.method === 'COUNTER' ? input.price ?? booking.classType!.price : booking.classType!.price;
-    if (input.method === 'CREDITS') await assertEnoughCredits(tx, actor.club.id, player.userId!, price, now);
+    if (input.method === 'CREDITS') await assertEnoughCredits(tx, actor.club.id, player.userId!, 'CLASS', price, now);
     const place = await addConfirmedPlace(tx, actor, bookingId, player, input.method, price, now);
     await enqueueCalendarSync(tx, bookingId);
     const after = await reload(tx, bookingId);

@@ -128,7 +128,7 @@ export async function quote(db: Db, club: Business, user: Pick<User, 'id'>, targ
   const decision = await decide(db, club, user, target, now);
   const { price } = decision;
   const [balance, card, passes] = await Promise.all([
-    creditBalance(db as Parameters<typeof creditBalance>[0], { businessId: club.id, userId: user.id }, now),
+    creditBalance(db as Parameters<typeof creditBalance>[0], { businessId: club.id, userId: user.id }, decision.kind, now),
     takesCards(db, club, price),
     decision.kind === 'TABLE' ? usablePasses(db as Parameters<typeof usablePasses>[0], club, user.id, { tierId: decision.table.tierId, startAt: decision.startAt, minutes: decision.minutes }) : [],
   ]);

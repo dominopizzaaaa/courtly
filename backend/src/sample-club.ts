@@ -64,7 +64,7 @@ export async function createSampleClub(tx: Tx, options: { slug?: string; emailDo
     businessId, name: 'Off-peak membership', description: 'Unlimited Normal tables on weekday mornings.', price: 15000, durationDays: 30, maxBookingsPerDay: 2,
     windows: [{ weekdays: [1, 2, 3, 4, 5], startMinute: 8 * 60, endMinute: 12 * 60 }], tiers: { create: [{ tierId: normal.id }] },
   } });
-  await grantCredits(tx, { businessId, userId: player.id }, { amount: 20000, source: 'ADMIN', label: 'Welcome credits', expiresAt: null });
+  await grantCredits(tx, { businessId, userId: player.id }, { amount: 20000, source: 'ADMIN', label: 'Welcome credits', usableFor: [], expiresAt: null });
   return { club, owner, ownerMember, coach, coachMember, player, outlet, floor, tiers: { normal, premium, private: privateTier }, tables, classType, coachingType, package: pack, passPlan: plan };
 }
 export type SampleClub = Awaited<ReturnType<typeof createSampleClub>>;
