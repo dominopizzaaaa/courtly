@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type Dispatch } from 'react';
+import { useEffect, useRef, useState, type Dispatch } from 'react';
 import { Copy, RotateCw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/form';
@@ -19,14 +19,18 @@ export function MapPanel({ state, dispatch, tiers }: { state: EditorState; dispa
   const picked = selectedItems(state);
   const tables = [...room.tables].sort((a, b) => a.number - b.number);
   const tier = (id: string) => tiers.find(candidate => candidate.id === id);
-  return <div className="space-y-6 p-4">
+  // Pressing something on the map shows its details here, however long the list is.
+  const list = useRef<HTMLDivElement>(null);
+  const chosen = picked.length === 1 ? picked[0]!.id : picked.length ? 'several' : null;
+  useEffect(() => { if (chosen) list.current?.querySelector('[data-open]')?.scrollIntoView({ block: 'nearest' }); }, [chosen]);
+  return <div ref={list} className="space-y-6 p-4">
     {picked.length > 1 && <Several items={picked} dispatch={dispatch} tiers={tiers} />}
     <section aria-labelledby="map-tables"><h2 id="map-tables" className="font-semibold">Tables in {room.name || 'this room'} <span className="font-normal text-muted">({tables.length})</span></h2>
       {!tables.length && <p className="mt-2 text-sm text-muted">No tables here yet.</p>}
       <ul className="mt-2 space-y-1">{tables.map(table => {
         const open = picked.length === 1 && picked[0]!.id === table.id;
         const chosen = state.selected.includes(table.id);
-        return <li key={table.id} className={cn('rounded-xl', open && 'border border-line bg-canvas')}>
+        return <li key={table.id} data-open={open || undefined} className={cn('rounded-xl', open && 'border border-line bg-canvas')}>
           <button type="button" aria-pressed={chosen} onClick={event => dispatch(event.shiftKey ? { type: 'toggle', id: table.id } : { type: 'select', ids: open ? [] : [table.id] })}
             className={cn('flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-sunken', chosen && !open && 'bg-brand-soft')}>
             <span aria-hidden className="h-4 w-4 shrink-0 rounded" style={{ background: tier(table.tierId)?.color ?? '#566459' }} /><span className="font-medium">Table {table.number}</span><span className="ml-auto text-muted">{tier(table.tierId)?.name ?? 'No price'}</span>
@@ -38,7 +42,7 @@ export function MapPanel({ state, dispatch, tiers }: { state: EditorState; dispa
     {room.decorations.length > 0 && <section aria-labelledby="map-drawings"><h2 id="map-drawings" className="font-semibold">Walls, doors and labels</h2>
       <ul className="mt-2 space-y-1">{room.decorations.map(item => {
         const open = picked.length === 1 && picked[0]!.id === item.id;
-        return <li key={item.id} className={cn('rounded-xl', open && 'border border-line bg-canvas')}>
+        return <li key={item.id} data-open={open || undefined} className={cn('rounded-xl', open && 'border border-line bg-canvas')}>
           <button type="button" aria-pressed={state.selected.includes(item.id)} onClick={() => dispatch({ type: 'select', ids: open ? [] : [item.id] })} className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm font-medium hover:bg-sunken">{drawingName(item)}</button>
           {open && <DrawingFields item={item} dispatch={dispatch} />}
         </li>;
@@ -65,7 +69,7 @@ function Actions({ dispatch, turn = true, noun }: { dispatch: Dispatch<EditorAct
 function Several({ items, dispatch, tiers }: { items: Array<MapTable | MapDecoration>; dispatch: Dispatch<EditorAction>; tiers: ManageTier[] }) {
   const tables = items.filter(isTable);
   const same = tables.every(table => table.tierId === tables[0]!.tierId) ? tables[0]?.tierId ?? '' : '';
-  return <section aria-label="Selected things" className="space-y-4 rounded-xl border border-line bg-canvas p-4">
+  return <section aria-label="Selected things" data-open className="space-y-4 rounded-xl border border-line bg-canvas p-4">
     <h2 className="font-semibold" aria-live="polite">{items.length} selected</h2>
     {tables.length > 0 && <Field label={tables.length === items.length ? 'Price for all of them' : `Price for the ${tables.length} tables`}><TierSelect value={same} tiers={tiers} onChange={tierId => dispatch({ type: 'setTier', ids: tables.map(table => table.id), tierId })} /></Field>}
     <Actions dispatch={dispatch} noun="everything selected" />

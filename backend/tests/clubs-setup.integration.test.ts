@@ -70,6 +70,15 @@ describe('a new club', () => {
     expect(updated.body).toMatchObject({ whatsapp: '6581234567', websiteUrl: 'https://www.example.com/', business: { supportEmail: 'help@example.com', pricesIncludeGst: false } });
     expect(keys(updated.body, false)).toEqual(['SELLING', 'PAYMENTS']);
 
+    // The checklist says which outlet is not ready, and what is left of the page.
+    const left = async () => ((await owner.get(`${base}/settings`)).body as ClubSettings).checklist.filter(item => item.required && !item.done).map(item => item.label);
+    const second = (await owner.post(`${base}/outlets`).send({ ...outletInput, name: 'Hougang' })).body;
+    await owner.patch(`${base}/settings`).send({ whatsapp: '' }).expect(200);
+    expect(await left()).toEqual(['Set opening hours: Hougang', 'Set table prices and place your tables on the map: Hougang', 'Add a WhatsApp number, phone or email players can reach you on']);
+    await owner.delete(`${base}/outlets/${second.id}`).expect(200);
+    await owner.patch(`${base}/settings`).send({ whatsapp: '8123 4567' }).expect(200);
+    expect(await left()).toEqual([]);
+
     expect((await owner.post(`${base}/submit`).send({})).body.status).toBe('PENDING');
     expect((await owner.post(`${base}/submit`).send({})).status).toBe(409);
     expect((await request(app).get(`/api/public/clubs/${slug}`)).status).toBe(404);

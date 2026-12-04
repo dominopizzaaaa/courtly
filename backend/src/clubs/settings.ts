@@ -15,7 +15,7 @@ import { slugInput, slugTaken } from './slug.js';
 
 const settingsInclude = {
   images: { select: imageFields, orderBy: byOrder },
-  outlets: { where: { active: true }, select: { address: true, _count: { select: { openingHours: true, tables: { where: { active: true } } } } } },
+  outlets: { where: { active: true }, select: { name: true, address: true, _count: { select: { openingHours: true, tables: { where: { active: true } } } } } },
   paymentAccount: true,
   _count: { select: { packages: { where: { active: true } }, passPlans: { where: { active: true } }, classTypes: { where: { active: true } }, coachingTypes: { where: { active: true } } } },
 } satisfies Prisma.BusinessInclude;
@@ -25,12 +25,17 @@ type SettingsRow = Prisma.BusinessGetPayload<{ include: typeof settingsInclude }
  * people can read and a legal seller; the rest can come after it is live. */
 function checklist(club: SettingsRow): ClubSettings['checklist'] {
   const { outlets, _count: selling } = club;
-  const every = (test: (outlet: SettingsRow['outlets'][number]) => boolean) => outlets.length > 0 && outlets.every(test);
+  // Someone who has done it for one outlet needs to know which one is left.
+  const atEvery = (label: string, test: (outlet: SettingsRow['outlets'][number]) => boolean) => {
+    const missing = outlets.filter(outlet => !test(outlet));
+    return { label: missing.length && outlets.length > 1 ? `${label}: ${missing.map(outlet => outlet.name).join(', ')}` : label, required: true, done: outlets.length > 0 && !missing.length };
+  };
+  const contact = Boolean(club.publicEmail || club.publicPhone || club.whatsapp);
   return [
-    { key: 'OUTLET', label: 'Add your address', required: true, done: every(outlet => Boolean(outlet.address)) },
-    { key: 'HOURS', label: 'Set opening hours', required: true, done: every(outlet => outlet._count.openingHours > 0) },
-    { key: 'TABLES', label: 'Set table prices and place your tables on the map', required: true, done: every(outlet => outlet._count.tables > 0) },
-    { key: 'PROFILE', label: 'Describe your club and say how to contact it', required: true, done: Boolean(club.description && (club.publicEmail || club.publicPhone || club.whatsapp)) },
+    { key: 'OUTLET', ...atEvery('Add your address', outlet => Boolean(outlet.address)) },
+    { key: 'HOURS', ...atEvery('Set opening hours', outlet => outlet._count.openingHours > 0) },
+    { key: 'TABLES', ...atEvery('Set table prices and place your tables on the map', outlet => outlet._count.tables > 0) },
+    { key: 'PROFILE', label: club.description && !contact ? 'Add a WhatsApp number, phone or email players can reach you on' : 'Describe your club and say how to contact it', required: true, done: Boolean(club.description) && contact },
     { key: 'BUSINESS_DETAILS', label: 'Fill in your business details', required: true, done: !merchantMissingFields(club).length },
     { key: 'SELLING', label: 'Add credit packages, memberships, classes or coaching', required: false, done: Object.values(selling).some(count => count > 0) },
     // The club's own part only. Whether players may pay now also needs it live.
@@ -130,7 +135,7 @@ settingsRouter.post('/submit', requirePermission('SETTINGS'), asyncRoute<TeamReq
   z.object({}).strict().parse(req.body ?? {});
   const businessId = req.club.id;
   const missing = (await settingsJson(businessId)).checklist.filter(item => item.required && !item.done);
-  if (missing.length) throw new HttpError(409, `Finish these first: ${listed(missing.map(item => item.label.toLowerCase()))}.`);
+  if (missing.length) throw new HttpError(409, `Finish these first: ${listed(missing.map(({ label }) => label[0]!.toLowerCase() + label.slice(1)))}.`);
   await prisma.$transaction(async tx => {
     const submitted = await tx.business.updateMany({ where: { id: businessId, status: 'DRAFT' }, data: { status: 'PENDING', submittedAt: new Date(), statusNote: '' } });
     if (!submitted.count) throw new HttpError(409, 'This club was already submitted. Reload the page to see where it stands.');

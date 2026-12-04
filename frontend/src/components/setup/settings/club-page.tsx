@@ -28,10 +28,11 @@ export function ClubPageForm({ settings, update }: SettingsProps) {
     <Field label="Club name"><input {...field('name')} maxLength={80} required /></Field>
     <Field label="One short line" optional hint="Shown under your name"><input {...field('tagline')} maxLength={120} placeholder="Eight tables near Redhill MRT" /></Field>
     <Field label="About your club" hint="Who it is for, what you offer, anything people ask"><textarea rows={6} {...field('description')} maxLength={4000} /></Field>
+    <p className="text-sm text-muted">Give players at least one way to reach you: WhatsApp, phone or email.</p>
     <div className="grid gap-5 sm:grid-cols-2">
-      <Field label="WhatsApp number" optional hint="Players get a button to message you"><input inputMode="tel" {...field('whatsapp')} maxLength={40} placeholder="+65 8123 4567" /></Field>
-      <Field label="Phone" optional hint="Shown on your page"><input inputMode="tel" {...field('publicPhone')} maxLength={40} /></Field>
-      <Field label="Email" optional hint="Shown on your page"><input type="email" {...field('publicEmail')} maxLength={254} /></Field>
+      <Field label="WhatsApp number" hint="Players get a button to message you"><input inputMode="tel" {...field('whatsapp')} maxLength={40} placeholder="+65 8123 4567" /></Field>
+      <Field label="Phone" hint="Shown on your page"><input inputMode="tel" {...field('publicPhone')} maxLength={40} /></Field>
+      <Field label="Email" hint="Shown on your page"><input type="email" {...field('publicEmail')} maxLength={254} /></Field>
       <Field label="Website" optional hint="If you have another one"><input inputMode="url" {...field('websiteUrl')} maxLength={500} placeholder="https://" /></Field>
     </div>
     <ColorField label="Your colour" value={value.brandColor} colors={brandColors} onChange={brandColor => setValue({ ...value, brandColor })} />
