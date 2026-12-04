@@ -547,6 +547,13 @@ model AuthSession {
   @@index([userId])
 }
 
+/// A sign-in to /admin that has not been signed out. Operators live in the
+/// API's settings, so there is no person to point to. Never the id itself.
+model OperatorSession {
+  idHash    String   @id
+  expiresAt DateTime
+}
+
 /// ---------------------------------------------------------------------------
 /// Clubs and their people
 /// ---------------------------------------------------------------------------
