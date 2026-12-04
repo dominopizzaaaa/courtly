@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "prisma generate && tsc -p tsconfig.json",
+    "build:vercel": "npm run build && node dist/vercel-build.js",
     "start": "node dist/index.js",
     "test": "vitest run --no-file-parallelism",
     "db:generate": "prisma generate",
@@ -15,6 +16,7 @@
   },
   "dependencies": {
     "@prisma/client": "6.19.2",
+    "@vercel/functions": "^3.12.1",
     "bcryptjs": "^3.0.2",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -38,5 +40,7 @@
     "typescript": "^5.9.2",
     "vitest": "^3.2.4"
   },
-  "prisma": { "seed": "tsx prisma/seed.ts" }
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  }
 }
