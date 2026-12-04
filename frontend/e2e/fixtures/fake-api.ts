@@ -24,7 +24,7 @@ export class FakeApi {
   flexible = 20_000;
   tablesOnly = 3_200;
   /** Make the next booking or quote go wrong the way a busy club does. */
-  nextBooking: 'ok' | 'taken' | 'price' | 'credits' = 'ok';
+  nextBooking: 'ok' | 'taken' | 'price' | 'credits' | 'lost' = 'ok';
   busy = new Set<string>();
   private keys = new Map<string, MyBooking>();
   private count = 0;
@@ -163,6 +163,8 @@ export class FakeApi {
       canMove: target.kind !== 'CLASS', freeCancelUntil: quote.freeCancelUntil, creditsBackNow: card ? 0 : Date.parse(quote.freeCancelUntil) > Date.now() ? quote.price : 0,
     });
     this.bookings.push(booking); this.keys.set(input.idempotencyKey, booking);
+    // Saved, but the answer never arrives.
+    if (trouble === 'lost') return { status: 504, body: {} };
     return ok(booking, 201);
   }
   private replace(booking: MyBooking) { this.bookings = this.bookings.map(item => item.placeId === booking.placeId ? booking : item); return booking; }

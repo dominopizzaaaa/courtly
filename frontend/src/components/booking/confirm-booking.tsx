@@ -155,7 +155,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
   const overlap = !carriedOn && quote?.overlapping;
   return <div className="grid items-start gap-6 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] md:gap-10">
     <Summary club={club} title={quote?.table ? tableName(quote.table, tierName(quote.table)) : known.title} what={{ label: target.kind === 'TABLE' ? 'Length' : 'What', lines: known.lines, about: known.about }}
-      startAt={startAt} endAt={endAt} outlet={outlet} price={price === null ? null : money(price, club.currency)} change={stopped ? null : again} />
+      startAt={startAt} endAt={endAt} outlet={outlet} price={price !== null ? money(price, club.currency) : stopped || slots.error ? 'Shown before you book' : null} change={stopped ? null : again} />
     {stopped ? <div ref={said} tabIndex={-1} className="outline-none" role="status"><Notice tone="warning" title={stopped.title}>
       <p>{stopped.message}</p><div className="mt-4 flex flex-wrap gap-2">{stopped.placeId && <Button asChild><Link href={`/bookings/${stopped.placeId}`}>See your booking</Link></Button>}
         <Button asChild variant={stopped.placeId || stopped.retry ? 'outline' : 'default'}><Link href={again}>{target.kind === 'CLASS' ? 'See other dates' : 'Pick another time'}</Link></Button>{stopped.retry && <Button onClick={() => void loadQuote()}>Try again</Button>}</div>

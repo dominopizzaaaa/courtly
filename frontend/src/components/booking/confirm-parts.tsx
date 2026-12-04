@@ -45,11 +45,10 @@ export function Summary({ club, title, what, startAt, endAt, outlet, price, chan
     <div className="rounded-t-2xl bg-brand px-4 py-3 text-brand-ink md:px-5 md:py-4"><p className="hidden text-sm md:block">{club.name}</p><h1 className="text-xl font-semibold tracking-tight md:text-2xl">{title}</h1></div>
     <dl className="divide-y divide-line px-4 text-sm md:px-5 [&_dd]:text-[.9375rem] md:[&_dd]:text-base [&_dt]:text-muted max-md:[&>div]:grid max-md:[&>div]:grid-cols-[3.5rem_1fr] max-md:[&>div]:items-baseline max-md:[&>div]:gap-x-3 [&>div]:py-2 md:[&>div]:py-3.5 max-md:[&_dd]:col-start-2">
       <div><dt>When</dt><dd><span className="font-semibold md:block">{shortDate(startAt, club.timezone)}</span><span className="md:hidden">, </span>{timeRange(startAt, endAt, club.timezone)}</dd></div>
-      {what.lines.length > 0 && <div><dt>{what.label}</dt><dd>{what.lines.map((line, index) => <span key={line} className="md:block">{index > 0 && <span className="md:hidden">. </span>}{line}</span>)}</dd>{what.about && <dd className="whitespace-pre-line text-sm! text-muted max-md:line-clamp-2">{what.about}</dd>}</div>}
+      {what.lines.length > 0 && <div className={cn(what.label === 'Length' && 'max-md:hidden!')}><dt>{what.label}</dt><dd>{what.lines.map((line, index) => <span key={line} className="md:block">{index > 0 && <span className="md:hidden">. </span>}{line}</span>)}</dd>{what.about && <dd className="whitespace-pre-line text-sm! text-muted max-md:line-clamp-2">{what.about}</dd>}</div>}
       {outlet && <div><dt>Where</dt><dd>{outlet.name}{outlet.address && <span className="block text-sm text-muted">{outlet.address}</span>}</dd></div>}
-      {price && <div><dt>Price</dt><dd className="text-lg! font-semibold">{price}</dd></div>}
+      <div><dt>Price</dt><dd className="flex items-baseline justify-between gap-4"><span className="text-lg font-semibold">{price ?? 'Checking…'}</span>{change && <Link href={change} className="-my-2 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Change</Link>}</dd></div>
     </dl>
-    {change && <p className="border-t border-line px-4 text-sm md:px-5 md:py-2"><Link href={change} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Change</Link></p>}
   </section>;
 }
 
