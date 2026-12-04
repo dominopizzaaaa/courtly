@@ -69,10 +69,15 @@ export type CheckoutReview = {
 
 type ReviewBody = Omit<CheckoutReview, 'reviewHash'>;
 
-function merchantReview(business: MerchantBusiness): CheckoutReview['merchant'] {
-  const gstRegistrationStatus = ['NOT_REGISTERED', 'REGISTERED'].includes(business.gstRegistrationStatus)
+function declaredGstStatus(business: MerchantBusiness) {
+  return ['NOT_REGISTERED', 'REGISTERED'].includes(business.gstRegistrationStatus)
     ? business.gstRegistrationStatus as 'NOT_REGISTERED' | 'REGISTERED'
     : 'NOT_DECLARED';
+}
+
+/** Business details a club must still declare before any online checkout. */
+export function merchantMissingFields(business: MerchantBusiness) {
+  const gstRegistrationStatus = declaredGstStatus(business);
   const missingFields: string[] = [];
   if (!business.legalName.trim()) missingFields.push('legal business name');
   if (!business.supportEmail.trim()) missingFields.push('support email');
@@ -84,6 +89,12 @@ function merchantReview(business: MerchantBusiness): CheckoutReview['merchant'] 
   if (gstRegistrationStatus === 'REGISTERED' && business.pricesIncludeGst !== true) {
     missingFields.push('GST-inclusive displayed prices');
   }
+  return missingFields;
+}
+
+function merchantReview(business: MerchantBusiness): CheckoutReview['merchant'] {
+  const gstRegistrationStatus = declaredGstStatus(business);
+  const missingFields = merchantMissingFields(business);
   return {
     businessId: business.id, tradingName: business.name, legalName: business.legalName,
     registrationNumber: business.registrationNumber, supportEmail: business.supportEmail,
@@ -235,12 +246,15 @@ export function assertCurrentCheckoutMerchant(
   const { reviewHash: _acceptedReviewHash, ...acceptedBody } = acceptedReview;
   const currentReview = sealReview({ ...acceptedBody, merchant: merchantReview(business) });
   assertCheckoutBusinessDetailsReady(currentReview);
-  if (currentReview.reviewHash !== acceptedReview.reviewHash) {
+  // Compare the facts, not a recomputed hash: a review read back from JSONB has
+  // its keys in another order, so hashing it again never matches.
+  const facts = (merchant: CheckoutReview['merchant']) => JSON.stringify(Object.entries(merchant).sort(([a], [b]) => a < b ? -1 : 1));
+  if (facts(currentReview.merchant) !== facts(acceptedReview.merchant)) {
     throw new HttpError(409, 'Checkout details or terms changed. Review and accept them again.', {
       code: 'CHECKOUT_REVIEW_CHANGED', review: currentReview,
     });
   }
-  return currentReview;
+  return acceptedReview;
 }
 
 /** @deprecated Use assertCheckoutBusinessDetailsReady; completeness does not establish a merchant role. */

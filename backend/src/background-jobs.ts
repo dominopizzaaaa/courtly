@@ -6,6 +6,7 @@ import { config } from './config.js';
 import { createEmailProvider } from './email-provider.js';
 import { processOutboundDeliveries } from './outbound-worker.js';
 import { sendPackageAlerts } from './package-activity.js';
+import { sweepStripePayments } from './payments/sweep.js';
 import { sweepWaitlists } from './waitlist.js';
 
 export function outboundWorkerOptions() {
@@ -24,6 +25,7 @@ const sweepJobs: Job[] = [
   { name: 'chat-reminders', run: () => sendDueSessionReminders() },
   { name: 'waitlists', run: () => sweepWaitlists() },
   { name: 'package-alerts', run: () => sendPackageAlerts() },
+  { name: 'stripe-payments', run: () => sweepStripePayments() },
   { name: 'email', run: () => processOutboundDeliveries(outboundWorkerOptions()) },
 ];
 
@@ -49,6 +51,8 @@ export async function runBackgroundJobs(jobs: Job[] = sweepJobs) {
 export async function runPostRequestJobs() {
   const jobs: Job[] = [];
   if (config.googleCalendar.enabled) jobs.push(sweepJobs.find(job => job.name === 'calendar')!);
+  // Cancelling a class is a write, so this also closes its open checkout.
+  if (config.payments.mode === 'stripe') jobs.push(sweepJobs.find(job => job.name === 'stripe-payments')!);
   if (config.email.enabled) jobs.push(sweepJobs.find(job => job.name === 'email')!);
   return runBackgroundJobs(jobs);
 }

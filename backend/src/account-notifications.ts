@@ -29,7 +29,8 @@ export type BookingAccountAlert =
   | 'RESCHEDULE_DECLINED'
   | 'RESCHEDULE_WITHDRAWN'
   | 'PAYMENT_RECORDED'
-  | 'PAYMENT_REVERSED';
+  | 'PAYMENT_REVERSED'
+  | 'PAYMENT_AUTO_REFUNDED';
 
 type Tx = Prisma.TransactionClient;
 
@@ -173,6 +174,11 @@ export async function createBookingAccountAlerts(
       type: 'PAYMENT_REVERSED', title: 'A recorded payment was reversed',
       message: `${booking.business.name} reversed a payment recorded for ${lesson} on ${when}. This session is marked unpaid again.`,
       actionNeeded: true,
+    },
+    PAYMENT_AUTO_REFUNDED: {
+      type: 'PAYMENT_REVERSED', title: 'Your card payment is being refunded',
+      message: `Your card payment to ${booking.business.name} for ${lesson} on ${when} went through after the session was cancelled, changed or already paid. It is being refunded in full to the same card.`,
+      actionNeeded: false,
     },
   };
   const alert = copy[event];

@@ -5,11 +5,15 @@ import { config } from '../config.js';
 import { prisma } from '../db.js';
 import { requireAuth, requireStudent } from '../auth.js';
 import { asyncRoute, hasClubPermission, HttpError, requireRecentAuth } from '../http.js';
-import { checkoutReviewFor, createOrResumeProviderCheckout, checkoutIntentJson, prepareCheckout } from './checkout.js';
-import { checkoutAcceptanceSchema, liveCheckoutBlockReasons } from './compliance.js';
+import { checkoutReviewFor, checkoutIntentJson, startLiveCheckout } from './checkout.js';
+import { checkoutAcceptanceSchema, liveCheckoutBlockReasons, merchantMissingFields } from './compliance.js';
+import {
+  acceptsOnlinePayments, applyConnectedAccount, assertManagesPaymentAccount, connectAccountJson, markAccountDeauthorized,
+  setOnlinePayments, startConnectOnboarding, syncConnectedAccount,
+} from './connect.js';
 import { applyProviderPaymentIntent, providerIntentFromWebhook } from './fulfillment.js';
-import { disabledPaymentProvider, PaymentProviderError, type PaymentProvider } from './provider.js';
-import { StripePaymentProvider } from './stripe.js';
+import { disabledPaymentProvider, PaymentProviderError, type ConnectProvider, type PaymentProvider } from './provider.js';
+import { connectedAccountFromStripe, StripePaymentProvider } from './stripe.js';
 import { assertStripeEventMode, constructStripeWebhookEvent, paymentProviderEventRecord, type StripeWebhookEvent } from './webhooks.js';
 import { applyProviderRefundWebhook, providerRefundFromWebhook } from './refunds.js';
 import { applyProviderRiskCaseWebhook, providerRiskCaseFromWebhook } from './risk.js';
@@ -24,6 +28,7 @@ const checkoutInput = z.object({
 const checkoutReviewQuery = checkoutInput.pick({ kind: true, targetId: true });
 
 const accountQuery = z.object({ businessId: z.string().trim().min(1).max(200) }).strict();
+const accountSwitchInput = accountQuery.extend({ enabled: z.boolean() }).strict();
 const firstQueryValue = (value: unknown) => Array.isArray(value) ? value[0] : value;
 const riskCasesQuery = z.object({
   kind: z.preprocess(firstQueryValue, z.enum(['DISPUTE', 'INQUIRY', 'EARLY_FRAUD_WARNING']).optional()),
@@ -35,7 +40,10 @@ export type PaymentRuntime = {
   mode: 'disabled' | 'stripe' | 'simulated';
   publishableKey: string;
   webhookSecret: string;
+  /** Signing secret of an optional second endpoint for the same URL. */
+  connectWebhookSecret?: string;
   provider: PaymentProvider;
+  connect?: ConnectProvider;
 };
 
 export function webhookClaimBlockReason(
@@ -47,12 +55,12 @@ export function webhookClaimBlockReason(
 }
 
 export function configuredPaymentRuntime(): PaymentRuntime {
+  const stripe = config.payments.mode === 'stripe'
+    ? new StripePaymentProvider({ enabled: true, secretKey: config.payments.secretKey }) : undefined;
   return {
     mode: config.payments.mode, publishableKey: config.payments.publishableKey,
-    webhookSecret: config.payments.webhookSecret,
-    provider: config.payments.mode === 'stripe'
-      ? new StripePaymentProvider({ enabled: true, secretKey: config.payments.secretKey })
-      : disabledPaymentProvider,
+    webhookSecret: config.payments.webhookSecret, connectWebhookSecret: config.payments.connectWebhookSecret,
+    provider: stripe ?? disabledPaymentProvider, connect: stripe,
   };
 }
 
@@ -86,16 +94,70 @@ export function createPaymentsRouter(runtime: PaymentRuntime = configuredPayment
     if (req.auth.business?.id !== query.businessId || !hasClubPermission(req.auth, 'PAYMENTS_VIEW')) {
       throw new HttpError(403, 'Select this club with payments view permission to continue');
     }
-    const account = await prisma.businessPaymentAccount.findFirst({
-      where: { businessId: query.businessId },
-      select: {
-        businessId: true, provider: true, onboardingState: true, chargesEnabled: true,
-        payoutsEnabled: true, detailsSubmitted: true, settlementCurrency: true, lastSyncedAt: true,
-      },
+    const account = await prisma.businessPaymentAccount.findUnique({ where: { businessId: query.businessId } });
+    res.json({
+      ...connectAccountJson(account, req.auth.business, runtime.mode),
+      testMode: runtime.publishableKey.startsWith('pk_test_'),
+      canManage: hasClubPermission(req.auth, 'SETTINGS_MANAGE'),
+    });
+  }));
+
+  const requireConnect = () => {
+    if (runtime.mode !== 'stripe' || !runtime.connect?.enabled) {
+      throw new HttpError(503, 'Online payments are not switched on for Courtly yet');
+    }
+    return runtime.connect;
+  };
+
+  // Stripe's page asks the club for identity and bank details. Courtly only
+  // hands over a single-use link and never sees the answers.
+  router.post('/payments/account/onboarding', requireAuth, requireRecentAuth, asyncRoute(async (req, res) => {
+    const { businessId } = accountQuery.parse(req.body);
+    assertManagesPaymentAccount(req.auth, businessId);
+    const provider = requireConnect();
+    try {
+      res.status(201).json(await startConnectOnboarding({
+        provider, auth: req.auth, businessId, appOrigin: config.publicAppOrigin,
+      }));
+    } catch (error) { providerHttpError(error); }
+  }));
+
+  router.post('/payments/account/sync', requireAuth, asyncRoute(async (req, res) => {
+    const { businessId } = accountQuery.parse(req.body);
+    const business = assertManagesPaymentAccount(req.auth, businessId);
+    const provider = requireConnect();
+    const current = await prisma.businessPaymentAccount.findUnique({ where: { businessId } });
+    if (current && !current.deauthorizedAt) {
+      try { await syncConnectedAccount(provider, current.providerAccountId); } catch (error) { providerHttpError(error); }
+    }
+    const account = await prisma.businessPaymentAccount.findUnique({ where: { businessId } });
+    res.json({
+      ...connectAccountJson(account, business, runtime.mode),
+      testMode: runtime.publishableKey.startsWith('pk_test_'), canManage: true,
+    });
+  }));
+
+  router.post('/payments/account/checkout', requireAuth, requireRecentAuth, asyncRoute(async (req, res) => {
+    const { businessId, enabled } = accountSwitchInput.parse(req.body);
+    const business = assertManagesPaymentAccount(req.auth, businessId);
+    const account = await setOnlinePayments({ auth: req.auth, businessId, enabled });
+    res.json({
+      ...connectAccountJson(account, business, runtime.mode),
+      testMode: runtime.publishableKey.startsWith('pk_test_'), canManage: true,
+    });
+  }));
+
+  // Students see a pay button only where the club can actually be paid. The
+  // reason it cannot stays with the club.
+  router.get('/payments/clubs/:slug', requireAuth, requireStudent, asyncRoute(async (req, res) => {
+    const business = await prisma.business.findFirst({
+      where: { slug: req.params.slug, kind: 'CLUB', isDemo: false, legacyReadOnly: false },
+      include: { paymentAccount: true },
     });
     res.json({
-      mode: runtime.mode, ready: runtime.mode === 'stripe' && Boolean(account?.chargesEnabled),
-      account: account ? { ...account, lastSyncedAt: account.lastSyncedAt?.toISOString() ?? null } : null,
+      onlinePayments: runtime.mode === 'stripe' && runtime.provider.enabled && liveCheckoutBlockReasons().length === 0
+        && Boolean(business) && acceptsOnlinePayments(business!.paymentAccount, business!.currency)
+        && merchantMissingFields(business!).length === 0,
     });
   }));
 
@@ -135,12 +197,11 @@ export function createPaymentsRouter(runtime: PaymentRuntime = configuredPayment
         : 'Online payments are not configured');
     }
     const input = checkoutInput.parse(req.body);
-    const preparation = await prepareCheckout({
-      userId: req.auth.user.id, ...input, sessionId: req.auth.session.id,
-      ip: req.ip, userAgent: req.get('user-agent'),
-    });
     try {
-      const result = await createOrResumeProviderCheckout(runtime.provider, preparation);
+      const { preparation, ...result } = await startLiveCheckout(runtime.provider, {
+        userId: req.auth.user.id, ...input, sessionId: req.auth.session.id,
+        ip: req.ip, userAgent: req.get('user-agent'),
+      });
       res.status(result.replay ? 200 : 201).json({
         paymentIntent: checkoutIntentJson(result.intent, result.clientSecret),
         // Direct charges belong to the club's connected Stripe account. The
@@ -190,26 +251,26 @@ export function createPaymentsRouter(runtime: PaymentRuntime = configuredPayment
   return router;
 }
 
-async function updateConnectedAccount(event: StripeWebhookEvent) {
-  if (event.type !== 'account.updated') return false;
-  const object = event.dataObject;
-  if (typeof object.id !== 'string') throw new HttpError(400, 'Stripe account event is malformed');
-  const currency = typeof object.default_currency === 'string'
-    ? object.default_currency.toUpperCase() : null;
-  await prisma.businessPaymentAccount.updateMany({
-    where: { provider: 'STRIPE', providerAccountId: object.id },
-    data: {
-      chargesEnabled: object.charges_enabled === true, payoutsEnabled: object.payouts_enabled === true,
-      detailsSubmitted: object.details_submitted === true,
-      onboardingState: object.charges_enabled === true ? 'ACTIVE'
-        : object.details_submitted === true ? 'RESTRICTED' : 'PENDING',
-      ...(currency ? { settlementCurrency: currency } : {}), lastSyncedAt: new Date(),
-    },
+/** The newest reading wins, so ask Stripe rather than trust a delivery that
+ * may be hours old. Without a provider the signed snapshot is used. */
+async function updateConnectedAccount(event: StripeWebhookEvent, connect?: ConnectProvider) {
+  if (event.type === 'account.application.deauthorized') {
+    if (event.account) await markAccountDeauthorized(event.account, event.createdAt ?? new Date());
+    return;
+  }
+  if (event.type !== 'account.updated') return;
+  if (typeof event.dataObject.id !== 'string') throw new HttpError(400, 'Stripe account event is malformed');
+  const known = await prisma.businessPaymentAccount.findUnique({
+    where: { providerAccountId: event.dataObject.id }, select: { deauthorizedAt: true },
   });
-  return true;
+  if (!known || known.deauthorizedAt) return;
+  if (connect?.enabled) await syncConnectedAccount(connect, event.dataObject.id);
+  else await applyConnectedAccount(connectedAccountFromStripe(event.dataObject), event.createdAt ?? new Date());
 }
 
-export async function processStripeWebhookEvent(event: StripeWebhookEvent) {
+export async function processStripeWebhookEvent(
+  event: StripeWebhookEvent, providers: Partial<Pick<PaymentRuntime, 'provider' | 'connect'>> = {},
+) {
   const providerRefund = providerRefundFromWebhook(event);
   if (providerRefund) {
     await applyProviderRefundWebhook(event, providerRefund);
@@ -228,13 +289,22 @@ export async function processStripeWebhookEvent(event: StripeWebhookEvent) {
       : await prisma.paymentIntent.findFirst({ where: {
         provider: 'STRIPE', providerAccountReference: event.account, providerReference,
       } });
-    if (!intent) throw new HttpError(404, 'Webhook payment intent is not known');
+    if (!intent) {
+      // A club may use its own Stripe account for sales outside Courtly, and
+      // an account Courtly does not hold belongs to another deployment. Failing
+      // those would make Stripe retry for days and then disable the endpoint.
+      const ours = typeof localId === 'string' && await prisma.businessPaymentAccount.count({
+        where: { providerAccountId: event.account },
+      }) > 0;
+      if (!ours) return;
+      throw new HttpError(404, 'Webhook payment intent is not known');
+    }
     if (intent.providerReference === null) {
       await prisma.paymentIntent.updateMany({
         where: { id: intent.id, providerReference: null }, data: { providerReference },
       });
     }
-    await applyProviderPaymentIntent(intent.id, providerIntent, event.createdAt ?? new Date());
+    await applyProviderPaymentIntent(intent.id, providerIntent, event.createdAt ?? new Date(), providers.provider);
     return;
   }
   const providerRiskCase = providerRiskCaseFromWebhook(event);
@@ -242,7 +312,19 @@ export async function processStripeWebhookEvent(event: StripeWebhookEvent) {
     await applyProviderRiskCaseWebhook(event, providerRiskCase);
     return;
   }
-  await updateConnectedAccount(event);
+  await updateConnectedAccount(event, providers.connect);
+}
+
+/** Every Stripe endpoint signs with its own secret; accept any configured one. */
+function constructSignedEvent(rawBody: Buffer, signatureHeader: string | undefined, secrets: Array<string | undefined>) {
+  const configured = secrets.filter((secret): secret is string => Boolean(secret));
+  for (const [index, webhookSecret] of configured.entries()) {
+    try { return constructStripeWebhookEvent({ rawBody, signatureHeader, webhookSecret }); } catch (error) {
+      const wrongSecret = error instanceof PaymentProviderError && error.code === 'WEBHOOK_SIGNATURE_INVALID';
+      if (!wrongSecret || index === configured.length - 1) throw error;
+    }
+  }
+  throw new PaymentProviderError('WEBHOOK_SIGNATURE_INVALID', { status: 400 });
 }
 
 export function createStripeWebhookHandler(runtime: PaymentRuntime = configuredPaymentRuntime()): RequestHandler {
@@ -253,10 +335,9 @@ export function createStripeWebhookHandler(runtime: PaymentRuntime = configuredP
     if (!Buffer.isBuffer(req.body)) throw new HttpError(415, 'Stripe webhook requires a raw request body');
     let event: StripeWebhookEvent;
     try {
-      event = constructStripeWebhookEvent({
-        rawBody: req.body, signatureHeader: req.get('stripe-signature'),
-        webhookSecret: runtime.webhookSecret,
-      });
+      event = constructSignedEvent(
+        req.body, req.get('stripe-signature'), [runtime.webhookSecret, runtime.connectWebhookSecret],
+      );
       assertStripeEventMode(event, runtime.publishableKey);
     } catch (error) { providerHttpError(error); }
 
@@ -302,7 +383,7 @@ export function createStripeWebhookHandler(runtime: PaymentRuntime = configuredP
         throw new HttpError(503, 'Webhook processing state changed; retry later');
       }
       try {
-        await processStripeWebhookEvent(event);
+        await processStripeWebhookEvent(event, runtime);
         await prisma.paymentProviderEvent.updateMany({ where: { id: inbox.id, leaseToken }, data: {
           processedAt: new Date(), attempts: { increment: 1 }, lastErrorCode: null,
           leaseToken: null, leasedUntil: null,
