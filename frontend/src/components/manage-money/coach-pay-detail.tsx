@@ -11,7 +11,6 @@ import { Badge, Card, LoadError, Loading, PageHeader } from '@/components/ui/sur
 import { apiPatch, apiPost, errorMessage } from '@/lib/api';
 import type { CoachPayDetail, CoachPaySession } from '@/lib/contract';
 import { longDate } from '@/lib/money-text';
-import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { atClubMinute, dateKey, money, shortDate, time } from '@/lib/utils';
 
@@ -49,10 +48,11 @@ export function CoachPayDetailPage({ memberId }: { memberId: string }) {
   const skipped = data.unpaid.filter(row => !row.due);
   const chosen = due.filter(row => !left.includes(row.bookingId));
   const total = chosen.reduce((sum, row) => sum + row.pay, 0);
-  const mayChange = may(role, 'BOOKINGS');
   async function setDue(row: CoachPaySession, coachPayDue: boolean) {
     setBusy(row.bookingId);
-    try { await apiPatch(`${base}/bookings/${row.bookingId}`, { coachPayDue }); await pay.reload(); } catch (cause) { toast.error(errorMessage(cause)); } finally { setBusy(null); }
+    try { await apiPatch(`${base}/bookings/${row.bookingId}`, { coachPayDue }); await pay.reload();
+      // A cancelled session leaves both lists, so this is the way back.
+      if (!coachPayDue) toast.success(`${row.title} won’t be paid`, { action: { label: 'Undo', onClick: () => void setDue(row, true) } }); } catch (cause) { toast.error(errorMessage(cause)); } finally { setBusy(null); }
   }
   return <>
     <PageHeader title={data.name} description={<Link href={`/manage/${role.slug}/coach-pay`} className="font-semibold underline underline-offset-4">All coaches</Link>} />
@@ -63,11 +63,11 @@ export function CoachPayDetailPage({ memberId }: { memberId: string }) {
         {due.length ? <fieldset className="mt-4 border-t border-line"><legend className="sr-only">Sessions to pay</legend><ul className="divide-y divide-line">{due.map(row => <li key={row.bookingId} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 text-sm">
           <label className="flex min-w-0 flex-1 items-start gap-3 font-normal"><input type="checkbox" className="mt-0.5" checked={!left.includes(row.bookingId)} onChange={event => setLeft(event.target.checked ? left.filter(id => id !== row.bookingId) : [...left, row.bookingId])} /><SessionText session={row} /></label>
           <span className="font-semibold">{money(row.pay)}</span>
-          {mayChange && <Button variant="ghost" size="sm" busy={busy === row.bookingId} onClick={() => void setDue(row, false)} aria-label={`Don’t pay for ${row.title}, ${shortDate(row.startAt)}`}>Don’t pay</Button>}
+          <Button variant="ghost" size="sm" busy={busy === row.bookingId} onClick={() => void setDue(row, false)} aria-label={`Don’t pay for ${row.title}, ${shortDate(row.startAt)}`}>Don’t pay</Button>
         </li>)}</ul></fieldset> : <p className="mt-3 text-sm text-muted">Nothing to pay. Sessions show here once they have ended.</p>}</Card>
         {skipped.length > 0 && <Card><h2 className="font-semibold">Not being paid</h2><p className="mt-1 text-sm text-muted">Late cancellations and no-shows your rules don’t pay for, and sessions someone switched off.</p>
           <ul className="mt-2 divide-y divide-line">{skipped.map(row => <li key={row.bookingId} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 text-sm"><span className="min-w-0 flex-1"><SessionText session={row} /></span><span className="text-muted">{money(row.pay)}</span>
-            {mayChange && <Button variant="ghost" size="sm" busy={busy === row.bookingId} onClick={() => void setDue(row, true)} aria-label={`Pay for ${row.title}, ${shortDate(row.startAt)}`}>Pay after all</Button>}</li>)}</ul></Card>}
+            <Button variant="ghost" size="sm" busy={busy === row.bookingId} onClick={() => void setDue(row, true)} aria-label={`Pay for ${row.title}, ${shortDate(row.startAt)}`}>Pay after all</Button></li>)}</ul></Card>}
       </div>
       <Payouts payouts={data.payouts} onUndo={setUndoing} />
     </div>

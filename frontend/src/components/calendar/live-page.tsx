@@ -6,12 +6,14 @@ import { FloorMap } from '@/components/map/floor-map';
 import { useClubRole } from '@/components/shell/manage-shell';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/form';
-import { EmptyState, Loading, LoadError, Notice, PageHeader } from '@/components/ui/surface';
+import { Loading, LoadError, Notice, PageHeader } from '@/components/ui/surface';
 import type { BookingOptions, CalendarBooking, LiveTables } from '@/lib/contract';
+import { tableName } from '@/lib/booking/words';
 import { useApi } from '@/lib/use-api';
 import { cn, dateKey, time } from '@/lib/utils';
 import { BookingDialog } from './booking-dialog';
 import { BookingDrawer } from './booking-drawer';
+import { NoTables } from './no-tables';
 import { bookingLabel, minuteOn, SLOT, tablesOf, until, type NewBooking } from './shared';
 import { WithOptions } from './with-options';
 
@@ -50,7 +52,7 @@ function Live({ options }: { options: BookingOptions }) {
       {outlet.floors.length > 1 && floor && <Segmented label="Floor" value={floor.id} options={outlet.floors.map(option => ({ value: option.id, label: option.name }))} onChange={setFloorId} />}
     </div>
     {error && data && <Notice tone="warning" className="mb-4">{error} This may be out of date.</Notice>}
-    {!data ? (error ? <LoadError message={error} retry={() => void reload()} /> : <Loading />) : !tables.length ? <EmptyState title="This outlet has no tables yet" />
+    {!data ? (error ? <LoadError message={error} retry={() => void reload()} /> : <Loading />) : !tables.length ? <NoTables />
       : <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
         {floor && <FloorMap floor={floor} onTable={table => press(table.id)} look={table => {
           const { current, next } = rowOf(table.id); const option = tables.find(candidate => candidate.id === table.id);
@@ -60,12 +62,17 @@ function Live({ options }: { options: BookingOptions }) {
           <ul className="divide-y divide-line">{tables.map(table => {
             const { current, next } = rowOf(table.id);
             return <li key={table.id} className="flex items-center gap-3 px-4 py-2.5"><span aria-hidden className="size-3 shrink-0 rounded-full" style={{ background: current ? IN_USE : table.color }} />
-              <div className="min-w-0 flex-1"><p className="truncate"><strong>{table.tierName} Table {table.number}</strong></p><p className={cn('truncate text-sm', current ? '' : 'font-medium text-success')}>{nowText(current)}</p><p className="truncate text-sm text-muted">Next: {nextText(next)}</p></div>
+              <div className="min-w-0 flex-1"><TableTitle name={tableName(table, table.tierName)} /><p className={cn('truncate text-sm', current ? '' : 'font-medium text-success')}>{nowText(current)}</p><p className="truncate text-sm text-muted">Next: {nextText(next)}</p></div>
               <Button size="sm" variant="outline" onClick={() => press(table.id)} aria-label={current ? `Open the booking on Table ${table.number}` : `Book or block Table ${table.number} now`}>{current ? 'Open' : <><Plus size={15} aria-hidden />Book</>}</Button></li>;
           })}</ul></div>
       </div>}
     {draft && <BookingDialog options={options} start={draft} onClose={() => setDraft(null)} onBooked={() => { setDraft(null); void reload(); }} />}
     {openId && <BookingDrawer key={openId} bookingId={openId} options={options} onClose={() => setOpenId(null)} onChanged={() => void reload()} />}
   </>;
+}
+/** A long kind is cut, never the number people look for. */
+function TableTitle({ name }: { name: string }) {
+  const number = /\S+ \d+$/u.exec(name)![0];
+  return <p className="flex font-bold" title={name}><span className="truncate whitespace-pre">{name.slice(0, -number.length)}</span><span className="shrink-0">{number}</span></p>;
 }
 const shorten = (name: string) => (name.length > 12 ? `${name.slice(0, 11)}…` : name);
