@@ -45,6 +45,10 @@ tennis. Do not bring them back without an owner decision.
   accepted from its link, or from the alert in Courtly when the account's address
   is verified. A new invitation replaces the old one.
 - Nothing a club sells is deleted. It is archived, and can be brought back.
+- Two people of a club can edit the same thing at once. Changes to different parts
+  are both kept. When one would replace what the other just saved, or a part that
+  belongs with it such as the credits for a price, nothing is stored: the later
+  person sees what is saved now, keeps what they typed, and decides.
 - When a session ends on an open page, the person signs in again there and goes on.
   If someone else signs in, nothing the first person typed is kept or sent.
 - Booking for a child: choose "Someone else" under "Who is it for" and type their

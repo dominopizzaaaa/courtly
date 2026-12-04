@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.3.0** · Last updated 2026-12-04
+**Version 5.4.0** · Last updated 2026-12-05
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -36,11 +36,11 @@ Pages in `frontend/src/app` are thin and only place a component.
 | Buying, refunds, receipts, Stripe | `money/orders.ts`, `payments/` | `money/order-page.tsx`, `manage-money/` | 3 | `money`, `payment-*` |
 | Coach pay | `money/coach-pay.ts` | `manage-money/coach-pay-*` | 7 | `coach-pay` |
 | Table map and its editor | `clubs/map.ts` | `map/floor-map.tsx`, `setup/map/` | 4 | `clubs-map` |
-| Prices, classes, packages, outlets | `clubs/catalogue.ts`, `outlets.ts` | `setup/` | 3–6 | `clubs-setup` |
+| Prices, classes, packages, outlets | `clubs/catalogue.ts`, `outlets.ts`, `changes.ts` | `setup/` | 3–6 | `clubs-setup`, `clubs-changes` |
 | Club page and public club list | `clubs/site.ts`, `settings.ts` | `club/`, `home/` | 1 | `clubs-setup` |
-| Coaches, staff, invitations, roles | `access.ts`, `clubs/team*.ts`, `invites.ts` | `setup/team/` | 2 | `clubs-team` |
+| Coaches, staff, invitations, roles | `access.ts`, `clubs/team*.ts`, `invites.ts` | `setup/team/` | 2 | `clubs-team`, `clubs-changes` |
 | Sign-up, sign-in, security | `auth.ts`, `account-security.ts` | `auth/`, `account-security/` | 2 | `register`, `account-security` |
-| Approving clubs | `admin.ts` | `admin/` | 2 | `admin-*` |
+| Approving clubs | `admin.ts`, sign-in in `admin-session.ts` | `admin/` | 2 | `admin-*` |
 | Alerts and emails | `notify.ts`, then the sender (`bookings/news.ts`, `money/`) | `account/notifications.tsx` | | `outbound-*` |
 | Repeated work | the area's `jobs.ts` | | | `*-jobs` |
 | Menus | | `shell/site-header.tsx`, `manage-shell.tsx` | | |
@@ -74,6 +74,7 @@ backend/                Express + Prisma API (TypeScript, ESM), PostgreSQL
   src/app.ts            Mount order: public, auth, operator, signed-in, club team
   src/access.ts         requireLiveClub, requireTeam, requirePermission
   src/auth.ts           Sign-up, sign-in, sessions, /auth/me
+  src/admin-session.ts  Operator sign-in: a signed cookie plus an OperatorSession row. Both are needed
   src/locks.ts          Advisory locks and their order
   src/club-time.ts      UTC <-> the club's clock
   src/pricing.ts        What a table or a coached session costs
@@ -143,6 +144,10 @@ frontend/               Next.js App Router, Tailwind
   looked up inside that club before use, and the wrong club answers 404.
 - Provider calls (Stripe, Google, Resend) never happen inside a transaction.
   Serializable work goes through `serializableTransaction()`.
+- An edit in club setup carries `was`, the values its sender was looking at.
+  `changesTo()` in `clubs/changes.ts` compares them under the lock, answers 409
+  `CHANGED_SINCE` with what is saved now, and returns only what really changes.
+  Nothing changed means no audit row.
 - Zod `.strict()` on every body. Errors are sentences in `HttpError`, with a
   `code` from the contract when the browser must react.
 - Money movement, refunds, payouts, team access and Stripe need
@@ -171,7 +176,12 @@ frontend/               Next.js App Router, Tailwind
 - Every page handles loading, empty, error and "someone took that time".
 - Public pages set a title; signed-in pages set `robots: noindex`. A new public
   page goes in `PUBLIC_PAGE_PATHS`.
-- Stripe and the map editor load on demand, not with every page.
+- Stripe and the map editor load on demand, not with every page. So does the QR
+  code (`lib/qr-code.ts`): draw it in the browser, never through a service, because
+  it holds a secret.
+- Every shell starts with `SkipLink`, and its target has `tabIndex={-1}`.
+- A form for something the whole team can edit uses `useItemForm`
+  (`setup/use-item-form.ts`), never the live list behind it.
 - What a player has chosen lives in the address, so it survives signing in.
   Names and ages of guests never do: `lib/booking/guest.ts` keeps them in the tab
   until booked or signed out. Anything that signs a person out calls `forgetGuest()`.
@@ -211,6 +221,11 @@ frontend/               Next.js App Router, Tailwind
   import it; `tsconfig.build.json` keeps them out.
 - Strange type errors from `frontend/.next` after changing branches are old
   generated files. Delete that folder.
+- `validation-words.ts` holds the default sentences for refused input. Zod counts an
+  emoji as one character, so password minimums use `value.length`.
+- `overrides` in `backend/package.json` patch packages inside Prisma 6. Remove them
+  when Prisma is upgraded. Use `npx npm@11 install` to change vitest: npm 10 installs
+  that lockfile but crashes when it works it out again.
 - Schema changes are new migrations. Never edit one that has been released.
 - Commits use `domksj23@gmail.com` as author and committer. The repository is
   public: no secrets, and no real people's details.
@@ -325,6 +340,15 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.4.0 — 2026-12-05
+
+Every booking asks who it is for; a class only wants a name, because Courtly never
+checks ages. A club can take one person out of a class in its own name, always for
+everything back. Two people setting up one club no longer undo each other's prices,
+hours, packages, access or coach cards. Signing out of `/admin` ends the session on
+the server, two-step sign-in shows a QR code, and every shell has the same skip
+link. Zod 4, and no open package advisories.
 
 ### 5.3.0 — 2026-12-04
 

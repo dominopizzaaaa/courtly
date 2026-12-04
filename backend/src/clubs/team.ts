@@ -55,7 +55,7 @@ const recentAuthForAccess: RequestHandler = (req, res, next) => {
   return ['isCoach', 'permissions', 'active'].some(key => key in body) ? requireRecentAuth(req, res, next) : next();
 };
 
-async function updateMember(req: TeamRequest, memberId: string, input: z.infer<typeof updateInput>) {
+async function updateMember(req: TeamRequest, memberId: string, input: z.infer<typeof updateInput>, was?: Record<string, unknown>) {
   const businessId = req.club.id; const actor = req.auth.user;
   await prisma.$transaction(async tx => {
     await lockTeam(tx, businessId);
@@ -81,6 +81,11 @@ async function updateMember(req: TeamRequest, memberId: string, input: z.infer<t
         assertSomeRole(after);
       }
     }
+    const { coachTitle, coachBio, active, isCoach } = member;
+    // As their card shows it, which is what `was` came from.
+    const permissions = active ? effectivePermissions(member) : member.permissions;
+    const changes = changesTo(`What is saved for ${member.user.name}`, { isCoach, permissions, coachTitle, coachBio, active }, input, was, [['isCoach', 'permissions']]);
+    if (!Object.keys(changes).length) return;
     if (member.active && member.isCoach && (!after.isCoach || !after.active)) await assertNoSessionsAhead(tx, member);
 
     await tx.clubMember.update({ where: { id: member.id }, data: {
@@ -108,7 +113,8 @@ teamRouter.get('/members', requirePermission('TEAM', 'CATALOGUE', 'BOOKINGS', 'M
   res.json(await membersJson(req, can(req.member, 'TEAM') ? {} : { isCoach: true, active: true }));
 }));
 teamRouter.patch('/members/:id', requirePermission('TEAM'), recentAuthForAccess, asyncRoute<TeamRequest>(async (req, res) => {
-  res.json(await updateMember(req, String(req.params.id), updateInput.parse(req.body)));
+  const { was, ...input } = updateInput.extend({ was: wasInput }).parse(req.body);
+  res.json(await updateMember(req, String(req.params.id), input, was));
 }));
 /** Past sessions, payouts and history keep naming them. */
 teamRouter.delete('/members/:id', requirePermission('TEAM'), requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
@@ -124,10 +130,15 @@ async function myCoachPage(req: TeamRequest): Promise<MyCoachPage> {
 }
 teamRouter.get('/my-coach-page', asyncRoute<TeamRequest>(async (req, res) => { res.json(await myCoachPage(req)); }));
 teamRouter.patch('/my-coach-page', asyncRoute<TeamRequest>(async (req, res) => {
-  const input = updateInput.pick({ coachTitle: true, coachBio: true }).strict().parse(req.body) satisfies MyCoachPageInput;
+  const { was, ...input } = updateInput.pick({ coachTitle: true, coachBio: true }).extend({ was: wasInput }).strict().parse(req.body) satisfies MyCoachPageInput;
   await myCoachPage(req);
   await prisma.$transaction(async tx => {
-    await tx.clubMember.update({ where: { id: req.member.id }, data: input });
+    // Whoever runs the team can write on this page too.
+    await lockTeam(tx, req.club.id);
+    const stored = await tx.clubMember.findUniqueOrThrow({ where: { id: req.member.id }, select: { coachTitle: true, coachBio: true } });
+    const changes = changesTo('Your coach page', stored, input, was);
+    if (!Object.keys(changes).length) return;
+    await tx.clubMember.update({ where: { id: req.member.id }, data: changes });
     await recordAudit(tx, req.auth.user, { businessId: req.club.id, action: 'team.updated', resourceType: 'member', resourceId: req.member.id, summary: 'Changed their own coach page' });
   });
   res.json(await myCoachPage(req));

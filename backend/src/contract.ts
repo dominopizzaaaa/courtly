@@ -414,12 +414,12 @@ export type ClubMember = {
 export type CoachRate = { classTypeId: string | null; coachingTypeId: string | null; coachPay: number | null; price: number | null };
 /** PUT /manage/members/:id/rates replaces them all (TEAM or MONEY). `was` works as in EditInput. */
 export type CoachRatesInput = { rates: CoachRate[]; was?: { rates: CoachRate[] } };
-/** PATCH /manage/members/:id, DELETE deactivates (TEAM). */
-export type UpdateMemberInput = { isCoach?: boolean; permissions?: ClubPermission[]; coachTitle?: string; coachBio?: string; active?: boolean };
+/** PATCH /manage/members/:id with EditInput<MemberInput>, DELETE deactivates (TEAM). */
+export type MemberInput = { isCoach: boolean; permissions: ClubPermission[]; coachTitle: string; coachBio: string; active: boolean };
 /** GET|PATCH /manage/my-coach-page: a coach's own card. They may also upload and
  *  remove their own COACH image. */
 export type MyCoachPage = { memberId: string; name: string; coachTitle: string; coachBio: string; photoId: string | null; photoUrl: string | null };
-export type MyCoachPageInput = { coachTitle?: string; coachBio?: string };
+export type MyCoachPageInput = EditInput<{ coachTitle: string; coachBio: string }>;
 /** GET|POST /manage/invites, DELETE /manage/invites/:id. `link` and
  *  `emailed` (whether Courtly also sent it) only on creation. */
 export type InviteInput = { email: string; isCoach: boolean; permissions: ClubPermission[] };

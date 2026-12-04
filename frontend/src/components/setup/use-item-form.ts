@@ -32,7 +32,7 @@ export function useItemForm<Input extends object, Form extends object>({ item, b
 }) {
   const [opened, setOpened] = useState(item);
   const [news, setNews] = useState<Array<{ label: string; text: string }>>([]);
-  const { value, edit } = useEdits(opened ? read(opened) : blank!);
+  const { value, edit, dirty } = useEdits(opened ? read(opened) : blank!);
   const save = useSave();
   /** Answers whether the dialog is done. */
   async function store(send: (input: Input | EditInput<Input>) => Promise<unknown>, done: string) {
@@ -42,7 +42,11 @@ export function useItemForm<Input extends object, Form extends object>({ item, b
     const changes = changedFrom(was, input);
     if (!Object.keys(changes).length) return true;
     return save.run(async () => {
-      try { await send({ ...changes, was }); } catch (cause) {
+      try {
+        await send({ ...changes, was });
+        // A page that stays open goes on from here.
+        setOpened({ ...opened, ...changes });
+      } catch (cause) {
         const latest = savedNow(cause) as Input | null;
         if (latest) {
           const different = changedFrom(was, only(latest, input));
@@ -54,5 +58,5 @@ export function useItemForm<Input extends object, Form extends object>({ item, b
       }
     }, done);
   }
-  return { value, edit, save, news, store };
+  return { value, edit, dirty, save, news, store };
 }

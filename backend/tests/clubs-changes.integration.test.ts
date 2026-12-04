@@ -93,6 +93,28 @@ describe('two people with the same thing open', () => {
     expect((await staff.put(url).send({ rates: [rate(5500, null)], was: answer.body.latest }).expect(200)).body.rates).toEqual([rate(5500, null)]);
   });
 
+  it('works for someone’s access, and for a coach card the coach writes too', async () => {
+    const url = `${base}/members/${sample.coachMember.id}`; const coach = await signIn(sample.coach); const mine = `${base}/my-coach-page`;
+    const manager = await createPerson(prisma, 'Mia Manager');
+    await prisma.clubMember.create({ data: { businessId: sample.club.id, userId: manager.id, permissions: ['TEAM', 'BOOKINGS', 'PLAYERS'] } });
+    const second = await signIn(manager);
+    const was = await listed<ClubMember>('members', sample.coachMember.id); const who = `What is saved for ${sample.coach.name}`;
+    await owner.patch(url).send({ permissions: ['BOOKINGS'], was }).expect(200);
+    // The card has nothing to do with their access, which stays as it was just set.
+    expect((await second.patch(url).send({ coachTitle: 'Senior coach', was }).expect(200)).body).toMatchObject({ permissions: ['BOOKINGS'], coachTitle: 'Senior coach' });
+    const answer = await second.patch(url).send({ permissions: ['PLAYERS'], was });
+    refused(answer, who);
+    expect(Object.keys(answer.body.latest).sort()).toEqual(['active', 'coachBio', 'coachTitle', 'isCoach', 'permissions']);
+    refused(await coach.patch(mine).send({ coachTitle: 'Coach', was: { coachTitle: was.coachTitle, coachBio: was.coachBio } }), 'Your coach page');
+    await coach.patch(mine).send({ coachBio: 'Twenty years.', was: { coachTitle: was.coachTitle, coachBio: was.coachBio } }).expect(200);
+    refused(await owner.patch(url).send({ coachBio: 'Ten years.', was }), who);
+    const lines = await history(sample.coachMember.id);
+    await owner.patch(url).send({ isCoach: true, permissions: ['BOOKINGS'] }).expect(200);
+    await coach.patch(mine).send({ coachTitle: 'Senior coach', coachBio: 'Twenty years.' }).expect(200);
+    expect(await history(sample.coachMember.id)).toEqual(lines);
+    expect(await listed('members', sample.coachMember.id)).toMatchObject({ permissions: ['BOOKINGS'], coachTitle: 'Senior coach', coachBio: 'Twenty years.' });
+  });
+
   it('never takes back what was saved by archiving or bringing back', async () => {
     const url = `${base}/packages/${sample.package.id}`; const was = await listed<ManagePackage>('packages', sample.package.id);
     await owner.patch(url).send({ price: 15500, was }).expect(200);

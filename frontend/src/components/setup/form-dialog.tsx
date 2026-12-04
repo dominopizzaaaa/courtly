@@ -6,6 +6,10 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Notice } from '@/components/ui/surface';
 import type { useSave } from './use-save';
 
+/** Why saving failed, and what someone else saved meanwhile, from `useItemForm`. */
+export const SaveProblem = ({ error, news }: { error: string; news: Array<{ label: string; text: string }> }) => <Notice tone="danger">{error}
+  {news.length > 0 && <div className="mt-3"><p className="font-semibold">Saved now</p><dl>{news.map(({ label, text }) => <div key={label} className="mt-1"><dt className="inline">{label}: </dt><dd className="inline whitespace-pre-line break-words font-semibold">{text}</dd></div>)}</dl></div>}</Notice>;
+
 /** A form in a dialog. It stays open, with the reason, when saving fails. */
 export function FormDialog({ open, onClose, title, description, saveLabel = 'Save', save, news = [], onSave, children, extra, wide }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode; saveLabel?: string;
@@ -21,8 +25,7 @@ export function FormDialog({ open, onClose, title, description, saveLabel = 'Sav
       {description && <DialogDescription className="mt-1 text-sm text-muted">{description}</DialogDescription>}
       <form className="mt-5 space-y-5" onSubmit={event => { event.preventDefault(); event.stopPropagation(); onSave(); }}>
         {children}
-        {save.error && <Notice tone="danger">{save.error}
-          {news.length > 0 && <div className="mt-3"><p className="font-semibold">Saved now</p><dl>{news.map(({ label, text }) => <div key={label} className="mt-1"><dt className="inline">{label}: </dt><dd className="inline whitespace-pre-line break-words font-semibold">{text}</dd></div>)}</dl></div>}</Notice>}
+        {save.error && <SaveProblem error={save.error} news={news} />}
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">
           {extra && <div className="mr-auto">{extra}</div>}
           <Button variant="outline" onClick={onClose} disabled={save.busy}>Cancel</Button>
