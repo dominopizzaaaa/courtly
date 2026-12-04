@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { installFakeApi } from './fixtures';
 import { expectGoodPage, fillSignIn } from './fixtures/pages';
@@ -63,6 +64,43 @@ test('sign up, look around the account, sign out and sign in again', async ({ pa
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Sam' })).toBeVisible();
   await expectGoodPage(page, 'my home');
+});
+
+/** What an authenticator app shows for this key right now. */
+function authenticatorCode(secret: string) {
+  const bits = [...secret.replace(/[^A-Z2-7]/gu, '')].map(letter => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(letter).toString(2).padStart(5, '0')).join('');
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const hash = createHmac('sha1', Buffer.from((bits.match(/.{8}/gu) ?? []).map(byte => parseInt(byte, 2)))).update(counter).digest();
+  return String((hash.readUInt32BE(hash.at(-1)! & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+test('two-step sign-in can be turned on and then guards the account', async ({ page }) => {
+  const person = { email: `site.${Date.now()}.${Math.random().toString(36).slice(2, 8)}@example.test`, password: 'a-good-password-2' };
+  await page.goto('/signup?next=%2Faccount%2Fsecurity');
+  for (const [label, value] of [['Name', 'Tess Two'], ['Email', person.email], ['Phone', '81234567'], ['Password', person.password]]) await page.getByLabel(label!).fill(value!);
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('button', { name: 'Set it up' }).click();
+  const secret = (await page.locator('code').textContent())!;
+  await page.getByLabel('6-digit code').fill(authenticatorCode(secret));
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByText('Save these recovery codes now')).toBeVisible();
+  const recovery = (await page.locator('ul.font-mono li').first().textContent())!;
+  await expectGoodPage(page, 'recovery codes');
+
+  await page.goto('/account');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.waitForURL('/');
+  await page.goto('/login?next=%2Fnotifications');
+  await fillSignIn(page, person);
+  await page.waitForURL('/auth/mfa');
+  await expectGoodPage(page, 'second step');
+  await page.getByText('Recovery code', { exact: true }).click();
+  await page.getByRole('textbox', { name: 'Recovery code' }).fill(recovery);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL('/notifications');
+  await expect(page.getByText('Nothing yet')).toBeVisible();
 });
 
 test('an email address can only have one account', async ({ page }) => {

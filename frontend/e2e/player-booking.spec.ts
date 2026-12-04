@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import { expect, test, type Page } from '@playwright/test';
 import { CLUB_SLUG } from './fixtures/club';
 import type { FakeApi } from './fixtures/fake-api';
-import { installFakeApi, serveRenderedPages, usesFixtures } from './fixtures';
+import { ensureClassDates, installFakeApi, serveRenderedPages, usesFixtures } from './fixtures';
 import { clubDay, expectGoodPage, fillSignIn, signIn } from './fixtures/pages';
 
 const home = `/c/${CLUB_SLUG}`;
@@ -11,7 +11,7 @@ test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
 let server: Server | null = null;
 let fake: FakeApi | null = null;
-test.beforeAll(async () => { server = await serveRenderedPages(); });
+test.beforeAll(async ({ baseURL }) => { server = await serveRenderedPages(); await ensureClassDates(baseURL!); });
 test.afterAll(() => { server?.closeAllConnections(); server?.close(); });
 test.beforeEach(async ({ page }) => { fake = await installFakeApi(page); });
 
@@ -180,6 +180,10 @@ test('1-1: ask a coach for a time, then ask to move it', async ({ page }) => {
     await page.getByRole('button', { name: 'Ask to move' }).click();
     await expect(page.getByText('Move requested')).toBeVisible();
   }
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByRole('dialog')).toContainText('You get 80 credits back');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
 });
 
 test.describe('when something changes while booking', () => {

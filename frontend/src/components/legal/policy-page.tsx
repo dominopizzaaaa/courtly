@@ -66,15 +66,13 @@ export function PolicyCallout({ title, tone = 'info', children }: { title: strin
   </aside>;
 }
 
-export function RolesTable() {
-  return <div role="region" aria-label="Courtly and club responsibilities" tabIndex={0} className="overflow-x-auto rounded-2xl border border-line bg-surface">
-    <table className="w-full min-w-[600px] border-collapse text-left text-sm">
-      <caption className="sr-only">What Courtly does and what the club is responsible for</caption>
-      <thead className="bg-sunken"><tr><th scope="col" className="px-4 py-3 font-semibold">Courtly</th><th scope="col" className="px-4 py-3 font-semibold">The club</th></tr></thead>
-      <tbody className="align-top"><tr><td className="border-t border-line px-4 py-4">Provides the software: accounts, club pages, booking, credits and records, and the link to the club’s payment provider. It does not run activities.</td><td className="border-t border-line px-4 py-4">Sells and delivers tables, classes, 1-1 coaching, packages and memberships. It sets prices, hours, coaches and cancellation limits, and is responsible for safety, refunds and taxes.</td></tr></tbody>
-    </table>
-  </div>;
-}
+const roles = [
+  { who: 'Courtly', what: 'Provides the software: accounts, club pages, booking, credits and records, and the link to the club’s payment provider. It does not run activities.' },
+  { who: 'The club', what: 'Sells and delivers tables, classes, 1-1 coaching, packages and memberships. It sets prices, hours, coaches and cancellation limits, and is responsible for safety, refunds and taxes.' },
+];
+/** Who does what, side by side, or one above the other on a phone. */
+export const RolesTable = () => <dl className="grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2">{roles.map(role =>
+  <div key={role.who} className="bg-surface p-5"><dt className="font-semibold">{role.who}</dt><dd className="mt-1.5 text-sm leading-6">{role.what}</dd></div>)}</dl>;
 
 export function ContactBlock({ privacy = false }: { privacy?: boolean }) {
   return <div className="rounded-2xl border border-line bg-surface p-5">

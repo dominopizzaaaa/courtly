@@ -4,6 +4,8 @@ import { expect, type Page } from '@playwright/test';
 /** The logins `npm run db:seed` prints. */
 export const samplePlayer = { email: 'player@sample.test', password: 'courtly-sample' };
 
+export const sampleOwner = { email: 'owner@sample.test', password: 'courtly-sample' };
+
 /** No serious accessibility problem, and nothing wider than the screen. */
 export async function expectGoodPage(page: Page, name: string) {
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();

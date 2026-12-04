@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.0.0** · Last updated 2026-12-04
+**Version 5.1.0** · Last updated 2026-12-04
 
 A booking site for table tennis clubs. **Read `docs/CLUB_PLATFORM.md` first: it
 is the product contract agreed with the owner.** This file says where things are
@@ -37,6 +37,11 @@ frontend/               Next.js App Router, Tailwind
   src/components/map/   FloorMap: the one drawing of tables
   src/components/shell/ Player header, club-tools shell and its menu
   src/app/(site)/       Player pages and club pages (/c/<slug>)
+  src/proxy.ts          `/` is /home for someone with a session cookie
+  src/lib/backend.ts    The API as the server reads it while rendering a page
+  src/lib/booking/      Choices kept in the address, the words for a booking, the price shown while choosing
+  src/components/booking/  The table, class and 1-1 choosers, the one confirm step, my bookings
+  e2e/fixtures/         A typed stand-in API for browser journeys (E2E_FIXTURES=1)
   src/app/manage/[slug] Club tools
 ```
 
@@ -79,6 +84,12 @@ frontend/               Next.js App Router, Tailwind
 - Public pages set a title; signed-in pages set `robots: noindex`. A new public
   page goes in `PUBLIC_PAGE_PATHS`.
 - Stripe and the map editor load on demand, not with every page.
+- What a player has chosen lives in the address, so it survives signing in.
+  Names and ages of guests never do.
+- A table is called by its tier and number, "Normal Table 4", everywhere
+  (`tableName`). The map and the list always offer the same choice.
+- The price shown while choosing is a preview of `backend/src/pricing.ts`, and a
+  test keeps the two equal. The quote decides.
 
 ## 4. Working here
 
@@ -166,7 +177,9 @@ to a different product, RallyOne.
 
 ## 6. Legal and payment gates
 
-- Policies live in `frontend/src/content/policies.json`. Their version and
+- Policies live in `frontend/src/content/policies.json`. The version names the
+  text (`2026-12-04.2` is the second set that day) and `effectiveDate` is the day.
+  Their version and
   content hash are repeated in `frontend/src/lib/policies.ts`,
   `backend/src/legal-policy.ts` and `backend/src/payments/compliance.ts`; tests
   fail when they disagree. Production sign-up and checkout stay closed until
@@ -182,6 +195,12 @@ to a different product, RallyOne.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.1.0 — 2026-12-04
+
+Added the player site: home, club directory, club pages, booking a table, class
+or 1-1, my bookings, sign-up, account and notifications. New policy set
+`2026-12-04.2`; the Child Privacy Notice became part of the Privacy Notice.
 
 ### 5.0.0 — 2026-12-04
 
