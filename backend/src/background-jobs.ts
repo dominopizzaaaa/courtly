@@ -55,6 +55,24 @@ export async function runBackgroundJobs(jobs: Job[] = allJobs) {
 /** Deliver work a request just queued instead of waiting for the next sweep. */
 export const runPostRequestJobs = () => runBackgroundJobs(allJobs.filter(job => job.afterWrites?.()));
 
+const FULL_PASS_EVERY_MS = 30 * 60_000;
+
+/**
+ * Which jobs to run once a request is answered, where no timer can. A full pass
+ * is due every half hour of use, because the free schedulers are late or skip
+ * runs. Each instance keeps its own time: passes may overlap safely.
+ */
+export function jobsFollowingRequests(full = () => runBackgroundJobs(), queued = runPostRequestJobs) {
+  let fullPassDue = 0;
+  return ({ wrote, now = Date.now() }: { wrote: boolean; now?: number }) => {
+    if (now >= fullPassDue) {
+      fullPassDue = now + FULL_PASS_EVERY_MS;
+      return full;
+    }
+    return wrote ? queued : null;
+  };
+}
+
 /** Hidden unless CRON_SECRET is configured and presented as a bearer token. */
 export function backgroundJobsHandler(secret: string, run = runBackgroundJobs): RequestHandler {
   return async (req, res) => {

@@ -1,7 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
-import { backgroundJobsHandler, runBackgroundJobs } from '../src/background-jobs.js';
+import { backgroundJobsHandler, jobsFollowingRequests, runBackgroundJobs } from '../src/background-jobs.js';
 
 const secret = 'a'.repeat(40);
 function server(configured: string, run = vi.fn(async () => ({ failed: [] as string[] }))) {
@@ -11,6 +11,17 @@ function server(configured: string, run = vi.fn(async () => ({ failed: [] as str
 }
 
 describe('background jobs', () => {
+  it('follows requests with a full pass every half hour and queued work after writes', () => {
+    const full = vi.fn(); const queued = vi.fn();
+    const after = jobsFollowingRequests(full, queued);
+    const start = Date.now(); const halfHour = 30 * 60_000;
+    expect(after({ wrote: false, now: start })).toBe(full);
+    expect(after({ wrote: false, now: start + 1 })).toBeNull();
+    expect(after({ wrote: true, now: start + 1 })).toBe(queued);
+    expect(after({ wrote: true, now: start + halfHour })).toBe(full);
+    expect(after({ wrote: false, now: start + 2 * halfHour - 1 })).toBeNull();
+  });
+
   it('stays hidden without the exact configured bearer', async () => {
     const { app, run } = server(secret);
     expect((await request(app).get('/jobs')).status).toBe(404);

@@ -229,7 +229,7 @@ credentials into it, its issues, its pull requests, or its CI logs.
 | Website | Vercel project `booking-website`, root `frontend`, region `sin1`, `https://booking-website-xi.vercel.app` |
 | API | Vercel project `courtly-api`, root `backend`, region `sin1`, `https://courtly-api.vercel.app` |
 | Database | Neon `courtly-db`, free plan, Singapore, provisioned through the Vercel Marketplace and connected only to `courtly-api` production |
-| Background jobs | 24 daily Vercel crons in `backend/vercel.json`, one each hour, plus `.github/workflows/background-jobs.yml` as an extra |
+| Background jobs | After a request, once 30 minutes have passed (`api/index.js`), and every hour by 24 daily Vercel crons in `backend/vercel.json`, for when nobody visits. `.github/workflows/background-jobs.yml` is an extra that GitHub often skips |
 | Payments | Courtly's own Stripe sandbox; see below |
 
 - Pushing `main` deploys the website to production. The API is **not** connected
@@ -247,7 +247,8 @@ credentials into it, its issues, its pull requests, or its CI logs.
 - `backend/api/index.js` is the Vercel entry point and `src/index.ts` the
   long-running one. Vercel freezes a process between requests, so
   timers never run there. `background-jobs.ts` runs one pass of every job behind
-  `CRON_SECRET`, and a successful write also runs the jobs marked `afterWrites`.
+  `CRON_SECRET` or after a request when one is due, and a successful write also runs
+  the jobs marked `afterWrites`.
   **Add repeated work to an area's `jobs.ts`; nothing else needs wiring.** One that
   calls a provider starts no new call after `until`: Vercel ends the function at
   60 seconds and the other jobs need their share.
@@ -333,6 +334,10 @@ sign-up; background work runs every hour; retries after a lost answer never book
 sell or give credits twice; people stay where they were when a session ends; maps,
 settings and series changes no longer overwrite each other; privacy requests reach
 the operator; and keyboard, zoom, iPhone and light-colour problems are gone.
+
+### 5.2.2 — 2026-12-04
+
+Using the site runs any background work that is due, because GitHub's timer never fired.
 
 ### 5.2.1 — 2026-12-04
 
