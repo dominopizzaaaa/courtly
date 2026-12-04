@@ -1,6 +1,6 @@
 import type { Business, Pass, Prisma } from '@prisma/client';
 import { clubWhen } from '../club-time.js';
-import type { CreditHistoryItem, Page, PassSummary, TimeWindow, Wallet } from '../contract.js';
+import type { CreditHistoryItem, CreditUse, Page, PassSummary, TimeWindow, Wallet } from '../contract.js';
 import { clubImageUrl } from '../images.js';
 import { pageOf } from '../paging.js';
 
@@ -12,6 +12,9 @@ export const passJson = (pass: Pass): PassSummary => ({
   id: pass.id, name: pass.name, startsAt: pass.startsAt.toISOString(), endsAt: pass.endsAt.toISOString(),
   windows: pass.windows as unknown as TimeWindow[], tierIds: pass.tierIds, maxBookingsPerDay: pass.maxBookingsPerDay,
 });
+
+const total = (lots: Array<{ remaining: number; usableFor: CreditUse[] }>, use?: CreditUse) =>
+  lots.reduce((sum, lot) => sum + (!use || !lot.usableFor.length || lot.usableFor.includes(use) ? lot.remaining : 0), 0);
 
 /** One person's credits and memberships at one club. */
 export async function walletJson(tx: Tx, club: WalletClub, userId: string, now = new Date()): Promise<Wallet> {
@@ -25,8 +28,8 @@ export async function walletJson(tx: Tx, club: WalletClub, userId: string, now =
   ]);
   return {
     club: { slug: club.slug, name: club.name, logoUrl: clubImageUrl(club.images[0]?.id ?? null) },
-    balance: lots.reduce((sum, lot) => sum + lot.remaining, 0),
-    lots: lots.map(lot => ({ id: lot.id, label: lot.label, remaining: lot.remaining, granted: lot.granted, expiresAt: lot.expiresAt?.toISOString() ?? null })),
+    balance: total(lots), usable: { TABLE: total(lots, 'TABLE'), CLASS: total(lots, 'CLASS'), COACHING: total(lots, 'COACHING') },
+    lots: lots.map(lot => ({ id: lot.id, label: lot.label, usableFor: lot.usableFor, remaining: lot.remaining, granted: lot.granted, expiresAt: lot.expiresAt?.toISOString() ?? null })),
     passes: passes.map(passJson),
   };
 }

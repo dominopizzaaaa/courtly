@@ -241,7 +241,11 @@ export class StripePaymentProvider implements PaymentProvider, ConnectProvider {
       ...(input.contactEmail ? { contact_email: input.contactEmail } : {}),
       dashboard: 'full',
       identity: { country: input.country.toLowerCase() },
-      configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
+      configuration: { merchant: { capabilities: {
+        card_payments: { requested: true },
+        // PayNow only exists for Singapore businesses.
+        ...(input.country === 'SG' ? { paynow_payments: { requested: true } } : {}),
+      } } },
       defaults: {
         currency: input.currency.toLowerCase(),
         responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' },

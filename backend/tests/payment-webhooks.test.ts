@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assertStripeEventMode, constructStripeWebhookEvent, paymentProviderEventRecord, verifyStripeWebhookSignature,
 } from '../src/payments/webhooks.js';
-import { webhookClaimBlockReason } from '../src/payments/routes.js';
+import { webhookClaimBlockReason } from '../src/payments/webhook-route.js';
 
 const secret = 'whsec_test_secret';
 const timestamp = 1_790_553_600;

@@ -1,3 +1,5 @@
+import type { CreditUse } from '../contract.js';
+
 /** How amounts read in alerts, emails and error sentences. The browser has its
  * own copies in frontend/src/lib/utils.ts. */
 export const formatMoney = (cents: number, currency: string) => new Intl.NumberFormat('en-SG', {
@@ -7,6 +9,15 @@ export const formatMoney = (cents: number, currency: string) => new Intl.NumberF
 /** One credit is S$1, so credits are cents too. */
 export const formatCredits = (cents: number) =>
   `${new Intl.NumberFormat('en-SG', { maximumFractionDigits: 2 }).format(cents / 100)} ${Math.abs(cents) === 100 ? 'credit' : 'credits'}`;
+
+const uses = { TABLE: 'tables', CLASS: 'classes', COACHING: '1-1' } as const;
+/** "For tables only", "For classes and 1-1", or nothing when credits work for
+ * everything. Same words as frontend/src/lib/credit-use.ts. */
+export function formatCreditUse(usableFor: readonly CreditUse[]) {
+  const named = (Object.keys(uses) as CreditUse[]).filter(use => usableFor.includes(use)).map(use => uses[use]);
+  if (!named.length || named.length === Object.keys(uses).length) return '';
+  return named.length === 1 ? `For ${named[0]} only` : `For ${named.join(' and ')}`;
+}
 
 const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const clock = (minute: number) => {

@@ -3,13 +3,13 @@ import type { Business, Order, Place, Prisma, User } from '@prisma/client';
 import { recordAudit } from '../audit.js';
 import { confirmPaidPlace } from '../bookings/places.js';
 import { clubWhen } from '../club-time.js';
-import type { CounterSaleInput, OrderItem, TimeWindow } from '../contract.js';
+import type { CounterSaleInput, CreditUse, OrderItem, TimeWindow } from '../contract.js';
 import { retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockWallet } from '../locks.js';
 import { notify, teamWith } from '../notify.js';
 import { closeCreditLot, grantCredits, reopenCreditLot } from './credits.js';
-import { formatCredits, formatMoney } from './format.js';
+import { formatCredits, formatCreditUse, formatMoney } from './format.js';
 
 type Tx = Prisma.TransactionClient;
 const DAY_MS = 86_400_000;
@@ -22,7 +22,7 @@ const DAY_MS = 86_400_000;
 
 /** The exact terms that were sold, so later catalogue edits change nothing. */
 export type OrderSnapshot =
-  | { kind: 'PACKAGE'; name: string; description: string; credits: number; validityDays: number | null }
+  | { kind: 'PACKAGE'; name: string; description: string; credits: number; validityDays: number | null; usableFor: CreditUse[] }
   | { kind: 'PASS'; name: string; description: string; durationDays: number; maxBookingsPerDay: number | null; windows: TimeWindow[]; tierIds: string[]; tierNames: string[] }
   | { kind: 'PLACE'; bookingId: string };
 export const orderSnapshot = (order: Pick<Order, 'snapshot'>) => order.snapshot as unknown as OrderSnapshot;
@@ -73,7 +73,7 @@ async function saleTerms(tx: Tx, businessId: string, item: OrderItem) {
   if (item.kind === 'PACKAGE') {
     const pack = await tx.package.findFirst({ where: { id: item.packageId, businessId, active: true } });
     if (!pack) throw new HttpError(404, 'This package is no longer on sale.');
-    const snapshot: OrderSnapshot = { kind: 'PACKAGE', name: pack.name, description: pack.description, credits: pack.credits, validityDays: pack.validityDays };
+    const snapshot: OrderSnapshot = { kind: 'PACKAGE', name: pack.name, description: pack.description, credits: pack.credits, validityDays: pack.validityDays, usableFor: pack.usableFor };
     return { kind: item.kind, packageId: pack.id, description: pack.name, price: pack.price, snapshot };
   }
   const plan = await tx.passPlan.findFirst({ where: { id: item.passPlanId, businessId, active: true }, include: { tiers: { include: { tier: true }, orderBy: { tier: { sortOrder: 'asc' } } } } });
@@ -149,10 +149,11 @@ export async function deliverOrder(tx: Tx, order: Order, paidAt: Date): Promise<
   let news: { type: 'CREDITS_ADDED' | 'PASS_ADDED'; title: string; body: string };
   if (terms.kind === 'PACKAGE') {
     const expiresAt = terms.validityDays === null ? null : new Date(paidAt.getTime() + terms.validityDays * DAY_MS);
-    await grantCredits(tx, holder, { amount: terms.credits, source: 'PACKAGE', label: terms.name, expiresAt, orderId: order.id, actorId: order.recordedById });
+    await grantCredits(tx, holder, { amount: terms.credits, source: 'PACKAGE', label: terms.name, usableFor: terms.usableFor, expiresAt, orderId: order.id, actorId: order.recordedById });
+    const limit = formatCreditUse(terms.usableFor);
     news = {
       type: 'CREDITS_ADDED', title: `${formatCredits(terms.credits)} added`,
-      body: `You have ${terms.name} at ${club.name}. ${expiresAt ? `Use the credits by ${clubWhen(club, expiresAt)}.` : 'The credits don’t expire.'}`,
+      body: `You have ${terms.name} at ${club.name}.${limit && ` ${limit}.`} ${expiresAt ? `Use the credits by ${clubWhen(club, expiresAt)}.` : 'The credits don’t expire.'}`,
     };
   } else if (terms.kind === 'PASS') {
     // Buying the same membership early adds time instead of wasting days.

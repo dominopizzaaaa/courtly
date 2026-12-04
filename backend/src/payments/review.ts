@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { clubWhen, localTime } from '../club-time.js';
-import { formatCredits, formatMoney, formatWindow } from '../money/format.js';
+import { formatCredits, formatCreditUse, formatMoney, formatWindow } from '../money/format.js';
 import { orderSnapshot } from '../money/orders.js';
 import { sealReview, type AcceptedReview } from './compliance.js';
 
@@ -9,7 +9,7 @@ export const checkoutOrderInclude = {
   user: { select: { name: true, email: true } },
   place: { include: { booking: { include: {
     outlet: true, classType: true, coachingType: true, coachMember: { include: { user: { select: { name: true } } } },
-    tables: { include: { table: { select: { number: true } } } },
+    tables: { include: { table: { select: { number: true, tier: { select: { name: true } } } } }, orderBy: { table: { number: 'asc' } } },
   } } } },
 } satisfies Prisma.OrderInclude;
 export type CheckoutOrder = Prisma.OrderGetPayload<{ include: typeof checkoutOrderInclude }>;
@@ -25,10 +25,12 @@ export function reviewForOrder(order: CheckoutOrder, now = new Date()): Accepted
   const shared = {
     kind: order.kind, business, purchaser: { name: order.user!.name, email: order.user!.email }, amount: order.amount, currency: order.currency,
   };
+  const limit = terms.kind === 'PACKAGE' ? formatCreditUse(terms.usableFor) : '';
   if (terms.kind === 'PACKAGE') return sealReview({
     ...shared,
     item: { name: terms.name, details: [
       `${formatCredits(terms.credits)} to use at ${business.name}`,
+      ...(limit ? [limit] : []),
       terms.validityDays === null ? 'The credits don’t expire' : `The credits last ${plural(terms.validityDays, 'day')} from when you pay`,
     ] },
     cancellationSummary: `Credits only work at ${business.name} and aren’t refunded automatically. If you want your money back, ask the club: it decides refunds and pays them. ${LEGAL_RIGHTS}`,
@@ -51,7 +53,7 @@ export function reviewForOrder(order: CheckoutOrder, now = new Date()): Accepted
     ...shared,
     item: { name: order.description, details: [
       `${clubWhen(business, booking.startAt)} to ${localTime(business, booking.endAt).setLocale('en-SG').toFormat('h:mm a').toLowerCase()}`,
-      ...(booking.tables.length ? [`${booking.tables.length === 1 ? 'Table' : 'Tables'} ${booking.tables.map(row => row.table.number).sort((a, b) => a - b).join(', ')}`] : []),
+      ...booking.tables.map(({ table }) => `${table.tier.name} Table ${table.number}`),
       [booking.outlet.name, booking.outlet.address].filter(Boolean).join(', '),
       ...(booking.coachMember ? [`Coach: ${booking.coachMember.user.name}`] : []),
       ...(place.guestName ? [`For ${place.guestName}`] : []),

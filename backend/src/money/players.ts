@@ -8,7 +8,7 @@ import { lockWallet } from '../locks.js';
 import { notify } from '../notify.js';
 import { pageOf } from '../paging.js';
 import { changeCreditExpiry, grantCredits, removeCredits } from './credits.js';
-import { formatCredits } from './format.js';
+import { formatCredits, formatCreditUse } from './format.js';
 import { orderInclude, orderJson } from './order-json.js';
 import { assertPlayer } from './orders.js';
 import { creditHistory, walletClubSelect, walletJson } from './wallet.js';
@@ -106,9 +106,10 @@ export function adjustCredits(club: Business, userId: string, input: AdjustCredi
     const player = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true } });
     const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
     const amount = formatCredits(Math.abs(input.amount));
+    const limit = input.amount > 0 ? formatCreditUse(input.usableFor ?? []) : '';
     let changeId: string;
     if (input.amount > 0) {
-      const lot = await grantCredits(tx, holder, { amount: input.amount, source: 'ADMIN', label: input.note, expiresAt, actorId: actor.id, note: input.note });
+      const lot = await grantCredits(tx, holder, { amount: input.amount, source: 'ADMIN', label: input.note, usableFor: input.usableFor ?? [], expiresAt, actorId: actor.id, note: input.note });
       changeId = lot.id;
     } else {
       await removeCredits(tx, holder, -input.amount, actor.id, input.note);
@@ -120,7 +121,7 @@ export function adjustCredits(club: Business, userId: string, input: AdjustCredi
     });
     if (userId !== actor.id) await notify(tx, [userId], {
       type: 'CREDITS_ADDED', businessId: club.id, title: input.amount > 0 ? `${amount} added` : `${amount} taken off`,
-      body: `${club.name} ${input.amount > 0 ? 'added credits to' : 'took credits off'} your balance: ${input.note}.${input.amount > 0 && expiresAt ? ` Use them by ${clubWhen(club, expiresAt)}.` : ''}`,
+      body: `${club.name} ${input.amount > 0 ? 'added credits to' : 'took credits off'} your balance: ${input.note}.${limit && ` ${limit}.`}${input.amount > 0 && expiresAt ? ` Use them by ${clubWhen(club, expiresAt)}.` : ''}`,
       href: '/wallet', email: { key: `credits-adjusted:${changeId}`, actionLabel: 'See your credits', essential: true },
     });
   });
