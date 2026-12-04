@@ -115,7 +115,10 @@ export class FakeApi {
     if (target.kind === 'TABLE') {
       const free = tables.filter(item => this.freeAt(target.startAt).includes(item.id) && (!target.tierId || item.tierId === target.tierId));
       const found = target.tableId ? free.find(item => item.id === target.tableId) : free[0];
-      if (!found) return taken();
+      if (!found) {
+        const own = this.bookings.find(item => item.status !== 'CANCELLED' && item.startAt === target.startAt && item.tables[0]?.id === target.tableId);
+        return own ? fail(409, { error: 'It is held for you until you pay.', code: 'ALREADY_YOURS', placeId: own.placeId }) : taken();
+      }
       ({ startAt, minutes } = target); cancelHours = club.rules.tableCancelHours;
       table = { id: found.id, number: found.number, tierId: found.tierId };
       price = previewTablePrice(club.tiers.find(tier => tier.id === found.tierId)!, startAt, minutes, zone);

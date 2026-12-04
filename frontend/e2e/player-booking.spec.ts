@@ -129,13 +129,31 @@ test('table: move it, and see the price difference first', async ({ page }) => {
   await page.getByRole('button', { name: /^Book for/u }).click();
   await page.getByRole('link', { name: 'Move', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Move booking' })).toBeVisible();
-  await page.getByText('Premium', { exact: true }).first().click();
+  await page.getByText(/^Premium S\$/u).first().click();
   await page.getByText('3:00 pm', { exact: true }).click();
   await expect(page.getByText('The new time costs 2 credits more, taken from your credits.')).toBeVisible();
   await expectGoodPage(page, 'move a table');
   await page.getByRole('button', { name: 'Move booking' }).click();
   await expect(page.getByRole('heading', { level: 1, name: /^Premium Table/u })).toBeVisible();
   await expect(page.locator('dl')).toContainText('3:00 pm – 4:00 pm');
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+});
+
+test('table: going back from payment says it is yours, not that someone took it', async ({ page }) => {
+  test.skip(!usesFixtures && !process.env.E2E_CARDS, 'needs a club that takes cards');
+  await signIn(page, `${home}/tables?date=${day}`);
+  await page.getByText('4:00 pm', { exact: true }).click();
+  await page.getByRole('button', { name: 'Choose a table' }).click();
+  await page.getByRole('button', { name: /^Normal Table 2,/u }).click();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByText(/^Card or PayNow/u).click();
+  await page.getByRole('button', { name: /^Go to payment/u }).click();
+  await page.waitForURL(/\/orders\//u);
+  await page.goBack();
+  await expect(page.getByText('You already have this')).toBeVisible();
+  await page.getByRole('link', { name: 'See your booking' }).click();
   await page.getByRole('button', { name: 'Cancel booking' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
   await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
@@ -152,6 +170,11 @@ test('class: book a date from the timetable', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Move', exact: true })).toHaveCount(0);
   await page.goto(`${home}/classes`);
   await expect(page.getByText('You’re booked').first()).toBeVisible();
+  // A parent who plays too can still add their child.
+  await page.getByRole('link', { name: /^Add someone to Beginner class/u }).first().click();
+  await expect(page.getByText('You have a place in this class yourself.')).toBeVisible();
+  await expect(page.getByLabel('Their name')).toBeVisible();
+  await expectGoodPage(page, 'add someone to a class');
   await page.goto('/bookings');
   await page.getByRole('link', { name: /Beginner class/u }).first().click();
   await page.getByRole('button', { name: 'Cancel booking' }).click();

@@ -13,12 +13,12 @@
  */
 
 export type Page<T> = { items: T[]; nextCursor: string | null };
-export type ApiError = { error: string; code?: ApiErrorCode };
+export type ApiError = { error: string; code?: ApiErrorCode; /** Only with ALREADY_YOURS. */ placeId?: string };
 export type ApiErrorCode =
   | 'RECENT_AUTH_REQUIRED' | 'EMAIL_VERIFICATION_REQUIRED' | 'LEGAL_DOCUMENTS_CHANGED'
   /** Someone else took the table, or the coach is busy. Reload and pick again. */
   | 'SLOT_TAKEN'
-  /** The person has this very booking already; `placeId` says which. */
+  /** The person has this very booking already. */
   | 'ALREADY_YOURS'
   | 'NOT_ENOUGH_CREDITS'
   /** The price or terms moved between showing and confirming. */

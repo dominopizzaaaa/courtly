@@ -7,6 +7,7 @@ import { prisma, serializableTransaction } from './db.js';
 import { config, skipRateLimits } from './config.js';
 import { sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from './http.js';
+import { DATA_PROTECTION_OFFICER } from './legal-policy.js';
 import { lockAccountEmailClaim, normalizedAccountEmail } from './account-email-claim.js';
 import {
   activeSecurityClaimToken, decryptMfaSecret, deriveSecurityClaimToken, encryptMfaSecret,
@@ -18,6 +19,7 @@ import {
 
 const RESET_LIFETIME_MS = 30 * 60_000;
 const EMAIL_CHANGE_LIFETIME_MS = 30 * 60_000;
+const NOT_YOU = `If this wasn’t you, write to ${DATA_PROTECTION_OFFICER.email} right away.`;
 const MFA_CHALLENGE_LIFETIME_MS = 5 * 60_000;
 const tokenSchema = z.string().trim().min(32).max(200).regex(/^[A-Za-z0-9_-]+$/);
 const passwordSchema = z.string().min(12, 'Use a password with at least 12 characters').max(72)
@@ -232,7 +234,7 @@ accountSecurityPublicRouter.post('/password-reset/confirm', passwordResetConfirm
       dedupeKey: `password-reset:${claim.id}:completed`,
       recipientEmail: claim.email, recipientName: claim.user.name, recipientUserId: claim.userId,
       title: 'Your Courtly password was reset',
-      message: 'Your Courtly password was changed and all signed-in devices were signed out. If you did not make this change, contact support immediately.',
+      message: `Your Courtly password was changed and every device was signed out. ${NOT_YOU}`,
     });
   });
   res.json({ ok: true });
@@ -269,14 +271,14 @@ accountSecurityPublicRouter.post('/email-change/confirm', emailChangeConfirmLimi
       dedupeKey: `email-change:${claim.id}:old-address-notice`,
       recipientEmail: claim.oldEmail, recipientName: claim.user.name, recipientUserId: claim.userId,
       title: 'Your Courtly email address changed',
-      message: `Your Courtly sign-in email was changed to ${claim.newEmail}. If you did not make this change, contact support immediately.`,
+      message: `Your Courtly sign-in email was changed to ${claim.newEmail}. ${NOT_YOU}`,
     });
     await queueOutboundEmail(tx, {
       eventType: 'ACCOUNT_SECURITY_NOTICE', category: 'SECURITY',
       dedupeKey: `email-change:${claim.id}:new-address-notice`,
       recipientEmail: claim.newEmail, recipientName: claim.user.name, recipientUserId: claim.userId,
       title: 'Your new Courtly email address is active',
-      message: 'This address is now your verified Courtly sign-in email. All earlier sessions were signed out.',
+      message: 'You now sign in to Courtly with this address. Every device was signed out, so sign in again.',
     });
     return claim.newEmail;
   });

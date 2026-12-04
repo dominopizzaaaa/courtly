@@ -127,6 +127,7 @@ export function MfaChallengePage() {
 }
 
 export function ConfirmEmailChangePage() {
+  const { setMe } = useSession();
   const [token] = useState(consumeWindowFragmentToken);
   const attempted = useRef(false);
   const [email, setEmail] = useState<string | null>(null);
@@ -135,8 +136,8 @@ export function ConfirmEmailChangePage() {
     if (attempted.current) return;
     attempted.current = true; releaseWindowFragmentToken(token);
     if (!token) { setError('This link is incomplete. Open it again from the email.'); return; }
-    confirmAccountEmailChange(token).then(result => setEmail(result.email), cause => setError(errorMessage(cause)));
-  }, [token]);
+    confirmAccountEmailChange(token).then(result => { setMe(null); setEmail(result.email); }, cause => setError(errorMessage(cause)));
+  }, [token, setMe]);
   if (email) return <AuthShell title="Your email is changed" description={<>You now sign in with <span className="break-all font-semibold text-ink">{email}</span>.</>}><Button asChild size="lg" className="w-full"><Link href="/login">Sign in</Link></Button></AuthShell>;
   return <AuthShell title={error ? 'That didn’t work' : 'Changing your email'}>
     {error ? <><Notice tone="danger">{error}</Notice><Button asChild variant="outline" size="lg" className="mt-5 w-full"><Link href="/account/security">Go to Security</Link></Button></> : <Loading label="One moment…" />}
