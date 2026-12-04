@@ -32,8 +32,9 @@ const assertNotLongAgo = (startAt: Date, now: Date) => { if (startAt.getTime() <
 /** A session's table costs its coach nothing, so it gets one. */
 const assertOneTable = (tableIds: string[]) => { if (new Set(tableIds).size > 1) throw new HttpError(403, 'A 1-1 uses one table. Ask the booking desk if you need more.'); };
 
-/** Check the input and work out what to lock, before any transaction. */
-async function prepare(actor: Actor, input: StaffBookingInput, now: Date) {
+/** Check the input and work out what to lock. Booking does it a second time under
+ * the locks, because a coach can leave the team in between. */
+async function prepare(db: Db, actor: Actor, input: StaffBookingInput, now: Date) {
   const { club, member } = actor;
   const desk = can(member, 'BOOKINGS');
   if (!desk && !(input.kind === 'COACHING' && member.isCoach && input.memberId === member.id)) throw new HttpError(403, 'Coaches can only book their own 1-1 sessions. Ask the booking desk for anything else.');
@@ -43,7 +44,7 @@ async function prepare(actor: Actor, input: StaffBookingInput, now: Date) {
   if (!isOnGrid(club, first)) throw new HttpError(400, `Start times are every ${SLOT_MINUTES} minutes.`);
   assertNotLongAgo(first, now);
   if (!input.tableIds.length && input.kind !== 'COACHING') throw new HttpError(400, 'Please choose at least one table.');
-  const plan = await planFor(club, input);
+  const plan = await planFor(db, club, input);
   const player = 'for' in input ? await whoFor(club, input.for, input.method) : null;
   if (plan.coach && player?.userId === plan.coach.userId) throw new HttpError(400, 'A coach can’t have a session with themselves.');
   const slots: Interval[] = Array.from({ length: input.weeks }, (_, week) => { const startAt = weeksLater(club, first, week); return { startAt, endAt: plus(startAt, plan.minutes) }; });
@@ -71,7 +72,7 @@ async function workOut(db: Db, club: Business, input: StaffBookingInput, { plan,
 
 export async function previewByStaff(actor: Actor, input: StaffBookingInput): Promise<StaffBookingPreview> {
   const now = new Date();
-  const prepared = await prepare(actor, input, now);
+  const prepared = await prepare(prisma, actor, input, now);
   const { clashes, prices, total, enough } = await workOut(prisma, actor.club, input, prepared, now);
   return { total, enough, clashes: clashes.map(clashJson), each: prepared.slots.map((slot, index) => ({ startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(), price: prices[index]! })) };
 }
@@ -80,13 +81,14 @@ export async function previewByStaff(actor: Actor, input: StaffBookingInput): Pr
 export async function createByStaff(actor: Actor, input: StaffBookingInput): Promise<string[]> {
   const { club, user } = actor;
   const now = new Date();
-  const prepared = await prepare(actor, input, now);
-  const { plan, player, slots, window } = prepared;
-  await releaseExpiredHolds({ outletId: input.outletId, coachUserId: plan.coach?.userId, window }, now);
+  const { plan: { coach }, player, window } = await prepare(prisma, actor, input, now);
+  await releaseExpiredHolds({ outletId: input.outletId, coachUserId: coach?.userId, window }, now);
   return retryingTransaction(async tx => {
     await lockOutlets(tx, input.outletId);
-    if (plan.coach) await lockCoaches(tx, plan.coach.userId);
+    if (coach) await lockCoaches(tx, coach.userId);
     if (player?.userId) await lockWallet(tx, club.id, player.userId);
+    const prepared = await prepare(tx, actor, input, now);
+    const { plan, slots } = prepared;
     const { clashes, tablesAt, prices, enough } = await workOut(tx, club, input, prepared, now);
     if (clashes.length) throw clashError(clashes, 'Nothing was booked.');
     if (enough === false) throw notEnough();
@@ -113,20 +115,20 @@ export async function createByStaff(actor: Actor, input: StaffBookingInput): Pro
 }
 
 type Plan = { minutes: number; price: number; coachPay: number; capacity: number | null; tierId: string | null; coach: { memberId: string; userId: string; name: string } | null };
-async function planFor(club: Business, input: StaffBookingInput): Promise<Plan> {
+async function planFor(db: Db, club: Business, input: StaffBookingInput): Promise<Plan> {
   const plain = { price: 0, coachPay: 0, capacity: null, tierId: null, coach: null };
   if (input.kind === 'TABLE' || input.kind === 'BLOCK') return { ...plain, minutes: input.minutes };
   if (input.kind === 'COACHING') {
-    const { type, coach } = await coachedType(prisma, club, input.coachingTypeId, input.memberId);
+    const { type, coach } = await coachedType(db, club, input.coachingTypeId, input.memberId);
     return { ...plain, ...coachedTerms(type, coach.memberId), minutes: type.minutes, tierId: type.tierId, coach };
   }
-  const type = await prisma.classType.findFirst({ where: { id: input.classTypeId, businessId: club.id, active: true }, include: { coachRates: true } });
+  const type = await db.classType.findFirst({ where: { id: input.classTypeId, businessId: club.id, active: true }, include: { coachRates: true } });
   if (!type) throw new HttpError(404, 'That kind of class is no longer offered.');
-  const coach = input.memberId ? await coachById(club, input.memberId) : null;
+  const coach = input.memberId ? await coachById(db, club, input.memberId) : null;
   return { ...plain, minutes: type.minutes, capacity: type.capacity, coachPay: coachedTerms(type, coach?.memberId ?? null).coachPay, coach };
 }
-async function coachById(club: Business, memberId: string) {
-  const member = await prisma.clubMember.findFirst({ where: { id: memberId, businessId: club.id, active: true, isCoach: true }, include: { user: { select: { name: true } } } });
+async function coachById(db: Db, club: Business, memberId: string) {
+  const member = await db.clubMember.findFirst({ where: { id: memberId, businessId: club.id, active: true, isCoach: true }, include: { user: { select: { name: true } } } });
   if (!member) throw new HttpError(404, 'Coach not found');
   return { memberId: member.id, userId: member.userId, name: member.user.name };
 }
@@ -209,7 +211,7 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
   const tableIds = [...new Set(input.tableIds)];
   if (!tableIds.length) throw new HttpError(400, 'Please choose at least one table.');
   const { booking: found, ids } = await withLaterDates(club, bookingId, input.series);
-  const newCoach = input.memberId && input.memberId !== found.coachMemberId ? await coachById(club, input.memberId) : null;
+  const newCoach = input.memberId && input.memberId !== found.coachMemberId ? await coachById(prisma, club, input.memberId) : null;
   if (input.memberId === null && found.kind === 'COACHING') throw new HttpError(400, 'A 1-1 needs a coach.');
   if (newCoach && !['CLASS', 'COACHING'].includes(found.kind)) throw new HttpError(400, 'Only classes and 1-1 sessions have a coach.');
   if (!can(actor.member, 'BOOKINGS')) {
@@ -223,6 +225,8 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
   await retryingTransaction(async tx => {
     const now = new Date();
     const bookings = await lockBookings(tx, ids, { coachUserIds: newCoach ? [newCoach.userId] : [] });
+    // Still on the team, now that they cannot leave until this is done.
+    if (newCoach) await coachById(tx, club, newCoach.memberId);
     const first = bookings[0]!;
     assertMayChange(actor, first);
     if (first.status === 'CANCELLED') throw new HttpError(409, 'This booking was cancelled.');
