@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 4.11.1** · Last updated 2026-10-13
+**Version 4.13.0** · Last updated 2026-12-04
 
 Orientation for coding agents working on this repository. Read this before
 exploring; it exists so you do not start cold. **Update it in the same commit
@@ -101,7 +101,7 @@ it, the club is told. See §5.
 backend/           Express + Prisma API (TypeScript, ESM)
   prisma/
     schema.prisma  Single source of truth for the data model
-    migrations/    Committed SQL; Railway runs `prisma migrate deploy`
+    migrations/    Committed SQL; production builds run `prisma migrate deploy`
     seed.ts        Demo workspace generator
   src/
     app.ts         Express wiring, middleware order, /api/health capabilities
@@ -147,6 +147,7 @@ backend/           Express + Prisma API (TypeScript, ESM)
     rentals.ts     Rental discovery, inventory, slots, and reservations
     payments/      Stripe provider adapter, checkout evidence, risk cases, webhooks
     rate-limit.ts  PostgreSQL-backed replica-shared abuse counters
+    startup-gates.ts Startup log of closed optional gates and why (never values)
     observability.ts Redacted request logs and bounded Prometheus metrics
     outbound-events.ts  Durable transactional-email enqueueing
     outbound-worker.ts  Leased retrying email delivery worker
@@ -166,27 +167,32 @@ backend/           Express + Prisma API (TypeScript, ESM)
   tests/           Vitest; integration tests need a local PostgreSQL
 
 frontend/          Next.js App Router (TypeScript, Tailwind)
-  src/app/         Routes: / (workspace), /manage (student), /book/[slug],
+  src/app/         Routes: / (landing page or workspace), /manage (student), /book/[slug],
                    /login, /signup, /account, /account/action-required,
                    /family, /family/handover, /legal/*, /admin, /manage/[token]
   src/lib/
     types.ts       Shared API contract types — change with the backend
-    api.ts         Every API call lives here, typed
+    api.ts         Every API call lives here, typed; also time limits and outage wording
+    site.ts        Public origin, sitemap paths, and what `/` shows a visitor
     alerts.ts      Alert icon/tone vocabulary shared by both apps
     chat.ts        Chat list/thread wording and grouping helpers
     chat-cache.ts  Per-account, page-memory inbox and conversation cache
     product-tour.ts  Versioned Driver.js tours, first-run persistence, visible anchors
     utils.ts       cn, money, dates, initials()
-    booking-links.ts  Re-book and search-result links into /book/[slug] preselection
+    booking-links.ts  Links into /book/[slug], and the choices that page keeps in its own address
   src/components/
     ui/progressive-disclosure.tsx  Shared bounded-list and secondary-content controls
+    landing-page.tsx        Server-rendered home page for signed-out visitors
+    courtly-logo.tsx        The one logo; imports nothing, so small pages stay small
+    status-page.tsx         Shared look of the not-found and error pages
     calendar-connection-card.tsx  Shared student/coach personal integration UI
     chat/                   Account/session inbox, discovery, assignment, proposals
     student-app.tsx         The student app (/manage) — five-tab shell
     student/                Calendar, progress, waitlist, package activity, Find a time, player switcher
     workspace/              The provider workspace (/), incl. Run this Class, training groups, growth insights
     public-booking.tsx      Public booking page for /book/[slug]
-    booking/                Its club details header, coach cards, next-available strip, waitlist join
+    booking/                Its club details header, coach cards, next-available strip, waitlist join,
+                            wording and question rules (booking-copy.ts), title/structured data (club-metadata.ts)
     legacy-booking.tsx      Pre-account management links (/manage/[token])
     auth-form.tsx           Login and sign-up
     account-security/      Security center, claim pages, and global step-up prompt
@@ -211,7 +217,9 @@ sync, chat-reminder, waitlist, package-alert, and outbound-email workers in
 every API process. These workers are deliberately leased/idempotent enough for
 several replicas; there is no separate queue service. A worker change therefore
 has four likely homes: its source module, `index.ts` lifecycle wiring, config
-and health capability reporting, and focused worker tests.
+and health capability reporting, and focused worker tests. At startup
+`startup-gates.ts` logs one `optional_gate_closed` line per switched-off optional
+feature with the setting to change; add new gates there, and never log a value.
 
 `backend/src/app.ts` is the HTTP composition root. Its ordering is security
 behaviour, not housekeeping: raw Stripe webhook bytes precede JSON parsing;
@@ -238,6 +246,25 @@ liveness; `/api/health` performs database/schema readiness and reports
 configuration-derived capabilities. Do not make liveness query PostgreSQL or
 make an optional capability appear ready without its actual prerequisites.
 
+`/` is decided on the server by `homeDestination()` in `frontend/src/lib/site.ts`.
+A session cookie (either name the API sets) or a `tab`/`view` query renders the
+workspace app; anyone else gets the landing page. The cookie is only a hint for
+what to paint: the app still loads the session and sends a 401 to `/login`. A
+browser test that mocks the API has no cookie, so it must open `/?tab=home`.
+Keep the landing page factual: no invented customers, numbers, quotes or prices.
+
+`frontend/src/lib/api.ts` is also the outage boundary. A failure without a JSON
+`error` sentence did not come from Courtly's API (for example Railway's
+`Application not found` 404), so it reads "Courtly is temporarily unavailable"
+and its 404 becomes a 502, never a missing record. The API's generic 500
+sentence is replaced the same way; deliberate 502/503 sentences are kept.
+Reads stop after 30 seconds and writes after 60, longer than the server's own
+30-second transaction limit. A write that got no answer says its result is
+unknown and to check before repeating it. These errors use status 502/504
+because checkout keeps its idempotency key for `status >= 500`. The time limit
+covers each attempt, never the wait for step-up, and a caller's own abort is
+rethrown untouched.
+
 ### Important source directories omitted by a shallow feature search
 
 - `backend/src/payments/` splits checkout, policy evidence, provider calls,
@@ -258,7 +285,8 @@ make an optional capability appear ready without its actual prerequisites.
   components under `student/`; `public-booking.tsx` owns the public club flow.
   Keep role-specific price/identity redaction intact when sharing a component.
 - `scripts/` contains deliberately guarded local PostgreSQL, backup/restore,
-  static-security, dependency-audit, and showcase utilities. Read a script and
+  static-security, dependency-audit, and showcase utilities. A dependency-audit
+  exception names one advisory, its reason, and an expiry date. Read a script and
   its test before changing its safety prompt or database target validation.
 - `.github/workflows/ci.yml` is part of the release contract: CodeQL,
   dependency/static/history secret checks, backend integration tests, builds,
@@ -286,6 +314,8 @@ make an optional capability appear ready without its actual prerequisites.
 | Change training groups or club growth insights | `backend/src/training-groups.ts`, `insights.ts`, `club-metrics.ts`, then the workspace views |
 | Change Google Calendar OAuth/sync | `backend/src/calendar.ts`, `calendar-sync.ts`, `google-calendar.ts`, then `frontend/src/components/calendar-connection-card.tsx` |
 | Change provider UI | `frontend/src/components/workspace/` |
+| Change club tools or their grouping | `toolGroups` and `canAccessExploreView()` in `workspace/shell-views.tsx`, `canAccessWorkspaceView()` in `workspace/app.tsx`, then the product tour |
+| Change the landing page, page titles, sitemap or share image | `frontend/src/components/landing-page.tsx`, `frontend/src/lib/site.ts`, and the metadata files in `frontend/src/app/` |
 | Change slot / conflict rules | `backend/src/scheduling.ts` |
 | Change finite booking series | `backend/src/booking-series.ts`, then the booking dialog/types |
 | Change Class/rental court allocation | `backend/src/venue-allocations.ts`, then `scheduling.ts` and `rentals.ts` |
@@ -447,6 +477,18 @@ safe cascade from the fact that Prisma makes it easy to declare one.
   affiliation. Keep the membership and instructor IDs so historical classes
   still identify the coach for the club safeguard; re-adding the same account
   restores those retained records.
+- A coach or staff invitation is addressed to an email, so listing it or
+  accepting it by `invitationId` requires `emailVerifiedAt`. Unverified accounts
+  get an empty list flagged `emailVerificationRequired` (not an error: the
+  account page loads the list before redeeming a link) and a 403 with code
+  `EMAIL_VERIFICATION_REQUIRED` on accept-by-ID. The secret token link needs no
+  verification, so invitations still work where email is disabled.
+- Invitation links are `/signup?next=/account?invite=…` (coach) and
+  `…?staffInvite=…` (staff). `invitationKind()` in
+  `frontend/src/lib/account-security.ts` recognises them. Sign-up, sign-in, MFA
+  and a 401 on `/account` must all carry the `next` path back to `/account`,
+  whatever the account type, because that page accepts the invitation or
+  explains why this kind of account cannot.
 - Adding a coach resolves a registered account by exact username/email or an
   unambiguous exact name. Apply a supplied `Instructor.rescheduleNoticeHours`
   inside the same transaction when creating, claiming, or restoring the roster
@@ -468,9 +510,17 @@ safe cascade from the fact that Prisma makes it easy to declare one.
   response public-safe and use booking history only to distinguish "Your clubs"
   from clubs the student has not booked with yet.
 - Student Book uses that same complete club directory; a first-time student
-  does not need booking history or a pasted club URL. Provider Explore is the
-  grouped workspace tool hub, with owned-venue discovery under the named
-  **Rent a court** destination.
+  does not need booking history or a pasted club URL. On a computer the
+  provider sidebar lists every permitted tool directly, grouped by `toolGroups`.
+  On a phone the five tabs are Home, Calendar, Create (Book for a coach), Chat
+  and Tools. Calendar and Bookings switch between each other, Tools shows every
+  permitted tool at once, and Profile is the avatar in the top bar. Staff who
+  cannot see bookings get a Profile tab instead of Calendar. URLs keep
+  `tab=explore&view=…`. Owned-venue discovery is the **Rent a court** tool.
+- The student app loads the full club directory only when Explore, Book or the
+  home calendar opens, and rentals only when Explore opens. Stripe and the chat
+  screen load on demand; `frontend/tests/site.test.ts` fails if a shell imports
+  them statically again.
 
 ### Training companion: feedback, waitlists, credits, discovery
 
@@ -515,6 +565,34 @@ to matter:
   which applies it only to that router's own routes. A teen account (no
   payments, commerce or rentals) therefore still reaches Chat and Calendar.
 
+### The public booking page's address, metadata and questions
+
+- `/book/[slug]` keeps the class, coach, venue, day, time, repeat count and
+  step in its query string (`bookingSelectionSearch()` in `booking-links.ts`).
+  `BookingSelection` is the privacy rule: notes, addresses, contact details and
+  the chosen player never go in the address. Restored choices are suggestions.
+  They are resolved against the live catalogue, the exact time is checked
+  against the day's slots, and review never reopens directly.
+- Each step is one history entry, and the entry's state lists the steps behind
+  it, so the browser's Back and the page's Back take the same path. Change
+  steps only through `goTo()`, and never pass `null` state to
+  `history.replaceState()` on this page. A finished booking returns to its
+  first entry and clears its choices.
+- The route is a server component. `lookUpClub()` in `app/book/[slug]/club.ts`
+  reads the public club with `?purpose=metadata`, which does not count as a
+  `PAGE_VIEW`, for the title, Open Graph tags and structured data. Only the
+  API's own `Booking page not found` answer makes a 404. Any other failure
+  leaves the browser to load the page and offer a retry. The server needs
+  `BACKEND_URL` at run time as well as at build time.
+- Because the server answers 404 for an unknown club, a browser spec that mocks
+  the booking API still needs a real slug: use `e2e/live-club.ts`.
+- Structured data uses only fields already printed on the page, and goes
+  through `safeJsonLd()` because clubs write the text.
+- Nothing is ever charged on this page, in any payment mode. Payment wording
+  comes from `paymentNote()` and makes no claim about who is legally paid.
+- Phone is asked once, with the booking. The guardian field shows only for
+  young players (`asksForGuardian()`); adults add children in Family.
+
 ### Legal publication and compliance records
 
 The public policy set is authored once in `frontend/src/content/policies.json`
@@ -529,6 +607,9 @@ It is an engineering and operational baseline, not legal advice or a claim of
 certification. Keep unknown entity, vendor, tax, safeguarding, insurance, and
 response-ownership facts marked `BLOCKED` or `OPEN`; do not turn draft wording
 or a technical gate into evidence that an accountable person approved it.
+
+Legal pages show three states: approved, not approved, and “couldn’t check” when
+the API gives no readable answer. Only `approved` uses the approved wording.
 
 Production registration, online checkout, and Family consent writes remain
 closed until `LEGAL_DOCUMENTS_APPROVED_VERSION` and
@@ -718,7 +799,14 @@ rows. Students see those purchases as **My Packages**.
 
 `PaymentIntent` is the idempotent checkout record for `PACKAGE`, `BOOKING`, or
 `RENTAL`; the server owns amount, currency, payment route, and target. The
-legacy commerce routes and all rentals still use `SIMULATED_STRIPE`. The
+legacy commerce checkout routes use `SIMULATED_STRIPE` and answer 409 unless
+`PAYMENTS_MODE=simulated`, which production rejects. Rentals have no live
+provider: outside simulated mode `createReservation()` accepts only free and
+package-credit reservations and refuses priced ones, and all three rental
+dialogs show that from `/api/payments/capabilities` before anyone can pay.
+Paid rentals stay off until Stripe is added for them; cancelling and refunding
+existing reservations never depends on the mode. Tests that exercise simulated
+checkout must set `config.payments.mode` themselves. The
 provider-backed `/api/payments/checkout-intents` route supports only `PACKAGE`
 and `BOOKING` with Stripe. It requires `PAYMENTS_MODE=stripe` plus an externally
 provisioned `BusinessPaymentAccount` for the club whose connected account has
@@ -740,7 +828,7 @@ provider events before fulfillment. A successful result creates exactly one
 Reversing a Stripe-backed payment first creates a durable refund request, calls
 Stripe outside the transaction with a stable idempotency key, and changes local
 payment and entitlement state only after provider-confirmed success. Webhooks
-converge pending refunds. Rental checkout remains simulated, and automated
+converge pending refunds. Live rental checkout, automated
 settlement reconciliation, connected-account onboarding, coach payouts, and
 business subscription billing are not implemented.
 Only one retryable Stripe checkout intent may exist per booking participant;
@@ -764,7 +852,9 @@ edit the rest of the series. There is no bulk series update/cancel or later
 series-roster endpoint.
 
 Booking list queries are cursor-paginated and bounded. CSV export requires a
-closed date range of at most 366 days and refuses more than 10,000 rows. The
+closed date range of at most 366 days and refuses more than 10,000 rows. It
+prints times on the club's clock and prices in decimal currency units, and omits
+price and payment route whenever `hidesFinancials()` applies. The
 workspace bootstrap contains a bounded 12-week-past/548-day-future operational
 window (at most 2,000 past plus 2,000 future records); `GET /api/bookings/:id`
 loads an exact tenant-scoped record selected from paginated results or alerts.
@@ -1201,8 +1291,8 @@ sort unread-first, cap the list at `alertPageSize`, shade unread rows, and open
 a detail dialog that links through to the subject.
 
 Alerts are not a tab. Both apps reach them from the bell at the top right of
-the header, at every width, and keep the `?tab=alerts` route; Chat occupies the
-primary-navigation slot Alerts used to hold. Chat activity is deliberately not
+the header, at every width, and keep the `?tab=alerts` route; Chat is in the
+primary navigation. Chat activity is deliberately not
 duplicated into either alert store.
 
 ---
@@ -1256,6 +1346,11 @@ duplicated into either alert store.
   sign-ups or roster edits into "Another update occurred" 409s. The callback
   may run several times: keep it database-only, with external effects in the
   outbox.
+- `db.ts` gives every interactive transaction a 30-second limit; pass a
+  different one only for a reason. `isTransactionTimeout()` errors answer a
+  retryable 503 and are still logged.
+- Both body parsers in `app.ts` set `inflate: false`, so a compressed request
+  body is a 415. Keep that for any new parser.
 - Tenancy: every query filters by `businessId`. There is no global read. Core
   tenant parents are immutable and relations use the database constraints
   described in §4.
@@ -1281,6 +1376,13 @@ duplicated into either alert store.
   would with `openDisclosure()` or `revealChoice()` from
   `frontend/e2e/progressive-disclosure.ts`; when a UI change collapses content,
   update every journey that reads it in the same commit.
+- Every route sets a short `title`; the root layout adds `| Courtly`. Pages that
+  need sign-in or carry a token set `robots: { index: false, follow: false }`
+  and are not blocked in `robots.ts`, because a crawler must read a page to see
+  its `noindex`. Add a new public page to `PUBLIC_PAGE_PATHS` in `lib/site.ts`.
+- Browser tests reach workspace tools with `openWorkspaceTool()` from
+  `frontend/e2e/workspace-navigation.ts`, which uses the sidebar or the phone's
+  Tools page as a person would.
 - Product tours are versioned per account and role context in
   `frontend/src/lib/product-tour.ts`. New signups set a session hint, unseen
   tour versions launch after their destination shell is ready, and Profile
@@ -1377,20 +1479,73 @@ minutes per viewport; every failing journey waits out its 60-second timeout,
 so the job's 40-minute budget leaves room to report a broken run. A cancelled
 browser job is never a pass: read it as failures that outlasted the budget.
 
-Railway probes `/api/live` for process liveness; that route must stay
+Use `/api/live` for process liveness; that route must stay
 independent of PostgreSQL and worker state. `/api/health` is the stricter
 release-readiness gate and may return 503 when the database or required schema
 contract is unavailable.
 
-The API and PostgreSQL must share a region and connect over the private
-network (`${{Postgres.DATABASE_URL}}`, not the public proxy URL). Requests make
-dozens of sequential queries, so per-query latency multiplies. On 2026-10-02,
-production took about 210 ms longer than `/api/live` for each query a request
-made: one query added about 0.2 s, and two added about 0.4–0.7 s. That is
-cross-region latency, and it put Chat over ten seconds. Fixing the placement is
-an **OPEN** operator action. To check a deployment, compare the time to first
-byte of `/api/live` with `/api/public/<missing-slug>`, which runs the
-rate-limit query plus one lookup.
+The API and PostgreSQL must share a region. Requests make dozens of sequential
+queries, so per-query latency multiplies: the retired Railway deployment lost
+about 210 ms per query to cross-region traffic, which put Chat over ten
+seconds. Both now run in Singapore. To check a deployment, compare the time to
+first byte of `/api/live` with `/api/public/<missing-slug>`, which runs the
+rate-limit query plus one lookup; the gap should be tens of milliseconds.
+
+### Hosting and external accounts
+
+Courtly must cost nothing to host (owner decision, 2026-12-04). The GitHub
+repository `dominopizzaaaa/courtly` is public, so never commit or paste
+credentials into it, its issues, its pull requests, or its CI logs.
+
+| Part | Where |
+| --- | --- |
+| Website | Vercel project `booking-website`, root `frontend`, `https://booking-website-xi.vercel.app` |
+| API | Vercel project `courtly-api`, root `backend`, region `sin1`, `https://courtly-api.vercel.app` |
+| Database | Neon `courtly-db`, free plan, Singapore, provisioned through the Vercel Marketplace and connected only to `courtly-api` production |
+| Background jobs | `.github/workflows/background-jobs.yml` every 30 minutes, plus a daily Vercel cron |
+| Payments | Courtly's own Stripe sandbox; see below |
+
+- Pushing `main` deploys the website to production. Merge only with the
+  owner's approval.
+- The original Railway project was deleted on 2026-10-29 with its database; no
+  backup was found. `backend/railway.toml` and the README steps remain for
+  hosts that keep a process alive. Do not recreate Railway services: they cost
+  money, and the Railway account holds other products.
+- `backend/api/index.js` is the Vercel entry point and `src/index.ts` the
+  long-running one. Vercel freezes a process between requests, so the timer
+  workers never run there. `background-jobs.ts` runs one pass of each worker
+  behind `CRON_SECRET`, and a successful write also delivers its queued email
+  and Calendar work after responding. **Add every new worker to both
+  `index.ts` and `background-jobs.ts`.**
+- `CRON_SECRET` must match in the `courtly-api` environment and the GitHub
+  Actions secret. GitHub disables scheduled workflows after 60 days without
+  repository activity; re-enable this one if reminders stop.
+- Production builds of `courtly-api` migrate over `DATABASE_URL_UNPOOLED`.
+  Runtime uses the pooled `DATABASE_URL`, so use only transaction-scoped
+  advisory locks (`pg_advisory_xact_lock`), never session-scoped ones.
+- Neon's free plan allows a limited number of compute hours a month and sleeps
+  when idle. Do not poll the database on a short schedule.
+- Vercel's free plan is for non-commercial use. Taking real payments needs a
+  paid plan or another host first: **OPEN**, owner decision.
+
+**Stripe: never mix Courtly with the owner's other product.** The default
+Stripe CLI profile on the owner's Mac (`~/.config/stripe/config.toml`) belongs
+to a different product, RallyOne.
+
+- Never run bare `stripe` for Courtly. Use `scripts/courtly-stripe.sh <args>`.
+  It uses `~/.config/stripe-courtly/config.toml` and stops unless the key
+  belongs to Courtly's account.
+- Never run `stripe login` without `--config` and `--project-name courtly`,
+  never choose a RallyOne account, sandbox, or "Test mode" for Courtly, and
+  never copy keys, webhook secrets, customers, or connected accounts between
+  the two products.
+- Courtly's sandbox is `acct_1UinyaE96vs7QYvC` (test data only). It was created
+  unclaimed and **expires on 2026-12-11 unless the owner claims it**. Until
+  then its key is limited and `PAYMENTS_MODE` stays `disabled` in production.
+  Claim it into a new Courtly account, not into RallyOne's. If the account ID
+  changes, update the wrapper and this line together.
+- Live keys need the owner's explicit request and the existing legal and
+  commercial gates.
 
 Backend Vitest must remain file-serial: `npm test` invokes
 `--no-file-parallelism` because integration and configuration tests share
@@ -1495,7 +1650,7 @@ with real data, since only the second exercises repair and historical audits.
 
 | Variable | Where | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | backend | PostgreSQL connection (Railway provides it) |
+| `DATABASE_URL` | backend | PostgreSQL connection (pooled; Neon provides it in production) |
 | `APP_ORIGIN` | backend | Comma-separated allowed browser origins |
 | `PUBLIC_APP_ORIGIN` | backend | Canonical frontend origin for transactional-email links; production email requires an explicit non-loopback HTTPS origin |
 | `DEMO_ENABLED` | backend | `false` in production to stop demo workspaces |
@@ -1515,6 +1670,8 @@ with real data, since only the second exercises repair and historical audits.
 | `ACCOUNT_SECURITY_KEYS`, `ACCOUNT_SECURITY_ACTIVE_KEY_ID` | backend | Separate versioned 32-byte keyring for recovery claims, TOTP-secret encryption, and recovery-code digests |
 | `RATE_LIMIT_HASH_KEY` | backend | Deployment-wide 32-byte HMAC key for privacy-preserving shared rate-limit identifiers |
 | `OBSERVABILITY_TOKEN` | backend | Optional bearer for the otherwise hidden `/api/metrics` endpoint |
+| `CRON_SECRET` | backend, GitHub Actions | Bearer that lets a scheduler run background jobs on serverless hosting; the endpoint is hidden without it |
+| `DATABASE_URL_UNPOOLED` | backend build | Direct connection used only by production migrations on Vercel |
 | `HTTP_LOGGING` | backend | Enables the redacted bounded-route request log; defaults on in production |
 | `FAMILY_FEATURE_ENABLED` | backend | Production-default-off rollout gate for all Family routes and capabilities |
 | `FAMILY_HANDOVER_TOKEN_KEYS` | backend | Dedicated versioned `keyId:base64` HMAC keys for deriving one-use handover tokens without persisting them |
@@ -1524,7 +1681,8 @@ with real data, since only the second exercises repair and historical audits.
 | `GOOGLE_CALENDAR_REDIRECT_URI` | backend | Exact public `/api/calendar/google/callback` URI registered with Google |
 | `CALENDAR_TOKEN_ENCRYPTION_KEYS` | backend | Comma-separated `keyId:base64` keys; each decodes to 32 bytes |
 | `CALENDAR_TOKEN_ACTIVE_KEY_ID` | backend | Key ID used to encrypt new OAuth tokens |
-| `BACKEND_URL` | frontend | Server-side rewrite target; build-time |
+| `PUBLIC_APP_ORIGIN` | frontend | Optional public web address for canonical links, share previews, robots and sitemap; build-time. Falls back to `VERCEL_PROJECT_PRODUCTION_URL`, then `http://localhost:3000` |
+| `BACKEND_URL` | frontend | Server-side rewrite target, fixed at build time; also read at run time by the booking page's server lookup |
 | `ELEVER_RESET_CONFIRMATION` | one-off CLI | Exact destructive-operation phrase required by `demo:elever` |
 | `ELEVER_EXPECTED_DATABASE_SHA256` | one-off CLI | SHA-256 fingerprint of the exact `DATABASE_URL` targeted by `demo:elever` |
 | `ELEVER_CLUB_PASSWORD`, `ELEVER_LOH_PASSWORD`, `ELEVER_ENG_PASSWORD`, `ELEVER_DOMINIC_PASSWORD`, `ELEVER_STUDENT_PASSWORD` | one-off CLI | Distinct 12–72-byte passwords used only while provisioning/verifying the Elever fixture |
@@ -1540,9 +1698,6 @@ quickest way to tell which mode a deployment is in.
 
 ## 10. Known rough edges
 
-- `StudentBookings` in `public-booking.tsx` is a **superseded** student
-  booking list that nothing renders (`/manage` uses `student-app.tsx`). It is
-  kept compiling but should not gain features. Delete it when convenient.
 - `legacy-booking.tsx` and `/manage/[token]` serve management links issued
   before account-only booking. No new tokens are minted.
 - Transactional email currently covers booking-lifecycle and booking-payment
@@ -1564,7 +1719,7 @@ quickest way to tell which mode a deployment is in.
   deferred; see `TODO.md`.
 - Live Stripe orchestration and the student Stripe Elements UI cover package
   and Class checkout only and require externally provisioned connected-account
-  rows. Rentals remain simulated. Stripe-backed reversal and eligible rental
+  rows. Paid rentals are refused outside simulated mode. Stripe-backed reversal and eligible rental
   cancellation use durable provider refunds; automated settlement/payout
   reconciliation and subscription billing are not wired.
 - A Class always reserves coach time and reserves a Courtly-managed unit only
@@ -1581,6 +1736,27 @@ quickest way to tell which mode a deployment is in.
 ---
 
 ## Changelog
+
+### 4.13.0 — 2026-12-04
+
+Applied the first round of a full-site audit. Simulated checkout is now refused
+outside simulated mode, so priced court rentals stay closed until Stripe covers
+them. Addressed invitations need a verified email unless the secret link is
+held. Database transactions default to 30 seconds, and compressed request bodies
+are rejected. Signed-out visitors get a landing page, clubs get every tool in the
+sidebar, and outages read as outages. The booking page keeps its choices in the
+address, offers the next open day, returns real 404s, and describes each club for
+sharing. Workspace history writes no longer copy Next's internal markers, which
+had let the router restore an outdated address.
+
+### 4.12.0 — 2026-12-04
+
+Moved production to free hosting after finding that the Railway project and its
+database had been deleted. The API now runs on Vercel beside the website, with
+a free Neon database in the same Singapore region, and `background-jobs.ts`
+runs the workers on a schedule and after writes. Added §8 **Hosting and
+external accounts**, including the rule and wrapper script that keep Courtly's
+Stripe sandbox separate from the owner's other product.
 
 ### 4.11.1 — 2026-10-13
 

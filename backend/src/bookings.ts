@@ -151,17 +151,23 @@ bookingsRouter.get('/bookings/export.csv', requireCoachOrClubPermission('BOOKING
     include: bookingInclude, orderBy: bookingOrder(query.sort), take: 10_001,
   });
   if (rows.length > 10_000) throw new HttpError(422, 'This export is too large. Narrow the date range.', { code: 'EXPORT_TOO_LARGE' });
-  const headers = coach
-    ? ['Booking ID', 'Start', 'End', 'Status', 'Type', 'Service', 'Instructor', 'Location', 'Participants', 'Capacity', 'Coach acceptance', 'Created by', 'Address']
-    : ['Booking ID', 'Start', 'End', 'Status', 'Type', 'Service', 'Instructor', 'Location', 'Participants', 'Capacity', 'Price', 'Payment route', 'Coach acceptance', 'Created by', 'Address'];
-  const lines = [headers, ...rows.map(booking => {
-    const common: unknown[] = [booking.id, booking.startAt.toISOString(), booking.endAt.toISOString(), booking.status,
-      booking.type, booking.service.name, booking.instructor.name, booking.location.name,
-      booking.participants.filter(participant => !participant.cancelledAt).map(participant => participant.student.name).join('; '),
-      booking.capacity];
-    return coach ? [...common, booking.coachAcceptance, booking.createdByRole, booking.address]
-      : [...common, booking.price, booking.paymentRoute, booking.coachAcceptance, booking.createdByRole, booking.address];
-  })].map(row => row.map(csvCell).join(','));
+  const { timezone, currency } = req.auth.business;
+  const financials = !hidesFinancials(req.auth);
+  // Spreadsheets get the club's own clock and ordinary currency units; the
+  // column headings name both so an exported file stays unambiguous.
+  const localTime = (value: Date) => DateTime.fromJSDate(value, { zone: timezone }).toFormat('yyyy-MM-dd HH:mm');
+  const headers = [
+    'Booking ID', `Start (${timezone})`, `End (${timezone})`, 'Status', 'Type', 'Service', 'Instructor', 'Location',
+    'Participants', 'Capacity', ...(financials ? [`Price (${currency})`, 'Payment route'] : []),
+    'Coach acceptance', 'Created by', 'Address',
+  ];
+  const lines = [headers, ...rows.map(booking => [
+    booking.id, localTime(booking.startAt), localTime(booking.endAt), booking.status,
+    booking.type, booking.service.name, booking.instructor.name, booking.location.name,
+    booking.participants.filter(participant => !participant.cancelledAt).map(participant => participant.student.name).join('; '),
+    booking.capacity, ...(financials ? [(booking.price / 100).toFixed(2), booking.paymentRoute] : []),
+    booking.coachAcceptance, booking.createdByRole, booking.address,
+  ])].map(row => row.map(csvCell).join(','));
   const from = localCalendarDate(query.from, req.auth.business.timezone);
   const to = localCalendarDate(new Date(query.to.getTime() - 1), req.auth.business.timezone);
   res.type('text/csv').set('Content-Disposition', `attachment; filename="courtly-bookings-${from}-to-${to}.csv"`)

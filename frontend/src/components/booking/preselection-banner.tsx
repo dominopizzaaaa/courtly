@@ -1,8 +1,8 @@
 "use client";
 
-import { RefreshCw, Search, X } from "lucide-react";
+import { Info, RefreshCw, Search, X } from "lucide-react";
 
-/** Explains what a "Book again" or search link filled in; dismissible, never blocking. */
+/** Explains what a "Book again" or search link filled in, or what could not be restored; dismissible, never blocking. */
 export function PreselectionBanner({
   title,
   text,
@@ -11,10 +11,11 @@ export function PreselectionBanner({
 }: {
   title: string;
   text: string;
-  kind: "REBOOK" | "SEARCH";
+  /** DIRECT reports earlier choices that could not be kept. */
+  kind: "REBOOK" | "SEARCH" | "DIRECT";
   onDismiss: () => void;
 }) {
-  const Icon = kind === "REBOOK" ? RefreshCw : Search;
+  const Icon = kind === "REBOOK" ? RefreshCw : kind === "SEARCH" ? Search : Info;
   return (
     <div
       role="status"

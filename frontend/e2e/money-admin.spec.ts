@@ -640,7 +640,7 @@ test('admin login, discovery, and destructive actions remain safe and usable at 
     });
     deleteAttempts += 1;
     if (deleteAttempts === 1) {
-      await route.fulfill({ status: 500, json: { error: 'Delete failed safely for this test.' } });
+      await route.fulfill({ status: 503, json: { error: 'Delete failed safely for this test.' } });
       return;
     }
     const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop() || '');
@@ -654,7 +654,7 @@ test('admin login, discovery, and destructive actions remain safe and usable at 
     });
     purgeAttempts += 1;
     if (purgeAttempts === 1) {
-      await route.fulfill({ status: 500, json: { error: 'Demo purge failed safely for this test.' } });
+      await route.fulfill({ status: 503, json: { error: 'Demo purge failed safely for this test.' } });
       return;
     }
     const deleted = businesses.filter(business => business.isDemo).length;

@@ -133,31 +133,101 @@ import { requestRecentAuthentication } from './recent-auth-coordinator';
 export class ApiError extends Error {
   constructor(message: string, public status: number, public details?: unknown) { super(message); }
 }
-type ApiFetchResult = { response: Response; prefetchedJson?: unknown };
 
-async function apiFetch(path: string, options: RequestInit = {}, allowRecentAuthRetry = true): Promise<ApiFetchResult> {
-  const response = await fetch(`/api${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...options.headers }, credentials: 'include' });
-  if (allowRecentAuthRetry && path !== '/account/security/recent-auth'
-    && response.status === 428 && response.headers.get('content-type')?.includes('application/json')) {
-    const details = await response.json().catch(() => null);
-    if (isRecentAuthRequired(new ApiError(details?.error || 'Confirm your identity to continue', response.status, details))
-      && await requestRecentAuthentication()) {
-      return apiFetch(path, options, false);
-    }
-    return { response, prefetchedJson: details };
+export const serviceUnavailableMessage = 'Courtly is temporarily unavailable. Please try again in a few minutes.';
+export const readTimeoutMessage = 'Courtly is taking too long to respond. Check your connection and try again.';
+export const unknownWriteMessage = 'Courtly is temporarily unavailable, so we don’t know if that went through. Check whether it was saved before you try again.';
+
+// Reads can be repeated freely, so they give up first. A write waits past the
+// server's own 30-second transaction limit: giving up while it may still commit
+// would leave more people unsure whether their change was saved.
+export const readTimeoutMs = 30_000;
+export const writeTimeoutMs = 60_000;
+
+const isJson = (response: Response) => response.headers.get('content-type')?.includes('application/json') ?? false;
+const isRead = (options: RequestInit) => /^(GET|HEAD)$/iu.test(options.method ?? 'GET');
+// Signing in or out twice is harmless, so those never need a "was it saved?" check.
+const repeatableWrites = new Set(['/auth/login', '/auth/logout', '/account/security/recent-auth']);
+const isRepeatable = (path: string, options: RequestInit) => isRead(options) || repeatableWrites.has(path);
+// Status 502/504 rather than 0, because callers that keep a checkout key after
+// an unclear result decide that with `status >= 500`.
+const unansweredError = (path: string, options: RequestInit, timedOut: boolean) => new ApiError(
+  !isRepeatable(path, options) ? unknownWriteMessage : timedOut ? readTimeoutMessage : serviceUnavailableMessage,
+  timedOut ? 504 : 502,
+);
+
+/**
+ * Send one request and read its body within one time limit.
+ *
+ * A caller's own abort is rethrown untouched, so cancelled loads stay silent.
+ */
+async function sendOnce<T>(path: string, options: RequestInit, read: (response: Response) => Promise<T>): Promise<{ response: Response; body: T }> {
+  const controller = new AbortController();
+  const caller = options.signal;
+  const forwardAbort = () => controller.abort(caller?.reason);
+  if (caller?.aborted) forwardAbort();
+  else caller?.addEventListener('abort', forwardAbort, { once: true });
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, isRead(options) ? readTimeoutMs : writeTimeoutMs);
+  try {
+    const response = await fetch(`/api${path}`, {
+      ...options, headers: { 'Content-Type': 'application/json', ...options.headers }, credentials: 'include', signal: controller.signal,
+    });
+    return { response, body: await read(response) };
+  } catch (cause) {
+    if (caller?.aborted) throw cause;
+    // Anything else here is a dropped connection, the time limit, or a body cut short.
+    throw unansweredError(path, options, timedOut);
+  } finally {
+    clearTimeout(timer);
+    caller?.removeEventListener('abort', forwardAbort);
   }
-  return { response };
+}
+
+/** The time limit covers each attempt, never the wait for someone to confirm their identity. */
+async function apiFetch<T>(path: string, options: RequestInit, read: (response: Response) => Promise<T>, allowRecentAuthRetry = true): Promise<{ response: Response; body: T }> {
+  const result = await sendOnce(path, options, read);
+  if (allowRecentAuthRetry && path !== '/account/security/recent-auth' && result.response.status === 428
+    && isRecentAuthRequired({ status: 428, details: result.body })
+    && await requestRecentAuthentication()) {
+    return apiFetch(path, options, read, false);
+  }
+  return result;
+}
+
+/**
+ * Turn a failed response into the sentence a person should read.
+ *
+ * Courtly's API always answers a failure with a JSON `error` sentence. Anything
+ * else came from something in front of it: a gateway page, or the host saying
+ * that no application is running. That answer says nothing about the request,
+ * so its 404 must not be read as "this club or booking does not exist".
+ */
+export function failedResponseError(status: number, body: unknown, path = '', options: RequestInit = {}): ApiError {
+  const sentence = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
+  if (typeof sentence !== 'string' || !sentence) {
+    if (!isRepeatable(path, options) && (status === 502 || status === 504)) return new ApiError(unknownWriteMessage, status, body);
+    return new ApiError(serviceUnavailableMessage, status === 404 ? 502 : status, body);
+  }
+  // The API's 500 is always its generic catch-all. Its 502 and 503 sentences are
+  // deliberate, for example when Google Calendar or Family is switched off.
+  return new ApiError(status === 500 ? serviceUnavailableMessage : sentence, status, body);
 }
 
 export async function api<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
   // Every sign-out passes through here, and signing out is a client-side
   // navigation, so page memory would otherwise keep the last account's chats.
   if (path === '/auth/logout') clearChatCache();
-  const { response, prefetchedJson } = await apiFetch(path, options);
-  if (!response.headers.get('content-type')?.includes('application/json')) throw new ApiError('The booking service is temporarily unavailable. Please try again.', response.status);
-  const data = prefetchedJson ?? await response.json();
-  if (!response.ok) throw new ApiError(data.error || 'Something went wrong. Please try again.', response.status, data);
-  return data;
+  const { response, body } = await apiFetch<unknown>(path, options, async response => isJson(response) ? response.json() : undefined);
+  if (!response.ok || !isJson(response)) throw failedResponseError(response.status, body, path, options);
+  return body as T;
+}
+async function downloadFile(path: string, defaultFilename: string) {
+  const { response, body } = await apiFetch<unknown>(path, {}, async response =>
+    response.ok ? response.blob() : isJson(response) ? response.json() : undefined);
+  if (!response.ok) throw failedResponseError(response.status, body);
+  const disposition = response.headers.get('content-disposition') || '';
+  return { blob: body as Blob, filename: /filename="?([^";]+)"?/iu.exec(disposition)?.[1] || defaultFilename };
 }
 /**
  * Load the workspace, tolerating an API that predates newer collections.
@@ -253,15 +323,7 @@ export const loadBooking = (bookingId: string) =>
 export const loadAuditEvents = (filters: { cursor?: string; limit?: number } = {}) =>
   api<AuditEventListResult>(`/audit-events${filteredQuery(filters)}`);
 export async function downloadBookingsCsv(filters: Omit<BookingListFilters, 'cursor' | 'limit'>) {
-  const { response, prefetchedJson } = await apiFetch(`/bookings/export.csv${filteredQuery(filters)}`, { credentials: 'include' });
-  if (!response.ok) {
-    let data: { error?: string } = {};
-    if (response.headers.get('content-type')?.includes('application/json')) data = (prefetchedJson ?? await response.json()) as { error?: string };
-    throw new ApiError(data.error || 'The booking export could not be downloaded.', response.status, data);
-  }
-  const disposition = response.headers.get('content-disposition') || '';
-  const filename = /filename="?([^";]+)"?/iu.exec(disposition)?.[1] || 'courtly-bookings.csv';
-  return { blob: await response.blob(), filename };
+  return downloadFile(`/bookings/export.csv${filteredQuery(filters)}`, 'courtly-bookings.csv');
 }
 export const loadOperationsInbox = (filters: { category?: OperationsInboxCategory; cursor?: string; limit?: number } = {}) =>
   api<OperationsInboxResult>(`/operations/inbox${filteredQuery(filters)}`);
@@ -431,15 +493,7 @@ export const createFamilyHandover = (id: string, destinationEmail: string) =>
 export const cancelFamilyHandover = (id: string, handoverId: string) =>
   api<{ ok: true }>(`/family/children/${encodeURIComponent(id)}/handovers/${encodeURIComponent(handoverId)}`, { method: 'DELETE', body: JSON.stringify({}) });
 export async function downloadFamilyChildExport(id: string) {
-  const { response, prefetchedJson } = await apiFetch(`/family/children/${encodeURIComponent(id)}/export`, { credentials: 'include' });
-  if (!response.ok) {
-    let data: { error?: string } = {};
-    if (response.headers.get('content-type')?.includes('application/json')) data = (prefetchedJson ?? await response.json()) as { error?: string };
-    throw new ApiError(data.error || 'This child data export could not be downloaded.', response.status, data);
-  }
-  const disposition = response.headers.get('content-disposition') || '';
-  const filename = /filename="?([^";]+)"?/iu.exec(disposition)?.[1] || 'courtly-child-data.json';
-  return { blob: await response.blob(), filename };
+  return downloadFile(`/family/children/${encodeURIComponent(id)}/export`, 'courtly-child-data.json');
 }
 export const loadFamilyHandover = (token: string) =>
   api<FamilyHandoverPublic>(`/family/handovers/${encodeURIComponent(token)}`);

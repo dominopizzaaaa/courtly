@@ -1,4 +1,7 @@
+import type { Metadata } from 'next';
 import { StudentApp } from '@/components/student-app';
+
+export const metadata: Metadata = { title: 'My bookings', robots: { index: false, follow: false } };
 
 export default async function StudentBookingsPage({
   searchParams,

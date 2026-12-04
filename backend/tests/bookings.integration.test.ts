@@ -1114,6 +1114,40 @@ describe.sequential('Global account authentication and workspace memberships', (
     await f.agent.get(`/api/bookings/${foreign.id}`).expect(404, { error: 'Booking not found' });
   });
 
+  it('exports club-local times and decimal prices, and hides money from people without payment access', async () => {
+    const f = await loginFixture();
+    const student = await createStudent(f, { name: '=HYPERLINK("x")' });
+    await prisma.booking.create({ data: {
+      businessId: f.business.id, serviceId: f.service.id, instructorId: f.instructor.id, locationId: f.location.id,
+      startAt: new Date('2026-03-01T17:30:00Z'), endAt: new Date('2026-03-01T18:30:00Z'), duration: 60,
+      type: 'PRIVATE', capacity: 1, price: 8_050, participants: { create: { studentId: student.id, price: 8_050 } },
+    } });
+    const query = { from: '2026-03-02', to: '2026-03-02' };
+    const staffUser = await createAccount(f, { name: 'Front Desk' });
+    const staffSession = await createSession(f, staffUser.id);
+    const access = await prisma.clubStaffAccess.create({ data: {
+      businessId: f.business.id, userId: staffUser.id, accessLevel: 'CUSTOM',
+      permissions: ['BOOKINGS_VIEW'], invitedByUserId: f.user.id,
+    } });
+    await prisma.authSession.update({ where: { id: staffSession.session.id }, data: { activeStaffAccessId: access.id } });
+
+    const club = await f.agent.get('/api/bookings/export.csv').query(query).expect(200);
+    const [clubHead, clubRow] = club.text.replace('\uFEFF', '').split('\r\n');
+    expect(clubHead).toContain('"Start (Asia/Singapore)","End (Asia/Singapore)"');
+    expect(clubHead).toContain('"Price (SGD)","Payment route"');
+    expect(clubRow).toContain('"2026-03-02 01:30","2026-03-02 02:30"');
+    expect(clubRow).toContain('"80.50","CLUB"');
+    expect(clubRow).toContain(`"'=HYPERLINK(""x"")"`);
+
+    for (const cookie of [staffSession.cookie, f.coachCookie]) {
+      const limited = await request(app).get('/api/bookings/export.csv').set('Cookie', cookie).query(query).expect(200);
+      expect(limited.text).toContain('"2026-03-02 01:30"');
+      expect(limited.text).not.toMatch(/Price|Payment route|80\.50|8050/);
+      const widths = limited.text.trim().split('\r\n').map(line => line.split('","').length);
+      expect(widths[1]).toBe(widths[0]);
+    }
+  });
+
   it('limits exports by local calendar days across the New York fall-back transition', async () => {
     const f = await loginFixture();
     await prisma.business.update({

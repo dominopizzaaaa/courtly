@@ -1,6 +1,12 @@
 import './config.js';
 import { Prisma, PrismaClient } from '@prisma/client';
-export const prisma = new PrismaClient();
+// Prisma's own default gives up after five seconds, which a transaction waiting
+// on a schedule or payment lock over a slow link can exceed. Callers may still
+// pass a different limit.
+export const TRANSACTION_TIMEOUT_MS = 30_000;
+export const prisma = new PrismaClient({
+  transactionOptions: { timeout: TRANSACTION_TIMEOUT_MS, maxWait: 5_000 },
+});
 
 type TransactionOptions = {
   maxWait?: number;
@@ -23,6 +29,14 @@ export function isTransactionConflict(error: unknown) {
   if (error.code === 'P2034') return true;
   if (error.code !== 'P2010') return false;
   return /40001|40P01|could not serialize access|deadlock detected/.test(JSON.stringify(error.meta ?? {}));
+}
+
+/**
+ * Prisma gave up waiting: the transaction outlived its time limit and was
+ * rolled back, or no connection became free. The request can be sent again.
+ */
+export function isTransactionTimeout(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError && ['P2028', 'P2024'].includes(error.code);
 }
 
 /**

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { config } from './config.js';
 import { prisma } from './db.js';
 import { requireAuth, requireStudent, requireWorkspace } from './auth.js';
 import { asyncRoute, HttpError, initials, requireClubPermission, requireRecentAuth } from './http.js';
@@ -300,12 +301,25 @@ async function replayResult(tx: Tx, intent: IntentResult) {
   };
 }
 
+// These routes settle without moving money, so they may only answer where the
+// deployment is explicitly simulated. Real purchases go through
+// /api/payments/checkout-intents; anywhere else this would mint paid credits.
+function assertSimulatedCheckoutEnabled() {
+  if (config.payments.mode === 'simulated') return;
+  throw new HttpError(409, config.payments.mode === 'stripe'
+    ? 'Simulated checkout is turned off here. Refresh the page and pay with secure Stripe checkout.'
+    : "Online payment isn't available yet. Arrange payment with the club instead.", {
+    code: 'SIMULATED_CHECKOUT_DISABLED',
+  });
+}
+
 async function findReplay(tx: Tx, userId: string, idempotencyKey: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`payment-intent:${userId}:${idempotencyKey}`}, 0))`;
   return tx.paymentIntent.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey } } });
 }
 
 commerceRouter.post('/account/package-offers/:id/checkout', requireAuth, requireStudent, requireRecentAuth, asyncRoute(async (req, res) => {
+  assertSimulatedCheckoutEnabled();
   assertLegalAcceptanceEnabled();
   if (!req.auth.user.email) throw new HttpError(403, 'An account email is required to purchase a package');
   const input = checkoutInput.parse(req.body);
@@ -402,6 +416,7 @@ commerceRouter.post('/account/package-offers/:id/checkout', requireAuth, require
 }));
 
 commerceRouter.post('/account/bookings/:participantId/checkout', requireAuth, requireStudent, requireRecentAuth, asyncRoute(async (req, res) => {
+  assertSimulatedCheckoutEnabled();
   assertLegalAcceptanceEnabled();
   const input = checkoutInput.parse(req.body);
   const result = await prisma.$transaction(async tx => {

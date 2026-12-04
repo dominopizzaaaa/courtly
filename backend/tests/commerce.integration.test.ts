@@ -2,14 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { app } from '../src/app.js';
+import { config } from '../src/config.js';
 import { CHECKOUT_POLICY_VERSION } from '../src/payments/compliance.js';
 import { createBookings } from '../src/scheduling.js';
 import {
   createAccount, createPackage, createSession, createStudent, inputFor, prisma, publicInputFor, TestTenants, verifyTestDatabase, type Fixture,
 } from './fixtures.js';
+import { useSimulatedPayments } from './helpers/payments.js';
 
 beforeAll(verifyTestDatabase, 15_000);
 afterAll(async () => { await prisma.$disconnect(); });
+useSimulatedPayments();
 
 type CheckoutKind = 'PACKAGE' | 'BOOKING';
 type CheckoutPolicyKind = 'TERMS' | 'CANCELLATION_REFUNDS' | 'PACKAGE_TERMS';
@@ -68,6 +71,19 @@ describe.sequential('Package offers and simulated checkout', () => {
       ...overrides,
     });
   }
+
+  it.each(['disabled', 'stripe'] as const)('refuses simulated checkout when payments are %s', async mode => {
+    const seat = await studentSeat();
+    const offer = (await createOffer().expect(201)).body;
+    config.payments.mode = mode;
+    const body = { idempotencyKey: `mode-${randomUUID()}`, simulatedOutcome: 'SUCCEEDED', acceptance: dummyCheckoutAcceptance('PACKAGE') };
+    const pkg = await request(app).post(`/api/account/package-offers/${offer.id}/checkout`).set('Cookie', seat.cookie).send(body);
+    expect(pkg).toMatchObject({ status: 409, body: { code: 'SIMULATED_CHECKOUT_DISABLED' } });
+    const booking = await request(app).post('/api/account/bookings/any-participant/checkout').set('Cookie', seat.cookie).send(body);
+    expect(booking).toMatchObject({ status: 409, body: { code: 'SIMULATED_CHECKOUT_DISABLED' } });
+    expect(await prisma.lessonPackage.count({ where: { businessId: club.business.id } })).toBe(0);
+    expect(await prisma.paymentIntent.count({ where: { businessId: club.business.id } })).toBe(0);
+  });
 
   it('keeps offer CRUD club-only, strict, tenant-scoped, and archives purchased history', async () => {
     const created = await createOffer();

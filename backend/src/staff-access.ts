@@ -3,7 +3,10 @@ import { Router, type RequestHandler } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
-import { asyncRoute, effectiveClubPermissions, HttpError, requireRecentAuth, type AuthRequest } from './http.js';
+import {
+  assertInvitationEmailVerified, asyncRoute, effectiveClubPermissions, HttpError, INVITATION_EMAIL_UNVERIFIED,
+  requireRecentAuth, type AuthRequest,
+} from './http.js';
 import { institutionalClubActor, namedStaffActor, recordBusinessAudit, type BusinessAuditActor } from './audit.js';
 
 export const CLUB_PERMISSIONS = [
@@ -307,6 +310,12 @@ clubStaffAccessRouter.delete('/staff-access/invitations/:invitationId', requireS
 clubStaffInvitationRouter.get('/club-staff-invitations', asyncRoute(async (req, res) => {
   if (req.auth.user.accountType === 'CLUB') throw new HttpError(403, 'Club accounts cannot accept named staff access');
   if (!req.auth.user.email) throw new HttpError(403, 'An account email is required to view staff invitations');
+  // Answer with an empty list rather than an error: the account page loads this
+  // list before it redeems a secret invitation link, which must still work.
+  if (!req.auth.user.emailVerifiedAt) {
+    res.json({ invitations: [], emailVerificationRequired: true, message: INVITATION_EMAIL_UNVERIFIED });
+    return;
+  }
   const invitations = await prisma.clubStaffInvitation.findMany({
     where: { email: req.auth.user.email.toLowerCase(), acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
     select: invitationSelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -318,6 +327,7 @@ clubStaffInvitationRouter.post('/club-staff-invitations/accept', requireRecentAu
   const input = acceptSchema.parse(req.body);
   if (req.auth.user.accountType === 'CLUB') throw new HttpError(403, 'Club accounts cannot accept named staff access');
   if (!req.auth.user.email) throw new HttpError(403, 'An account email is required to accept a staff invitation');
+  if ('invitationId' in input) assertInvitationEmailVerified(req.auth.user);
   const accountEmail = req.auth.user.email;
   const invitationId = 'invitationId' in input ? input.invitationId
     : (await prisma.clubStaffInvitation.findUnique({ where: { tokenHash: digest(input.token) }, select: { id: true } }))?.id;

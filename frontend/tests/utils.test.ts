@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addCalendarWeeks, addDaysKey, cn, coversWeeklyOccurrences, dateKey, endOfDateKey, initials, money, shortDate, shortDateKey, time } from '../src/lib/utils';
+import { addCalendarWeeks, addDaysKey, cn, coversWeeklyOccurrences, dateKey, endOfDateKey, initials, money, shortDate, shortDateKey, time, monthLabelForKey } from '../src/lib/utils';
 
 // Money is integer minor units everywhere in Courtly. These assertions exist
 // because a float slipping into this helper is invisible until a receipt is
@@ -130,5 +130,13 @@ describe('cn', () => {
 
   it('drops falsy branches instead of emitting empty classes', () => {
     expect(cn('rounded', false && 'hidden', undefined, 'p-2')).toBe('rounded p-2');
+  });
+});
+
+describe('monthLabelForKey', () => {
+  it('names the month of the given day, in full or short form', () => {
+    expect(monthLabelForKey('2026-12-04')).toBe('December 2026');
+    expect(monthLabelForKey('2026-11-30')).toBe('November 2026');
+    expect(monthLabelForKey('2027-01-01', 'short')).toBe('Jan');
   });
 });

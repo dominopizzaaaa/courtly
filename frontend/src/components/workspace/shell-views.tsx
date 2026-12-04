@@ -167,24 +167,20 @@ const managerExploreItems: ManagerExploreItem[] = [
   { id: 'insights', label: 'Insights', description: 'Review growth, reporting, safety cases, and the club audit log.', icon: ChartNoAxesCombined, detail: data => workspaceAccessMode(data) === 'STAFF' && data.permissions?.includes('SAFEGUARDING_VIEW') && !data.permissions?.includes('PAYMENTS_VIEW') ? 'Safety reports' : workspaceAccessMode(data) === 'STAFF' && !data.permissions?.includes('PAYMENTS_VIEW') && data.permissions?.includes('AUDIT_VIEW') ? 'Audit history' : workspaceAccessMode(data) === 'STAFF' && !data.permissions?.includes('PAYMENTS_VIEW') ? 'Growth and retention' : `${data.bookings.filter(booking => booking.status === 'COMPLETED').length} completed lessons` },
 ];
 const exploreItems = [...sharedExploreItems, ...managerExploreItems];
+export const toolIcon = (id: string) => exploreItems.find(item => item.id === id)?.icon ?? CalendarDays;
 
-const exploreGroups: { title: string; ids: ExploreViewId[] }[] = [
+/** The one grouping of club tools, shared by the desktop sidebar and the Tools page. */
+export const toolGroups: { title: string; ids: ExploreViewId[] }[] = [
   { title: 'Schedule', ids: ['calendar', 'bookings', 'availability'] },
   { title: 'People', ids: ['students', 'team'] },
-  { title: 'Business setup', ids: ['services', 'locations', 'rentals'] },
-  { title: 'Money & reporting', ids: ['packages', 'payments', 'insights'] },
+  { title: 'Classes & venues', ids: ['services', 'locations', 'rentals'] },
+  { title: 'Money & reports', ids: ['packages', 'payments', 'insights'] },
 ];
 
 export function ExploreHub({ data, onNavigate }: { data: WorkspaceResponse; onNavigate: (view: string) => void }) {
-  const [showAllTools, setShowAllTools] = useState(false);
   const managerData = isManagerWorkspace(data) ? data : null;
   const isClubCoach = workspaceAccessMode(data) === 'COACH';
-  const primaryIds = exploreGroups[0].ids.filter(id => canAccessExploreView(data, id));
-  const secondaryGroups = exploreGroups.slice(1).map(group => ({
-    ...group, ids: group.ids.filter(id => canAccessExploreView(data, id)),
-  })).filter(group => group.ids.length > 0);
-  const secondaryCount = secondaryGroups.reduce((total, group) => total + group.ids.length, 0);
-  const moreToolsId = 'workspace-more-tools';
+  const groups = toolGroups.map(group => ({ ...group, ids: group.ids.filter(id => canAccessExploreView(data, id)) })).filter(group => group.ids.length > 0);
   function renderSharedCard(item: ExploreItem) {
     const Icon = item.icon;
     const description = isClubCoach && item.id === 'students'
@@ -197,7 +193,7 @@ export function ExploreHub({ data, onNavigate }: { data: WorkspaceResponse; onNa
     return <button
       key={item.id}
       type="button"
-      className="workspace-explore-card group min-h-40 rounded-2xl border border-[#e2e8df] bg-white p-5 text-left transition hover:-translate-y-0.5 hover:border-[#cbd8c5] hover:shadow-sm"
+      className="workspace-explore-card group rounded-2xl border border-[#e2e8df] bg-white p-4 sm:min-h-40 sm:p-5 text-left transition hover:-translate-y-0.5 hover:border-[#cbd8c5] hover:shadow-sm"
       onClick={() => onNavigate(item.id)}
       aria-label={`Open ${item.label}`}
     >
@@ -205,40 +201,33 @@ export function ExploreHub({ data, onNavigate }: { data: WorkspaceResponse; onNa
         <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf2e7] text-[#66805a]"><Icon size={19} strokeWidth={1.6} /></span>
         <ArrowRight size={16} className="mt-1 text-[#a0aa99] transition-transform group-hover:translate-x-0.5" />
       </span>
-      <span className="mt-5 block text-sm font-semibold text-[#294735]">{item.label}</span>
-      <span className="mt-2 block text-[11px] leading-relaxed text-stone-500">{description}</span>
-      <span className="mt-4 block text-[10px] text-stone-400">{item.detail(data)}</span>
+      <span className="mt-3 block text-sm font-semibold sm:mt-5 text-[#294735]">{item.label}</span>
+      <span className="mt-2 hidden text-[11px] leading-relaxed text-stone-500 sm:block">{description}</span>
+      <span className="mt-1 block text-[10px] text-[#59675c] sm:mt-4">{item.detail(data)}</span>
     </button>;
   }
   function renderManagerCard(item: ManagerExploreItem) {
     if (!managerData || !canAccessExploreView(data, item.id)) return null;
     const Icon = item.icon;
-    return <button key={item.id} type="button" className="workspace-explore-card group min-h-40 rounded-2xl border border-[#e2e8df] bg-white p-5 text-left transition hover:-translate-y-0.5 hover:border-[#cbd8c5] hover:shadow-sm" onClick={() => onNavigate(item.id)} aria-label={`Open ${item.label}`}><span className="flex items-start justify-between gap-4"><span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf2e7] text-[#66805a]"><Icon size={19} strokeWidth={1.6} /></span><ArrowRight size={16} className="mt-1 text-[#a0aa99] transition-transform group-hover:translate-x-0.5" /></span><span className="mt-5 block text-sm font-semibold text-[#294735]">{item.label}</span><span className="mt-2 block text-[11px] leading-relaxed text-stone-500">{item.description}</span><span className="mt-4 block text-[10px] text-stone-400">{item.detail(managerData)}</span></button>;
+    return <button key={item.id} type="button" className="workspace-explore-card group rounded-2xl border border-[#e2e8df] bg-white p-4 sm:min-h-40 sm:p-5 text-left transition hover:-translate-y-0.5 hover:border-[#cbd8c5] hover:shadow-sm" onClick={() => onNavigate(item.id)} aria-label={`Open ${item.label}`}><span className="flex items-start justify-between gap-4"><span className="grid h-10 w-10 place-items-center rounded-xl bg-[#edf2e7] text-[#66805a]"><Icon size={19} strokeWidth={1.6} /></span><ArrowRight size={16} className="mt-1 text-[#a0aa99] transition-transform group-hover:translate-x-0.5" /></span><span className="mt-3 block text-sm font-semibold sm:mt-5 text-[#294735]">{item.label}</span><span className="mt-2 hidden text-[11px] leading-relaxed text-stone-500 sm:block">{item.description}</span><span className="mt-1 block text-[10px] text-[#59675c] sm:mt-4">{item.detail(managerData)}</span></button>;
   }
   return <section className="workspace-explore" aria-labelledby="workspace-explore-title">
     <header className="section-heading">
       <div>
         <p className="eyebrow">Your workspace</p>
-        <h1 id="workspace-explore-title" className="mt-2">Explore</h1>
-        <p className="mt-2 max-w-2xl text-xs leading-relaxed text-stone-500">Everything that keeps {data.business.name} moving, gathered in one calm place.</p>
+        <h1 id="workspace-explore-title" className="mt-2">Tools</h1>
+        <p className="mt-2 max-w-2xl text-xs leading-relaxed text-stone-500">Every tool you can use for {data.business.name}.</p>
       </div>
     </header>
-    <div className="space-y-5">
-      <section aria-labelledby="explore-everyday-tools">
-        <h2 id="explore-everyday-tools" className="mb-3 text-sm text-[#405744]">Everyday tools</h2>
-        <div className="workspace-explore-grid grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{primaryIds.map(id => renderSharedCard(sharedExploreItems.find(item => item.id === id)!))}</div>
-      </section>
-      {secondaryCount > 0 && <div className="flex justify-center border-y border-[#e2e7df] py-2"><SeeMoreButton expanded={showAllTools} onToggle={() => setShowAllTools(value => !value)} controls={moreToolsId} hiddenCount={secondaryCount} noun="tools" /></div>}
-      <div id={moreToolsId} hidden={!showAllTools} className="space-y-7">
-        {secondaryGroups.map(group => {
-        const headingId = `explore-${group.title.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+    <div className="space-y-7">
+      {groups.map(group => {
+        const headingId = `tools-${group.title.toLowerCase().replace(/[^a-z]+/g, '-')}`;
         return <section key={group.title} aria-labelledby={headingId}>
-          <h2 id={headingId} className="mb-3 text-sm text-[#405744]">{group.title}</h2>
-          <div className="workspace-explore-grid grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{group.ids.map(id => { const shared = sharedExploreItems.find(item => item.id === id); return shared ? renderSharedCard(shared) : renderManagerCard(managerExploreItems.find(item => item.id === id)!); })}</div>
+          <h2 id={headingId} className="!mb-3 text-sm text-[#405744]">{group.title}</h2>
+          <div className="workspace-explore-grid grid grid-cols-2 gap-3 xl:grid-cols-3">{group.ids.map(id => { const shared = sharedExploreItems.find(item => item.id === id); return shared ? renderSharedCard(shared) : renderManagerCard(managerExploreItems.find(item => item.id === id)!); })}</div>
         </section>;
-        })}
-        {isClubCoach && <div className="workspace-explore-role-note flex items-start gap-3 rounded-xl border border-[#e4e9dd] bg-[#f4f7ef] p-4 text-xs leading-relaxed text-[#66755f]"><ShieldCheck size={17} className="mt-0.5 shrink-0" /><p>Business setup, coach access, packages, payments, and reporting are managed by the club.</p></div>}
-      </div>
+      })}
+      {isClubCoach && <div className="workspace-explore-role-note flex items-start gap-3 rounded-xl border border-[#e4e9dd] bg-[#f4f7ef] p-4 text-xs leading-relaxed text-[#59675c]"><ShieldCheck size={17} className="mt-0.5 shrink-0" /><p>Business setup, coach access, packages, payments, and reporting are managed by the club.</p></div>}
     </div>
   </section>;
 }

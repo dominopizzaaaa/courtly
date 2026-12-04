@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { currentLegalAcceptance } from './legal-acceptance';
+import { visibleWorkspaceNavigation, workspaceProfileButton } from './workspace-navigation';
 
 const password = 'TestingOnly!2026';
 
@@ -13,15 +14,6 @@ function uniqueEmail(prefix: string, projectName: string) {
 
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-async function visibleWorkspaceNavigation(page: Page): Promise<Locator> {
-  const mobile = page.getByRole('navigation', { name: 'Mobile navigation' });
-  if (await mobile.isVisible()) return mobile;
-
-  const desktop = page.getByRole('navigation', { name: 'Primary' });
-  await expect(desktop).toBeVisible();
-  return desktop;
 }
 
 test('signup explains personal, guardian, coach, and club account paths', async ({ page }) => {
@@ -236,14 +228,13 @@ test('a new club account sees setup guidance without premature sharing controls'
   await expect(page.getByText(/Ready to share/i)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Copy link', exact: true })).toHaveCount(0);
 
-  const navigation = await visibleWorkspaceNavigation(page);
-  await navigation.getByRole('button', { name: 'Profile', exact: true }).click();
+  await workspaceProfileButton(page).click();
   await page.getByRole('button', { name: 'Take the tour', exact: true }).click();
   await expect(tour.getByRole('heading', { name: /Welcome to First Use Club/ })).toBeVisible();
   await tour.getByRole('button', { name: 'Close product tour' }).click();
 });
 
-test('a demo club account can open a booking from Explore with the keyboard', async ({ page }) => {
+test('a demo club account can open a booking from the navigation with the keyboard', async ({ page }) => {
   test.setTimeout(90_000);
   const demo = await page.request.post('/api/auth/demo', { data: {} });
   expect(demo.ok()).toBeTruthy();
@@ -252,15 +243,13 @@ test('a demo club account can open a booking from Explore with the keyboard', as
   await expect(page.getByRole('heading', { name: /Your day, in a good place/ })).toBeVisible({ timeout: 45_000 });
 
   const navigation = await visibleWorkspaceNavigation(page);
-  const explore = navigation.getByRole('button', { name: 'Explore', exact: true });
-  await explore.focus();
-  await expect(explore).toBeFocused();
-  await explore.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
-
-  const openBookings = page.getByRole('button', { name: 'Open Bookings', exact: true });
-  await expect(openBookings).toBeVisible();
-  await openBookings.evaluate(element => element.focus());
+  // Bookings is in the sidebar on a computer, and one tap from Calendar on a phone.
+  const calendar = navigation.getByRole('button', { name: 'Calendar', exact: true });
+  await calendar.focus();
+  await calendar.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Your calendar', exact: true })).toBeVisible();
+  const openBookings = page.getByRole('button', { name: 'Bookings', exact: true }).filter({ visible: true });
+  await openBookings.focus();
   await expect(openBookings).toBeFocused();
   await openBookings.press('Enter');
   await expect(page.getByRole('heading', { name: 'Bookings', exact: true })).toBeVisible();

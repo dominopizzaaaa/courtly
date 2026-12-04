@@ -216,7 +216,9 @@ publicRouter.get('/public/:slug', asyncRoute(async (req, res) => {
     groupClassCount: bookableServices.filter(service => service.type === 'GROUP').length,
     areas: distinctAreas(locations.map(location => location.area)),
   };
-  recordClubMetricSoon(business.id, 'PAGE_VIEW', { timezone: business.timezone });
+  // The web server reads a club once more for its title and link preview. That
+  // is not a visit, so only the browser's own load counts.
+  if (req.query.purpose !== 'metadata') recordClubMetricSoon(business.id, 'PAGE_VIEW', { timezone: business.timezone });
   res.json({
     business: publicBookingBusiness(business),
     instructors: instructors.map(publicInstructor),

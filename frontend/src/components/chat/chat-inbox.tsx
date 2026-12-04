@@ -1070,21 +1070,6 @@ const defaultHeading = {
   description: 'Messages and session planning, together.',
 };
 
-/** Long enough for the shell's own first loads to go ahead of the inbox. */
-const inboxPrefetchDelayMs = 1_000;
-
-/**
- * Load the inbox in the background while the person is elsewhere in the app,
- * so their first visit to Chat paints at once instead of waiting on it.
- */
-export function useChatInboxPrefetch(viewerType: AccountType | undefined, viewerUsername: string | undefined, enabled: boolean) {
-  const scope = enabled && viewerType ? chatCacheScope(viewerType, viewerUsername) : null;
-  useEffect(() => {
-    if (!scope) return;
-    const timer = window.setTimeout(() => prefetchInbox(scope, () => loadChatThreads()), inboxPrefetchDelayMs);
-    return () => window.clearTimeout(timer);
-  }, [scope]);
-}
 
 /**
  * Instagram-style inbox: the list and the open conversation sit side by side

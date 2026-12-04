@@ -6,9 +6,11 @@ import {
   TestTenants, createAccount, createPackage, createSession, createStudent, linkedInputFor,
   prisma, verifyTestDatabase, type Fixture,
 } from './fixtures.js';
+import { useSimulatedPayments } from './helpers/payments.js';
 
 beforeAll(verifyTestDatabase, 15_000);
 afterAll(async () => { await prisma.$disconnect(); });
+useSimulatedPayments();
 
 type CheckoutPolicyKind = 'TERMS' | 'CANCELLATION_REFUNDS' | 'PACKAGE_TERMS';
 type CheckoutReviewWire = {

@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { CoachClubWorkspace, ManagerWorkspace } from '../src/lib/types';
 import { currentLegalAcceptance } from './legal-acceptance';
+import { isPhoneWorkspace, openWorkspaceTool, visibleWorkspaceNavigation, workspaceProfileButton } from './workspace-navigation';
 
 const password = 'TestingOnly!2026';
 
@@ -35,26 +36,6 @@ async function expectStudentManageUrl(page: Page, slug: string, tab?: string) {
       && url.searchParams.get('tab') === (tab ?? null)
       && [...url.searchParams.keys()].every(key => key === 'slug' || key === 'tab'),
   );
-}
-
-async function visibleWorkspaceNavigation(page: Page): Promise<Locator> {
-  const mobileNavigation = page.getByRole('navigation', { name: 'Mobile navigation' });
-  if (await mobileNavigation.isVisible()) return mobileNavigation;
-
-  const desktopNavigation = page.getByRole('navigation', { name: 'Primary' });
-  await expect(desktopNavigation).toBeVisible();
-  return desktopNavigation;
-}
-
-async function openWorkspaceView(page: Page, label: string) {
-  const navigation = await visibleWorkspaceNavigation(page);
-  await navigation.getByRole('button', { name: 'Explore', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
-  const destination = page.getByRole('button', { name: `Open ${label}`, exact: true });
-  if (!await destination.isVisible()) {
-    await page.getByRole('button', { name: /^See \d+ more tools$/ }).click();
-  }
-  await destination.click();
 }
 
 async function expectWorkspaceHomeUrl(page: Page) {
@@ -121,11 +102,18 @@ test('student creates an account, books, views history, and cancels', async ({ p
   await page.getByLabel('Your date of birth', { exact: true }).fill('1990-01-01');
   await page.getByLabel('Email address').fill(studentEmail);
   await page.getByLabel('Password').fill(password);
-  await page.getByLabel(/^Phone/).fill('+65 9123 4567');
-  await page.getByLabel(/^Parent or guardian/).fill('Robin Browser Test');
+  // Registration asks only what an account needs: the phone is asked once, with
+  // the booking, and an adult is never asked for a guardian.
+  await expect(page.getByLabel(/^Phone/)).toHaveCount(0);
+  await expect(page.getByLabel(/^Parent or guardian/)).toHaveCount(0);
+  await page.getByLabel('Your date of birth', { exact: true }).fill(`${new Date().getFullYear() - 15}-01-01`);
+  await expect(page.getByLabel(/^Parent or guardian/)).toBeVisible();
+  await page.getByLabel('Your date of birth', { exact: true }).fill('1990-01-01');
   await page.getByLabel(/I agree to the Terms of Service/).check();
   await page.getByRole('button', { name: 'Continue with account' }).click();
   await expect(page.getByRole('heading', { name: studentName, exact: true })).toBeVisible();
+  await expect(page.getByLabel(/^Parent or guardian/)).toHaveCount(0);
+  await page.getByLabel(/^Phone/).fill('+65 9123 4567');
   await page.getByRole('button', { name: 'Review booking' }).click();
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: /^(Confirm booking|Request booking)/ }).click();
@@ -197,7 +185,6 @@ test('student creates an account, books, views history, and cancels', async ({ p
   await expect(personalDetails).toContainText(studentName);
   await expect(personalDetails).toContainText(studentEmail);
   await expect(personalDetails).toContainText('+65 9123 4567');
-  await expect(personalDetails).toContainText('Robin Browser Test');
   await expect(page.getByLabel('Full name', { exact: true })).toHaveCount(0);
   // History is secondary on Profile, so it waits behind its own toggle.
   await expect(page.getByRole('group', { name: 'Filter booking history' })).toBeHidden();
@@ -480,8 +467,7 @@ test('club sign-up creates an empty affiliation and sign-in restores it', async 
   await page.getByRole('button', { name: 'Close product tour' }).click();
   await expect(page.getByText('A few small steps. A whole new rhythm.')).toBeVisible();
   const navigation = await visibleWorkspaceNavigation(page);
-  await expect(navigation.getByRole('button')).toHaveCount(5);
-  await navigation.getByRole('button', { name: 'Profile', exact: true }).click();
+  await workspaceProfileButton(page).click();
   await expect(
     page
       .getByRole('main', { name: 'Profile workspace view' })
@@ -541,7 +527,7 @@ test('self-registered coach is linked to a club by its club account', async ({ p
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Your day, in a good place/ })).toBeVisible();
-  await openWorkspaceView(page, 'My coaches');
+  await openWorkspaceTool(page, 'My coaches');
   const coachAccess = page.locator('section', {
     has: page.getByRole('heading', { name: 'Coach access', exact: true }),
   });
@@ -644,7 +630,7 @@ test('self-registered coach is linked to a club by its club account', async ({ p
   expect(coachWorkspace.bookings[0].participants[0]).not.toHaveProperty('packageId');
 
   const coachNavigation = await visibleWorkspaceNavigation(page);
-  await expect(coachNavigation.getByRole('button')).toHaveCount(5);
+  if (await isPhoneWorkspace(page)) await expect(coachNavigation.getByRole('button')).toHaveCount(5);
   await expect(page.getByRole('region', { name: 'Coach snapshot' })).toBeVisible();
   await expect(page.getByText("This week's sessions", { exact: true })).toBeVisible();
   await expect(page.getByText('Assigned students', { exact: true })).toBeVisible();
@@ -653,9 +639,8 @@ test('self-registered coach is linked to a club by its club account', async ({ p
   await expect(page.locator('main')).not.toContainText(coachWorkspace.business.currency);
   await expect(page.locator('main').getByRole('button', { name: 'Booking page', exact: true })).toHaveCount(0);
   await expect(page.locator('main').getByText('Your booking page', { exact: true })).toHaveCount(0);
-  await coachNavigation.getByRole('button', { name: 'Explore', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /^See \d+ more tools$/ }).click();
+  await page.goto('/?tab=explore');
+  await expect(page.getByRole('heading', { name: 'Tools', exact: true })).toBeVisible();
   for (const label of ['Calendar', 'Bookings', 'Students', 'Locations', 'Availability']) {
     await expect(page.getByRole('button', { name: `Open ${label}`, exact: true })).toBeEnabled();
   }
@@ -679,9 +664,9 @@ test('self-registered coach is linked to a club by its club account', async ({ p
   await expect(page.getByRole('heading', { name: 'Coach Discovery Court', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Edit location/ })).toHaveCount(0);
   await page.goto('/?tab=explore');
-  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tools', exact: true })).toBeVisible();
 
-  for (const label of ['Home', 'Explore', 'Book', 'Profile']) {
+  for (const label of ['Home', 'Calendar', 'Book']) {
     await expect(coachNavigation.getByRole('button', { name: label, exact: true })).toBeVisible();
   }
   await expect(coachNavigation.getByRole('button', { name: /^Chat/ })).toBeVisible();
@@ -698,12 +683,11 @@ test('self-registered coach is linked to a club by its club account', async ({ p
   await coachBookingDialog.getByRole('button', { name: 'Close dialog' }).click();
 
   await page.goto('/?tab=explore&view=payments');
-  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tools', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\?tab=explore$/);
   await expect(page.locator('main')).not.toContainText('A clear picture of money');
 
-  const refreshedNavigation = await visibleWorkspaceNavigation(page);
-  await refreshedNavigation.getByRole('button', { name: 'Profile', exact: true }).click();
+  await workspaceProfileButton(page).click();
   await expect(page.locator('main').getByRole('heading', { name: 'Casey Coach', exact: true })).toBeVisible();
   await expect(page.locator('main').getByText('Coach', { exact: true }).first()).toBeVisible();
   await expect(page.locator('main').getByRole('button', { name: 'Business settings', exact: true })).toHaveCount(0);

@@ -1,0 +1,30 @@
+name: Background jobs
+
+# Vercel's free plan runs cron jobs once a day. This keeps reminders, waitlist
+# offers, package alerts and email retries moving between those runs. Every 30
+# minutes leaves the free Neon database time to sleep.
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: background-jobs
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.repository == 'dominopizzaaaa/courtly'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run one pass
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then echo 'CRON_SECRET is not configured' >&2; exit 1; fi
+          curl --fail --silent --show-error --max-time 90 --retry 2 --retry-delay 20 \
+            --header "Authorization: Bearer $CRON_SECRET" \
+            https://courtly-api.vercel.app/api/internal/background-jobs

@@ -194,6 +194,7 @@ async function mockAccountRentalFlow(page: Page, options: {
   secondPageRental?: RentalListing;
   freeCheckout?: boolean;
   failFirstCheckout?: boolean;
+  paymentsOff?: boolean;
 } = {}) {
   const slotQueries: Array<{ date: string | null; duration: string | null }> = [];
   const rentalQueries: Array<{ sport: string | null; cursor: string | null }> = [];
@@ -215,6 +216,12 @@ async function mockAccountRentalFlow(page: Page, options: {
     }
     if (request.method() === 'GET' && (path === '/api/coach-invitations' || path === '/api/club-staff-invitations')) {
       return fulfillJson(route, { invitations: [] });
+    }
+    if (request.method() === 'GET' && path === '/api/payments/capabilities') {
+      return fulfillJson(route, {
+        mode: options.paymentsOff ? 'stripe' : 'simulated', enabled: true, liveCheckout: !!options.paymentsOff,
+        simulatedCheckout: !options.paymentsOff, publishableKey: options.paymentsOff ? 'pk_test_rentals' : null,
+      });
     }
     if (request.method() === 'GET' && path === '/api/calendar/connection') {
       return fulfillJson(route, calendarStatus);
@@ -403,6 +410,22 @@ test('account rental retry rotates the checkout key after a definitive failure',
   const bodies = requests.reservationBodies();
   expect(bodies).toHaveLength(2);
   expect(bodies[1]?.idempotencyKey).not.toBe(bodies[0]?.idempotencyKey);
+});
+
+test('a priced account rental says online payment is unavailable before anyone can pay', async ({ page }) => {
+  await page.clock.install({ time: frozenTime });
+  const requests = await mockAccountRentalFlow(page, { paymentsOff: true });
+  await page.goto('/account');
+  await page.locator('details').filter({ hasText: 'Explore rental venues' }).locator('summary').click();
+  await page.getByRole('button', { name: `View available times for ${rental.name}`, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: rental.name, exact: true });
+  await expect(dialog).toContainText('Online payment for court rentals isn’t available yet.');
+  await dialog.getByLabel('Date', { exact: true }).fill(selectedDate);
+  await dialog.getByLabel('Duration', { exact: true }).selectOption('90');
+  await dialog.getByRole('radio', { name: /10:00 AM.*Court Alpha.*\$52\.50/ }).click();
+  await expect(dialog.getByRole('button', { name: 'Reserve · $52.50', exact: true })).toBeDisabled();
+  await expect(dialog).not.toContainText('Payment is simulated');
+  expect(requests.reservationBody()).toBeNull();
 });
 
 test('account free rental checkout never presents a card payment or refund', async ({ page }) => {

@@ -50,11 +50,12 @@ describe.sequential('named club staff access', () => {
     return { business, user, membership, ...session };
   }
 
-  async function localAccount(overrides: { name: string; email: string; accountType?: string }) {
+  async function localAccount(overrides: { name: string; email: string; accountType?: string; emailVerifiedAt?: Date | null }) {
     const identity = randomUUID().replace(/-/g, '');
     const user = requireTestEmail(await prisma.user.create({ data: {
       name: overrides.name, legalName: overrides.name, email: overrides.email, username: `staff_${identity.slice(0, 18)}`,
       passwordHash: 'not-used', accountType: overrides.accountType ?? 'STUDENT',
+      emailVerifiedAt: overrides.emailVerifiedAt === undefined ? new Date() : overrides.emailVerifiedAt,
     } }));
     tenants.ownUser(user.id);
     return user;
@@ -85,6 +86,25 @@ describe.sequential('named club staff access', () => {
   });
 
   afterEach(async () => { await tenants.cleanup(); });
+
+  it('hides an email-matched invitation from an unverified account but honours its secret link', async () => {
+    const person = await localAccount({
+      name: 'Unverified Person', email: `unverified-${randomUUID()}@example.test`, emailVerifiedAt: null,
+    });
+    const invitation = await request(testApp).post('/api/staff-access/invitations').set('Cookie', fixture.cookie)
+      .send({ email: person.email, accessLevel: 'FRONT_DESK' }).expect(201);
+    const session = await localSession(person.id);
+    const listed = await request(testApp).get('/api/club-staff-invitations').set('Cookie', session.cookie).expect(200);
+    expect(listed.body).toMatchObject({ invitations: [], emailVerificationRequired: true });
+    const refused = await request(testApp).post('/api/club-staff-invitations/accept').set('Cookie', session.cookie)
+      .send({ invitationId: invitation.body.invitation.id }).expect(403);
+    expect(refused.body.error).toMatch(/^Verify your email address/);
+    expect(await prisma.clubStaffAccess.count({ where: { userId: person.id } })).toBe(0);
+
+    const destination = new URLSearchParams(invitation.body.invitePath.split('?')[1]).get('next')!;
+    const token = new URLSearchParams(destination.split('?')[1]).get('staffInvite');
+    await request(testApp).post('/api/club-staff-invitations/accept').set('Cookie', session.cookie).send({ token }).expect(200);
+  });
 
   it('invites a named account with a snapshotted preset and records attribution', async () => {
     const person = await localAccount({ name: 'Front Desk Person', email: `front-desk-${randomUUID()}@example.test` });

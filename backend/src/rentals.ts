@@ -3,6 +3,7 @@ import { Router, type NextFunction, type RequestHandler, type Response } from 'e
 import { DateTime } from 'luxon';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { config } from './config.js';
 import { prisma } from './db.js';
 import { hasClubPermission, HttpError, initials, requireRecentAuth, type AccountRequest } from './http.js';
 import { isVenueAllocationConflict, lockVenueUnits, releaseRentalUnit, reserveRentalUnit } from './venue-allocations.js';
@@ -815,6 +816,14 @@ async function createReservation(req: AccountRequest, locationId: string, input:
     if (conflict) throw new HttpError(409, 'This rental unit was just reserved. Choose another time');
     const amount = rentalAmount(location, input.duration);
     const now = new Date();
+    // No real provider is connected to rentals, so a priced reservation is only
+    // possible where payment is openly simulated. Free time and package credit
+    // need no card and stay available.
+    if (amount > 0 && !input.packageId && config.payments.mode !== 'simulated') {
+      throw new HttpError(409, "Online payment for court rentals isn't available yet.", {
+        code: 'RENTAL_PAYMENT_UNAVAILABLE',
+      });
+    }
     if (amount === 0 && input.simulatedOutcome === 'FAILED') {
       throw new HttpError(400, 'A free rental has no card payment to fail');
     }

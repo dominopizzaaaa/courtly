@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowRight, Check, Loader2, LockKeyhole, RefreshCw, ShieldCheck } from 'lucide-react';
-import { CourtlyLogo } from '@/components/public-booking';
+import { CourtlyLogo } from '@/components/courtly-logo';
 import { Button } from '@/components/ui/button';
 import { ApiError, completeFamilyHandover, loadFamilyHandover } from '@/lib/api';
 import type { FamilyHandoverPublic } from '@/lib/types';

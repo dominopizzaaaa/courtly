@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { createLiveClubSlug } from './live-club';
 import type { AccountType, AuthSession, PublicBusiness } from '../src/lib/types';
 
-const slug = 'eng-chin-an-private-coaching';
+let slug = 'eng-chin-an-private-coaching';
 
 const publicBusiness = {
   business: {
@@ -115,6 +116,11 @@ function sessionFor(accountType: AccountType): AuthSession {
   };
 }
 
+test.beforeAll(async ({}, testInfo) => {
+  slug = await createLiveClubSlug(testInfo.project.use.baseURL);
+  publicBusiness.business.slug = slug;
+});
+
 async function mockLoadedPublicPage(page: Page, accountType: AccountType | null) {
   await page.route(new RegExp(`/api/public/${slug}$`), route => route.fulfill({ json: publicBusiness }));
   await page.route('**/api/auth/me', route => accountType
@@ -136,26 +142,26 @@ function expectDestination(page: Page, pathname: string, search = '') {
 const homeDestinations: Array<{
   accountType: AccountType | null;
   label: string;
-  href: string;
+  href: () => string;
   pathname: string;
-  search?: string;
+  search?: () => string;
 }> = [
   {
     accountType: null,
     label: 'anonymous visitors',
-    href: `/login?next=%2Fbook%2F${slug}`,
+    href: () => `/login?next=%2Fbook%2F${slug}`,
     pathname: '/login',
-    search: `?next=%2Fbook%2F${slug}`,
+    search: () => `?next=%2Fbook%2F${slug}`,
   },
   {
     accountType: 'STUDENT',
     label: 'students',
-    href: `/manage?slug=${slug}&tab=home`,
+    href: () => `/manage?slug=${slug}&tab=home`,
     pathname: '/manage',
-    search: `?slug=${slug}&tab=home`,
+    search: () => `?slug=${slug}&tab=home`,
   },
-  { accountType: 'COACH', label: 'coaches', href: '/', pathname: '/' },
-  { accountType: 'CLUB', label: 'clubs', href: '/', pathname: '/' },
+  { accountType: 'COACH', label: 'coaches', href: () => '/', pathname: '/' },
+  { accountType: 'CLUB', label: 'clubs', href: () => '/', pathname: '/' },
 ];
 
 for (const destination of homeDestinations) {
@@ -163,9 +169,9 @@ for (const destination of homeDestinations) {
     await mockLoadedPublicPage(page, destination.accountType);
 
     const back = page.getByRole('link', { name: 'Back to Courtly', exact: true });
-    await expect(back).toHaveAttribute('href', destination.href);
+    await expect(back).toHaveAttribute('href', destination.href());
     await back.click();
-    await expectDestination(page, destination.pathname, destination.search);
+    await expectDestination(page, destination.pathname, destination.search?.());
   });
 }
 

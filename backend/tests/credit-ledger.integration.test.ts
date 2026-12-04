@@ -7,9 +7,11 @@ import { config } from '../src/config.js';
 import {
   createAccount, createPackage, createSession, createStudent, prisma, publicInputFor, TestTenants, verifyTestDatabase, type Fixture,
 } from './fixtures.js';
+import { useSimulatedPayments } from './helpers/payments.js';
 
 beforeAll(verifyTestDatabase, 15_000);
 afterAll(async () => { await prisma.$disconnect(); });
+useSimulatedPayments();
 
 type CheckoutPolicyKind = 'TERMS' | 'CANCELLATION_REFUNDS' | 'PACKAGE_TERMS';
 type CheckoutReviewWire = { reviewHash: string; policies: Array<{ kind: CheckoutPolicyKind; version: string }> };

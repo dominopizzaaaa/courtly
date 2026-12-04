@@ -1284,6 +1284,7 @@ model Participant {
   feedback                 SessionFeedback?
 
   @@unique([bookingId, studentId])
+  @@index([studentId])
   @@index([packageId, studentId])
 }
 

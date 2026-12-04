@@ -1,6 +1,8 @@
 import { Prisma } from '@prisma/client';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { isTransactionConflict, retryingTransaction, serializableTransaction } from '../src/db.js';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { app } from '../src/app.js';
+import { isTransactionConflict, isTransactionTimeout, retryingTransaction, serializableTransaction } from '../src/db.js';
 import { prisma, verifyTestDatabase } from './fixtures.js';
 
 beforeAll(verifyTestDatabase, 15_000);
@@ -50,5 +52,38 @@ describe('transaction conflict retries', () => {
       throw conflict();
     })).rejects.toMatchObject({ code: 'P2034' });
     expect(attempts).toBe(8);
+  });
+});
+
+describe('transaction time limits', () => {
+  it('lets a transaction without its own limit outlive the five-second Prisma default', async () => {
+    await expect(prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_sleep(5.5)`;
+      return tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok`;
+    })).resolves.toEqual([{ ok: 1 }]);
+  }, 15_000);
+
+  it('answers a real transaction timeout with a retryable 503', async () => {
+    const timeout = await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_sleep(0.3)`;
+      await tx.$queryRaw`SELECT 1`;
+    }, { timeout: 100 }).catch((error: unknown) => error);
+    expect(isTransactionTimeout(timeout)).toBe(true);
+    expect(isTransactionTimeout(conflict())).toBe(false);
+
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const lookups = [
+      vi.spyOn(prisma.business, 'findUnique').mockRejectedValue(timeout),
+      vi.spyOn(prisma.business, 'findFirst').mockRejectedValue(timeout),
+    ];
+    try {
+      const response = await request(app).get('/api/public/any-club');
+      expect(response.status).toBe(503);
+      expect(response.headers['retry-after']).toBe('5');
+      expect(response.body).toEqual({
+        error: 'This is taking longer than usual. Please try again in a moment.', code: 'TRY_AGAIN',
+      });
+      expect(log).toHaveBeenCalled();
+    } finally { for (const spy of [...lookups, log]) spy.mockRestore(); }
   });
 });

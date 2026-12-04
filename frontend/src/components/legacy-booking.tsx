@@ -20,6 +20,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { CourtlyLogo } from '@/components/courtly-logo';
 import {
   useCallback,
   useEffect,
@@ -160,16 +161,9 @@ function LegacyShell({
           <Link
             href="/manage"
             aria-label="Courtly account bookings"
-            className="inline-flex min-h-11 items-center gap-2 text-[22px] font-bold tracking-[-1px] text-[#174c3c] sm:gap-2.5 sm:text-[27px] sm:tracking-[-1.2px]"
+            className="inline-flex min-h-11 items-center"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#174c3c] text-[#d8e9bb] sm:h-8 sm:w-8">
-              <CircleDot
-                className="h-6 w-6 sm:h-[26px] sm:w-[26px]"
-                strokeWidth={1.4}
-              />
-            </span>
-            Courtly
-            <span className="-ml-1 mt-2 h-1.5 w-1.5 rounded-full bg-[#a6bb7d]" />
+            <CourtlyLogo />
           </Link>
           <span className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-[#e5e9e4] bg-[#f6f8f2] px-2.5 py-1.5 text-[10px] font-medium text-[#617455] sm:px-3 sm:text-[11px]">
             <ShieldCheck size={13} /> Private booking link

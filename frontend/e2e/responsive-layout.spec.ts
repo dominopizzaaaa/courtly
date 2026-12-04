@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { visibleWorkspaceNavigation, workspaceProfileButton } from './workspace-navigation';
 
 // A sweep rather than a journey: every screen a person can land on, checked
 // for the things that make a page unusable regardless of what it is for —
@@ -103,14 +104,15 @@ test.describe('every screen fits the screen it is on', () => {
     await expect(page.getByRole('heading', { name: /Your day, in a good place/ })).toBeVisible({ timeout: 45_000 });
     await checkScreen(page, isPhone);
 
-    for (const tab of ['Explore', 'Chat', 'Profile'] as const) {
-      const navigation = isPhone
-        ? page.getByRole('navigation', { name: 'Mobile navigation' })
-        : page.getByRole('navigation', { name: 'Primary' });
-      await navigation.getByRole('button', { name: new RegExp(`^${tab}`) }).click();
-      await expect(page).toHaveURL(new RegExp(`tab=${tab.toLowerCase()}`));
+    const navigation = await visibleWorkspaceNavigation(page);
+    for (const [label, url] of [['Calendar', /view=calendar/], [/^Chat/, /tab=chat/], ...(isPhone ? [['Tools', /tab=explore$/] as const] : [])] as const) {
+      await navigation.getByRole('button', { name: label }).click();
+      await expect(page).toHaveURL(url);
       await checkScreen(page, isPhone);
     }
+    await workspaceProfileButton(page).click();
+    await expect(page).toHaveURL(/tab=profile/);
+    await checkScreen(page, isPhone);
     // Alerts sit behind the bell in the top bar at every width.
     await page.getByRole('banner').getByRole('button', { name: /^Alerts/ }).click();
     await expect(page).toHaveURL(/tab=alerts/);
