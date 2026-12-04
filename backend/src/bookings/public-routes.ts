@@ -10,19 +10,26 @@ import { coachedTerms } from '../pricing.js';
 import { addDays, coachingStarts, dayWindow, livePlace, loadCommitments, loadOutletTimes, plus, tableStarts } from './availability.js';
 import { classSessionInclude, classSessionJson } from './json.js';
 import { date, days, id, minutes, optionalId } from './input.js';
-import { assertBookableLength, coachedType } from './target.js';
+import { assertBookableLength, coachedType, movingPlace } from './target.js';
 
 /** Live times on a club's page. Nothing here needs a sign-in. */
 export const bookingsPublicRouter = Router();
 const noOutlet = () => new HttpError(404, 'Outlet not found');
+/** optionalAuth leaves this empty for a visitor. */
+const viewerOf = (req: ClubRequest) => (req as Partial<ClubRequest>).auth?.user.id;
+/** Someone moving their own booking may keep part of the time it has now. */
+const timesFor = async (req: ClubRequest, moving: string | null, now: Date) => {
+  const own = await movingPlace(prisma, req.club, viewerOf(req), moving);
+  return { now, ignoreBookingIds: own ? [own.bookingId] : [] };
+};
 
-bookingsPublicRouter.get('/clubs/:slug/outlets/:outletId/table-slots', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
+bookingsPublicRouter.get('/clubs/:slug/outlets/:outletId/table-slots', requireLiveClub, optionalAuth, asyncRoute<ClubRequest>(async (req, res) => {
   const { club } = req;
-  const query = z.object({ date, minutes, tierId: optionalId }).parse(req.query);
+  const query = z.object({ date, minutes, tierId: optionalId, moving: optionalId }).parse(req.query);
   assertBookableLength(club, query.minutes);
   const now = new Date();
   const day = dayWindow(club, query.date);
-  const times = await loadOutletTimes(prisma, club, String(req.params.outletId), { startAt: day.startAt, endAt: plus(day.endAt, query.minutes) }, { now });
+  const times = await loadOutletTimes(prisma, club, String(req.params.outletId), { startAt: day.startAt, endAt: plus(day.endAt, query.minutes) }, await timesFor(req, query.moving, now));
   if (!times) throw noOutlet();
   res.json({
     date: query.date, minutes: query.minutes,
@@ -30,14 +37,14 @@ bookingsPublicRouter.get('/clubs/:slug/outlets/:outletId/table-slots', requireLi
   } satisfies TableSlots);
 }));
 
-bookingsPublicRouter.get('/clubs/:slug/open-dates', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
+bookingsPublicRouter.get('/clubs/:slug/open-dates', requireLiveClub, optionalAuth, asyncRoute<ClubRequest>(async (req, res) => {
   const { club } = req;
-  const query = z.object({ outletId: id, minutes, tierId: optionalId, from: date.optional(), days }).parse(req.query);
+  const query = z.object({ outletId: id, minutes, tierId: optionalId, from: date.optional(), days, moving: optionalId }).parse(req.query);
   assertBookableLength(club, query.minutes);
   const now = new Date();
   const from = query.from ?? clubDate(club, now);
   const window = dayWindow(club, from, query.days);
-  const times = await loadOutletTimes(prisma, club, query.outletId, { startAt: window.startAt, endAt: plus(window.endAt, query.minutes) }, { now });
+  const times = await loadOutletTimes(prisma, club, query.outletId, { startAt: window.startAt, endAt: plus(window.endAt, query.minutes) }, await timesFor(req, query.moving, now));
   if (!times) throw noOutlet();
   const dates = Array.from({ length: query.days }, (_, index) => addDays(from, index));
   res.json({ dates: dates.map(day => ({ date: day, open: tableStarts(club, times, day, query.minutes, query.tierId, now).some(slot => slot.free.length > 0) })) } satisfies OpenDates);
@@ -52,20 +59,19 @@ bookingsPublicRouter.get('/clubs/:slug/classes', requireLiveClub, optionalAuth, 
     where: { businessId: club.id, kind: 'CLASS', status: 'ACTIVE', outlet: { active: true }, startAt: { gte: window.startAt > now ? window.startAt : now, lt: window.endAt } },
     include: { ...classSessionInclude, places: { ...classSessionInclude.places, where: livePlace(now) } }, orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
   });
-  // optionalAuth leaves this empty for a visitor.
-  const viewerId = (req as Partial<ClubRequest>).auth?.user.id;
-  res.json(sessions.map(session => classSessionJson(session, viewerId)) satisfies ClassSession[]);
+  res.json(sessions.map(session => classSessionJson(session, viewerOf(req))) satisfies ClassSession[]);
 }));
 
-bookingsPublicRouter.get('/clubs/:slug/coaching-slots', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
+bookingsPublicRouter.get('/clubs/:slug/coaching-slots', requireLiveClub, optionalAuth, asyncRoute<ClubRequest>(async (req, res) => {
   const { club } = req;
-  const query = z.object({ coachingTypeId: id, memberId: id, outletId: id, date }).parse(req.query);
+  const query = z.object({ coachingTypeId: id, memberId: id, outletId: id, date, moving: optionalId }).parse(req.query);
   const now = new Date();
   const { type, coach } = await coachedType(prisma, club, query.coachingTypeId, query.memberId);
   const day = dayWindow(club, query.date);
   const window = { startAt: day.startAt, endAt: plus(day.endAt, type.minutes) };
+  const options = await timesFor(req, query.moving, now);
   const [times, commitments] = await Promise.all([
-    loadOutletTimes(prisma, club, query.outletId, window, { now }), loadCommitments(prisma, coach.userId, window, { now, google: true }),
+    loadOutletTimes(prisma, club, query.outletId, window, options), loadCommitments(prisma, coach.userId, window, { ...options, google: true }),
   ]);
   if (!times) throw noOutlet();
   res.json({

@@ -8,7 +8,7 @@ import { pageOf, pageQuery } from '../paging.js';
 import { bookForPlayer, cancelMyPlace, moveMyPlace, myPlace } from './engine.js';
 import { cents, guest, id, instant, minutes, nothing } from './input.js';
 import { bookingInclude, myBookingJson } from './json.js';
-import { quote } from './target.js';
+import { movingPlace, quote } from './target.js';
 
 /** A signed-in player booking at a club, and their own bookings everywhere. */
 export const bookingsAccountRouter = Router();
@@ -30,8 +30,8 @@ const mine = async (userId: string, placeId: string): Promise<MyBooking> => {
 };
 
 bookingsAccountRouter.post('/clubs/:slug/quote', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
-  const input = z.object({ target }).strict().parse(req.body);
-  res.json(await quote(prisma, req.club, req.auth.user, input.target, new Date()));
+  const input = z.object({ target, moving: id.optional() }).strict().parse(req.body);
+  res.json(await quote(prisma, req.club, req.auth.user, input.target, new Date(), await movingPlace(prisma, req.club, req.auth.user.id, input.moving)));
 }));
 bookingsAccountRouter.post('/clubs/:slug/bookings', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
   const placeId = await bookForPlayer(req.club, req.auth.user, create.parse(req.body));

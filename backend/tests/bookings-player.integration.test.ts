@@ -234,7 +234,7 @@ describe('1-1 coaching', () => {
     const request = await ask(at);
     expect(request).toMatchObject({ status: 'REQUESTED', coachName: 'Chen Coach', canMove: false, creditsBackNow: 8000, tables: [{ number: 1 }] });
     expect(await balanceOf(sample, sample.player.id)).toBe(before - 8000);
-    expect((await book(player, { target: coachingTarget(sample, at), expectedPrice: 8000 })).body.code).toBe('SLOT_TAKEN');
+    expect((await book(player, { target: coachingTarget(sample, at), expectedPrice: 8000 })).body.code).toBe('ALREADY_YOURS');
     expect((await noticesTo(sample.coach.id)).at(-1)).toMatchObject({ type: 'REQUEST_RECEIVED', title: 'Pat Player asked for 1-1 coaching' });
     const accepted = await answer(request.placeId, 'accept');
     expect(accepted.body).toMatchObject({ places: [{ status: 'CONFIRMED' }], detailsHidden: false });
@@ -337,6 +337,15 @@ describe('classes', () => {
     const listed = (await winner.get(`/api/public/clubs/${sample.club.slug}/classes`).query({ from: clubHour(sample, day, 0).date, days: 1 })).body;
     expect(listed).toEqual([expect.objectContaining({ bookingId: session.id, capacity: 2, placesLeft: 0, myPlaceStatus: 'CONFIRMED', coach: { memberId: sample.coachMember.id, name: 'Chen Coach' } })]);
   });
+  it('show a person their own place apart from the places they booked for others', async () => {
+    await topUp(sample.player.id, 20_000);
+    const session = await schedule(clubHour(sample, day, 10).at, 4);
+    const listed = async () => (await player.get(`/api/public/clubs/${sample.club.slug}/classes`).query({ from: clubHour(sample, day, 0).date, days: 1 })).body[0];
+    await booked(player, { target: { kind: 'CLASS', bookingId: session.id }, expectedPrice: 7000, guest: { name: 'Kid', age: 9 } });
+    expect(await listed()).toMatchObject({ myPlaceStatus: null, myGuests: ['Kid'], placesLeft: 3 });
+    await booked(player, { target: { kind: 'CLASS', bookingId: session.id }, expectedPrice: 7000 });
+    expect(await listed()).toMatchObject({ myPlaceStatus: 'CONFIRMED', myGuests: ['Kid'], placesLeft: 2 });
+  });
   it('take one place per person, and one more for a child', async () => {
     await topUp(sample.player.id, 30_000);
     const target = { kind: 'CLASS' as const, bookingId: (await schedule(clubHour(sample, day, 13).at, 4)).id };
@@ -367,4 +376,56 @@ it('lists bookings in pages, upcoming and past', async () => {
   expect((await agent.get('/api/me/bookings').query({ take: 2, cursor: first.nextCursor })).body).toMatchObject({ items: [{ placeId: ids[2] }], nextCursor: null });
   await cancel(agent, ids[0]!);
   expect((await agent.get('/api/me/bookings').query({ when: 'past' })).body.items.map((item: MyBooking) => item.placeId)).toEqual([ids[0]]);
+});
+
+describe('what a person already has', () => {
+  const quoteFor = (agent: Agent, body: object) => agent.post(`/api/clubs/${sample.club.slug}/quote`).send(body);
+  it('is never called taken by someone else', async () => {
+    const { at } = clubHour(sample, day, 10);
+    const target = tableTarget(sample, at);
+    const held = await booked(player, { target, expectedPrice: 1200, method: 'CARD' });
+    const again = await quoteFor(player, { target });
+    expect(again.status).toBe(409);
+    expect(again.body).toMatchObject({ code: 'ALREADY_YOURS', placeId: held.placeId });
+    expect((await quoteFor(await signIn(await newPerson('Someone Else')), { target })).body.code).toBe('SLOT_TAKEN');
+    await cancel(player, held.placeId);
+    expect((await quoteFor(player, { target })).status).toBe(200);
+  });
+  it('does not stand in the way of moving it by half an hour', async () => {
+    await topUp(sample.player.id, 20_000);
+    const { at, date } = clubHour(sample, day, 11);
+    const later = new Date(Date.parse(at) + 30 * 60_000).toISOString();
+    const slots = async (moving?: string) => (await player.get(`/api/public/clubs/${sample.club.slug}/coaching-slots`)
+      .query({ coachingTypeId: sample.coachingType.id, memberId: sample.coachMember.id, outletId: sample.outlet.id, date, ...(moving && { moving }) })).body.slots.map((slot: { startAt: string }) => slot.startAt);
+    const session = await booked(player, { target: coachingTarget(sample, at), expectedPrice: 8000 });
+    await coach.post(manage(`/places/${session.placeId}/accept`)).send({});
+    expect(await slots()).not.toContain(later);
+    expect(await slots(session.placeId)).toContain(later);
+    // Only the person whose booking it is.
+    const stranger = await coach.get(`/api/public/clubs/${sample.club.slug}/coaching-slots`).query({ coachingTypeId: sample.coachingType.id, memberId: sample.coachMember.id, outletId: sample.outlet.id, date, moving: session.placeId });
+    expect(stranger.body.slots.map((slot: { startAt: string }) => slot.startAt)).not.toContain(later);
+
+    const table = await booked(player, { target: tableTarget(sample, clubHour(sample, day, 15).at, 2), expectedPrice: 1200 });
+    const target = tableTarget(sample, new Date(Date.parse(table.startAt) + 30 * 60_000).toISOString(), 2);
+    expect((await quoteFor(player, { target })).body.code).toBe('SLOT_TAKEN');
+    expect((await quoteFor(player, { target, moving: table.placeId })).status).toBe(200);
+  });
+});
+
+describe('any free table', () => {
+  it('is the one that costs least at that time, not the one with the lowest usual price', async () => {
+    const peak = await prisma.peakPrice.create({ data: { tierId: sample.tiers.normal.id, weekdays: [0, 1, 2, 3, 4, 5, 6], startMinute: 18 * 60, endMinute: 22 * 60, hourlyPrice: 2500 } });
+    const price = async (hour: number) => (await player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: tableTarget(sample, clubHour(sample, day, hour).at, null) })).body;
+    expect(await price(10)).toMatchObject({ price: 1200, table: { tierId: sample.tiers.normal.id } });
+    expect(await price(19)).toMatchObject({ price: 1400, table: { tierId: sample.tiers.premium.id } });
+    await prisma.peakPrice.delete({ where: { id: peak.id } });
+  });
+});
+
+it('tells people which table, until when, where, and how late they can cancel', async () => {
+  await topUp(sample.player.id, 5000);
+  await booked(player, { target: tableTarget(sample, clubHour(sample, day, 19).at, 5, 90), expectedPrice: 2100 });
+  expect((await noticesTo(sample.player.id)).at(-1)).toMatchObject({
+    title: 'Booked: Premium Table 6', body: expect.stringMatching(/, 7:00 pm to 8:30 pm at .*, Bukit Merah\. 1 Sample Road, Singapore 150001\. Free to cancel until .*, 7:00 pm\.$/u),
+  });
 });
