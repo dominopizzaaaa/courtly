@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { tableNames } from '../src/clubs/map.js';
 import type { ManageOutlet, SaveMapInput } from '../src/contract.js';
 import { prisma } from '../src/db.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
@@ -16,6 +17,10 @@ const base = () => `/api/clubs/${sample.club.slug}/manage`;
 const outlet = async (): Promise<ManageOutlet> => (await owner.get(`${base()}/outlets`)).body[0];
 const save = (map: SaveMapInput, outletId = sample.outlet.id) => owner.put(`${base()}/outlets/${outletId}/map`).send(map);
 const current = async (): Promise<SaveMapInput> => ({ floors: (await outlet()).floors });
+
+it('names tables the way people do', () => {
+  expect([[4], [5, 2], [8, 1, 2, 3, 12]].map(tableNames)).toEqual(['Table 4', 'Tables 2 and 5', 'Tables 1 to 3, 8 and 12']);
+});
 
 it('swaps two table numbers, moves, retiers and adds in one request', async () => {
   const map = await current();

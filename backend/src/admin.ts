@@ -178,7 +178,7 @@ async function adminClubs(where: Prisma.BusinessWhereInput): Promise<AdminClub[]
     where, orderBy: [{ submittedAt: 'asc' }, { createdAt: 'desc' }], take: 200,
     include: {
       members: { where: { isOwner: true }, include: { user: { select: { name: true, email: true } } } },
-      _count: { select: { outlets: true, tables: true, players: true, bookings: true } },
+      _count: { select: { outlets: { where: { active: true } }, tables: { where: { active: true } }, players: true, bookings: true } },
     },
   });
   return clubs.map(club => ({

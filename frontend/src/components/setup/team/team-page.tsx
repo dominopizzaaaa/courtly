@@ -48,7 +48,7 @@ function Team() {
         {members.error && !list ? <LoadError message={members.error} retry={members.reload} /> : !list ? <Loading />
           : <><div className="grid gap-4 lg:grid-cols-2">{list.filter(member => member.active).map(member => <MemberCard key={member.id} member={member} me={role} onEdit={part => setEditing({ member, part })} />)}</div>
             {list.filter(member => member.active).length === 1 && <Notice className="mt-4" title="It’s only you so far">Invite your coaches so players can book them, or front desk staff so they can take bookings.</Notice>}</>}
-        <ArchivedList items={list?.filter(member => !member.active) ?? []} restore={async id => change(await apiPatch<ClubMember>(`${base}/${id}`, { active: true }))} />
+        <ArchivedList label="No longer on the team" items={list?.filter(member => !member.active) ?? []} restore={async id => change(await apiPatch<ClubMember>(`${base}/${id}`, { active: true }))} />
       </Section>
       <Invitations role={role} adding={inviting} onAdd={() => setInviting(true)} onDone={() => setInviting(false)} />
     </div>

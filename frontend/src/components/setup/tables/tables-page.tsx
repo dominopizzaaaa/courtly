@@ -41,7 +41,7 @@ function Tables() {
         {outlets.error && !list ? <LoadError message={outlets.error} retry={outlets.reload} /> : !list ? <Loading />
           : !open.length ? <EmptyState title="Where do people play?" action={<Button onClick={() => setEditing('new')}>Add your first outlet</Button>}>Add your address. Next you set its opening hours and place its tables.</EmptyState>
             : <div className="space-y-6">{open.map(outlet => <OutletCard key={outlet.id} slug={slug} outlet={outlet} tiers={tiers.items ?? []} timezone={timezone} onChange={change} onEdit={() => setEditing(outlet)} />)}</div>}
-        <ArchivedList items={closed} restore={async id => change(await apiPatch<ManageOutlet>(`/clubs/${slug}/manage/outlets/${id}`, { active: true }))} />
+        <ArchivedList label="Closed outlets" items={closed} restore={async id => change(await apiPatch<ManageOutlet>(`/clubs/${slug}/manage/outlets/${id}`, { active: true }))} />
       </Section>
     </div>
     {editing && <OutletDialog slug={slug} outlet={editing === 'new' ? null : editing} first={!open.length} onChange={change} onClose={() => setEditing(null)} />}

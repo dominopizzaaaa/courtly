@@ -111,7 +111,8 @@ function turned<Item extends MapItem>(item: Item, by: number): Item {
 /** Near the middle, stepping aside when something is already exactly there. */
 function freeSpot(room: Room) {
   const spot = { x: Math.round(room.width / 2), y: Math.round(room.height / 2) };
-  const taken = () => itemsOf(room).some(item => !(!isTable(item) && item.type === 'WALL') && Math.abs(item.x - spot.x) < 40 && Math.abs(item.y - spot.y) < 40);
+  const middle = (item: MapItem) => (!isTable(item) && item.type === 'WALL' ? { x: (item.x1 + item.x2) / 2, y: (item.y1 + item.y2) / 2 } : item);
+  const taken = () => itemsOf(room).map(middle).some(item => Math.abs(item.x - spot.x) < 40 && Math.abs(item.y - spot.y) < 40);
   for (let step = 0; step < 30 && taken(); step += 1) { spot.x += 60; spot.y += 60; if (spot.x > room.width - 100 || spot.y > room.height - 100) { spot.x = 200 + step * 30; spot.y = 200; } }
   return spot;
 }

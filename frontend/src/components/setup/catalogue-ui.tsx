@@ -34,10 +34,10 @@ export function ArchiveButton({ name, explain, archive, onDone }: { name: string
 }
 
 /** Archived things, tucked away, each with a way back. */
-export function ArchivedList({ items, restore }: { items: Array<{ id: string; name: string }>; restore: (id: string) => Promise<unknown> }) {
+export function ArchivedList({ items, restore, label = 'Archived' }: { items: Array<{ id: string; name: string }>; restore: (id: string) => Promise<unknown>; label?: string }) {
   const save = useSave();
   if (!items.length) return null;
-  return <details className="group mt-4"><summary className="flex min-h-11 w-fit list-none items-center gap-1.5 text-sm font-medium text-muted"><ChevronDown size={16} aria-hidden className="transition-transform group-open:rotate-180" />Archived ({items.length})</summary>
+  return <details className="group mt-4"><summary className="flex min-h-11 w-fit list-none items-center gap-1.5 text-sm font-medium text-muted"><ChevronDown size={16} aria-hidden className="transition-transform group-open:rotate-180" />{label} ({items.length})</summary>
     {save.error && <Notice tone="danger" className="mb-2">{save.error}</Notice>}
     <ul className="divide-y divide-line rounded-xl border border-line bg-surface">{items.map(item => <li key={item.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm"><span className="min-w-0 break-words">{item.name}</span>
       <Button size="sm" variant="outline" disabled={save.busy} onClick={() => void save.run(() => restore(item.id), `${item.name} is back`)}>Bring back<span className="sr-only"> {item.name}</span></Button></li>)}</ul></details>;

@@ -38,7 +38,7 @@ export function OutletCard({ slug, outlet, tiers, timezone, onChange, onEdit }: 
       <div className="min-w-0 p-5"><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h4 className="text-sm font-semibold">Map <span className="font-normal text-muted">({count === 1 ? '1 table' : `${count} tables`})</span></h4>
         {tiers.length > 0 ? <Button size="sm" variant={count ? 'outline' : 'default'} onClick={() => setMapping(true)}><PencilRuler size={16} aria-hidden />{count ? 'Edit map' : 'Place your tables'}</Button> : <p className="text-sm text-muted"><a href="#prices" className="font-medium underline">Set a table price</a> first.</p>}</div>
         {outlet.floors.length > 1 && <Segmented label="Room" className="mb-3" value={room?.id ?? ''} options={outlet.floors.map(floor => ({ value: floor.id, label: floor.name }))} onChange={setRoomId} />}
-        {room && (count > 0 || room.decorations.length > 0 ? <FloorMap floor={room} className="mx-auto max-h-[28rem]" look={table => ({ color: tier(table.tierId)?.color ?? '#566459', label: `Table ${table.number}, ${tier(table.tierId)?.name ?? 'no price'}` })} />
+        {room && (count > 0 || room.decorations.length > 0 ? <div className="mx-auto" style={{ maxWidth: `${(28 * room.width) / room.height}rem` }}><FloorMap floor={room} look={table => ({ color: tier(table.tierId)?.color ?? '#566459', label: `Table ${table.number}, ${tier(table.tierId)?.name ?? 'no price'}` })} /></div>
           : <p className="rounded-2xl border border-dashed border-line px-6 py-12 text-center text-sm text-muted">Tell us how many tables you have and drag them to where they are. Players pick their table from this map.</p>)}
       </div>
     </div>

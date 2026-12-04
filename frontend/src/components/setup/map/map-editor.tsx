@@ -52,7 +52,7 @@ export default function MapEditor({ outlet, tiers, slug, onSaved, onClose }: {
       if (key === 'z' || key === 'y') { event.preventDefault(); dispatch({ type: key === 'y' || event.shiftKey ? 'redo' : 'undo' }); }
       if (key === 's') { event.preventDefault(); if (dirty) void store(); }
     }}
-    className="fixed inset-0 z-50 grid grid-rows-[auto_auto_1fr] bg-surface outline-none">
+    className="fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] bg-surface outline-none">
     <header className="flex items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
       <DialogPrimitive.Title className="mr-auto min-w-0 truncate font-semibold">Map of {outlet.name}</DialogPrimitive.Title>
       <span role="status" className="hidden text-sm text-muted sm:inline">{dirty ? 'Not saved yet' : 'All changes saved'}</span>
@@ -88,7 +88,7 @@ export default function MapEditor({ outlet, tiers, slug, onSaved, onClose }: {
     </div>
 
     {/* Nothing may change while it is being saved, or the answer would undo it. */}
-    <div inert={save.busy} className="grid min-h-0 grid-rows-[minmax(0,55%)_minmax(0,1fr)] md:grid-cols-[1fr_21rem] md:grid-rows-1">
+    <div inert={save.busy} className="grid min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,55%)_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_21rem] md:grid-rows-1">
       <div className="relative min-h-0 min-w-0">
         <MapCanvas state={state} dispatch={dispatch} tiers={tiers} zoom={zoom} onZoom={changeZoom} several={several} />
         {!room.tables.length && !room.decorations.length && <div className="absolute inset-0 grid place-items-center p-4"><form className="w-full max-w-sm space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-lg"

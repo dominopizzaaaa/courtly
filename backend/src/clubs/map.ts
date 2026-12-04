@@ -43,7 +43,15 @@ export const saveMapInput = z.object({ floors: z.array(floor).min(1, 'Keep at le
     }
   });
 
-const tableNames = (numbers: number[]) => `${numbers.length === 1 ? 'Table' : 'Tables'} ${listed([...numbers].sort((a, b) => a - b))}`;
+/** "Table 4", "Tables 2 and 5", "Tables 1 to 8 and 12". */
+export function tableNames(numbers: number[]) {
+  const runs: number[][] = [];
+  for (const number of [...numbers].sort((a, b) => a - b)) {
+    const run = runs.at(-1);
+    if (run && run.at(-1) === number - 1) run.push(number); else runs.push([number]);
+  }
+  return `${numbers.length === 1 ? 'Table' : 'Tables'} ${listed(runs.flatMap((run): Array<string | number> => (run.length > 2 ? [`${run[0]} to ${run.at(-1)}`] : run)))}`;
+}
 const reload = () => new HttpError(409, 'Someone else changed this map. Reload the page to see it, then make your changes again.');
 
 /** Returns a sentence for the club's history, or null when nothing changed. */
