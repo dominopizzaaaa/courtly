@@ -1,7 +1,9 @@
 import type { Prisma } from '@prisma/client';
-import { clubWhen } from '../club-time.js';
+import { clubSpan, clubWhen } from '../club-time.js';
+import { formatCredits, tableName } from '../money/format.js';
 import { notify, teamWith, type Notice } from '../notify.js';
 import { kindName, type FullBooking, type FullPlace } from './json.js';
+import { freeCancelUntil } from './target.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -12,14 +14,14 @@ type Tx = Prisma.TransactionClient;
  */
 export const tableNames = (booking: FullBooking) => {
   const numbers = booking.tables.map(({ table }) => table.number);
-  return numbers.length > 1 ? `Tables ${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}` : numbers.length ? `Table ${numbers[0]}` : 'No table';
+  return numbers.length === 1 ? tableName(booking.tables[0]!.table) : numbers.length ? `Tables ${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}` : 'No table';
 };
-/** "Table 3", "Beginner class", "1-1 coaching with Chen Coach". */
+/** "Normal Table 3", "Beginner class", "1-1 coaching with Chen Coach". */
 export const bookingName = (booking: FullBooking) => booking.kind === 'TABLE' ? tableNames(booking)
   : booking.kind === 'COACHING' ? `${kindName(booking)} with ${booking.coachMember!.user.name}` : kindName(booking);
 export const bookingWhen = (booking: FullBooking) => clubWhen(booking.business, booking.startAt);
 export const playerName = (place: FullPlace) => place.guestName ? (place.user ? `${place.guestName} (booked by ${place.user.name})` : place.guestName) : place.user!.name;
-const where = (booking: FullBooking) => `${bookingWhen(booking)} at ${booking.business.name}, ${booking.outlet.name}${booking.kind === 'TABLE' || !booking.tables.length ? '' : `, ${tableNames(booking)}`}`;
+const where = (booking: FullBooking) => `${clubSpan(booking.business, booking.startAt, booking.endAt)} at ${booking.business.name}, ${booking.outlet.name}${booking.kind === 'TABLE' || !booking.tables.length ? '' : `, ${tableNames(booking)}`}`;
 const because = (reason: string) => (reason ? ` Reason: ${reason}${/[.!?]$/u.test(reason) ? '' : '.'}` : '');
 
 type News = Pick<Notice, 'type' | 'title' | 'body' | 'email' | 'onlyWhile'>;
@@ -38,9 +40,17 @@ const coachOf = (booking: FullBooking, actorId: string | null) => (booking.coach
 /** ", and the same time for 3 more weeks": several dates make one message. */
 const andLater = (more: number, what: string) => (more ? `, and ${more} ${what}${more === 1 ? '' : 's'}` : '');
 
+/** What someone wants to find again in the email: the way there, and the last
+ * moment to change their mind. */
+function toKnow(booking: FullBooking) {
+  if (booking.kind === 'BLOCK') return '';
+  const until = freeCancelUntil(booking.business, booking.kind, booking.startAt);
+  return `${booking.outlet.address ? ` ${booking.outlet.address}.` : ''}${until > new Date() ? ` Free to cancel until ${clubWhen(booking.business, until)}.` : ''}`;
+}
+
 /** The place is booked: by the player, by staff, after payment or after a yes. */
 export const tellConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace, moreWeeks = 0) => toPlayer(tx, booking, place, {
-  type: 'BOOKING_CONFIRMED', title: `Booked: ${bookingName(booking)}`, body: `${where(booking)}${andLater(moreWeeks, 'more week')}.${place.guestName ? ` For ${place.guestName}.` : ''}`,
+  type: 'BOOKING_CONFIRMED', title: `Booked: ${bookingName(booking)}`, body: `${where(booking)}${andLater(moreWeeks, 'more week')}.${place.guestName ? ` For ${place.guestName}.` : ''}${toKnow(booking)}`,
   email: { key: `confirmed:${place.id}` }, onlyWhile: { placeId: place.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
 });
 export const tellCoachConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace) => toTeam(tx, booking, coachOf(booking, null), {
@@ -65,11 +75,11 @@ export const tellAccepted = (tx: Tx, booking: FullBooking, place: FullPlace) => 
     email: { key: `pay:${place.id}`, actionNeeded: true, actionLabel: 'Pay now' }, onlyWhile: { placeId: place.id, status: ['AWAITING_PAYMENT'] },
   })
   : toPlayer(tx, booking, place, {
-    type: 'REQUEST_ACCEPTED', title: `Accepted: ${bookingName(booking)}`, body: `${where(booking)}. See you there.`,
+    type: 'REQUEST_ACCEPTED', title: `Accepted: ${bookingName(booking)}`, body: `${where(booking)}. See you there.${toKnow(booking)}`,
     email: { key: `confirmed:${place.id}` }, onlyWhile: { placeId: place.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
   });
 
-const backText = (returned: number) => returned ? ` ${returned / 100} credits are back in your balance.` : '';
+const backText = (returned: number) => returned ? ` ${formatCredits(returned)} ${returned === 100 ? 'is' : 'are'} back in your balance.` : '';
 export const tellDeclined = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, returned: number) => toPlayer(tx, booking, place, {
   type: 'REQUEST_DECLINED', title: `Declined: ${bookingName(booking)}`, body: `${where(booking)}.${because(reason)}${backText(returned)}`, email: { key: `declined:${place.id}` },
 });

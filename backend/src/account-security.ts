@@ -145,7 +145,7 @@ export async function consumeMfaLoginChallenge(
     const challenge = await tx.mfaLoginChallenge.findUnique({ where: { tokenHash } });
     const now = new Date();
     if (!challenge || challenge.consumedAt || challenge.revokedAt || challenge.expiresAt <= now || challenge.attempts >= 5) {
-      throw new HttpError(401, 'MFA challenge is invalid or expired', { code: 'MFA_CHALLENGE_INVALID' });
+      throw new HttpError(401, 'This step has expired. Please sign in again.', { code: 'MFA_CHALLENGE_INVALID' });
     }
     const valid = await verifySecondFactor(tx, challenge.userId, code, now, method);
     if (!valid) {
@@ -158,7 +158,7 @@ export async function consumeMfaLoginChallenge(
     await tx.mfaLoginChallenge.update({ where: { id: challenge.id }, data: { consumedAt: now } });
     return { valid: true as const, userId: challenge.userId, authenticatedAt: now };
   });
-  if (!result.valid) throw new HttpError(401, 'MFA code is incorrect', { code: 'MFA_CODE_INVALID' });
+  if (!result.valid) throw new HttpError(401, 'That code isn’t right. Type the newest one.', { code: 'MFA_CODE_INVALID' });
   return result;
 }
 
@@ -323,12 +323,12 @@ accountSecurityRouter.post('/recent-auth', recentAuthAttemptLimit, asyncRoute(as
   }).strict().parse(req.body);
   const hash = req.auth.user.passwordHash;
   const passwordValid = await bcrypt.compare(password, hash || dummyPasswordHash);
-  if (!hash || !passwordValid) throw new HttpError(401, 'Password or MFA code is incorrect');
+  if (!hash || !passwordValid) throw new HttpError(401, 'That password or code isn’t right.');
   const enabled = await prisma.accountMfaCredential.findUnique({
     where: { userId: req.auth.user.id }, select: { enabledAt: true },
   });
   if (enabled?.enabledAt) {
-    if (!code) throw new HttpError(401, 'MFA code is required', { code: 'MFA_CODE_REQUIRED' });
+    if (!code) throw new HttpError(401, 'Type the code from your authenticator app.', { code: 'MFA_CODE_REQUIRED' });
     const valid = await prisma.$transaction(async tx => {
       const recentAuthAt = new Date();
       const accepted = await verifySecondFactor(tx, req.auth.user.id, code, new Date(), method);
@@ -343,7 +343,7 @@ accountSecurityRouter.post('/recent-auth', recentAuthAttemptLimit, asyncRoute(as
       }
       return accepted;
     });
-    if (!valid) throw new HttpError(401, 'Password or MFA code is incorrect');
+    if (!valid) throw new HttpError(401, 'That password or code isn’t right.');
   } else {
     await prisma.$transaction(async tx => {
       await tx.authSession.update({ where: { id: req.auth.session.id }, data: { recentAuthAt: new Date() } });
@@ -408,7 +408,7 @@ accountSecurityRouter.post('/mfa/enrollment', requireRecentAuth, asyncRoute(asyn
   await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:mfa-enrollment:${req.auth.user.id}`}, 0))`;
     const existing = await tx.accountMfaCredential.findUnique({ where: { userId: req.auth.user.id } });
-    if (existing?.enabledAt) throw new HttpError(409, 'MFA is already enabled');
+    if (existing?.enabledAt) throw new HttpError(409, 'Two-step sign-in is already on.');
     await tx.accountMfaEnrollment.updateMany({
       where: { userId: req.auth.user.id, consumedAt: null, revokedAt: null }, data: { revokedAt: new Date() },
     });
@@ -433,7 +433,7 @@ accountSecurityRouter.post('/mfa/enable', requireRecentAuth, asyncRoute(async (r
     await tx.$queryRaw`SELECT "id" FROM "AccountMfaEnrollment" WHERE "id" = ${enrollmentId} FOR UPDATE`;
     const enrollment = await tx.accountMfaEnrollment.findFirst({ where: { id: enrollmentId, userId: req.auth.user.id } });
     if (!enrollment || enrollment.consumedAt || enrollment.revokedAt || enrollment.expiresAt <= enabledAt || enrollment.attempts >= 5) {
-      throw new HttpError(409, 'No pending MFA enrollment is available');
+      throw new HttpError(409, 'This took too long. Please start setting it up again.');
     }
     const step = verifyTotp(decryptMfaSecret(enrollment.secretCiphertext, req.auth.user.id), code, { now: enabledAt.getTime() });
     if (step === null) {
@@ -461,7 +461,7 @@ accountSecurityRouter.post('/mfa/enable', requireRecentAuth, asyncRoute(async (r
     await recordSecurityEvent(tx, req.auth.user.id, 'MFA_ENABLED', { sessionPublicId: req.auth.session.publicId });
     return true;
   });
-  if (!enabled) throw new HttpError(400, 'MFA code is incorrect', { code: 'MFA_CODE_INVALID' });
+  if (!enabled) throw new HttpError(400, 'That code isn’t right. Type the newest one.', { code: 'MFA_CODE_INVALID' });
   res.json({ ok: true, enabledAt: enabledAt.toISOString(), recoveryCodes });
 }));
 
@@ -469,7 +469,7 @@ accountSecurityRouter.post('/mfa/recovery-codes', requireRecentAuth, asyncRoute(
   z.object({}).strict().parse(req.body ?? {});
   assertSecurityAvailable();
   const credential = await prisma.accountMfaCredential.findUnique({ where: { userId: req.auth.user.id } });
-  if (!credential?.enabledAt) throw new HttpError(409, 'MFA is not enabled');
+  if (!credential?.enabledAt) throw new HttpError(409, 'Two-step sign-in is off.');
   const recoveryCodes = generateRecoveryCodes();
   const keyId = config.accountSecurityKeys.activeKeyId;
   await prisma.$transaction(async tx => {

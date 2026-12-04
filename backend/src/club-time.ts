@@ -19,6 +19,9 @@ export const weeksLater = (club: ClubClock, at: Date, weeks: number) => localTim
 /** "Fri 4 Dec, 7:30 pm" for alerts and emails. */
 export const clubWhen = (club: ClubClock, at: Date) => localTime(club, at).setLocale('en-SG').toFormat('ccc d LLL, h:mm a').replace(/ (AM|PM)$/i, half => half.toLowerCase());
 
+/** "Fri 4 Dec, 7:30 pm to 9:00 pm" */
+export const clubSpan = (club: ClubClock, startAt: Date, endAt: Date) => `${clubWhen(club, startAt)} to ${localTime(club, endAt).setLocale('en-SG').toFormat('h:mm a').toLowerCase()}`;
+
 export type Window = { weekdays: number[]; startMinute: number; endMinute: number };
 export const inWindow = (window: Window, local: DateTime) =>
   window.weekdays.includes(weekdayOf(local)) && minuteOfDay(local) >= window.startMinute && minuteOfDay(local) < window.endMinute;

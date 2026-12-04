@@ -3,6 +3,7 @@ import { clubWhen } from '../club-time.js';
 import type { CreditHistoryItem, CreditUse, Page, PassSummary, TimeWindow, Wallet } from '../contract.js';
 import { clubImageUrl } from '../images.js';
 import { pageOf } from '../paging.js';
+import { tableName } from './format.js';
 
 type Tx = Prisma.TransactionClient;
 type WalletClub = Pick<Business, 'id' | 'slug' | 'name' | 'timezone'> & { images: Array<{ id: string }> };
@@ -45,12 +46,12 @@ export async function walletsFor(tx: Tx, userId: string) {
 
 const entryInclude = {
   lot: { select: { label: true } },
-  place: { select: { booking: { select: { startAt: true, kind: true, classType: { select: { name: true } }, coachingType: { select: { name: true } } } } } },
+  place: { select: { booking: { select: { startAt: true, kind: true, classType: { select: { name: true } }, coachingType: { select: { name: true } }, tables: { select: { table: { select: { number: true, tier: { select: { name: true } } } } } } } } } },
 } satisfies Prisma.CreditEntryInclude;
 
 function entryLabel(club: WalletClub, entry: Prisma.CreditEntryGetPayload<{ include: typeof entryInclude }>) {
   const booking = entry.place?.booking;
-  const what = booking ? `${booking.classType?.name ?? booking.coachingType?.name ?? 'Table'}, ${clubWhen(club, booking.startAt)}` : entry.lot.label;
+  const what = booking ? `${booking.classType?.name ?? booking.coachingType?.name ?? (booking.tables.length === 1 ? tableName(booking.tables[0]!.table) : 'Tables')}, ${clubWhen(club, booking.startAt)}` : entry.lot.label;
   if (entry.reason === 'SPEND') return what;
   if (entry.reason === 'RETURN') return `Returned: ${what}`;
   if (entry.reason === 'EXPIRE') return `Expired: ${entry.lot.label}`;

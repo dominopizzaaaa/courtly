@@ -47,8 +47,8 @@ function securityExpiry(value: Date | string, label: string) {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) throw new TypeError(`${label} expiry must be a valid date`);
   return `${new Intl.DateTimeFormat('en-SG', {
-    dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
-  }).format(date)} UTC`;
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Singapore',
+  }).format(date)} (Singapore time)`;
 }
 
 export function renderTransactionalEmail(payload: EmailTemplatePayload) {
@@ -58,27 +58,27 @@ export function renderTransactionalEmail(payload: EmailTemplatePayload) {
   const invitationPayload = payload.eventType === 'CLUB_INVITATION' && 'invitationUrl' in payload;
   const content = verificationPayload
       ? {
-        title: 'Verify your Courtly email',
-        message: `Confirm this address to use privacy-sensitive account features. This secure link expires ${securityExpiry(payload.expiresAt, 'Email verification')}. If you did not create this account, ignore this email.`,
+        title: 'Confirm your Courtly email',
+        message: `Open this link so we know this address is yours and can help if you lose your password. It works until ${securityExpiry(payload.expiresAt, 'Email verification')}. If you did not create this account, ignore this email.`,
         actionUrl: payload.verificationUrl,
-        actionLabel: 'Verify email',
+        actionLabel: 'Confirm email',
       }
       : passwordResetPayload
         ? {
           title: 'Reset your Courtly password',
-          message: `Use this secure link to choose a new password. It expires ${securityExpiry(payload.expiresAt, 'Password reset')}. If you did not request this, ignore this email.`,
+          message: `Use this link to choose a new password. It works once, until ${securityExpiry(payload.expiresAt, 'Password reset')}. If you did not request this, ignore this email.`,
           actionUrl: payload.resetUrl, actionLabel: 'Reset password',
         }
         : emailChangePayload
           ? {
             title: 'Confirm your new Courtly email',
-            message: `Verify this address to finish changing your Courtly sign-in email. This secure link expires ${securityExpiry(payload.expiresAt, 'Email change')}. If you did not request this, ignore this email.`,
+            message: `Open this link to start signing in to Courtly with this address. It works until ${securityExpiry(payload.expiresAt, 'Email change')}. If you did not request this, ignore this email.`,
             actionUrl: payload.confirmationUrl, actionLabel: 'Confirm new email',
           }
           : invitationPayload
             ? {
               title: `${payload.clubName} invited you to ${payload.isCoach ? 'coach' : 'help run the club'}`,
-              message: `${payload.clubName} uses Courtly for its bookings and would like to add you ${payload.isCoach ? 'as a coach' : 'to its team'}. Open the link and sign in, or create an account, with this email address. The invitation expires ${securityExpiry(payload.expiresAt, 'Club invitation')}. If you do not know this club, ignore this email and nothing will happen.`,
+              message: `${payload.clubName} uses Courtly for its bookings and would like to add you ${payload.isCoach ? 'as a coach' : 'to its team'}. Open the link and sign in, or create an account, with this email address. The invitation works until ${securityExpiry(payload.expiresAt, 'Club invitation')}. If you do not know this club, ignore this email and nothing will happen.`,
               actionUrl: payload.invitationUrl, actionLabel: 'View invitation',
             }
             : payload;
@@ -88,10 +88,10 @@ export function renderTransactionalEmail(payload: EmailTemplatePayload) {
     .filter((line): line is string => line !== null);
   if (content.actionUrl) text.push(`${actionText}: ${content.actionUrl}`);
   const footer = ['EMAIL_VERIFICATION', 'PASSWORD_RESET', 'EMAIL_CHANGE_VERIFICATION'].includes(payload.eventType)
-      ? 'This is a security message about your Courtly account. Never share this secure link.'
+      ? 'This is about your Courtly account. Never share this link with anyone.'
       : payload.eventType === 'CLUB_INVITATION'
         ? 'Courtly sent this because a club entered your address. Do not forward it: the link is for you only.'
-        : 'This is a transactional message about your Courtly account.';
+        : 'You get this because you have a Courtly account.';
   text.push('', footer);
   const action = content.actionUrl
     ? `<p><a href="${escapeHtml(content.actionUrl)}" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#174c3c;color:#fff;text-decoration:none;font-weight:600">${escapeHtml(actionText)}</a></p>`

@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
-import { clubWhen, localTime } from '../club-time.js';
-import { formatCredits, formatCreditUse, formatMoney, formatWindow } from '../money/format.js';
+import { clubSpan, clubWhen } from '../club-time.js';
+import { formatCredits, formatCreditUse, formatMoney, formatWindow, tableName } from '../money/format.js';
 import { orderSnapshot } from '../money/orders.js';
 import { sealReview, type AcceptedReview } from './compliance.js';
 
@@ -52,8 +52,8 @@ export function reviewForOrder(order: CheckoutOrder, now = new Date()): Accepted
   return sealReview({
     ...shared,
     item: { name: order.description, details: [
-      `${clubWhen(business, booking.startAt)} to ${localTime(business, booking.endAt).setLocale('en-SG').toFormat('h:mm a').toLowerCase()}`,
-      ...booking.tables.map(({ table }) => `${table.tier.name} Table ${table.number}`),
+      clubSpan(business, booking.startAt, booking.endAt),
+      ...booking.tables.map(({ table }) => tableName(table)),
       [booking.outlet.name, booking.outlet.address].filter(Boolean).join(', '),
       ...(booking.coachMember ? [`Coach: ${booking.coachMember.user.name}`] : []),
       ...(place.guestName ? [`For ${place.guestName}`] : []),
