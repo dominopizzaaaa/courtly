@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarBooking, CheckoutReview, CoachPayDetail, MyBooking, OrderDetail } from '../src/contract.js';
+import { config } from '../src/config.js';
 import { prisma } from '../src/db.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { balanceOf, clubHour, coachingTarget, newPerson, retryKey, tableTarget } from './helpers/bookings.js';
@@ -11,6 +12,7 @@ import { signIn } from './helpers/session.js';
 type Agent = Awaited<ReturnType<typeof signIn>>;
 let sample: SampleClub; let stripe: FakeStripe; let account: string; let owner: Agent; let coach: Agent; let day = 4;
 beforeAll(async () => {
+  config.e2eRateLimitBypass = true;
   sample = await prisma.$transaction(tx => createSampleClub(tx));
   account = (await acceptCards(sample)).providerAccountId;
   [owner, coach] = await Promise.all([signIn(sample.owner), signIn(sample.coach)]);

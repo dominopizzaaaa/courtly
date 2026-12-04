@@ -464,7 +464,8 @@ export type PlayerMatch = {
   /** "ends 4567", to tell two people with one name apart. */
   hint?: string;
 };
-/** POST /manage/players { email } adds an existing account by its exact email. */
+/** POST /manage/players { email } adds an existing account by its exact email,
+ *  once the club is live. */
 /** GET /manage/players/:userId */
 export type PlayerDetail = ClubPlayer & {
   notes: string; wallet: Wallet; history: CreditHistoryItem[]; upcoming: CalendarBooking[]; orders: OrderDetail[];
@@ -510,7 +511,8 @@ export type StripeStatus = {
   /** Stripe's practice mode: no real money moves. */
   testMode: boolean;
 };
-/** GET /manage/audit -> Page<AuditItem> (SETTINGS) */
+/** GET /manage/audit -> Page<AuditItem> (SETTINGS). Parts about players, bookings,
+ *  money or the team also need the permission for those. */
 export type AuditItem = { id: string; actorName: string; summary: string; createdAt: string };
 
 /* ------------------------------------------------------------------------- *

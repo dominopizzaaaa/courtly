@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Business, Prisma } from '@prisma/client';
 import { can } from '../access.js';
+import { recordAudit } from '../audit.js';
 import type { AddPlaceInput, BookFor, CreditUse, StaffBookingInput, StaffBookingPreview, StaffCancelInput, StaffMoveInput } from '../contract.js';
 import { atClubMinute, clubDate, clubWhen, localTime, minuteOfDay, weeksLater } from '../club-time.js';
 import { enqueueCalendarSync } from '../calendar-sync.js';
@@ -27,6 +28,9 @@ type Tx = Prisma.TransactionClient;
 
 /** Walk-ins are often typed in after they started. */
 const LATEST_ENTRY = DAY;
+const assertNotLongAgo = (startAt: Date, now: Date) => { if (startAt.getTime() < now.getTime() - LATEST_ENTRY) throw new HttpError(400, 'That was more than a day ago.'); };
+/** A session's table costs its coach nothing, so it gets one. */
+const assertOneTable = (tableIds: string[]) => { if (new Set(tableIds).size > 1) throw new HttpError(403, 'A 1-1 uses one table. Ask the booking desk if you need more.'); };
 
 /** Check the input and work out what to lock, before any transaction. */
 async function prepare(actor: Actor, input: StaffBookingInput, now: Date) {
@@ -34,9 +38,10 @@ async function prepare(actor: Actor, input: StaffBookingInput, now: Date) {
   const desk = can(member, 'BOOKINGS');
   if (!desk && !(input.kind === 'COACHING' && member.isCoach && input.memberId === member.id)) throw new HttpError(403, 'Coaches can only book their own 1-1 sessions. Ask the booking desk for anything else.');
   if (!desk && input.kind === 'COACHING' && input.method !== 'CREDITS') throw new HttpError(403, 'Coaches can only book with the player’s credits. Ask the booking desk to take another payment.');
+  if (!desk) assertOneTable(input.tableIds);
   const first = new Date(input.startAt);
   if (!isOnGrid(club, first)) throw new HttpError(400, `Start times are every ${SLOT_MINUTES} minutes.`);
-  if (first.getTime() < now.getTime() - LATEST_ENTRY) throw new HttpError(400, 'That was more than a day ago.');
+  assertNotLongAgo(first, now);
   if (!input.tableIds.length && input.kind !== 'COACHING') throw new HttpError(400, 'Please choose at least one table.');
   const plan = await planFor(club, input);
   const player = 'for' in input ? await whoFor(club, input.for, input.method) : null;
@@ -207,7 +212,12 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
   const newCoach = input.memberId && input.memberId !== found.coachMemberId ? await coachById(club, input.memberId) : null;
   if (input.memberId === null && found.kind === 'COACHING') throw new HttpError(400, 'A 1-1 needs a coach.');
   if (newCoach && !['CLASS', 'COACHING'].includes(found.kind)) throw new HttpError(400, 'Only classes and 1-1 sessions have a coach.');
-  if (newCoach && !can(actor.member, 'BOOKINGS')) throw new HttpError(403, 'Ask the booking desk to change the coach.');
+  if (!can(actor.member, 'BOOKINGS')) {
+    if (newCoach) throw new HttpError(403, 'Ask the booking desk to change the coach.');
+    if (input.minutes) throw new HttpError(403, 'Ask the booking desk to change how long this is.');
+    assertOneTable(tableIds);
+  }
+  if (to.getTime() !== found.startAt.getTime()) assertNotLongAgo(to, new Date());
   await releaseExpiredHolds({ outletId: found.outletId, coachUserId: newCoach?.userId ?? found.coachUserId ?? undefined });
 
   await retryingTransaction(async tx => {
@@ -351,7 +361,10 @@ export async function updateBooking(actor: Actor, bookingId: string, input: { no
       if (!can(actor.member, 'MONEY')) throw new HttpError(403, 'Only someone who looks after the club’s money can change coach pay.');
       if (!booking.coachMemberId) throw new HttpError(400, 'This booking has no coach.');
       if (booking.coachPayoutId) throw paidOut();
-      if (input.coachPayDue !== booking.coachPayDue) await audit(tx, actor, booking, 'COACH_PAY_CHANGED', `${input.coachPayDue ? 'Will pay' : 'Will not pay'} ${booking.coachMember!.user.name} for ${bookingName(booking)}, ${bookingWhen(booking)}`);
+      if (input.coachPayDue !== booking.coachPayDue) await recordAudit(tx, actor.user, {
+        businessId: actor.club.id, action: 'COACH_PAY_CHANGED', resourceType: 'CoachPay', resourceId: booking.id,
+        summary: `${input.coachPayDue ? 'Will pay' : 'Will not pay'} ${booking.coachMember!.user.name} for ${bookingName(booking)}, ${bookingWhen(booking)}`,
+      });
     }
     await tx.booking.update({ where: { id: bookingId }, data: input });
   });

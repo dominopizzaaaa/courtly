@@ -1,4 +1,5 @@
-import type { Prisma, User } from '@prisma/client';
+import type { ClubMember, ClubPermission, Prisma, User } from '@prisma/client';
+import { can } from './access.js';
 
 /**
  * Record what a staff member changed, in the same transaction as the change.
@@ -13,3 +14,14 @@ export function recordAudit(tx: Prisma.TransactionClient, actor: Pick<User, 'id'
     actorUserId: actor?.id ?? null, actorName: actor?.name ?? 'Courtly',
   } });
 }
+
+/** The history names people and amounts, so each part is only for those whose
+ * access shows them the same thing elsewhere. Anything not listed is about the
+ * club itself and its page. */
+const PRIVATE_HISTORY: Record<string, ClubPermission[]> = {
+  Booking: ['BOOKINGS'], ClubPlayer: ['PLAYERS'], User: ['PLAYERS'], CreditLot: ['PLAYERS'], Order: ['MONEY', 'PLAYERS'],
+  CoachPay: ['MONEY'], CoachPayout: ['MONEY'], BusinessPaymentAccount: ['MONEY'], member: ['TEAM'], invite: ['TEAM'],
+};
+export const historyFor = (viewer: ClubMember): Prisma.BusinessAuditEventWhereInput => ({
+  resourceType: { notIn: Object.entries(PRIVATE_HISTORY).filter(([, permissions]) => !permissions.some(permission => can(viewer, permission))).map(([type]) => type) },
+});

@@ -159,12 +159,14 @@ const money = requirePermission('MONEY');
 const ordersQuery = z.object({
   status: z.enum(['PENDING', 'PAID', 'CANCELLED', 'REFUNDED']).optional(), search: z.string().trim().max(100).optional(), from: date.optional(), to: date.optional(),
 });
-function ordersWhere({ club }: TeamRequest, query: z.infer<typeof ordersQuery>) {
+function ordersWhere({ club, member }: TeamRequest, query: z.infer<typeof ordersQuery>) {
   const contains = { contains: query.search, mode: 'insensitive' as const };
+  // Part of an address would let someone who may not see emails spell one out.
+  const email = can(member, 'PLAYERS') ? contains : { equals: query.search, mode: 'insensitive' as const };
   return {
     businessId: club.id, status: query.status,
     createdAt: { gte: query.from ? atClubMinute(club, query.from, 0) : undefined, lt: query.to ? atClubMinute(club, query.to, 1440) : undefined },
-    ...(query.search ? { OR: [{ description: contains }, { note: contains }, { user: { name: contains } }, { user: { email: contains } }, { place: { guestName: contains } }, { receipt: { receiptNumber: contains } }] } : {}),
+    ...(query.search ? { OR: [{ description: contains }, { note: contains }, { user: { name: contains } }, { user: { email } }, { place: { guestName: contains } }, { receipt: { receiptNumber: contains } }] } : {}),
   };
 }
 moneyTeamRouter.get('/orders', money, asyncRoute<TeamRequest>(async (req, res) => {
