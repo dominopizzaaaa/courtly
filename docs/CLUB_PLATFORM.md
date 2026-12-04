@@ -90,7 +90,8 @@ tennis. Do not bring them back without an owner decision.
   by `pricing.ts`, the only place that does so.
 - Players choose date, start, length (1 to 3 hours in half hours by default),
   then choose a free table on the map or from a list of names ("Normal Table 4"),
-  whichever they prefer, or take "any free table".
+  whichever they prefer, or take "any free table": the one that costs least at
+  that time, peak prices included, which is the price shown.
   Table bookings confirm at once.
 - Admin bookings: for a player or a typed walk-in name; free, player's credits
   or paid at the counter; block tables; repeat weekly; several tables at once.
@@ -106,7 +107,8 @@ tennis. Do not bring them back without an owner decision.
   coach and tables, once or weekly. Players book single dates; a "10 sessions"
   deal is simply a package. Classes can be booked until they start: notice and
   advance limits are for tables and 1-1. One place per person, plus one for each
-  named guest. A class that needs approval follows the 1-1 rules below.
+  named guest, so a parent with a place can still add a child. A class that needs
+  approval follows the 1-1 rules below.
 
 ## 6. 1-1 coaching
 
@@ -154,7 +156,8 @@ player always gets everything back.
 
 A 1-1 keeps its old time until the coach accepts the move; an unanswered move
 lapses like a request. A request nobody has accepted can always be withdrawn for
-everything back. When staff move a booking, what was paid stays the same. Staff
+everything back. A booking never blocks its own move, so it can shift by half an
+hour. When staff move a booking, what was paid stays the same. Staff
 can give a late cancellation back afterwards. A coach may move and cancel their
 own 1-1 sessions; classes and tables belong to the booking desk.
 

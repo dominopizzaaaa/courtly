@@ -192,7 +192,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
           </div>
             {target.kind === 'TABLE' && !methods.some(item => item.method === 'PASS') && wallet.data?.passes.map(pass => <p key={pass.id} className="mt-3 text-sm text-muted">{passNotCovering(pass, club.tiers)}</p>)}
             {creditsMethod && !creditsMethod.enough && <BuyCredits club={club} kind={target.kind} short={quote.price - creditsMethod.balance} here={here} />}
-            {!method && !creditsMethod && <p className="text-sm text-muted">This club isn’t taking online payment, and you have no credits or membership here. Ask the club how to pay.</p>}
+            {!method && !creditsMethod && <p className="text-sm text-muted">This club isn’t taking online payment, and you have no credits or membership here. <AskClub club={club} /> how to pay.</p>}
           </fieldset>
           {quote.needsApproval && <Notice title="This is a request">{approvalText(quote.needsApproval, known.coachName, method?.method ?? null)}</Notice>}
           <div className="border-t border-line pt-5">
@@ -210,10 +210,13 @@ function submitLabel(quote: Quote, method: Method | null, currency: string) {
   return method.method === 'PASS' ? `${verb} with membership` : `${verb} for ${credits(quote.price)}`;
 }
 
+/** Leads to every way the club can be reached. */
+const AskClub = ({ club }: { club: ClubSite }) => <Link href={`/c/${club.slug}#ask-the-club`} className="font-semibold text-ink underline underline-offset-4">Ask {club.name}</Link>;
+
 /** Packages that would pay for this, when credits run short. */
 function BuyCredits({ club, kind, short, here }: { club: ClubSite; kind: BookingTarget['kind']; short: number; here: string }) {
   const packages = club.onlinePayment ? packagesFor(club.packages, kind).sort((a, b) => Number(b.credits >= short) - Number(a.credits >= short) || a.price - b.price).slice(0, 3) : [];
-  if (!packages.length) return <p className="mt-3 text-sm text-muted">You need {credits(short)} more to use credits for this. Ask {club.name} how to get them.</p>;
+  if (!packages.length) return <p className="mt-3 text-sm text-muted">You need {credits(short)} more to use credits for this. <AskClub club={club} /> how to get them.</p>;
   return <section aria-labelledby="buy-credits" className="mt-4 rounded-2xl border border-line bg-surface p-4">
     <h3 id="buy-credits" className="font-semibold">Buy credits for {creditUseWords[kind]}</h3><p className="text-sm text-muted">You need {credits(short)} more.</p>
     <ul className="mt-2 divide-y divide-line">{packages.map(item => <li key={item.id} className="flex items-center justify-between gap-4 py-3">

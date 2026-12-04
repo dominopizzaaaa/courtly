@@ -129,7 +129,7 @@ test('table: move it, and see the price difference first', async ({ page }) => {
   await page.getByRole('button', { name: /^Book for/u }).click();
   await page.getByRole('link', { name: 'Move', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Move booking' })).toBeVisible();
-  await page.getByText(/^Premium S\$/u).first().click();
+  await page.getByText(/^Premium (?:from )?S\$/u).first().click();
   await page.getByText('3:00 pm', { exact: true }).click();
   await expect(page.getByText('The new time costs 2 credits more, taken from your credits.')).toBeVisible();
   await expectGoodPage(page, 'move a table');

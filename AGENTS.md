@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.1.0** · Last updated 2026-12-04
+**Version 5.2.0** · Last updated 2026-12-04
 
 A booking site for table tennis clubs. **Read `docs/CLUB_PLATFORM.md` first: it
 is the product contract agreed with the owner.** This file says where things are
@@ -100,9 +100,12 @@ frontend/               Next.js App Router, Tailwind
 - What a player has chosen lives in the address, so it survives signing in.
   Names and ages of guests never do.
 - A table is called by its tier and number, "Normal Table 4", everywhere
-  (`tableName`). The map and the list always offer the same choice.
+  (`tableName`, also in `backend/src/money/format.ts` for emails). The map and the list always offer the same choice.
 - The price shown while choosing is a preview of `backend/src/pricing.ts`, and a
   test keeps the two equal. The quote decides.
+- Times read "7:30 pm" on screens and in emails (`time`, `clubWhen`, `clubSpan`).
+- A person's own booking is never "taken": `decide()` answers `ALREADY_YOURS`.
+  Pass `moving` (the place) to the slot lists and the quote when moving one.
 
 ## 4. Working here
 
@@ -208,6 +211,13 @@ to a different product, RallyOne.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.2.0 — 2026-12-04
+
+Fixes from using the whole player side: "any free table" is the cheapest one at
+that time, a booking can move by half an hour, a parent can add a child to a class
+they joined, coming back from payment says the table is yours, alerts and emails
+name tables fully and give the address and the last free moment to cancel.
 
 ### 5.1.0 — 2026-12-04
 
