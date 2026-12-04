@@ -18,7 +18,7 @@ import { moveBooking, reminderFor, rememberPlayer } from './engine.js';
 import type { FullBooking, FullPlace } from './json.js';
 import { bookingName, bookingWhen, playerName, tellCancelledByClub, tellCoachAssigned, tellCoachCancelled, tellCoachMoved, tellConfirmed, tellMoved } from './news.js';
 import { assertRunsSession, audit, paidOut, type Actor } from './places.js';
-import { coachedType, listPrice, named } from './target.js';
+import { cancelHoursNow, coachedType, listPrice, named } from './target.js';
 
 type Tx = Prisma.TransactionClient;
 type Method = 'FREE' | 'CREDITS' | 'COUNTER' | 'PASS';
@@ -162,7 +162,10 @@ async function whoFor(club: Business, who: BookFor, method: Method): Promise<Pla
 const notEnough = () => new HttpError(409, 'This player does not have enough credits for this.', { code: 'NOT_ENOUGH_CREDITS' });
 
 async function addConfirmedPlace(tx: Tx, actor: Actor, bookingId: string, player: Player, method: Method, price: number, now: Date, passId: string | null = null) {
-  const place = await tx.place.create({ data: { businessId: actor.club.id, bookingId, ...player, status: 'CONFIRMED', method, price, passId } });
+  const { kind } = await tx.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { kind: true } });
+  const place = await tx.place.create({ data: {
+    businessId: actor.club.id, bookingId, ...player, status: 'CONFIRMED', method, price, passId, cancelHours: kind === 'BLOCK' ? null : cancelHoursNow(actor.club, kind),
+  } });
   if (player.userId) await rememberPlayer(tx, actor.club.id, player.userId);
   const booking = await reload(tx, bookingId);
   if (method === 'CREDITS') await spendCredits(tx, { businessId: actor.club.id, userId: player.userId! }, booking.kind as CreditUse, price, place.id, actor.user.id, now);

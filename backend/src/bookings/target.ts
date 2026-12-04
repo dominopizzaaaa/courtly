@@ -20,8 +20,13 @@ export type Decision = {
   | { kind: 'COACHING'; table: PricedTable; coachingType: CoachingType; coach: { memberId: string; userId: string; name: string }; coachPay: number });
 
 const CANCEL_HOURS = { TABLE: 'tableCancelHours', CLASS: 'classCancelHours', COACHING: 'coachingCancelHours' } as const;
-/** Last moment to cancel or move without losing anything. */
-export const freeCancelUntil = (club: Business, kind: keyof typeof CANCEL_HOURS, startAt: Date) => new Date(startAt.getTime() - club[CANCEL_HOURS[kind]] * HOUR);
+type CancelRules = Pick<Business, (typeof CANCEL_HOURS)[keyof typeof CANCEL_HOURS]>;
+export const cancelHoursNow = (club: CancelRules, kind: keyof typeof CANCEL_HOURS) => club[CANCEL_HOURS[kind]];
+/** Last moment to cancel or move without losing anything. `promised` is the
+ * limit kept on a place (`cancelHours`): a club that changes its limit later
+ * can only make it easier for people who have already booked. */
+export const freeCancelUntil = (club: CancelRules, kind: keyof typeof CANCEL_HOURS, startAt: Date, promised: number | null = null) =>
+  new Date(startAt.getTime() - Math.min(cancelHoursNow(club, kind), promised ?? Infinity) * HOUR);
 /** When an unanswered request ends by itself. */
 export const answerBy = (startAt: Date, now: Date) => new Date(Math.min(now.getTime() + ANSWER_TIME, startAt.getTime() - ANSWER_LEAD));
 
@@ -58,10 +63,10 @@ export async function decide(db: Db, club: Business, user: Pick<User, 'id'>, tar
 }
 
 /** The booking a person is moving. It does not stand in its own way. */
-export type Moving = { placeId: string; bookingId: string };
+export type Moving = { placeId: string; bookingId: string; cancelHours: number | null };
 export async function movingPlace(db: Db, club: Business, userId: string | undefined, placeId: string | null | undefined): Promise<Moving | undefined> {
-  const place = userId && placeId ? await db.place.findFirst({ where: { id: placeId, userId, businessId: club.id, status: 'CONFIRMED' }, select: { id: true, bookingId: true } }) : null;
-  return place ? { placeId: place.id, bookingId: place.bookingId } : undefined;
+  const place = userId && placeId ? await db.place.findFirst({ where: { id: placeId, userId, businessId: club.id, status: 'CONFIRMED' }, select: { id: true, bookingId: true, cancelHours: true } }) : null;
+  return place ? { placeId: place.id, bookingId: place.bookingId, cancelHours: place.cancelHours } : undefined;
 }
 
 /** Someone who goes back from the payment page must not read that a stranger
@@ -176,7 +181,7 @@ export async function quote(db: Db, club: Business, user: Pick<User, 'id'>, targ
       ...passes.map(pass => ({ method: 'PASS' as const, passId: pass.id, name: pass.name })),
       ...(enough ? [byCredits] : []), ...(card ? [{ method: 'CARD' as const }] : []), ...(enough ? [] : [byCredits]),
     ],
-    needsApproval: decision.needsApproval, freeCancelUntil: freeCancelUntil(club, decision.kind, decision.startAt).toISOString(),
+    needsApproval: decision.needsApproval, freeCancelUntil: freeCancelUntil(club, decision.kind, decision.startAt, moving?.cancelHours).toISOString(),
   };
 }
 

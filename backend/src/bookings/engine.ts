@@ -13,7 +13,7 @@ import { endPlace, giveBack, lockBooking, placeIn, releaseExpiredHolds, reload }
 import { bookingInclude, canMove, comesBack, type FullBooking, type FullPlace } from './json.js';
 import { tellCoachPlayerLeft, tellConfirmed, tellDeskPlayerLeft, tellMoved, tellMoveRequested, tellRequested } from './news.js';
 import { takesCards } from './online-payment.js';
-import { answerBy, assertBookableTime, coachedType, decide, freeCoachingTable, listPrice, named, type Decision } from './target.js';
+import { answerBy, assertBookableTime, cancelHoursNow, coachedType, decide, freeCoachingTable, listPrice, named, type Decision } from './target.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -103,7 +103,7 @@ async function takePlace(tx: Tx, club: Business, user: User, bookingId: string, 
   const status = decision.needsApproval ? 'REQUESTED' : method === 'CARD' ? 'AWAITING_PAYMENT' : 'CONFIRMED';
   const place = await tx.place.create({ data: {
     businessId: club.id, bookingId, userId: user.id, guestName, guestAge: input.guest?.age ?? null, status, method, passId,
-    price: method === 'PASS' ? 0 : decision.price, idempotencyKey: input.idempotencyKey,
+    price: method === 'PASS' ? 0 : decision.price, cancelHours: cancelHoursNow(club, decision.kind), idempotencyKey: input.idempotencyKey,
     holdExpiresAt: status === 'REQUESTED' ? answerBy(decision.startAt, now) : status === 'AWAITING_PAYMENT' ? new Date(now.getTime() + CARD_HOLD) : null,
   } });
   await rememberPlayer(tx, club.id, user.id);

@@ -1084,6 +1084,9 @@ model Place {
   /// Cancelled after the limit: nothing was returned automatically.
   lateCancel      Boolean       @default(false)
   cancelReason    String        @default("")
+  /// The club's limit in hours when this was booked, which is what the player
+  /// was promised. Null only for a place made while this was being added.
+  cancelHours     Int?
   /// Sent by the browser, so retrying a booking finds it instead of making two.
   idempotencyKey  String?
   createdAt       DateTime      @default(now())

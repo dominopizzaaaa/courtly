@@ -20,6 +20,7 @@ export const bookingInclude = {
 /** The part of it a calendar shows. A week at a large club is over a thousand
  * bookings, so lists of them load no more than this. */
 export const calendarInclude = {
+  business: { select: { tableCancelHours: true, classCancelHours: true, coachingCancelHours: true } },
   tables: { include: { table: { select: { id: true, number: true } } }, orderBy: { table: { number: 'asc' } } },
   classType: { select: { name: true } }, coachingType: { select: { name: true } }, coachMember: { select: { id: true, user: { select: { name: true } } } },
   places: { orderBy: { createdAt: 'asc' }, include: { user: { select: { name: true, phone: true } } } },
@@ -35,8 +36,8 @@ export const kindName = (booking: Pick<CalendarRow, 'kind' | 'title' | 'classTyp
     : booking.title || (booking.kind === 'BLOCK' ? 'Blocked' : 'Table booking');
 
 /** In time, or not yet agreed to by the coach or club. */
-export const comesBack = (booking: FullBooking, place: Pick<Place, 'status'>, now: Date) =>
-  place.status !== 'CONFIRMED' || booking.kind === 'BLOCK' || now <= freeCancelUntil(booking.business, booking.kind, booking.startAt);
+export const comesBack = (booking: FullBooking, place: Pick<Place, 'status' | 'cancelHours'>, now: Date) =>
+  place.status !== 'CONFIRMED' || booking.kind === 'BLOCK' || now <= freeCancelUntil(booking.business, booking.kind, booking.startAt, place.cancelHours);
 /** A table booking on one table, or a 1-1 that is not already being moved. */
 export const canMove = (booking: FullBooking, place: Place, now: Date) =>
   booking.business.status === 'LIVE' && place.status === 'CONFIRMED' && comesBack(booking, place, now) && booking.startAt > now && !place.moveToStartAt
@@ -57,34 +58,40 @@ export function myBookingJson(booking: FullBooking, place: FullPlace, worth: num
     method: place.method, price: place.price, holdExpiresAt: iso(place.holdExpiresAt),
     orderId: place.status === 'AWAITING_PAYMENT' ? place.orders.find(order => order.status === 'PENDING')?.id ?? null : null,
     moveToStartAt: iso(place.moveToStartAt), canCancel, canMove: canMove(booking, place, now),
-    freeCancelUntil: freeCancelUntil(club, booking.kind, booking.startAt).toISOString(),
+    freeCancelUntil: freeCancelUntil(club, booking.kind, booking.startAt, place.cancelHours).toISOString(),
     creditsBackNow: canCancel && comesBack(booking, place, now) ? worth : 0,
     cancelledBy: place.cancelledBy, cancelReason: place.cancelReason, lateCancel: place.lateCancel, attendance: place.attendance,
   };
 }
 
-const managePlaceJson = (place: CalendarRow['places'][number]): ManagePlace => ({
+const managePlaceJson = (booking: CalendarRow, place: CalendarRow['places'][number]): ManagePlace => ({
   id: place.id, userId: place.userId, name: place.user?.name ?? place.guestName, guestName: place.user ? place.guestName : '', guestAge: place.guestAge,
   phone: place.user?.phone ?? '', status: place.status, method: place.method, price: place.price, attendance: place.attendance,
   holdExpiresAt: iso(place.holdExpiresAt), moveToStartAt: iso(place.moveToStartAt), ...(place.lateCancel ? { lateCancel: true } : {}),
+  freeCancelUntil: booking.kind === 'BLOCK' ? null : freeCancelUntil(booking.business, booking.kind, booking.startAt, place.cancelHours).toISOString(),
 });
 
 /** Who may see who is in a booking: BOOKINGS staff, and the coach teaching it. */
 export const seesDetails = (viewer: ClubMember, booking: Pick<Booking, 'coachMemberId'>) => can(viewer, 'BOOKINGS') || booking.coachMemberId === viewer.id;
 
+const whenAndWhere = (booking: CalendarRow) => ({
+  id: booking.id, startAt: booking.startAt.toISOString(), endAt: booking.endAt.toISOString(), outletId: booking.outletId,
+  tables: booking.tables.map(({ table }) => ({ id: table.id, number: table.number })), ...(booking.status === 'CANCELLED' ? { cancelled: true } : {}),
+});
+/** With every detail, for someone already known to be allowed them. */
+export const openBookingJson = (booking: CalendarRow, options: { cancelledPlaces?: boolean } = {}): CalendarBooking => ({
+  ...whenAndWhere(booking), kind: booking.kind, title: kindName(booking),
+  coach: booking.coachMember ? { memberId: booking.coachMember.id, name: booking.coachMember.user.name } : null,
+  classTypeId: booking.classTypeId, coachingTypeId: booking.coachingTypeId, capacity: booking.capacity, seriesId: booking.seriesId, notes: booking.notes,
+  places: booking.places.filter(place => place.status !== 'CANCELLED' || options.cancelledPlaces).map(place => managePlaceJson(booking, place)), detailsHidden: false,
+});
+
 export function calendarBookingJson(booking: CalendarRow, viewer: ClubMember, options: { cancelledPlaces?: boolean } = {}): CalendarBooking {
-  const shared = {
-    id: booking.id, startAt: booking.startAt.toISOString(), endAt: booking.endAt.toISOString(), outletId: booking.outletId,
-    tables: booking.tables.map(({ table }) => ({ id: table.id, number: table.number })), ...(booking.status === 'CANCELLED' ? { cancelled: true } : {}),
-  };
   if (!seesDetails(viewer, booking)) {
-    return { ...shared, kind: 'BLOCK', title: 'Busy', coach: null, classTypeId: null, coachingTypeId: null, capacity: null, seriesId: null, notes: '', places: [], detailsHidden: true };
+    return { ...whenAndWhere(booking), kind: 'BLOCK', title: 'Busy', coach: null, classTypeId: null, coachingTypeId: null, capacity: null, seriesId: null, notes: '', places: [], detailsHidden: true };
   }
   return {
-    ...shared, kind: booking.kind, title: kindName(booking),
-    coach: booking.coachMember ? { memberId: booking.coachMember.id, name: booking.coachMember.user.name } : null,
-    classTypeId: booking.classTypeId, coachingTypeId: booking.coachingTypeId, capacity: booking.capacity, seriesId: booking.seriesId, notes: booking.notes,
-    places: booking.places.filter(place => place.status !== 'CANCELLED' || options.cancelledPlaces).map(managePlaceJson), detailsHidden: false,
+    ...openBookingJson(booking, options),
     ...(booking.coachMemberId && can(viewer, 'MONEY') ? { coachPayDue: booking.coachPayDue } : {}),
   };
 }

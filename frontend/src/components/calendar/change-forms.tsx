@@ -8,6 +8,7 @@ import { CheckRow, Field } from '@/components/ui/form';
 import { Notice } from '@/components/ui/surface';
 import { apiPost, errorMessage, query } from '@/lib/api';
 import type { BookingOptions, CalendarBooking, CalendarRange, ManagePlace } from '@/lib/contract';
+import { moment } from '@/lib/booking/words';
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { atClubMinute, credits, dateKey, money } from '@/lib/utils';
@@ -109,19 +110,17 @@ export function AddPlaceForm({ booking, options, onDone, onBack }: Props) {
   </form>;
 }
 
-const cancelHours = { TABLE: 'tableCancelHours', CLASS: 'classCancelHours', COACHING: 'coachingCancelHours', BLOCK: 'tableCancelHours' } as const;
 export function CancelPlaceForm({ booking, options, place, onDone, onBack }: Props & { place: ManagePlace }) {
   const role = useClubRole();
   const [reason, setReason] = useState('');
   const [giveBack, setGiveBack] = useState(false);
   const { busy, failure, send } = useWrite(onDone);
-  const hours = options.rules[cancelHours[booking.kind]];
-  const late = place.status === 'CONFIRMED' && Date.now() > Date.parse(booking.startAt) - hours * 3_600_000;
+  const late = place.status === 'CONFIRMED' && place.freeCancelUntil !== null && Date.now() > Date.parse(place.freeCancelUntil);
   const worth = place.method === 'CREDITS' || place.method === 'CARD' || (place.method === 'COUNTER' && Boolean(place.userId));
   return <form className="space-y-4" onSubmit={event => { event.preventDefault(); void send(`/clubs/${role.slug}/manage/places/${place.id}/cancel`, { reason, giveBack }, `${personName(place)} is cancelled`); }}>
     <h3 className="text-lg font-semibold">Cancel for {personName(place)}?</h3>
     <p className="text-sm text-muted">Use this when they ask to cancel. If it is the club that cancels, go back and cancel the {booking.kind === 'CLASS' ? 'class' : 'booking'}: everyone then gets everything back.</p>
-    {worth && place.price > 0 && (late ? <><p>It is past your {hours}-hour limit, so nothing comes back unless you choose to.</p><CheckRow label={`Give back ${credits(place.price)} anyway`} checked={giveBack} onChange={event => setGiveBack(event.target.checked)} /></>
+    {worth && place.price > 0 && (late ? <><p>Free cancelling ended {moment(place.freeCancelUntil!, options.timezone)}, so nothing comes back unless you choose to.</p><CheckRow label={`Give back ${credits(place.price)} anyway`} checked={giveBack} onChange={event => setGiveBack(event.target.checked)} /></>
       : <p>They get {credits(place.price)} back.</p>)}
     <WalkInCash places={[place]} currency={options.currency} />
     <Field label="Reason" hint={place.userId ? 'The player sees this.' : 'Only your team sees this.'} optional><input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} /></Field>

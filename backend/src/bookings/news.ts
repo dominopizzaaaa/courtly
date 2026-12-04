@@ -42,15 +42,15 @@ const andLater = (more: number, what: string) => (more ? `, and ${more} ${what}$
 
 /** What someone wants to find again in the email: the way there, and the last
  * moment to change their mind. */
-function toKnow(booking: FullBooking) {
+function toKnow(booking: FullBooking, place: FullPlace) {
   if (booking.kind === 'BLOCK') return '';
-  const until = freeCancelUntil(booking.business, booking.kind, booking.startAt);
+  const until = freeCancelUntil(booking.business, booking.kind, booking.startAt, place.cancelHours);
   return `${booking.outlet.address ? ` ${booking.outlet.address}.` : ''}${until > new Date() ? ` Free to cancel until ${clubWhen(booking.business, until)}.` : ''}`;
 }
 
 /** The place is booked: by the player, by staff, after payment or after a yes. */
 export const tellConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace, moreDates = 0) => toPlayer(tx, booking, place, {
-  type: 'BOOKING_CONFIRMED', title: `Booked: ${bookingName(booking)}`, body: `${where(booking)}${andLater(moreDates, 'more weekly date')}.${place.guestName ? ` For ${place.guestName}.` : ''}${toKnow(booking)}`,
+  type: 'BOOKING_CONFIRMED', title: `Booked: ${bookingName(booking)}`, body: `${where(booking)}${andLater(moreDates, 'more weekly date')}.${place.guestName ? ` For ${place.guestName}.` : ''}${toKnow(booking, place)}`,
   email: { key: `confirmed:${place.id}` }, onlyWhile: { placeId: place.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
 });
 export const tellCoachConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace) => toTeam(tx, booking, coachOf(booking, null), {
@@ -75,7 +75,7 @@ export const tellAccepted = (tx: Tx, booking: FullBooking, place: FullPlace) => 
     email: { key: `pay:${place.id}`, actionNeeded: true, actionLabel: 'Pay now' }, onlyWhile: { placeId: place.id, status: ['AWAITING_PAYMENT'] },
   })
   : toPlayer(tx, booking, place, {
-    type: 'REQUEST_ACCEPTED', title: `Accepted: ${bookingName(booking)}`, body: `${where(booking)}. See you there.${toKnow(booking)}`,
+    type: 'REQUEST_ACCEPTED', title: `Accepted: ${bookingName(booking)}`, body: `${where(booking)}. See you there.${toKnow(booking, place)}`,
     email: { key: `confirmed:${place.id}` }, onlyWhile: { placeId: place.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
   });
 

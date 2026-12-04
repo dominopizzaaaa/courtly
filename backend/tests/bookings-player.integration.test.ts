@@ -34,6 +34,35 @@ let day = 5;
 /** A fresh day for each test, beyond every cancellation limit. */
 beforeEach(() => { day += 1; });
 
+describe('the cancellation limit', () => {
+  const setLimit = (tableCancelHours: number) => prisma.business.update({ where: { id: sample.club.id }, data: { tableCancelHours } });
+  const before = (at: string, hours: number) => new Date(Date.parse(at) - hours * 3_600_000).toISOString();
+  it('stays what it was when the person booked, also after a move, unless the club makes it kinder', async () => {
+    const { at } = clubHour(sample, day, 10);
+    const booking = await booked(player, { target: tableTarget(sample, at), expectedPrice: 1200 });
+    const balance = await balanceOf(sample, sample.player.id);
+    try {
+      await setLimit(720);
+      expect(await mine(player, booking.placeId)).toMatchObject({ freeCancelUntil: before(at, 72), creditsBackNow: 1200, canMove: true });
+      const later = clubHour(sample, day, 11).at;
+      const quote = await player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: tableTarget(sample, later), moving: booking.placeId });
+      expect(quote.body.freeCancelUntil).toBe(before(later, 72));
+      expect((await player.post(`/api/me/bookings/${booking.placeId}/move`).send({ startAt: later, expectedPrice: 1200 })).body).toMatchObject({ freeCancelUntil: before(later, 72) });
+      // The desk works by the same limit, and a new booking by the new one.
+      const owner = await signIn(sample.owner);
+      const row = await prisma.place.findUniqueOrThrow({ where: { id: booking.placeId } });
+      expect((await owner.get(manage(`/bookings/${row.bookingId}`))).body.places[0].freeCancelUntil).toBe(before(later, 72));
+      const other = await player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: tableTarget(sample, clubHour(sample, day, 13).at) });
+      expect(other.body.freeCancelUntil).toBe(before(clubHour(sample, day, 13).at, 720));
+      await setLimit(24);
+      expect((await mine(player, booking.placeId)).freeCancelUntil).toBe(before(later, 24));
+      await setLimit(720);
+      expect((await cancel(player, booking.placeId)).body).toMatchObject({ status: 'CANCELLED', lateCancel: false });
+      expect(await balanceOf(sample, sample.player.id)).toBe(balance + 1200);
+    } finally { await setLimit(72); }
+  });
+});
+
 describe('booking a table', () => {
   it('confirms at once, takes the credits and makes the person a club player', async () => {
     const person = await newPerson('First Timer'); const agent = await signIn(person);
@@ -103,9 +132,10 @@ describe('booking a table', () => {
     const again = () => book(agent, { target: tableTarget(sample, clubHour(sample, day, 8).at), expectedPrice: 1200, method: 'PASS' });
     await cancel(agent, placed.placeId);
     const second = await again(); expect(second.status).toBe(201);
-    await prisma.business.update({ where: { id: sample.club.id }, data: { tableCancelHours: 720 } });
+    const limit = async (tableCancelHours: number) => prisma.business.update({ where: { id: sample.club.id }, data: { tableCancelHours } });
+    await limit(720); await prisma.place.update({ where: { id: second.body.placeId }, data: { cancelHours: 720 } });
     expect((await cancel(agent, second.body.placeId)).body).toMatchObject({ lateCancel: true });
-    await prisma.business.update({ where: { id: sample.club.id }, data: { tableCancelHours: 72 } });
+    await limit(72);
     expect((await again()).status).toBe(409);
   });
 });
@@ -322,6 +352,7 @@ describe('1-1 coaching', () => {
       await prisma.booking.update({ where: { id: booking.id }, data: { startAt: clubHour(sample, 1, hour).at, endAt: clubHour(sample, 1, hour + 1).at } });
       // One hour of notice is always too late for a limit of 48 hours.
       await prisma.business.update({ where: { id: sample.club.id }, data: { coachingCancelHours: 48 } });
+      await prisma.place.update({ where: { id: session.placeId }, data: { cancelHours: 48 } });
       expect((await cancel(player, session.placeId)).body).toMatchObject({ lateCancel: true });
       await prisma.business.update({ where: { id: sample.club.id }, data: { coachingCancelHours: 24 } });
       return prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });

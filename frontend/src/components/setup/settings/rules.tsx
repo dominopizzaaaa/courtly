@@ -34,7 +34,7 @@ export function CancellationForm({ settings, update }: SettingsProps) {
   const { tableCancelHours, classCancelHours, coachingCancelHours } = settings.rules;
   const saved = { tableCancelHours, classCancelHours, coachingCancelHours, payCoachForLateCancel: settings.payCoachForLateCancel };
   const [value, setValue] = useState<{ [Key in keyof typeof saved]: Key extends 'payCoachForLateCancel' ? boolean : number | null }>(saved);
-  return <SectionForm id="cancelling" title="Cancelling" description="Until this many hours before the start, players can cancel and get their credits back. Later than that they get nothing back, unless your team decides otherwise." dirty={differs<Partial<ClubSettings['rules']> & object>(value as typeof saved, saved)}
+  return <SectionForm id="cancelling" title="Cancelling" description="Until this many hours before the start, players can cancel and get their credits back. Later than that they get nothing back, unless your team decides otherwise. People who have already booked keep the limit they booked under, unless the new one is kinder." dirty={differs<Partial<ClubSettings['rules']> & object>(value as typeof saved, saved)}
     onSave={async () => {
       const { payCoachForLateCancel, ...rules } = value;
       if (Object.values(rules).some(hours => hours === null)) throw new Error('Enter the hours for each one. Use 0 to allow it until the start.');

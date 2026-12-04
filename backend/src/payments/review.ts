@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { freeCancelUntil } from '../bookings/target.js';
 import { clubSpan, clubWhen } from '../club-time.js';
 import { formatCredits, formatCreditUse, formatMoney, formatWindow, tableName } from '../money/format.js';
 import { orderSnapshot } from '../money/orders.js';
@@ -47,8 +48,8 @@ export function reviewForOrder(order: CheckoutOrder, now = new Date()): Accepted
   });
   const place = order.place!;
   const { booking } = place;
-  const hours = { TABLE: business.tableCancelHours, CLASS: business.classCancelHours, COACHING: business.coachingCancelHours, BLOCK: 0 }[booking.kind];
-  const freeUntil = new Date(booking.startAt.getTime() - hours * 3_600_000);
+  if (booking.kind === 'BLOCK') throw new Error('A block has no places');
+  const freeUntil = freeCancelUntil(business, booking.kind, booking.startAt, place.cancelHours);
   return sealReview({
     ...shared,
     item: { name: order.description, details: [

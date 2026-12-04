@@ -408,6 +408,8 @@ export type ManagePlace = {
   holdExpiresAt: string | null; moveToStartAt: string | null;
   /** Cancelled after the limit, and nothing has been given back. */
   lateCancel?: boolean;
+  /** By the limit this person booked under. Null on a block. */
+  freeCancelUntil: string | null;
 };
 /** GET /manage/bookings/:id -> CalendarBooking */
 
