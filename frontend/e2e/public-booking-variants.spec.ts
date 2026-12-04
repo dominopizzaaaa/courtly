@@ -574,11 +574,35 @@ test('a recurring conflict is atomic and sends the student back to choose anothe
   await expectNoHorizontalOverflow(page);
 });
 
-test('invalid slugs and slot failures provide working retry controls', async ({ page }) => {
-  const retrySlug = `missing-${projectId(test.info().project.name)}-${Date.now()}`;
+test('an unknown club is a real 404 that offers somewhere to go', async ({ page }) => {
+  const response = await page.goto(`/book/missing-${projectId(test.info().project.name)}-${Date.now()}`);
+  expect(response?.status()).toBe(404);
+  await expect(page).toHaveTitle('Club not found | Courtly');
+  await expect(page.getByRole('heading', { name: 'We couldn’t find this club', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Find a club', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Made for coaches')).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+});
+
+test('a club page is titled and described for search and sharing', async ({ request }) => {
+  const response = await request.get(`/book/${setup.slug}`);
+  expect(response.status()).toBe(200);
+  const html = await response.text();
+  expect(html).toContain(`${setup.catalog.business.name} — Book a class | Courtly</title>`);
+  expect(html).toMatch(/<meta name="description" content="[^"]+"/);
+  expect(html).toMatch(/<meta property="og:title" content="[^"]+Book a class/);
+  const block = html.match(/<script type="application\/ld\+json">(.*?)<\/script>/)?.[1];
+  expect(JSON.parse(block ?? '{}')).toMatchObject({ '@type': 'SportsActivityLocation', name: setup.catalog.business.name });
+  expect(block).not.toContain(setup.coachEmail);
+});
+
+test('a club that cannot be loaded and slot failures provide working retry controls', async ({ page }) => {
+  const retrySlug = setup.slug;
+  await page.route(`**/api/public/${retrySlug}`, route => fulfillJson(route, { error: 'Courtly is briefly unavailable' }, 503));
   await page.goto(`/book/${retrySlug}`);
   await expect(page.getByRole('heading', { name: 'We couldn’t open this booking page', exact: true })).toBeVisible();
-  await expect(page.getByRole('alert').filter({ hasText: 'Booking page not found' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Courtly is briefly unavailable' })).toBeVisible();
 
   const fixture = retryCatalog(retrySlug);
   await page.route(`**/api/public/${retrySlug}`, route => fulfillJson(route, fixture));

@@ -177,7 +177,7 @@ frontend/          Next.js App Router (TypeScript, Tailwind)
     chat-cache.ts  Per-account, page-memory inbox and conversation cache
     product-tour.ts  Versioned Driver.js tours, first-run persistence, visible anchors
     utils.ts       cn, money, dates, initials()
-    booking-links.ts  Re-book and search-result links into /book/[slug] preselection
+    booking-links.ts  Links into /book/[slug], and the choices that page keeps in its own address
   src/components/
     ui/progressive-disclosure.tsx  Shared bounded-list and secondary-content controls
     calendar-connection-card.tsx  Shared student/coach personal integration UI
@@ -186,7 +186,8 @@ frontend/          Next.js App Router (TypeScript, Tailwind)
     student/                Calendar, progress, waitlist, package activity, Find a time, player switcher
     workspace/              The provider workspace (/), incl. Run this Class, training groups, growth insights
     public-booking.tsx      Public booking page for /book/[slug]
-    booking/                Its club details header, coach cards, next-available strip, waitlist join
+    booking/                Its club details header, coach cards, next-available strip, waitlist join,
+                            wording and question rules (booking-copy.ts), title/structured data (club-metadata.ts)
     legacy-booking.tsx      Pre-account management links (/manage/[token])
     auth-form.tsx           Login and sign-up
     account-security/      Security center, claim pages, and global step-up prompt
@@ -514,6 +515,34 @@ to matter:
   do share the bare prefix wrap their guard in `capabilityGate()` in `app.ts`,
   which applies it only to that router's own routes. A teen account (no
   payments, commerce or rentals) therefore still reaches Chat and Calendar.
+
+### The public booking page's address, metadata and questions
+
+- `/book/[slug]` keeps the class, coach, venue, day, time, repeat count and
+  step in its query string (`bookingSelectionSearch()` in `booking-links.ts`).
+  `BookingSelection` is the privacy rule: notes, addresses, contact details and
+  the chosen player never go in the address. Restored choices are suggestions.
+  They are resolved against the live catalogue, the exact time is checked
+  against the day's slots, and review never reopens directly.
+- Each step is one history entry, and the entry's state lists the steps behind
+  it, so the browser's Back and the page's Back take the same path. Change
+  steps only through `goTo()`, and never pass `null` state to
+  `history.replaceState()` on this page. A finished booking returns to its
+  first entry and clears its choices.
+- The route is a server component. `lookUpClub()` in `app/book/[slug]/club.ts`
+  reads the public club with `?purpose=metadata`, which does not count as a
+  `PAGE_VIEW`, for the title, Open Graph tags and structured data. Only the
+  API's own `Booking page not found` answer makes a 404. Any other failure
+  leaves the browser to load the page and offer a retry. The server needs
+  `BACKEND_URL` at run time as well as at build time.
+- Because the server answers 404 for an unknown club, a browser spec that mocks
+  the booking API still needs a real slug: use `e2e/live-club.ts`.
+- Structured data uses only fields already printed on the page, and goes
+  through `safeJsonLd()` because clubs write the text.
+- Nothing is ever charged on this page, in any payment mode. Payment wording
+  comes from `paymentNote()` and makes no claim about who is legally paid.
+- Phone is asked once, with the booking. The guardian field shows only for
+  young players (`asksForGuardian()`); adults add children in Family.
 
 ### Legal publication and compliance records
 
@@ -1524,7 +1553,7 @@ with real data, since only the second exercises repair and historical audits.
 | `GOOGLE_CALENDAR_REDIRECT_URI` | backend | Exact public `/api/calendar/google/callback` URI registered with Google |
 | `CALENDAR_TOKEN_ENCRYPTION_KEYS` | backend | Comma-separated `keyId:base64` keys; each decodes to 32 bytes |
 | `CALENDAR_TOKEN_ACTIVE_KEY_ID` | backend | Key ID used to encrypt new OAuth tokens |
-| `BACKEND_URL` | frontend | Server-side rewrite target; build-time |
+| `BACKEND_URL` | frontend | Server-side rewrite target, fixed at build time; also read at run time by the booking page's server lookup |
 | `ELEVER_RESET_CONFIRMATION` | one-off CLI | Exact destructive-operation phrase required by `demo:elever` |
 | `ELEVER_EXPECTED_DATABASE_SHA256` | one-off CLI | SHA-256 fingerprint of the exact `DATABASE_URL` targeted by `demo:elever` |
 | `ELEVER_CLUB_PASSWORD`, `ELEVER_LOH_PASSWORD`, `ELEVER_ENG_PASSWORD`, `ELEVER_DOMINIC_PASSWORD`, `ELEVER_STUDENT_PASSWORD` | one-off CLI | Distinct 12–72-byte passwords used only while provisioning/verifying the Elever fixture |
@@ -1540,9 +1569,6 @@ quickest way to tell which mode a deployment is in.
 
 ## 10. Known rough edges
 
-- `StudentBookings` in `public-booking.tsx` is a **superseded** student
-  booking list that nothing renders (`/manage` uses `student-app.tsx`). It is
-  kept compiling but should not gain features. Delete it when convenient.
 - `legacy-booking.tsx` and `/manage/[token]` serve management links issued
   before account-only booking. No new tokens are minted.
 - Transactional email currently covers booking-lifecycle and booking-payment

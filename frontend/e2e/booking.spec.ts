@@ -121,11 +121,18 @@ test('student creates an account, books, views history, and cancels', async ({ p
   await page.getByLabel('Your date of birth', { exact: true }).fill('1990-01-01');
   await page.getByLabel('Email address').fill(studentEmail);
   await page.getByLabel('Password').fill(password);
-  await page.getByLabel(/^Phone/).fill('+65 9123 4567');
-  await page.getByLabel(/^Parent or guardian/).fill('Robin Browser Test');
+  // Registration asks only what an account needs: the phone is asked once, with
+  // the booking, and an adult is never asked for a guardian.
+  await expect(page.getByLabel(/^Phone/)).toHaveCount(0);
+  await expect(page.getByLabel(/^Parent or guardian/)).toHaveCount(0);
+  await page.getByLabel('Your date of birth', { exact: true }).fill(`${new Date().getFullYear() - 15}-01-01`);
+  await expect(page.getByLabel(/^Parent or guardian/)).toBeVisible();
+  await page.getByLabel('Your date of birth', { exact: true }).fill('1990-01-01');
   await page.getByLabel(/I agree to the Terms of Service/).check();
   await page.getByRole('button', { name: 'Continue with account' }).click();
   await expect(page.getByRole('heading', { name: studentName, exact: true })).toBeVisible();
+  await expect(page.getByLabel(/^Parent or guardian/)).toHaveCount(0);
+  await page.getByLabel(/^Phone/).fill('+65 9123 4567');
   await page.getByRole('button', { name: 'Review booking' }).click();
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: /^(Confirm booking|Request booking)/ }).click();
@@ -197,7 +204,6 @@ test('student creates an account, books, views history, and cancels', async ({ p
   await expect(personalDetails).toContainText(studentName);
   await expect(personalDetails).toContainText(studentEmail);
   await expect(personalDetails).toContainText('+65 9123 4567');
-  await expect(personalDetails).toContainText('Robin Browser Test');
   await expect(page.getByLabel('Full name', { exact: true })).toHaveCount(0);
   // History is secondary on Profile, so it waits behind its own toggle.
   await expect(page.getByRole('group', { name: 'Filter booking history' })).toBeHidden();

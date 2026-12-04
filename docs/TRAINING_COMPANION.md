@@ -274,7 +274,8 @@ dialog with the group's defaults and members.
 ## 7. Club growth insights
 
 Counters (`club-metrics.ts`, aggregate per club and local day): PAGE_VIEW
-(`GET /api/public/:slug`), AVAILABILITY_CHECK (`/slots` and `/next-available`),
+(`GET /api/public/:slug`, except the web server's `?purpose=metadata` read),
+AVAILABILITY_CHECK (`/slots` and `/next-available`),
 BOOKING_CREATED and REBOOK_CREATED (`POST /api/public/:slug/bookings`; `source:
 'REBOOK'` counts as both), WAITLIST_JOINED, WAITLIST_ACCEPTED,
 SEARCH_IMPRESSION.
