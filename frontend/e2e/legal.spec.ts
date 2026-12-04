@@ -16,14 +16,14 @@ test('legal index exposes every stable policy route', async ({ page }) => {
   for (const [path, name] of policyPages) {
     await expect(page.getByRole('link', { name: new RegExp(name) }).first()).toHaveAttribute('href', path);
   }
-  await expect(page.getByText('version 2026-09-29', { exact: false })).toBeVisible();
+  await expect(page.getByText('version 2026-12-04', { exact: false })).toBeVisible();
 });
 
 for (const [path, name] of policyPages) {
   test(`${name} is public, versioned, keyboard navigable, and accessible`, async ({ page }) => {
     await page.goto(path);
     await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
-    await expect(page.locator('#version-information')).toContainText('2026-09-29');
+    await expect(page.locator('#version-information')).toContainText('2026-12-04');
     await expect(page.getByRole('navigation', { name: `Sections in ${name}` })).toBeVisible();
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: 'Skip to policy content' })).toBeFocused();

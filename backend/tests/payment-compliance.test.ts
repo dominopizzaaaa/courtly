@@ -59,7 +59,7 @@ describe('payment checkout compliance', () => {
       ['packageTerms', CHECKOUT_POLICIES.packageTerms],
     ] as const;
 
-    expect(CHECKOUT_POLICY_VERSION).toBe('2026-09-29');
+    expect(CHECKOUT_POLICY_VERSION).toBe('2026-12-04');
     for (const [key, policy] of policies) {
       const canonical = canonicalPolicies[key]!;
       expect(policy.version).toBe(canonical.version);
@@ -113,7 +113,7 @@ describe('payment checkout compliance', () => {
   });
 
   it('requires an independent exact commercial approval for production live checkout', () => {
-    expect(PAYMENT_COMMERCIAL_APPROVAL_VERSION).toBe('2026-09-29');
+    expect(PAYMENT_COMMERCIAL_APPROVAL_VERSION).toBe('2026-12-04');
     expect(paymentCommercialApproved({ version: PAYMENT_COMMERCIAL_APPROVAL_VERSION })).toBe(true);
     expect(paymentCommercialApproved({ version: '' })).toBe(false);
     expect(paymentCommercialApproved({ version: '2026-09-28' })).toBe(false);
@@ -159,7 +159,7 @@ describe('payment checkout compliance', () => {
     }
   });
 
-  it('states only observable club and payment-route facts in transaction reviews', () => {
+  it('names the club, not Courtly, as the seller in transaction reviews', () => {
     const packageResult = packageReview();
     const bookingResult = bookingCheckoutReview({
       purchaser: { name: 'Alex Player', email: 'alex@example.test' },
@@ -171,10 +171,8 @@ describe('payment checkout compliance', () => {
     });
     for (const review of [packageResult, bookingResult]) {
       expect(review.platform.role).toContain('configured connected-account payment route');
-      expect(review.platform.role).toContain('do not decide');
-      expect(review.platform.role).not.toContain('is the seller');
-      expect(review.platform.role).not.toContain('is the service provider');
-      expect(review.platform.role).not.toContain('is the payment recipient');
+      expect(review.platform.role).toContain('The club sells and delivers the activity');
+      expect(review.platform.role).toContain('Courtly is not a party to the sale');
       expect(review.cancellation.rule).toContain('first operational contact');
       expect(review.cancellation.rule).not.toContain('selling club');
     }

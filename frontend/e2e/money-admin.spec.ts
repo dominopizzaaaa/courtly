@@ -786,3 +786,44 @@ test('admin login, discovery, and destructive actions remain safe and usable at 
   ]);
   await expectNoHorizontalOverflow(page);
 });
+
+test('a cancelled paid class is listed for the club to refund or keep', async ({ page }) => {
+  test.setTimeout(120_000);
+  await responseJson(await page.request.post('/api/auth/demo', { data: {} }));
+  const initial = await responseJson<ManagerWorkspace>(await page.request.get('/api/workspace'));
+  // A private class, because cancelling a group would list everyone who paid.
+  const booking = initial.bookings.find(item => item.type === 'PRIVATE' && ['CONFIRMED', 'PENDING'].includes(item.status)
+    && Date.parse(item.startAt) > Date.now() + 3_600_000
+    && item.participants.some(participant => !participant.paid && !participant.packageId && participant.price > 200));
+  if (!booking) throw new Error('The demo workspace needs an unpaid upcoming private class');
+  const participant = booking.participants[0]!;
+  // Two instalments, so one can be kept and the other refunded.
+  for (const amount of [100, 200]) {
+    await responseJson(await page.request.post('/api/payments', { data: {
+      studentId: participant.studentId, bookingId: booking.id, participantId: participant.id, amount, method: 'CASH',
+    } }));
+  }
+  await responseJson(await page.request.patch(`/api/bookings/${booking.id}`, { data: { status: 'CANCELLED' } }));
+
+  await page.goto('/?tab=home');
+  const tourClose = page.getByRole('button', { name: 'Close product tour' });
+  if (await tourClose.isVisible().catch(() => false)) await tourClose.click();
+  await page.goto('/?tab=explore&view=payments');
+  const refunds = page.getByRole('region', { name: 'Refunds to review' });
+  await expect(refunds.getByRole('listitem')).toHaveCount(2);
+  await expectNoHorizontalOverflow(page);
+
+  await refunds.getByRole('button', { name: /^Keep payment:/ }).first().click();
+  let dialog = page.getByRole('dialog', { name: 'Keep this payment?' });
+  await expect(dialog.getByRole('button', { name: 'Keep payment', exact: true })).toBeDisabled();
+  await dialog.getByRole('textbox', { name: 'Reason under your policy' }).fill('Inside the notice period');
+  await dialog.getByRole('button', { name: 'Keep payment', exact: true }).click();
+  await expect(refunds.getByRole('listitem')).toHaveCount(1);
+
+  await refunds.getByRole('button', { name: /^Record refund:/ }).click();
+  dialog = page.getByRole('dialog', { name: 'Record this refund?' });
+  await dialog.getByRole('button', { name: 'Record refund', exact: true }).click();
+  await expect(refunds).toHaveCount(0);
+  const records = page.getByRole('region', { name: 'Payment records' });
+  await expect(records.getByText('Kept after cancellation').filter({ visible: true })).toHaveCount(1);
+});

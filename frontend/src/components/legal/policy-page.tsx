@@ -70,9 +70,9 @@ export function PolicyCallout({ title, tone = 'info', children }: { title: strin
 export function RolesTable() {
   return <div role="region" aria-label="Courtly and club responsibilities" tabIndex={0} className="overflow-x-auto rounded-2xl border border-[#e2e7df] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#45673c]">
     <table className="w-full min-w-[600px] border-collapse text-left text-sm">
-      <caption className="sr-only">Product functions recorded for Courtly and the selected club</caption>
-      <thead className="bg-[#f4f7f1] text-[#304b39]"><tr><th scope="col" className="px-4 py-3 font-semibold">Courtly product functions</th><th scope="col" className="px-4 py-3 font-semibold">Selected club information</th></tr></thead>
-      <tbody className="align-top"><tr><td className="border-t border-[#e2e7df] px-4 py-4">Provides account, discovery, booking, communication, recordkeeping, and—where enabled—payment technology under the Courtly product name.</td><td className="border-t border-[#e2e7df] px-4 py-4">Configures the Class, facility rental, or Package shown in Courtly, including its price, schedule, coach, venue, and product rules. These product facts do not decide contracting, supply, payment-recipient, refund, or tax roles.</td></tr></tbody>
+      <caption className="sr-only">What Courtly does and what the club is responsible for</caption>
+      <thead className="bg-[#f4f7f1] text-[#304b39]"><tr><th scope="col" className="px-4 py-3 font-semibold">Courtly</th><th scope="col" className="px-4 py-3 font-semibold">The club</th></tr></thead>
+      <tbody className="align-top"><tr><td className="border-t border-[#e2e7df] px-4 py-4">Provides the software: accounts, search, booking, messages, records, and—where enabled—payment technology. It does not run activities.</td><td className="border-t border-[#e2e7df] px-4 py-4">Sells and delivers the Class, facility rental, or Package. It sets prices, schedules, coaches, venues, and cancellation rules, and is responsible for safety, refunds, and taxes.</td></tr></tbody>
     </table>
   </div>;
 }

@@ -1,5 +1,5 @@
 /**
- * Rules for optional mail: everything except security messages and receipts.
+ * Rules for all mail except security messages, receipts and invitations.
  * They run when a message is queued and again just before it is sent, because
  * a retry can leave hours later, after the facts it describes have changed.
  */
@@ -11,6 +11,8 @@ export type DeliveryGuard = {
   audience: 'ACCOUNT' | 'COACH' | 'CLUB';
   category: DeliveryCategory;
   actionNeeded: boolean;
+  /** News about the recipient's own booking; see canReceiveEmail(). */
+  essential?: boolean;
   /**
    * What must still be true of the booking. LIVE: not cancelled. UPCOMING: also
    * confirmed (or waiting only for a venue) and not started. AWAITING_COACH and
@@ -22,23 +24,26 @@ export type DeliveryGuard = {
   proposedStartAt?: string;
 };
 
-export const optionalEmailRecipientSelect = {
+export const emailRecipientSelect = {
   id: true, name: true, email: true, emailVerifiedAt: true, accountStatus: true, accountControl: true, passwordHash: true,
 } as const;
 
-export type OptionalEmailRecipient = {
+export type EmailRecipient = {
   id: string; name: string; email: string | null; emailVerifiedAt: Date | null;
   accountStatus: string; accountControl: string; passwordHash: string | null;
 };
 
 /**
- * Optional mail goes only to an address its owner has proved, on an account
- * that can still sign in. A managed child has no address and never qualifies.
+ * Mail goes only to accounts that can still sign in; a managed child has no
+ * address and never qualifies. Courtly allows unverified accounts, and someone
+ * who has to accept a class or turn up to one needs to hear about it, so
+ * essential booking mail does not require a verified address. Everything else
+ * (reminders, feedback) does.
  */
-export function canReceiveOptionalEmail(
-  user: OptionalEmailRecipient | null | undefined,
-): user is OptionalEmailRecipient & { email: string } {
-  return !!user?.email && !!user.emailVerifiedAt && !!user.passwordHash
+export function canReceiveEmail(
+  user: EmailRecipient | null | undefined, options: { essential?: boolean } = {},
+): user is EmailRecipient & { email: string } {
+  return !!user?.email && !!user.passwordHash && (!!options.essential || !!user.emailVerifiedAt)
     && user.accountStatus === 'ACTIVE' && user.accountControl === 'SELF';
 }
 
@@ -77,9 +82,9 @@ export async function suppressionFor(
   const userId = delivery.recipientUserId;
   if (!userId || !db.user || !db.notificationPreference || !db.membership || !db.booking) return 'RECIPIENT_UNAVAILABLE';
   const user = await db.user.findUnique({
-    where: { id: userId }, select: optionalEmailRecipientSelect,
-  }) as OptionalEmailRecipient | null;
-  if (!canReceiveOptionalEmail(user) || user.email.trim().toLowerCase() !== delivery.recipientEmail) {
+    where: { id: userId }, select: emailRecipientSelect,
+  }) as EmailRecipient | null;
+  if (!canReceiveEmail(user, guard) || user.email.trim().toLowerCase() !== delivery.recipientEmail) {
     return 'RECIPIENT_UNAVAILABLE';
   }
   const preference = await db.notificationPreference.findUnique({ where: { userId } }) as Preference;

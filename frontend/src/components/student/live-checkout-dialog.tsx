@@ -8,6 +8,7 @@ import { loadStripe } from '@stripe/stripe-js';
 import { LoaderCircle, ShieldCheck } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { primaryButton, secondaryButton } from '@/components/student/styles';
+import { PAYMENT_REFUNDED_MESSAGE } from '@/lib/online-payments';
 import type { CheckoutReview, PaymentIntent } from '@/lib/types';
 import { cn, money } from '@/lib/utils';
 
@@ -83,7 +84,11 @@ function LivePaymentForm({ checkout, onBusyChange, onSettled, onDefinitiveFailur
       }
       setMessage('Stripe accepted the payment. Waiting for Courtly to confirm it…');
       const settled = await onSettled();
-      if (settled?.status === 'FAILED' || settled?.status === 'CANCELLED') {
+      if (settled?.status === 'REFUNDED') {
+        setFinished(true);
+        onDefinitiveFailure();
+        setMessage(PAYMENT_REFUNDED_MESSAGE);
+      } else if (settled?.status === 'FAILED' || settled?.status === 'CANCELLED') {
         setFinished(true);
         onDefinitiveFailure();
         setMessage('The payment was not completed. Close this window and try again.');

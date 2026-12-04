@@ -11,7 +11,9 @@ type Tx = Prisma.TransactionClient;
  * now covers it. It is read from the ledger every time, so reversing the
  * payment or rejoining the Class clears it without any bookkeeping. Only the
  * club's decision to keep the money is stored (`Payment.refundKeptAt`).
- * Courtly never decides this and never promises a student a refund.
+ * Courtly never decides this and never promises a student a refund. A payment
+ * whose refund is already under way is left out, which covers the late card
+ * payments that fulfilment refunds by itself; a failed refund brings it back.
  */
 const refundDue = Prisma.sql`
   FROM "Payment" AS payment
@@ -19,6 +21,8 @@ const refundDue = Prisma.sql`
   JOIN "Participant" AS participant
     ON participant."bookingId" = payment."bookingId" AND participant."studentId" = payment."studentId"
   WHERE payment."kind" = 'STUDENT_TO_CLUB' AND payment."reversedAt" IS NULL AND payment."refundKeptAt" IS NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM "PaymentRefund" AS refund WHERE refund."paymentId" = payment."id" AND refund."status" = 'PENDING')
     AND booking."paymentRoute" = 'CLUB'
     AND (booking."status" = 'CANCELLED' OR participant."cancelledAt" IS NOT NULL OR participant."packageId" IS NOT NULL)`;
 
@@ -27,6 +31,10 @@ export async function countRefundsDue(db: Pick<Tx, '$queryRaw'>, businessId: str
     SELECT count(*)::int AS "count" ${refundDue} AND payment."businessId" = ${businessId}`;
   return row?.count ?? 0;
 }
+
+/** A club may already have returned part of a card payment in Stripe. */
+const outstandingAmount = (payment: { amount: number; refunds: Array<{ amount: number }> }) =>
+  payment.amount - payment.refunds.reduce((sum, refund) => sum + refund.amount, 0);
 
 /** Oldest session first, as the other operations-inbox categories are. */
 export async function listRefundsDue(db: Tx, businessId: string, options: {
@@ -47,13 +55,15 @@ export async function listRefundsDue(db: Tx, businessId: string, options: {
     include: {
       student: { select: { name: true } },
       booking: { select: { startAt: true, service: { select: { name: true } } } },
-      refunds: { where: { status: 'PENDING' }, select: { id: true }, take: 1 },
+      refunds: { where: { status: 'SUCCEEDED' }, select: { amount: true } },
     },
   });
   const byId = new Map(payments.map(payment => [payment.id, payment]));
   return rows.flatMap(row => {
     const payment = byId.get(row.id);
-    return payment?.booking && payment.student ? [{ ...payment, booking: payment.booking, student: payment.student }] : [];
+    return payment?.booking && payment.student ? [{
+      ...payment, booking: payment.booking, student: payment.student, outstanding: outstandingAmount(payment),
+    }] : [];
   });
 }
 
@@ -88,7 +98,11 @@ export async function reapplyPlacePayments(tx: Tx, bookingId: string, studentId:
 }
 
 /** Make a place agree with the ledger after one of its payments was reversed. */
-export async function syncPlaceAfterReversal(tx: Tx, place: { bookingId: string; studentId: string; userId: string | null }) {
+export async function syncPlaceAfterReversal(tx: Tx, place: {
+  bookingId: string; studentId: string; userId: string | null;
+  /** True when the student already heard about this exact refund. */
+  alreadyTold?: boolean;
+}) {
   const participant = await tx.participant.findFirst({
     where: { bookingId: place.bookingId, studentId: place.studentId },
     include: { booking: { select: { status: true } } },
@@ -101,7 +115,7 @@ export async function syncPlaceAfterReversal(tx: Tx, place: { bookingId: string;
   if (participant.paid !== stillPaid) {
     await tx.participant.update({ where: { id: participant.id }, data: { paid: stillPaid } });
   }
-  if (stillPaid) return;
+  if (stillPaid || place.alreadyTold) return;
   const cancelled = !!participant.cancelledAt || participant.booking.status === 'CANCELLED';
   await createBookingAccountAlerts(
     tx, place.bookingId, cancelled ? 'PAYMENT_REVERSED_CANCELLED' : 'PAYMENT_REVERSED', [place.userId],
@@ -125,15 +139,16 @@ export async function notifyCancellation(tx: Tx, input: {
   const payments = input.studentIds.length ? await tx.payment.findMany({
     where: {
       bookingId: input.bookingId, studentId: { in: input.studentIds }, kind: 'STUDENT_TO_CLUB', reversedAt: null,
+      refunds: { none: { status: 'PENDING' } },
     },
-    select: { amount: true, student: { select: { name: true } } },
+    select: { amount: true, refunds: { where: { status: 'SUCCEEDED' }, select: { amount: true } }, student: { select: { name: true } } },
   }) : [];
   const booking = payments.length ? await tx.booking.findUniqueOrThrow({
     where: { id: input.bookingId },
     select: { startAt: true, service: { select: { name: true } }, business: { select: { currency: true, timezone: true } } },
   }) : null;
   const total = booking
-    ? `${booking.business.currency} ${(payments.reduce((sum, payment) => sum + payment.amount, 0) / 100).toFixed(2)}` : '';
+    ? `${booking.business.currency} ${(payments.reduce((sum, payment) => sum + outstandingAmount(payment), 0) / 100).toFixed(2)}` : '';
   const refundNote = booking
     ? `${total} was already paid for this. Decide under your cancellation policy whether to refund it, then record the decision in Payments.`
     : '';

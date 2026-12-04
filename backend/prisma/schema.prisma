@@ -1394,6 +1394,8 @@ model PaymentIntent {
   expiresAt                         DateTime?
   failureCode                       String?
   lastProviderEventAt               DateTime?
+  /// Last time the sweep tried to close this checkout at the provider.
+  closeAttemptedAt                  DateTime?
   createdAt                         DateTime           @default(now())
   confirmedAt                       DateTime?
   failedAt                          DateTime?
@@ -1415,19 +1417,29 @@ model PaymentIntent {
 }
 
 model BusinessPaymentAccount {
-  id                 String    @id @default(cuid())
-  businessId         String    @unique
-  business           Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  provider           String    @default("STRIPE")
-  providerAccountId  String    @unique
-  onboardingState    String    @default("PENDING")
-  chargesEnabled     Boolean   @default(false)
-  payoutsEnabled     Boolean   @default(false)
-  detailsSubmitted   Boolean   @default(false)
-  settlementCurrency String
-  lastSyncedAt       DateTime?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  id                  String    @id @default(cuid())
+  businessId          String    @unique
+  business            Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  provider            String    @default("STRIPE")
+  providerAccountId   String    @unique
+  onboardingState     String    @default("PENDING")
+  chargesEnabled      Boolean   @default(false)
+  payoutsEnabled      Boolean   @default(false)
+  detailsSubmitted    Boolean   @default(false)
+  settlementCurrency  String
+  /// Stripe requirement codes that are due now. Never the submitted answers.
+  requirementsDue     String[]  @default([])
+  pendingVerification Boolean   @default(false)
+  disabledReason      String?
+  /// The club switched online payment off in Courtly. The connected account
+  /// stays linked so refunds, disputes and history keep resolving.
+  checkoutDisabledAt  DateTime?
+  /// The club removed Courtly's access at Stripe. Only a new account can
+  /// take payments after that.
+  deauthorizedAt      DateTime?
+  lastSyncedAt        DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 }
 
 model PaymentProviderEvent {

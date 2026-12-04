@@ -1,14 +1,21 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2, MailCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { resendAccountEmailVerification } from '@/lib/api';
+import { isAccountEmailAvailable, resendAccountEmailVerification } from '@/lib/api';
 
 export function EmailVerificationNotice({ email }: { email: string | null }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [available, setAvailable] = useState(true);
+
+  useEffect(() => {
+    let current = true;
+    void isAccountEmailAvailable().then(value => { if (current) setAvailable(value); });
+    return () => { current = false; };
+  }, []);
 
   async function resend() {
     if (busy) return;
@@ -22,6 +29,10 @@ export function EmailVerificationNotice({ email }: { email: string | null }) {
       setError(cause instanceof Error ? cause.message : 'A verification email could not be requested.');
     } finally { setBusy(false); }
   }
+
+  if (!available) return <section aria-labelledby="email-verification-heading" className="rounded-2xl border border-[#e7ddc8] bg-[#fffaf0] p-5">
+    <div className="flex items-start gap-3"><MailCheck size={19} className="mt-0.5 shrink-0 text-[#806b3f]" /><div className="min-w-0 flex-1"><h2 id="email-verification-heading" className="text-sm font-semibold text-[#584c32]">Keep your password safe</h2><p className="mt-1 break-words text-xs leading-relaxed text-[#756345]">Courtly can’t send account emails yet, so a forgotten password can’t be reset online. Check that {email ?? 'your sign-in email'} is correct. You can confirm it here once email is available.</p></div></div>
+  </section>;
 
   return <section aria-labelledby="email-verification-heading" className="rounded-2xl border border-[#e7ddc8] bg-[#fffaf0] p-5">
     <div className="flex items-start gap-3"><MailCheck size={19} className="mt-0.5 shrink-0 text-[#806b3f]" /><div className="min-w-0 flex-1"><h2 id="email-verification-heading" className="text-sm font-semibold text-[#584c32]">Verify your email</h2><p className="mt-1 break-words text-xs leading-relaxed text-[#756345]">Confirm {email ?? 'your sign-in email'} before using privacy-sensitive features such as Family and privacy requests.</p></div></div>

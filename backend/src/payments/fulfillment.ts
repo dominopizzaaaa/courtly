@@ -1,9 +1,12 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db.js';
 import { HttpError, initials } from '../http.js';
-import type { ProviderPaymentIntent } from './provider.js';
+import { createBookingAccountAlerts } from '../account-notifications.js';
+import { notifyWorkspace } from '../notifications.js';
+import type { PaymentProvider, ProviderPaymentIntent } from './provider.js';
 import type { StripeWebhookEvent } from './webhooks.js';
 import { issuePaymentReceipt } from './receipts.js';
+import { AUTOMATIC_REFUND, configuredProvider, createUnledgeredRefund, executePreparedRefund, prepareProviderRefund, type RefundPreparation } from './refunds.js';
 
 type Tx = Prisma.TransactionClient;
 type JsonObject = Record<string, unknown>;
@@ -40,10 +43,20 @@ export type BookingCheckoutSnapshot = {
 
 export type CheckoutSnapshot = PackageCheckoutSnapshot | BookingCheckoutSnapshot;
 
-function paidCheckoutConflict(reason: string): HttpError {
-  return new HttpError(409,
-    `Paid Stripe checkout cannot be fulfilled safely: ${reason}. Reconcile or refund the provider payment before retrying.`);
+function conflictMessage(reason: string) {
+  return `Paid Stripe checkout cannot be fulfilled safely: ${reason}. Reconcile or refund the provider payment before retrying.`;
 }
+
+/** Stripe's payment and Courtly's record disagree. A person has to look. */
+function checkoutMismatch(reason: string) {
+  return new HttpError(409, conflictMessage(reason));
+}
+
+/** The payment is genuine but buys nothing any more, so it is refunded. */
+export class UnfulfillableCheckoutError extends HttpError {
+  constructor(readonly reason: string) { super(409, conflictMessage(reason)); }
+}
+const paidCheckoutConflict = (reason: string) => new UnfulfillableCheckoutError(reason);
 
 /**
  * A provider success may arrive long after checkout preparation. Make the
@@ -186,41 +199,45 @@ async function assertPackageTarget(tx: Tx, intent: {
   }
 }
 
-async function fulfillSucceeded(tx: Tx, intentId: string, provider: ProviderPaymentIntent, eventAt: Date) {
+async function fulfillSucceeded(
+  tx: Tx, intentId: string, provider: ProviderPaymentIntent, eventAt: Date,
+): Promise<{ refund: RefundPreparation | null }> {
   await tx.$queryRaw`SELECT id FROM "PaymentIntent" WHERE id = ${intentId} FOR UPDATE`;
   const intent = await tx.paymentIntent.findUnique({ where: { id: intentId }, include: { payment: true } });
   if (!intent) throw new HttpError(404, 'Payment intent not found');
   if (intent.providerReference !== provider.id || intent.amount !== provider.amount
     || intent.currency !== provider.currency) {
-    throw paidCheckoutConflict('the provider payment does not match the checkout contract');
+    throw checkoutMismatch('the provider payment does not match the checkout contract');
   }
   if (intent.status === 'SUCCEEDED') {
     if (!intent.payment || intent.payment.reversedAt
       || intent.payment.businessId !== intent.businessId
       || intent.payment.amount !== intent.amount
       || intent.payment.kind !== 'STUDENT_TO_CLUB') {
-      throw paidCheckoutConflict('the local success record has no matching active ledger receipt');
+      throw checkoutMismatch('the local success record has no matching active ledger receipt');
     }
     await issuePaymentReceipt(tx, {
       intent, paymentId: intent.payment.id, issuedAt: intent.confirmedAt ?? eventAt,
     });
-    return intent;
+    return { refund: null };
   }
-  if (intent.status === 'REFUNDED') return intent;
+  if (intent.status === 'REFUNDED') return { refund: null };
   if (intent.status === 'FAILED' && intent.lastProviderEventAt
-    && eventAt.getTime() < intent.lastProviderEventAt.getTime()) return intent;
+    && eventAt.getTime() < intent.lastProviderEventAt.getTime()) return { refund: null };
+  // Already recorded as unfulfillable; its refund row carries on from there.
+  if (intent.status === 'CANCELLED' && intent.failureCode === UNFULFILLED) return { refund: null };
   // Stripe keeps a PaymentIntent reusable after a failed confirmation. A
   // later card attempt can therefore produce a valid success for the same
   // immutable checkout contract. Never grant entitlement for an older event.
-  if (intent.status !== 'REQUIRES_CONFIRMATION' && intent.status !== 'FAILED') {
-    throw paidCheckoutConflict(`the local checkout is ${intent.status.toLowerCase()}`);
-  }
+  // A locally closed attempt that Stripe still reports as paid gets the same
+  // treatment: deliver it if it can be delivered, otherwise refund it.
   const snapshot = checkoutSnapshot(intent.checkoutSnapshot);
   if (intent.kind !== snapshot.kind) {
     throw paidCheckoutConflict('the checkout target type does not match its immutable snapshot');
   }
   let packageId: string | null = null;
   let paymentId: string;
+  let refundReason: string | null = null;
   if (snapshot.kind === 'PACKAGE') {
     await assertLiveClub(tx, intent.businessId);
     await assertPackageTarget(tx, intent, snapshot);
@@ -257,31 +274,99 @@ async function fulfillSucceeded(tx: Tx, intentId: string, provider: ProviderPaym
       bookingId: participant.bookingId, studentId: participant.studentId,
       kind: { not: 'CLUB_TO_COACH' }, reversedAt: null,
     }, _sum: { amount: true } });
-    assertBookingFulfillmentContract({
-      intent, snapshot, participant, collectedAmount: collected._sum.amount ?? 0,
-    });
+    try {
+      assertBookingFulfillmentContract({
+        intent, snapshot, participant, collectedAmount: collected._sum.amount ?? 0,
+      });
+    } catch (error) {
+      // The right person paid the right club for a class that can no longer be
+      // sold to them. Record the receipt so the ledger shows the money arrive
+      // and leave. Anything else is refunded without touching the ledger.
+      if (!(error instanceof UnfulfillableCheckoutError)
+        || participant.student.userId !== intent.userId || participant.booking.businessId !== intent.businessId
+        || participant.bookingId !== snapshot.bookingId || participant.studentId !== snapshot.studentId
+        || participant.booking.paymentRoute !== 'CLUB') throw error;
+      refundReason = error.reason;
+    }
     const payment = await tx.payment.create({ data: {
       businessId: intent.businessId, studentId: participant.studentId, bookingId: snapshot.bookingId,
       paymentIntentId: intent.id, kind: 'STUDENT_TO_CLUB', amount: intent.amount,
       method: 'STRIPE', note: 'Online lesson checkout',
     } });
     paymentId = payment.id;
-    await tx.participant.update({ where: { id: participant.id }, data: { paid: true } });
+    if (!refundReason) await tx.participant.update({ where: { id: participant.id }, data: { paid: true } });
   }
   const fulfilled = await tx.paymentIntent.update({ where: { id: intent.id }, data: {
     status: 'SUCCEEDED', packageId, confirmedAt: eventAt, failedAt: null, failureCode: null,
     lastProviderEventAt: eventAt, providerChargeReference: provider.latestChargeId,
   } });
   await issuePaymentReceipt(tx, { intent: fulfilled, paymentId, issuedAt: eventAt });
-  return fulfilled;
+  if (!refundReason || snapshot.kind !== 'BOOKING') return { refund: null };
+  const refund = await prepareProviderRefund(tx, {
+    intent: fulfilled, paymentId, reason: automaticRefundReason(refundReason), requestedByUserId: null,
+  });
+  await createBookingAccountAlerts(tx, snapshot.bookingId, 'PAYMENT_AUTO_REFUNDED', [intent.userId]);
+  return { refund };
+}
+
+const UNFULFILLED = 'UNFULFILLED_REFUND';
+const automaticRefundReason = (reason: string) => `${AUTOMATIC_REFUND} ${reason}.`.slice(0, 500);
+
+/** Close the attempt and record a refund when no ledger row can exist. */
+async function recordUnfulfillable(
+  tx: Tx, intentId: string, provider: ProviderPaymentIntent, eventAt: Date, reason: string,
+) {
+  await tx.$queryRaw`SELECT id FROM "PaymentIntent" WHERE id = ${intentId} FOR UPDATE`;
+  const intent = await tx.paymentIntent.findUniqueOrThrow({ where: { id: intentId } });
+  if (['SUCCEEDED', 'REFUNDED'].includes(intent.status) || intent.failureCode === UNFULFILLED) return { refund: null };
+  const closed = await markCancelled(tx, intent, {
+    failureCode: UNFULFILLED, lastProviderEventAt: eventAt,
+    ...(provider.latestChargeId ? { providerChargeReference: provider.latestChargeId } : {}),
+  });
+  const refund = await createUnledgeredRefund(tx, closed, automaticRefundReason(reason));
+  await notifyWorkspace(tx, {
+    businessId: intent.businessId, instructorId: null, type: 'PAYMENT',
+    title: 'Online payment refunded automatically',
+    message: `A card payment of ${intent.currency} ${(intent.amount / 100).toFixed(2)} could not be used because ${reason}. Courtly asked Stripe to refund it in full.`,
+  });
+  return { refund };
+}
+
+async function markCancelled(
+  tx: Tx, intent: { id: string; status: string }, data: Prisma.PaymentIntentUncheckedUpdateInput,
+) {
+  // The database only lets a failed attempt reopen, so close it from there.
+  if (intent.status === 'FAILED') {
+    await tx.paymentIntent.update({ where: { id: intent.id }, data: { status: 'REQUIRES_CONFIRMATION', failedAt: null } });
+  }
+  return tx.paymentIntent.update({ where: { id: intent.id }, data: { status: 'CANCELLED', failedAt: null, ...data } });
+}
+
+async function settleSucceeded(
+  intentId: string, provider: ProviderPaymentIntent, eventAt: Date, refundProvider: PaymentProvider,
+) {
+  let outcome: { refund: RefundPreparation | null };
+  try {
+    outcome = await prisma.$transaction(tx => fulfillSucceeded(tx, intentId, provider, eventAt), { timeout: 30_000 });
+  } catch (error) {
+    if (!(error instanceof UnfulfillableCheckoutError)) throw error;
+    const { reason } = error;
+    outcome = await prisma.$transaction(tx => recordUnfulfillable(tx, intentId, provider, eventAt, reason), { timeout: 30_000 });
+  }
+  if (outcome.refund && refundProvider.enabled) {
+    // The refund is already durable. A provider problem leaves it for the
+    // checkout sweep, so it must not undo or repeat the fulfilment decision.
+    try { await executePreparedRefund(outcome.refund, refundProvider); }
+    catch { console.error(`Automatic refund ${outcome.refund.refundId} did not complete; the sweep will follow it up`); }
+  }
+  return prisma.paymentIntent.findUniqueOrThrow({ where: { id: intentId } });
 }
 
 export async function applyProviderPaymentIntent(
   intentId: string, provider: ProviderPaymentIntent, eventAt = new Date(),
+  refundProvider: PaymentProvider = configuredProvider(),
 ) {
-  if (provider.state === 'SUCCEEDED') {
-    return prisma.$transaction(tx => fulfillSucceeded(tx, intentId, provider, eventAt), { timeout: 30_000 });
-  }
+  if (provider.state === 'SUCCEEDED') return settleSucceeded(intentId, provider, eventAt, refundProvider);
   if (provider.state === 'PROCESSING' || provider.state === 'REQUIRES_CONFIRMATION') {
     const intent = await prisma.paymentIntent.findUnique({ where: { id: intentId } });
     if (!intent || intent.status !== 'FAILED' || provider.state !== 'REQUIRES_CONFIRMATION') return intent;
@@ -301,6 +386,9 @@ export async function applyProviderPaymentIntent(
     if (intent.providerReference !== provider.id || intent.amount !== provider.amount
       || intent.currency !== provider.currency) {
       throw new HttpError(409, 'Provider payment does not match the checkout contract');
+    }
+    if (provider.state === 'CANCELLED' && ['REQUIRES_CONFIRMATION', 'FAILED'].includes(intent.status)) {
+      return markCancelled(tx, intent, { failureCode: provider.failureCode, lastProviderEventAt: eventAt });
     }
     if (intent.status !== 'REQUIRES_CONFIRMATION') return intent;
     return tx.paymentIntent.update({ where: { id: intent.id }, data: {

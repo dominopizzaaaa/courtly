@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { config } from './config.js';
 import type { TransactionalEmailEvent } from './email-templates.js';
-import { canReceiveOptionalEmail, optionalEmailRecipientSelect, type DeliveryGuard } from './outbound-guards.js';
+import { canReceiveEmail, emailRecipientSelect, type DeliveryGuard } from './outbound-guards.js';
 import { queueOutboundEmail } from './outbound-events.js';
 import { coachScoped, hasClubPermission, type AuthContext } from './http.js';
 
@@ -65,7 +65,7 @@ type ProviderAlert = {
 
 /** Closing sentence for alert copy, true whether or not this deployment sends email. */
 export const emailDeliveryNote = () => config.email.enabled
-  ? 'Email goes to people who verified their address and keep email on.'
+  ? 'Email goes to everyone involved who keeps booking email on.'
   : 'Everyone involved can see this in Courtly. Email is switched off, so no message was sent.';
 
 async function emailWorkspaceAlert(tx: Tx, notificationId: string, alert: ProviderAlert) {
@@ -89,16 +89,16 @@ async function emailWorkspaceAlert(tx: Tx, notificationId: string, alert: Provid
     where: {
       businessId: alert.businessId, instructorId: alert.instructorId, active: true, instructor: { active: true },
     },
-    select: { user: { select: optionalEmailRecipientSelect } },
+    select: { user: { select: emailRecipientSelect } },
   }) : null;
   const club = wants.has('CLUB') ? await tx.membership.findFirst({
     where: { businessId: alert.businessId, active: true, user: { accountType: 'CLUB' } },
-    select: { user: { select: optionalEmailRecipientSelect } },
+    select: { user: { select: emailRecipientSelect } },
   }) : null;
   const emailed = new Set<string>();
   for (const email of alert.emails) {
     const recipient = (email.to === 'COACH' ? coach : club)?.user;
-    if (!canReceiveOptionalEmail(recipient) || recipient.id === alert.actorUserId || emailed.has(recipient.id)) continue;
+    if (!canReceiveEmail(recipient, { essential: true }) || recipient.id === alert.actorUserId || emailed.has(recipient.id)) continue;
     emailed.add(recipient.id);
     await queueOutboundEmail(tx, {
       eventType: email.eventType, dedupeKey: `workspace-alert:${notificationId}:${recipient.id}`,
@@ -108,7 +108,7 @@ async function emailWorkspaceAlert(tx: Tx, notificationId: string, alert: Provid
       actionNeeded: email.actionNeeded ?? alert.actionNeeded ?? false,
       actionUrl: `${config.publicAppOrigin}/?tab=alerts`, actionLabel: 'Open Courtly',
       guard: {
-        audience: email.to,
+        audience: email.to, essential: true,
         ...(email.state ? { state: email.state } : {}),
         ...(email.state && booking ? { startAt: booking.startAt.toISOString() } : {}),
         ...(email.proposedStartAt ? { proposedStartAt: email.proposedStartAt.toISOString() } : {}),

@@ -183,16 +183,7 @@ operationsRouter.get('/operations/inbox', asyncRoute(async (req, res) => {
     ...attendanceBookings.map(booking => ({ id: `attendance:${booking.id}`, category: 'attendance' as const, severity: 'urgent' as const, sortAt: booking.endAt.toISOString(), title: 'Attendance needs marking', detail: `${booking.service.name} · ${booking.participants.length} unmarked`, entityType: 'booking' as const, entityId: booking.id, destination: { view: 'bookings', params: { bookingId: booking.id } } })),
     ...reschedules.map(request => ({ id: `reschedule:${request.id}`, category: 'reschedule' as const, severity: urgency(request.proposedStartAt, now), sortAt: request.proposedStartAt.toISOString(), title: 'Reschedule response needed', detail: request.booking.service.name, entityType: 'rescheduleRequest' as const, entityId: request.id, destination: { view: 'bookings', params: { bookingId: request.bookingId, rescheduleRequestId: request.id } } })),
     ...unpaid.map(participant => ({ id: `payment:${participant.id}`, category: 'payment' as const, severity: participant.booking.endAt <= now ? 'attention' as const : 'info' as const, sortAt: participant.booking.startAt.toISOString(), title: 'Payment outstanding', detail: `${participant.student.name} · ${participant.booking.service.name}`, entityType: 'participant' as const, entityId: participant.id, destination: { view: 'payments', params: { bookingId: participant.bookingId, participantId: participant.id } } })),
-    ...refunds.map(payment => {
-      const refunding = payment.refunds.length > 0;
-      return {
-        id: `refund:${payment.id}`, category: 'refund' as const, severity: refunding ? 'info' as const : 'attention' as const,
-        sortAt: payment.booking.startAt.toISOString(), title: refunding ? 'Refund in progress' : 'Refund due for review',
-        detail: `${payment.student.name} · ${payment.booking.service.name} · ${req.auth.business.currency} ${(payment.amount / 100).toFixed(2)}`,
-        entityType: 'payment' as const, entityId: payment.id,
-        destination: { view: 'payments', params: { paymentId: payment.id } },
-      };
-    }),
+    ...refunds.map(payment => ({ id: `refund:${payment.id}`, category: 'refund' as const, severity: 'attention' as const, sortAt: payment.booking.startAt.toISOString(), title: 'Refund due for review', detail: `${payment.student.name} · ${payment.booking.service.name} · ${req.auth.business.currency} ${(payment.outstanding / 100).toFixed(2)}`, entityType: 'payment' as const, entityId: payment.id, destination: { view: 'payments', params: { paymentId: payment.id } } })),
     ...rentals.map(rental => ({ id: `rental:${rental.id}`, category: 'rental' as const, severity: urgency(rental.startAt, now), sortAt: rental.startAt.toISOString(), title: 'Rental reservation needs attention', detail: `${rental.user.name} · ${rental.location.name} · ${rental.unit.name}`, entityType: 'rentalReservation' as const, entityId: rental.id, destination: { view: 'rentals', params: { reservationId: rental.id, mode: 'manage' } } })),
   ].sort((a, b) => compareText(a.sortAt, b.sortAt) || compareText(a.id, b.id));
 

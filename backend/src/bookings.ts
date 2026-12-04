@@ -723,9 +723,6 @@ bookingsRouter.post('/payments/:id/keep', requireClubPermission('PAYMENTS_REVERS
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`payment:${initial.studentId}`}, 0))`;
     await tx.$queryRaw`SELECT "id" FROM "Payment" WHERE "id" = ${initial.id} FOR UPDATE`;
     if (!await isRefundDue(tx, initial.id)) throw new HttpError(409, 'This payment no longer needs a refund decision');
-    if (await tx.paymentRefund.findFirst({ where: { paymentId: initial.id, status: 'PENDING' }, select: { id: true } })) {
-      throw new HttpError(409, 'A refund for this payment is already in progress');
-    }
     const payment = await tx.payment.update({
       where: { id: initial.id },
       data: { refundKeptAt: new Date(), refundKeptByUserId: req.auth.user.id, refundKeptReason: reason },

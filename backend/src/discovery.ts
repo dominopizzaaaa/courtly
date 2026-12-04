@@ -7,7 +7,7 @@ import { skipRateLimits } from './config.js';
 import { prisma } from './db.js';
 import { asyncRoute, HttpError, requireAccountCapability, type AccountRequest } from './http.js';
 import { sharedRateLimit } from './rate-limit.js';
-import { bookableInstructorWhere, evaluateSlot, schedulingContext } from './scheduling.js';
+import { availabilityEvaluator, bookableInstructorWhere, schedulingContexts } from './scheduling.js';
 import { publicBookingBusiness } from './serializers.js';
 import { recordClubMetricSoon } from './club-metrics.js';
 import { slotGridMinutes } from './public.js';
@@ -118,8 +118,8 @@ type Combination = {
 /**
  * Availability-first search across every public club. Each candidate is a
  * real start time from the same grid as the booking page and every result is
- * confirmed by evaluateSlot, so group places, coach conflicts and notice are
- * authoritative rather than estimated. Work is bounded per request: at most
+ * judged by the same decision that booking uses, so group places, coach
+ * conflicts and notice are never estimated. Work is bounded per request: at most
  * 40 coach/venue/Class combinations, 600 slot evaluations and 40 results.
  */
 discoveryRouter.get('/account/sessions/search', ...directoryGuards, searchLimit, asyncRoute(async (req, res) => {
@@ -208,7 +208,7 @@ discoveryRouter.get('/account/sessions/search', ...directoryGuards, searchLimit,
     const earliest = now + service.noticeHours * 3600_000;
     const comboBlocks = blocks.filter(block => block.instructorId === row.instructorId
       && block.locationId === row.serviceLocation.locationId);
-    // Notice and time-of-day filtering only discard starts evaluateSlot would
+    // Notice and time-of-day filtering only discard starts the decision would
     // reject or the learner excluded, so the evaluation budget goes further.
     const minutes = slotGridMinutes(comboBlocks, dayOfWeek, row.serviceLocation.duration)
       .filter(minute => minute >= windowStart && minute < windowEnd
@@ -237,55 +237,47 @@ discoveryRouter.get('/account/sessions/search', ...directoryGuards, searchLimit,
   }))).sort((a, b) => a.startAt.getTime() - b.startAt.getTime()
     || selected[a.index].price - selected[b.index].price || a.index - b.index);
 
-  const results = await prisma.$transaction(async tx => {
-    const contexts = new Map<number, Awaited<ReturnType<typeof schedulingContext>> | null>();
-    const found = [];
-    let evaluations = 0;
-    for (let position = 0; position < candidates.length; position++) {
-      if (found.length >= SEARCH_MAX_RESULTS || evaluations >= SEARCH_MAX_EVALUATIONS) {
-        truncated = true;
-        break;
-      }
-      const candidate = candidates[position];
-      const combo = selected[candidate.index];
-      if (!contexts.has(candidate.index)) {
-        try {
-          contexts.set(candidate.index, await schedulingContext(tx, combo.businessId, combo.serviceId, combo.instructorId, combo.locationId));
-        } catch (error) {
-          // The catalogue changed between the candidate query and now.
-          if (error instanceof HttpError) contexts.set(candidate.index, null);
-          else throw error;
-        }
-      }
-      const ctx = contexts.get(candidate.index);
-      if (!ctx) continue;
-      evaluations++;
-      const slot = await evaluateSlot(tx, ctx, candidate.startAt);
-      if (!slot.available) continue;
-      // Joining an existing group keeps that group's price snapshot.
-      const price = slot.groupId
-        ? (await tx.booking.findUnique({ where: { id: slot.groupId }, select: { price: true } }))?.price ?? ctx.assignment.price
-        : ctx.assignment.price;
-      found.push({
-        businessId: ctx.business.id,
-        timezone: ctx.business.timezone,
-        result: {
-          business: publicBookingBusiness(ctx.business),
-          service: {
-            id: ctx.service.id, name: ctx.service.name, category: ctx.service.category,
-            type: ctx.service.type as 'PRIVATE' | 'GROUP', duration: ctx.assignment.duration,
-          },
-          instructor: {
-            id: ctx.instructor.id, name: ctx.instructor.name, initials: ctx.instructor.initials, color: ctx.instructor.color,
-          },
-          location: { id: ctx.location.id, name: ctx.location.name, area: ctx.location.area, address: ctx.location.address },
-          startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(),
-          price, placesRemaining: slot.placesRemaining,
-        },
-      });
+  const contexts = selected.length ? await schedulingContexts(prisma, selected) : [];
+  const evaluate = availabilityEvaluator(
+    prisma, contexts.flatMap(context => context instanceof HttpError ? [] : [context]),
+    candidates.map(candidate => candidate.startAt),
+  );
+  const results = [];
+  let evaluations = 0;
+  for (const candidate of candidates) {
+    if (results.length >= SEARCH_MAX_RESULTS || evaluations >= SEARCH_MAX_EVALUATIONS) {
+      truncated = true;
+      break;
     }
-    return found;
-  }, { timeout: 20_000, maxWait: 5_000 });
+    const ctx = contexts[candidate.index];
+    // The catalogue changed between the candidate query and now.
+    if (ctx instanceof HttpError) continue;
+    evaluations++;
+    const slot = await evaluate(ctx, candidate.startAt).catch(error => {
+      // One club's misconfigured venue must not fail everyone's search.
+      if (error instanceof HttpError) return null;
+      throw error;
+    });
+    if (!slot?.available) continue;
+    results.push({
+      businessId: ctx.business.id,
+      timezone: ctx.business.timezone,
+      result: {
+        business: publicBookingBusiness(ctx.business),
+        service: {
+          id: ctx.service.id, name: ctx.service.name, category: ctx.service.category,
+          type: ctx.service.type as 'PRIVATE' | 'GROUP', duration: ctx.assignment.duration,
+        },
+        instructor: {
+          id: ctx.instructor.id, name: ctx.instructor.name, initials: ctx.instructor.initials, color: ctx.instructor.color,
+        },
+        location: { id: ctx.location.id, name: ctx.location.name, area: ctx.location.area, address: ctx.location.address },
+        startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(),
+        // Joining an existing group keeps that group's price snapshot.
+        price: slot.groupPrice ?? ctx.assignment.price, placesRemaining: slot.placesRemaining,
+      },
+    });
+  }
 
   results.sort((a, b) => a.result.startAt.localeCompare(b.result.startAt) || a.result.price - b.result.price);
   const impressions = new Map(results.map(entry => [entry.businessId, entry.timezone]));

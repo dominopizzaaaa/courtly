@@ -80,6 +80,7 @@ import {
   loadAccountBookings,
   loadAuthSession,
   loadCheckoutReview,
+  loadClubOnlinePayments,
   loadLiveCheckoutIntent,
   loadPaymentCapabilities,
   loadRental,
@@ -116,6 +117,7 @@ import { alertsButtonLabel, chatBadge, chatTabLabel } from '@/lib/chat';
 import { destroyProductTour, startProductTour, type ProductTourContext } from '@/lib/product-tour';
 import { useChatInboxPrefetch } from '@/components/chat/use-chat-inbox-prefetch';
 import type { LiveCheckoutSession } from '@/components/student/live-checkout-dialog';
+import { PAYMENT_REFUNDED_MESSAGE } from '@/lib/online-payments';
 import { useChatUnread } from '@/components/chat/use-chat-unread';
 import type {
   AccountBooking,
@@ -1532,12 +1534,12 @@ function BookingDialog({
                   </p>
                 )}
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <button type="button" className={primaryButton} disabled={busy || paymentMode === 'loading' || paymentMode === 'disabled'} onClick={payForBooking}>
+                  {paymentMode !== 'disabled' && <button type="button" className={primaryButton} disabled={busy || paymentMode === 'loading'} onClick={payForBooking}>
                     {busy || paymentMode === 'loading' ? <LoaderCircle size={15} className="animate-spin" /> : <ShieldCheck size={15} />}
                     {paymentMode === 'simulated'
                       ? `Simulate ${money(item.participant.price ?? item.booking.price, item.business.currency)} payment`
                       : 'Continue to secure payment'}
-                  </button>
+                  </button>}
                   {paymentMode === 'disabled' && canRetryPayments && (
                     <button type="button" className={secondaryButton} disabled={busy} onClick={retryPaymentCapabilities}>
                       <RefreshCw size={14} /> Check again
@@ -1862,10 +1864,10 @@ function PackageOffersDialog({
                   <p className="mt-2 text-[11px] leading-relaxed text-[#59675c]">
                     Eligible for {[...offer.services.map((service) => service.name), ...offer.rentalLocations.map((location) => location.name)].join(', ')}
                   </p>
-                  <button type="button" className={cn(primaryButton, 'mt-4 w-full')} disabled={!!busyId || paymentMode === 'loading' || paymentMode === 'disabled'} onClick={() => onBuy(offer)}>
+                  {paymentMode !== 'disabled' && <button type="button" className={cn(primaryButton, 'mt-4 w-full')} disabled={!!busyId || paymentMode === 'loading'} onClick={() => onBuy(offer)}>
                     {busyId === offer.id || paymentMode === 'loading' ? <LoaderCircle size={15} className="animate-spin" /> : <WalletCards size={15} />}
                     {paymentMode === 'simulated' ? 'Buy with simulated Stripe' : 'Continue to secure payment'}
-                  </button>
+                  </button>}
                 </article>
               ))}
             </div>
@@ -2187,6 +2189,7 @@ export function StudentApp({ slug }: { slug?: string }) {
   const [checkoutReviewState, setCheckoutReviewState] = useState<CheckoutReviewState | null>(null);
   const [liveCheckout, setLiveCheckout] = useState<LiveCheckoutSession | null>(null);
   const [liveCheckoutBusy, setLiveCheckoutBusy] = useState(false);
+  const [clubOnlinePayments, setClubOnlinePayments] = useState<Record<string, boolean | 'error'>>({});
   const [checkoutReturnStatus, setCheckoutReturnStatus] = useState<{ message: string; error: boolean } | null>(null);
   const [peopleQuery, setPeopleQuery] = useState('');
   const [people, setPeople] = useState<AccountDirectoryUser[]>([]);
@@ -2666,7 +2669,10 @@ export function StudentApp({ slug }: { slug?: string }) {
           void refreshBookings();
           if (canUseCommerce) void refreshPackages();
           void refreshNotifications();
-        } else if (intent?.status === 'FAILED' || intent?.status === 'CANCELLED' || intent?.status === 'REFUNDED') {
+        } else if (intent?.status === 'REFUNDED') {
+          setCheckoutReturnStatus({ message: PAYMENT_REFUNDED_MESSAGE, error: true });
+          void refreshBookings();
+        } else if (intent?.status === 'FAILED' || intent?.status === 'CANCELLED') {
           setCheckoutReturnStatus({ message: 'The payment was not completed. No Courtly purchase was recorded.', error: true });
         } else {
           setCheckoutReturnStatus({ message: 'Your payment is still processing. Courtly will show it once confirmation arrives.', error: false });
@@ -2868,6 +2874,29 @@ export function StudentApp({ slug }: { slug?: string }) {
     ? `Payment availability could not be checked. ${paymentCapabilitiesError}`
     : 'Online payment is not enabled for this Courtly deployment.';
   const stripeTestMode = paymentCapabilities?.publishableKey?.startsWith('pk_test_') ?? false;
+  // Stripe being on for Courtly does not mean this club can be paid through it.
+  const payableClubSlug = offersClub?.business.slug ?? actionBooking?.business.slug ?? null;
+  const clubPayment = payableClubSlug ? clubOnlinePayments[payableClubSlug] : undefined;
+  const clubPaymentMode: PaymentUiMode = paymentMode !== 'live' || !payableClubSlug ? paymentMode
+    : clubPayment === undefined ? 'loading' : clubPayment === true ? 'live' : 'disabled';
+  const clubPaymentReason = paymentMode !== 'live' ? paymentUnavailableReason
+    : clubPayment === false ? 'This club does not take online payments on Courtly. Please pay the club directly.'
+      : 'We could not check whether this club takes online payments.';
+  const clubPaymentRetry = canUsePayments && (paymentMode !== 'live' || clubPayment === 'error');
+  const retryClubPayment = () => {
+    if (paymentMode !== 'live' || !payableClubSlug) { void refreshPaymentCapabilities(); return; }
+    setClubOnlinePayments(({ [payableClubSlug]: _retry, ...current }) => current);
+  };
+  useEffect(() => {
+    if (paymentMode !== 'live' || !payableClubSlug || clubPayment !== undefined) return;
+    let ignore = false;
+    void loadClubOnlinePayments(payableClubSlug)
+      .then((value) => value.onlinePayments, () => 'error' as const)
+      .then((value) => {
+        if (!ignore) setClubOnlinePayments((current) => ({ ...current, [payableClubSlug]: value }));
+      });
+    return () => { ignore = true; };
+  }, [paymentMode, payableClubSlug, clubPayment]);
   // Bookings are shown on the day they happen at their club; "today" follows
   // the learner's first club, which for almost everyone is Singapore time.
   const calendarTimezone = bookings[0]?.business.timezone || 'Asia/Singapore';
@@ -3769,11 +3798,11 @@ export function StudentApp({ slug }: { slug?: string }) {
     performRescheduleRequest,
     respondToRequest,
     payForBooking,
-    paymentMode,
+    paymentMode: clubPaymentMode,
     stripeTestMode,
-    paymentUnavailableReason,
-    canRetryPayments: canUsePayments,
-    retryPaymentCapabilities: () => void refreshPaymentCapabilities(),
+    paymentUnavailableReason: clubPaymentReason,
+    canRetryPayments: clubPaymentRetry,
+    retryPaymentCapabilities: retryClubPayment,
     paymentOutcome: bookingPaymentOutcome,
     setPaymentOutcome: setBookingPaymentOutcome,
     retrySlots: () => setSlotsVersion((value) => value + 1),
@@ -5260,14 +5289,14 @@ export function StudentApp({ slug }: { slug?: string }) {
         error={offersError}
         notice={offerNotice}
         busyId={offerBusyId}
-        paymentMode={paymentMode}
+        paymentMode={clubPaymentMode}
         stripeTestMode={stripeTestMode}
-        paymentUnavailableReason={paymentUnavailableReason}
-        canRetryPayments={canUsePayments}
+        paymentUnavailableReason={clubPaymentReason}
+        canRetryPayments={clubPaymentRetry}
         paymentOutcome={offerPaymentOutcome}
         onPaymentOutcome={setOfferPaymentOutcome}
         onBuy={buyPackage}
-        onRetryPaymentCapabilities={() => void refreshPaymentCapabilities()}
+        onRetryPaymentCapabilities={retryClubPayment}
         onClose={closePackageOffers}
       />}
       {canUsePayments && <CheckoutReviewDialog

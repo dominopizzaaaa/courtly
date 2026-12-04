@@ -460,6 +460,18 @@ export type PaymentCapabilities = {
   publishableKey: string | null;
   blockedReasons?: Array<'LEGAL_DOCUMENTS_NOT_APPROVED' | 'PAYMENT_COMMERCIAL_NOT_APPROVED'>;
 };
+export type ClubPaymentStatus =
+  'NOT_STARTED' | 'NEEDS_INFORMATION' | 'UNDER_REVIEW' | 'READY' | 'RESTRICTED' | 'TURNED_OFF' | 'DISCONNECTED';
+export type ClubPaymentAccount = {
+  mode: PaymentCapabilities['mode']; status: ClubPaymentStatus;
+  /** True only when students can pay this club online right now. */
+  ready: boolean; testMode: boolean; canManage: boolean; currencyMismatch: boolean;
+  missingBusinessDetails: string[]; requirements: string[];
+  account: {
+    businessId: string; provider: string; onboardingState: string; chargesEnabled: boolean; payoutsEnabled: boolean;
+    detailsSubmitted: boolean; settlementCurrency: string; lastSyncedAt: string | null;
+  } | null;
+};
 export type LiveCheckoutInput = {
   kind: 'PACKAGE' | 'BOOKING'; targetId: string; idempotencyKey: string; acceptance: CheckoutAcceptance;
 };

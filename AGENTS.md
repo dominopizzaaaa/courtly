@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 4.13.0** · Last updated 2026-12-04
+**Version 4.14.0** · Last updated 2026-12-04
 
 Orientation for coding agents working on this repository. Read this before
 exploring; it exists so you do not start cold. **Update it in the same commit
@@ -151,6 +151,10 @@ backend/           Express + Prisma API (TypeScript, ESM)
     observability.ts Redacted request logs and bounded Prometheus metrics
     outbound-events.ts  Durable transactional-email enqueueing
     outbound-worker.ts  Leased retrying email delivery worker
+    outbound-guards.ts  Who may be emailed, and what must still be true at send time
+    session-reminder-mail.ts  Day-before reminder email, queued by the chat reminder
+    invitation-token.ts, invitation-mail.ts  Derived invitation links and their email
+    refund-review.ts  Refunds due after a cancellation, and cancellation alerts
     email-provider.ts   Disabled, capture, and Resend providers
     workspace.ts   The single GET /api/workspace payload
     public.ts      Public booking page + student self-service
@@ -267,7 +271,7 @@ rethrown untouched.
 
 ### Important source directories omitted by a shallow feature search
 
-- `backend/src/payments/` splits checkout, policy evidence, provider calls,
+- `backend/src/payments/` splits club accounts (`connect.ts`), checkout, policy evidence, provider calls,
   fulfillment, refunds, receipts, risk cases, Stripe specifics, webhooks, and
   route mounting. Preserve its transaction/provider-call boundaries.
 - `backend/src/account-profile.ts`, `account-email-claim.ts`,
@@ -316,14 +320,16 @@ rethrown untouched.
 | Change provider UI | `frontend/src/components/workspace/` |
 | Change club tools or their grouping | `toolGroups` and `canAccessExploreView()` in `workspace/shell-views.tsx`, `canAccessWorkspaceView()` in `workspace/app.tsx`, then the product tour |
 | Change the landing page, page titles, sitemap or share image | `frontend/src/components/landing-page.tsx`, `frontend/src/lib/site.ts`, and the metadata files in `frontend/src/app/` |
-| Change slot / conflict rules | `backend/src/scheduling.ts` |
+| Change slot / conflict rules | `decideSlot()` in `backend/src/scheduling.ts`, both of its fact loaders, and `backend/tests/availability.integration.test.ts` |
 | Change finite booking series | `backend/src/booking-series.ts`, then the booking dialog/types |
 | Change Class/rental court allocation | `backend/src/venue-allocations.ts`, then `scheduling.ts` and `rentals.ts` |
 | Change booking search, export, or operations inbox | `backend/src/booking-query.ts`, `operations.ts`, then the workspace booking UI |
 | Change named staff access or permissions | `backend/src/staff-access.ts`, `http.ts`, `workspace.ts`, then the staff-access UI |
 | Change alert icons or ordering | `frontend/src/lib/alerts.ts` |
 | Change live Stripe orchestration | `backend/src/payments/`, then the student checkout UI |
-| Change transactional email | `backend/src/outbound-events.ts`, `outbound-worker.ts`, `email-provider.ts`, and `email-templates.ts` |
+| Change how clubs connect Stripe | `backend/src/payments/connect.ts`, `routes.ts`, then `frontend/src/lib/online-payments.ts` and `workspace/online-payments.tsx` |
+| Change transactional email | `backend/src/outbound-events.ts`, `outbound-guards.ts`, `outbound-worker.ts`, `email-provider.ts`, and `email-templates.ts`; who is told lives in `notifications.ts` and `account-notifications.ts` |
+| Change refunds due or what a cancellation tells the club | `backend/src/refund-review.ts`, `operations.ts`, then `workspace/refunds-to-review.tsx` |
 | Change account/session chat, proposals or reminders | `backend/src/chat.ts`, `chat-events.ts`, then `frontend/src/components/chat/` |
 | Change detected session suggestions in chat | `backend/src/chat-schedule-detect.ts` and its unit test, `scheduleSuggestionFor()` in `chat.ts`, then `chat/schedule-suggestion-card.tsx` and the propose dialog prefill |
 | Change child age, account gates, or capabilities | `backend/src/children-policy.ts`, `account-policy.ts`, `auth.ts`, `http.ts`, then serializers/types |
@@ -456,7 +462,7 @@ safe cascade from the fact that Prisma makes it easy to declare one.
   selects staff mode. Revocation is soft, clears every session using the grant,
   and leaves audit history. `BusinessAuditEvent` currently records staff-access
   invitation, acceptance, update, and revocation with actor/permission
-  snapshots. `GET /api/audit-events` exposes the selected club's cursor-paginated,
+  snapshots, plus decisions to keep a payment after a cancellation (no amounts). `GET /api/audit-events` exposes the selected club's cursor-paginated,
   redacted history to `AUDIT_VIEW` users, and the responsive audit log is shown
   in Insights without granting access to financial reporting.
 - **An instructor row is not bookable on its own.** `bookableInstructorWhere()`
@@ -489,6 +495,12 @@ safe cascade from the fact that Prisma makes it easy to declare one.
   and a 401 on `/account` must all carry the `next` path back to `/account`,
   whatever the account type, because that page accepts the invitation or
   explains why this kind of account cannot.
+- Adding a coach by email, through `POST /staff` or `POST /instructors`, requires
+  that account's `emailVerifiedAt` (`assertCoachEmailVerified()`, 409
+  `COACH_EMAIL_UNVERIFIED`): an unverified address may belong to someone else. An
+  address never matches a display name. Username, name and the secret invitation
+  link need no verification, so unverified coaches can always join. Tests and
+  scripts add coaches by username.
 - Adding a coach resolves a registered account by exact username/email or an
   unambiguous exact name. Apply a supplied `Instructor.rescheduleNoticeHours`
   inside the same transaction when creating, claiming, or restoring the roster
@@ -595,6 +607,15 @@ to matter:
 
 ### Legal publication and compliance records
 
+The owner decided on 2026-12-04 that the published terms name the club as seller
+and provider of its activities and the party that owes refunds, with Courtly as
+the booking platform only. Keep product copy, checkout text, and the policies
+consistent with that. Keep the carve-outs for negligence causing death or
+injury, fraud, and mandatory consumer rights: Singapore law requires them, and
+removing them puts the whole limit at risk. RallyOne Pte. Ltd. operates
+Courtly and is named in the Terms. They exclude Courtly's liability entirely as
+far as the law allows, with no money cap. GST treatment remains **OPEN**.
+
 The public policy set is authored once in `frontend/src/content/policies.json`
 and exposed at stable `/legal/*` routes. `frontend/src/lib/policies.ts` and
 `backend/src/legal-policy.ts` must agree on each published version and exact
@@ -624,9 +645,17 @@ campaign-approval, and suppression design is implemented and reviewed.
 Every registration must submit the exact current Terms version, Privacy Notice
 version, and policy-set content hash. `SignupAcceptanceEvidence` is append-only
 and mirrors the immutable version, timestamp, and hash fields on `User`; child
-consent remains a separate record. Production signup fails closed unless
+consent remains a separate record. By default production signup fails closed unless
 transactional email, a canonical HTTPS `PUBLIC_APP_ORIGIN`, and the active
 `EMAIL_VERIFICATION_TOKEN_KEYS` key are usable.
+
+The owner may set `SIGNUP_REQUIRES_EMAIL_VERIFICATION=false` to open signup
+while no email can be sent (decision of 2026-12-04). The verification keyring
+and the legal gate still apply. Accounts then stay unverified, and **an
+unverified email is only a login name**: never grant access, link a record, or
+disclose anything because it matches. Password reset is unavailable in that
+mode, and the browser learns this from `accountEmailAvailable` on
+`GET /api/public/compliance`. Turn verification back on once email works.
 
 Email-verification claims store only a digest and key ID. The worker derives the
 bearer immediately before dispatch, links place it in a URL fragment, and the
@@ -702,6 +731,10 @@ invariants most likely to affect implementation work are:
   from `createdAt`, transaction time, a caller-supplied order, or a client
   boolean. PostgreSQL serializes assignment and replaces any supplied sequence
   so concurrent transactions cannot invert the effective decision.
+- The database requires an active link whose latest decision is a grant. Which
+  policy version is current belongs to the application alone
+  (`children-policy.ts`): never pin a version in SQL, because that check scans
+  every managed child and a new version would block all Family writes.
 - DOB is a PostgreSQL `date`, parsed as strict `YYYY-MM-DD` without host-zone
   reinterpretation, and immutable after its one-time assignment. Age changes at
   midnight in `Asia/Singapore`: under 13 is `CHILD`, 13–17 is `TEEN`, and 18+
@@ -808,9 +841,10 @@ Paid rentals stay off until Stripe is added for them; cancelling and refunding
 existing reservations never depends on the mode. Tests that exercise simulated
 checkout must set `config.payments.mode` themselves. The
 provider-backed `/api/payments/checkout-intents` route supports only `PACKAGE`
-and `BOOKING` with Stripe. It requires `PAYMENTS_MODE=stripe` plus an externally
-provisioned `BusinessPaymentAccount` for the club whose connected account has
-`chargesEnabled`; Courtly has no Connect onboarding or account-provisioning API.
+and `BOOKING` with Stripe. It requires `PAYMENTS_MODE=stripe` and a club for
+which `acceptsOnlinePayments()` (`payments/connect.ts`) is true: Stripe enabled
+charges, the club has not switched checkout off, Stripe access was not removed,
+and the account currency is the club currency.
 The student package and Class payment surfaces select live Stripe Elements in
 Stripe mode and retain the explicit simulated flow only in simulated mode.
 Production live checkout also requires exact legal-publication approval and an
@@ -829,8 +863,8 @@ Reversing a Stripe-backed payment first creates a durable refund request, calls
 Stripe outside the transaction with a stable idempotency key, and changes local
 payment and entitlement state only after provider-confirmed success. Webhooks
 converge pending refunds. Live rental checkout, automated
-settlement reconciliation, connected-account onboarding, coach payouts, and
-business subscription billing are not implemented.
+settlement reconciliation, coach payouts, and business subscription billing are
+not implemented.
 Only one retryable Stripe checkout intent may exist per booking participant;
 the application serializes creation and a partial unique index protects writes
 that bypass the normal route. Webhook `livemode` must match the configured key.
@@ -839,6 +873,52 @@ Dispute, inquiry, and early-fraud-warning webhooks create or update bounded
 Do not persist raw provider evidence or card data, overwrite a locally assigned
 owner, reopen a terminal case with stale delivery, or let same-second conflicting
 terminal events make webhook arrival order decide the outcome.
+
+**Clubs connect their own Stripe account** from the Payments tool
+(`workspace/online-payments.tsx`, `/api/payments/account/*`). Owner decision:
+the club is the seller, pays Stripe's fees, and owns refunds, disputes and
+taxes; Courtly takes no fee and carries no losses. `createConnectedAccount()`
+fixes that at creation through Stripe Accounts v2 (`dashboard: full`,
+`fees_collector: stripe`, `losses_collector: stripe`) and charges are direct
+charges. Stripe refuses v1 account creation for this platform. Do not add an
+application fee, or make Courtly the losses or fees collector, without a new
+owner decision.
+
+- Managing it needs `SETTINGS_MANAGE` plus `PAYMENTS_VIEW`; starting onboarding
+  and the on/off switch also need `requireRecentAuth`. Each call names the club,
+  and the Stripe return address carries it, so a switched workspace cannot act
+  on another club. Onboarding links are single-use: never store or email them.
+- One account per business. The idempotency key is derived from the account
+  details, the provider call runs outside transactions, and the row is written
+  under the `payment-account:` advisory lock.
+- Switching checkout off sets `checkoutDisabledAt` and never unlinks the
+  account. `account.application.deauthorized` sets `deauthorizedAt`; only a new
+  account can follow, and old `PaymentIntent`s keep their own account reference.
+- `account.updated` re-reads the account from Stripe, and older readings lose.
+  Only requirement codes are stored, never what the club submitted.
+- Students see a pay button only when `GET /api/payments/clubs/:slug` says so,
+  which also needs complete merchant details and the production gates.
+- A club can sell and refund in its own Stripe Dashboard. Events for payments
+  Courtly never created are acknowledged and ignored. Dashboard refunds of
+  Courtly payments are adopted as `PaymentRefund` rows; a partial one leaves the
+  purchase standing until everything is returned.
+
+**Open attempts.** `startLiveCheckout()` gives the same person the same open
+attempt when price, terms and account still match, because a reload loses the
+browser's key. Otherwise it cancels the old PaymentIntent at Stripe before
+starting another. `sweepStripePayments()` (`payments/sweep.ts`, in `index.ts`,
+`background-jobs.ts` and after each write on Vercel) closes attempts whose class
+was cancelled or already paid, whose club switched off, or that are a day old.
+Cancellation code therefore never calls Stripe. If a payment still lands on
+something that cannot be sold, fulfilment records it and refunds it in full
+automatically; the sweep finishes a refund that a provider problem interrupted,
+and the club is alerted if Stripe refuses it. Compare stored reviews by their
+facts: JSONB reorders keys, so re-hashing one never matches.
+
+**Testing.** The production gates apply only when `NODE_ENV=production`, so a
+local API reaches Stripe test mode with `PAYMENTS_MODE=stripe` and test keys
+alone. There is no bypass in production, including with test keys. Automated
+tests mock Stripe.
 
 ### Finite booking series and operational views
 
@@ -858,9 +938,13 @@ price and payment route whenever `hidesFinancials()` applies. The
 workspace bootstrap contains a bounded 12-week-past/548-day-future operational
 window (at most 2,000 past plus 2,000 future records); `GET /api/bookings/:id`
 loads an exact tenant-scoped record selected from paginated results or alerts.
+Bootstrap payments, packages and students are still unbounded. The Payments view
+shows all-time totals, searches the whole ledger and is the only place to reverse
+an old payment, and student and booking details filter the same list. Bounding it
+first needs server-side totals and a paginated payments endpoint.
 The operations inbox is a derived view of current coach acceptance, venue approval,
-attendance, reschedule, unpaid-participant, and rental work; it is not persisted
-assignment state. The workspace Home screen renders it with permission-aware
+attendance, reschedule, unpaid-participant, refund-due, and rental work; it is not
+persisted assignment state. The workspace Home screen renders it with permission-aware
 categories, counts, pagination, and links to the relevant operational view.
 
 ### Owned-venue rentals
@@ -895,6 +979,24 @@ cancellation releases the row and rescheduling replaces it while preserving
 history. The feature is opt-in, auto-selects rather than accepting a unit ID,
 and does not backfill Classes created before it was enabled. Third-party and
 approval-required locations remain externally managed.
+
+### Slot evaluation has one decision and two loaders
+
+`decideSlot()` in `scheduling.ts` is the only definition of whether a time can be
+booked. It never queries; it asks a fact source for rows.
+
+- `evaluateSlot()` reads one slot inside the caller's transaction and takes the
+  student and venue-unit locks. Booking, series, rescheduling, proposals and
+  waitlist acceptance must use it.
+- `availabilityEvaluator()` reads each kind of row at most once for a whole range
+  of starts and many coach/venue/Class contexts, without locks. Day slots,
+  next-available, session search and the chat suggestion use it. Its answer is
+  advisory, because booking judges the slot again.
+
+A new rule belongs in `decideSlot()`, with any new fact added to both loaders.
+Never loop `evaluateSlot()` over a day: each call is several round trips.
+`availability.integration.test.ts` compares both loaders over every rule and caps
+the statements each availability route may issue.
 
 ### Booking lifecycle
 
@@ -1033,10 +1135,38 @@ also suppresses invalid work when its pre-dispatch recheck runs. Provider reques
 leases as `SENDING`, retries transient errors via `QUEUED`, and records provider
 acceptance as `ACCEPTED` or a terminal failure as `FAILED`; `DELIVERED` exists
 but no webhook sets it. Never expose a raw-token fallback or call queue/acceptance
-delivery. Package/rental receipts, Chat, staff/coach invitation links, reminder
-emails, recovery, and co-guardian mail are not wired. There is no delivery/bounce
-webhook or suppression-management console. SMS, push, and WhatsApp are
+delivery. Rental receipts, Chat, and co-guardian mail are not wired. There is no
+delivery/bounce webhook or suppression-management console. SMS, push, and WhatsApp are
 unsupported.
+
+Email is live in production, so a new queue call writes to real people.
+
+- **One email per event per person.** `notifyWorkspace()` emails nobody unless the
+  alert lists `emails`. `COACH` is the alert's coach and `CLUB` the club account;
+  named staff read alerts in the workspace. `actorUserId` is not emailed about
+  their own action. Sessions booked together are one event (`series`), and a coach
+  decline suppresses the cancellation emails it causes (`email: false`).
+- **Never put a price in a coach's email or alert.** Money goes in a separate
+  `PAYMENT` alert and in the club account's copy. Email names a managed child only
+  as "a junior player".
+- **Essential or optional.** `canReceiveEmail()` sends essential booking mail
+  (assignments, bookings, changes, waitlist places) to unverified addresses too.
+  Reminders and feedback need a verified one. Deactivated accounts and managed
+  children get nothing. Three preferences cover all of it: updates, reminders, and
+  action needed.
+- **Rechecked before sending.** A `guard` in the payload holds the facts that must
+  still be true. The worker suppresses the message if the booking was cancelled or
+  moved, the question was answered, the coach left, or the preference changed.
+- **Day-before reminders** are queued by `remindSession()` in the same transaction
+  as the chat reminder, so `reminderStartAt` is the one marker and there is no
+  backlog. People told the time during its last 24 hours are skipped. Copy states
+  the date, never "tomorrow", because sweeps run every 30 minutes.
+- **Invitations.** Links are HMAC-derived from the invitation ID with the
+  email-verification keyring under their own context; only the digest is stored,
+  and older random links still work. Without email or that keyring the token is
+  random and `emailQueued` is false, so the club sends the link itself. Demo clubs
+  never send one, an address gets at most three a day from one club, and creating
+  invitations is rate-limited.
 
 ### Account conversations and session chat
 
@@ -1202,8 +1332,8 @@ re-validates everything as before.
   courts and phone numbers are ignored; slash dates are day/month.
 - Venues match only the pair's server-authored scheduling options. Only a
   `STUDENT` or `COACH` participant who can propose receives a suggestion, and
-  it carries no price. Availability is an advisory, unlocked `evaluateSlot`
-  without student locks. The suggestion is hidden when a live (`OPEN` or
+  it carries no price. Availability is an advisory, unlocked
+  `availabilityEvaluator()` check. The suggestion is hidden when a live (`OPEN` or
   `ACCEPTED`) proposal or the session's own booking already has that start.
 - `ChatScheduleDismissal` keeps one row per thread and person holding the
   dismissed suggestion key (a digest of the source message and draft). A
@@ -1256,6 +1386,17 @@ ledger result. Rental payments deliberately have neither `bookingId`
 nor `packageId`; their intent points to the `VenueReservation`. Club and coach
 renters have an intent but no `Payment`, because the legacy ledger requires a
 student payer or coach payee and must not fabricate either identity.
+
+**Refunds due** (`refund-review.ts`). A booking payment is due for review when it
+no longer pays for a place: the Class or place was cancelled, or a package covers
+it. This is read from the ledger, so a reversal or a rejoin clears it. A payment
+with a `PENDING` `PaymentRefund` is left out, which covers automatic refunds of
+late card payments; a failed refund brings it back. `POST /api/payments/:id/keep`
+(`PAYMENTS_REVERSE`, recent auth, reason required) records on `Payment.refundKept*`
+that the club keeps the money, plus an audit event; rejoining clears that decision.
+A student rejoining a group gets `paid` from `reapplyPlacePayments()`, never a fresh
+`false`. Cancellation copy says the club decides under its policy and never promises
+a refund. Cancel through `notifyCancellation()` so the club hears about the money.
 
 ---
 
@@ -1539,11 +1680,17 @@ to a different product, RallyOne.
   never choose a RallyOne account, sandbox, or "Test mode" for Courtly, and
   never copy keys, webhook secrets, customers, or connected accounts between
   the two products.
-- Courtly's sandbox is `acct_1UinyaE96vs7QYvC` (test data only). It was created
-  unclaimed and **expires on 2026-12-11 unless the owner claims it**. Until
-  then its key is limited and `PAYMENTS_MODE` stays `disabled` in production.
-  Claim it into a new Courtly account, not into RallyOne's. If the account ID
-  changes, update the wrapper and this line together.
+- Courtly has its own Stripe login and live account, `acct_1UioyDE37JOsQjtV`
+  (Singapore, not yet activated), although RallyOne Pte. Ltd. runs both
+  products. Testing uses its sandbox, `acct_1UinyaE96vs7QYvC` (SGD).
+- `PAYMENTS_MODE` stays `disabled` in production until the owner turns it on.
+  Clubs can connect their own accounts; README "Stripe configuration" lists the
+  Dashboard, webhook and environment settings.
+- The CLI login holds no API key. It can make API calls and forward webhooks,
+  but a deployment and the browser card form need real keys from the Dashboard.
+- Email uses Courtly's own Resend account, sending from `courtly.rallyone.sg`.
+  Its DNS records live with `rallyone.sg` at Exabytes: never edit RallyOne's
+  `mail.rallyone.sg` records for Courtly.
 - Live keys need the owner's explicit request and the existing legal and
   commercial gates.
 
@@ -1670,12 +1817,14 @@ with real data, since only the second exercises repair and historical audits.
 | `ACCOUNT_SECURITY_KEYS`, `ACCOUNT_SECURITY_ACTIVE_KEY_ID` | backend | Separate versioned 32-byte keyring for recovery claims, TOTP-secret encryption, and recovery-code digests |
 | `RATE_LIMIT_HASH_KEY` | backend | Deployment-wide 32-byte HMAC key for privacy-preserving shared rate-limit identifiers |
 | `OBSERVABILITY_TOKEN` | backend | Optional bearer for the otherwise hidden `/api/metrics` endpoint |
+| `SIGNUP_REQUIRES_EMAIL_VERIFICATION` | backend | Defaults to `true`; `false` lets people register in production while email is off |
 | `CRON_SECRET` | backend, GitHub Actions | Bearer that lets a scheduler run background jobs on serverless hosting; the endpoint is hidden without it |
 | `DATABASE_URL_UNPOOLED` | backend build | Direct connection used only by production migrations on Vercel |
 | `HTTP_LOGGING` | backend | Enables the redacted bounded-route request log; defaults on in production |
 | `FAMILY_FEATURE_ENABLED` | backend | Production-default-off rollout gate for all Family routes and capabilities |
 | `FAMILY_HANDOVER_TOKEN_KEYS` | backend | Dedicated versioned `keyId:base64` HMAC keys for deriving one-use handover tokens without persisting them |
 | `FAMILY_HANDOVER_TOKEN_ACTIVE_KEY_ID` | backend | Key ID for new handovers; retain older keys through claim lifetime plus delivery retries |
+| `STRIPE_CONNECT_WEBHOOK_SECRET` | backend | Optional second signing secret, only if another Stripe endpoint also posts to the same webhook URL |
 | `GOOGLE_MAPS_API_KEY` | backend | **Optional.** Enables Places venue search |
 | `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET` | backend | Optional Google OAuth web-client credentials |
 | `GOOGLE_CALENDAR_REDIRECT_URI` | backend | Exact public `/api/calendar/google/callback` URI registered with Google |
@@ -1700,14 +1849,11 @@ quickest way to tell which mode a deployment is in.
 
 - `legacy-booking.tsx` and `/manage/[token]` serve management links issued
   before account-only booking. No new tokens are minted.
-- Transactional email currently covers booking-lifecycle and booking-payment
-  account alerts plus the child-handover security claim when email and its
-  dedicated token keyring are enabled. Handover is unavailable otherwise.
-  Package/rental receipts, Chat,
-  staff/coach invitations, reminder and recovery email, co-guardian invitations,
-  dedicated handover resend/destination change, and delivery-failure remediation
-  are not wired; creation has only a 60-second per-child cooldown. There is no
-  SMS/push/WhatsApp provider or delivery/bounce webhook.
+- Rental receipts, Chat, co-guardian invitations, dedicated handover
+  resend/destination change, and delivery-failure remediation have no email.
+  Handover creation has only a 60-second per-child cooldown. Named staff are not
+  emailed about club alerts. There is no SMS/push/WhatsApp provider or
+  delivery/bounce webhook.
 - Family manages a child's identity, privacy, consent, bounded public club Class
   booking, read-only schedule and coach-feedback progress, export, deletion
   request, and verified handover. Guardian bookings
@@ -1718,10 +1864,10 @@ quickest way to tell which mode a deployment is in.
   processing, production legacy-account transition, and co-guardian UI are
   deferred; see `TODO.md`.
 - Live Stripe orchestration and the student Stripe Elements UI cover package
-  and Class checkout only and require externally provisioned connected-account
-  rows. Paid rentals are refused outside simulated mode. Stripe-backed reversal and eligible rental
-  cancellation use durable provider refunds; automated settlement/payout
-  reconciliation and subscription billing are not wired.
+  and Class checkout only. Paid rentals are refused outside simulated mode.
+  Automated settlement/payout reconciliation and subscription billing are not
+  wired. Courtly records dispute cases and alerts the club, which answers them
+  in its own Stripe Dashboard.
 - A Class always reserves coach time and reserves a Courtly-managed unit only
   when the facility opts into Class unit scheduling. A third-party venue
   needing approval remains external and leaves the booking `PENDING`.
@@ -1736,6 +1882,15 @@ quickest way to tell which mode a deployment is in.
 ---
 
 ## Changelog
+
+### 4.14.0 — 2026-12-04
+
+Rewrote the Terms around the owner's decision that clubs sell and deliver their
+activities and Courtly only provides the platform, with liability excluded as
+far as the law allows, RallyOne Pte. Ltd. named as operator, club duties, and an indemnity. Checkout and policy-page wording now match, and
+the whole policy set moved to version 2026-12-04. Added an owner-controlled
+switch that opens production signup without email delivery, and honest password
+recovery copy for that mode.
 
 ### 4.13.0 — 2026-12-04
 

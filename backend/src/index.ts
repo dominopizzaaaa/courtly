@@ -8,6 +8,7 @@ import { assertSchemaReady } from './schema-health.js';
 import { startOutboundWorker } from './outbound-worker.js';
 import { startWaitlistWorker } from './waitlist.js';
 import { startPackageAlertWorker } from './package-activity.js';
+import { startStripePaymentWorker } from './payments/sweep.js';
 import { logClosedOptionalGates } from './startup-gates.js';
 await prisma.$connect();
 await assertSchemaReady(prisma);
@@ -16,6 +17,7 @@ const stopCalendarWorker = startCalendarWorker();
 const stopChatReminderWorker = startChatReminderWorker();
 const stopWaitlistWorker = startWaitlistWorker();
 const stopPackageAlertWorker = startPackageAlertWorker();
+const stopStripePaymentWorker = startStripePaymentWorker();
 const stopOutboundWorker = startOutboundWorker(outboundWorkerOptions());
 const server = app.listen(config.port, () => console.log(`Courtly API listening on http://localhost:${config.port}`));
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
@@ -23,6 +25,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
   stopChatReminderWorker();
   stopWaitlistWorker();
   stopPackageAlertWorker();
+  stopStripePaymentWorker();
   stopOutboundWorker();
   server.close(() => { void prisma.$disconnect().then(() => process.exit(0)); });
 });

@@ -7,7 +7,7 @@ import { asyncRoute, HttpError } from './http.js';
 import { editablePersonalProfile, updatePersonalProfile } from './account-profile.js';
 import { authState } from './serializers.js';
 import { config } from './config.js';
-import { canReceiveOptionalEmail, optionalEmailRecipientSelect, type DeliveryGuard } from './outbound-guards.js';
+import { canReceiveEmail, emailRecipientSelect, type DeliveryGuard } from './outbound-guards.js';
 import { queueOutboundEmail } from './outbound-events.js';
 import type { TransactionalEmailEvent } from './email-templates.js';
 
@@ -31,7 +31,8 @@ export type BookingAccountAlert =
   | 'RESCHEDULE_WITHDRAWN'
   | 'PAYMENT_RECORDED'
   | 'PAYMENT_REVERSED'
-  | 'PAYMENT_REVERSED_CANCELLED';
+  | 'PAYMENT_REVERSED_CANCELLED'
+  | 'PAYMENT_AUTO_REFUNDED';
 
 /** Emails that say a session is on, or ask about one, are dropped if that stops being true. */
 const emailState: Partial<Record<BookingAccountAlert, DeliveryGuard['state']>> = {
@@ -191,12 +192,18 @@ export async function createBookingAccountAlerts(
       message: `${booking.business.name} reversed the payment recorded for ${lesson} on ${when}, which was cancelled. Contact the club if you have a question about it.`,
       actionNeeded: false,
     },
+    PAYMENT_AUTO_REFUNDED: {
+      type: 'PAYMENT_REVERSED', title: 'Your card payment is being refunded',
+      message: `Your card payment to ${booking.business.name} for ${lesson} on ${when} went through after the session was cancelled, changed or already paid. It is being refunded in full to the same card.`,
+      actionNeeded: false,
+    },
   };
   // Someone who already paid needs to know who decides about the money. The
   // club does, under its own policy; Courtly must not promise a refund.
   const payers = cancellations.has(event) ? new Set((await tx.payment.findMany({
     where: {
       bookingId: booking.id, kind: { not: 'CLUB_TO_COACH' }, reversedAt: null, student: { userId: { in: userIds } },
+      refunds: { none: { status: 'PENDING' } },
     },
     select: { student: { select: { userId: true } } },
   })).map(payment => payment.student?.userId)) : new Set<string | null | undefined>();
@@ -211,7 +218,7 @@ export async function createBookingAccountAlerts(
     });
     return result.count;
   }
-  const recipients = await tx.user.findMany({ where: { id: { in: userIds } }, select: optionalEmailRecipientSelect });
+  const recipients = await tx.user.findMany({ where: { id: { in: userIds } }, select: emailRecipientSelect });
   for (const recipient of recipients) {
     const alert = alertFor(recipient.id);
     const notification = await tx.accountNotification.create({
@@ -219,8 +226,9 @@ export async function createBookingAccountAlerts(
     });
     // Managed children have no direct email address. Keep their in-app alert,
     // but do not invent a delivery address or enqueue an undeliverable email.
-    // Nor is optional mail sent to an unverified or deactivated account.
-    if (!canReceiveOptionalEmail(recipient)) continue;
+    // News about someone's own booking is essential, so it does not wait for a
+    // verified address, but a deactivated account gets nothing.
+    if (!canReceiveEmail(recipient, { essential: true })) continue;
     await queueOutboundEmail(tx, {
       eventType: alert.type, dedupeKey: `booking:${booking.id}:${event}:${notification.id}`,
       recipientEmail: recipient.email, recipientName: recipient.name, recipientUserId: recipient.id,
@@ -231,7 +239,7 @@ export async function createBookingAccountAlerts(
         : alert.message,
       actionUrl: `${config.publicAppOrigin}/manage?tab=alerts`, actionLabel: 'Open Courtly',
       guard: {
-        audience: 'ACCOUNT',
+        audience: 'ACCOUNT', essential: true,
         ...(emailState[event] ? { state: emailState[event], startAt: booking.startAt.toISOString() } : {}),
         ...(event === 'RESCHEDULE_REQUESTED' && options.whenAt ? { proposedStartAt: options.whenAt.toISOString() } : {}),
       },
@@ -322,9 +330,12 @@ export async function createAccountAlert(tx: Tx, alert: AccountAlert) {
     },
   });
   if (!config.email.enabled) return notification;
-  const recipient = await tx.user.findUnique({ where: { id: alert.userId }, select: optionalEmailRecipientSelect });
+  const recipient = await tx.user.findUnique({ where: { id: alert.userId }, select: emailRecipientSelect });
   // Managed children have no direct address; guardians receive their own alert.
-  if (!canReceiveOptionalEmail(recipient)) return notification;
+  // A held place expires, so that news is essential. Feedback and package
+  // reminders are optional and need an address the person has proved is theirs.
+  const essential = alert.kind === 'WAITLIST_OFFERED' || alert.kind === 'WAITLIST_CLOSED';
+  if (!canReceiveEmail(recipient, { essential })) return notification;
   await queueOutboundEmail(tx, {
     eventType: copy.email, category: copy.category,
     dedupeKey: `account-alert:${copy.type}:${notification.id}`,
@@ -333,7 +344,7 @@ export async function createAccountAlert(tx: Tx, alert: AccountAlert) {
     accountNotificationId: notification.id,
     title: copy.title, message: copy.message, actionNeeded: copy.actionNeeded,
     actionUrl: `${config.publicAppOrigin}/manage?tab=${copy.tab}`, actionLabel: 'Open Courtly',
-    guard: { audience: 'ACCOUNT' },
+    guard: { audience: 'ACCOUNT', essential },
   });
   return notification;
 }

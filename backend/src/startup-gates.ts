@@ -6,7 +6,7 @@ export type ClosedGate = { gate: string; reason: string };
 type GateConfig = Pick<typeof config,
   'email' | 'emailVerificationTokens' | 'accountSecurityKeys' | 'adminOperators' | 'adminConfigurationValid'
   | 'adminSessionSecretConfigured' | 'adminPassword' | 'payments' | 'familyFeatureEnabled' | 'familyHandoverTokens'
-  | 'googleCalendar' | 'googleMapsApiKey' | 'legalDocumentsApprovedVersion' | 'legalDocumentsApprovedHash'>;
+  | 'signupRequiresEmailVerification' | 'googleCalendar' | 'googleMapsApiKey' | 'legalDocumentsApprovedVersion' | 'legalDocumentsApprovedHash'>;
 
 /**
  * Optional features this process has switched off, each with the setting that
@@ -33,7 +33,7 @@ export function closedOptionalGates(
 
   close('transactional-email', [emailOff]);
   // Outside production, registration does not depend on any of these.
-  if (isProduction) close('registration', [legalOff, emailOff, verificationOff]);
+  if (isProduction) close('registration', [legalOff, settings.signupRequiresEmailVerification && emailOff, verificationOff]);
   close('account-security', [!settings.accountSecurityKeys.enabled
     && 'ACCOUNT_SECURITY_KEYS or ACCOUNT_SECURITY_ACTIVE_KEY_ID is missing or malformed']);
   if (settings.accountSecurityKeys.enabled) close('account-recovery', [emailOff]);

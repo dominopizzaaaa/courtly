@@ -219,7 +219,7 @@ test('club settings and coach access persist through the responsive UI', async (
     expect(response.status()).toBe(200);
     expect(response.request().postDataJSON()).toEqual({
       instructorId: null,
-      query: coachEmail,
+      query: `stc_${coachEmail.split('@')[0].replace(/-/g, '_').slice(-26)}`,
       rescheduleNoticeHours: restoredNoticeHours,
     });
     expect(restored).toMatchObject({

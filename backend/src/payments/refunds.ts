@@ -40,7 +40,7 @@ type RefundableIntent = {
   status: string;
 };
 
-function configuredProvider(): PaymentProvider {
+export function configuredProvider(): PaymentProvider {
   return config.payments.mode === 'stripe'
     ? new StripePaymentProvider({ enabled: true, secretKey: config.payments.secretKey })
     : disabledPaymentProvider;
@@ -57,18 +57,25 @@ function providerFailure(error: unknown): HttpError {
   return new HttpError(502, 'The payment provider could not complete this refund.');
 }
 
+/** Fulfilment emails the student when it starts one of these, so finishing it is silent. */
+export const AUTOMATIC_REFUND = 'Refunded automatically because';
+
+export { preparation as resumableRefund };
 function preparation(refund: {
-  id: string; paymentIntentId: string; providerRefundId: string | null;
-}, intent: RefundableIntent): RefundPreparation {
+  id: string; paymentIntentId: string; paymentId: string | null; amount: number; providerRefundId: string | null;
+}, intent: RefundableIntent & { kind?: string }): RefundPreparation {
+  // A payment that bought nothing is refunded from a closed attempt, with no
+  // ledger row behind it.
+  const unledgered = intent.status === 'CANCELLED' && refund.paymentId === null;
   if (intent.provider !== 'STRIPE' || !intent.providerReference
-    || !intent.providerAccountReference || !['SUCCEEDED', 'REFUNDED'].includes(intent.status)) {
+    || !intent.providerAccountReference || !(unledgered || ['SUCCEEDED', 'REFUNDED'].includes(intent.status))) {
     throw new HttpError(409, 'The live checkout intent cannot be refunded safely');
   }
   return {
     refundId: refund.id, paymentIntentId: intent.id,
     providerPaymentIntentId: intent.providerReference,
     providerAccountReference: intent.providerAccountReference,
-    amount: intent.amount, currency: intent.currency,
+    amount: refund.amount, currency: intent.currency,
     providerRefundId: refund.providerRefundId,
   };
 }
@@ -80,7 +87,9 @@ function preparation(refund: {
  */
 export async function prepareProviderRefund(
   tx: Tx, input: {
-    intent: RefundableIntent; paymentId: string | null; reason: string; requestedByUserId: string;
+    intent: RefundableIntent; paymentId: string | null; reason: string;
+    /** Null when Courtly itself decided on the refund. */
+    requestedByUserId: string | null;
   },
 ): Promise<RefundPreparation> {
   const { intent } = input;
@@ -89,18 +98,48 @@ export async function prepareProviderRefund(
     throw new HttpError(409, 'The live checkout intent cannot be refunded safely');
   }
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`provider-refund:${intent.id}`}, 0))`;
+  // The club can also refund part of a payment in its own Stripe Dashboard, so
+  // a refund from Courtly returns whatever is left.
+  const remaining = intent.amount - await refundedAmount(tx, intent.id);
   const existing = await tx.paymentRefund.findFirst({
     where: {
-      paymentIntentId: intent.id, paymentId: input.paymentId, amount: intent.amount,
-      status: { in: ['PENDING', 'SUCCEEDED'] },
+      paymentIntentId: intent.id, paymentId: input.paymentId,
+      ...(remaining > 0 ? { amount: remaining, status: 'PENDING' } : { status: 'SUCCEEDED' }),
     },
     orderBy: { createdAt: 'desc' },
   });
   const refund = existing ?? await tx.paymentRefund.create({ data: {
     businessId: intent.businessId, paymentIntentId: intent.id, paymentId: input.paymentId,
-    amount: intent.amount, reason: input.reason, requestedByUserId: input.requestedByUserId,
+    amount: remaining, reason: input.reason, requestedByUserId: input.requestedByUserId,
   } });
   return preparation(refund, intent);
+}
+
+async function refundedAmount(tx: Tx, paymentIntentId: string) {
+  const total = await tx.paymentRefund.aggregate({
+    where: { paymentIntentId, status: 'SUCCEEDED' }, _sum: { amount: true },
+  });
+  return total._sum.amount ?? 0;
+}
+
+/** Record the refund of a charge that produced no purchase and no ledger row. */
+export async function createUnledgeredRefund(tx: Tx, intent: RefundableIntent, reason: string) {
+  const refund = await tx.paymentRefund.create({ data: {
+    businessId: intent.businessId, paymentIntentId: intent.id, paymentId: null,
+    amount: intent.amount, reason, requestedByUserId: null,
+  } });
+  return preparation(refund, intent);
+}
+
+/** The person who was charged is still out of pocket, so the club must act. */
+function notifyRefundFailed(tx: Tx, refund: {
+  businessId: string; amount: number; paymentIntent: { currency: string };
+}) {
+  return notifyWorkspace(tx, {
+    businessId: refund.businessId, instructorId: null, type: 'PAYMENT', actionNeeded: true,
+    title: 'A card refund did not go through',
+    message: `Stripe could not complete a refund of ${refund.paymentIntent.currency} ${(refund.amount / 100).toFixed(2)}. Open your Stripe Dashboard to refund it, or pay the student back another way.`,
+  });
 }
 
 async function recordProviderFailure(refundId: string, error: PaymentProviderError) {
@@ -108,10 +147,17 @@ async function recordProviderFailure(refundId: string, error: PaymentProviderErr
   // idempotent request. Keep it pending so a retry retrieves or safely repeats
   // the same operation. A definite provider rejection can be retried as a new
   // audit attempt after its FAILED row is retained.
-  await prisma.paymentRefund.updateMany({ where: { id: refundId, status: 'PENDING' }, data: {
-    status: error.transient ? 'PENDING' : 'FAILED',
-    failureCode: error.providerCode || error.code,
-  } });
+  await prisma.$transaction(async tx => {
+    const changed = await tx.paymentRefund.updateMany({ where: { id: refundId, status: 'PENDING' }, data: {
+      status: error.transient ? 'PENDING' : 'FAILED',
+      failureCode: error.providerCode || error.code,
+    } });
+    if (error.transient || !changed.count) return;
+    // Someone who asked for a refund sees the error. An automatic one has
+    // nobody watching, so the club is told instead.
+    const refund = await tx.paymentRefund.findUniqueOrThrow({ where: { id: refundId }, include: { paymentIntent: true } });
+    if (!refund.requestedByUserId) await notifyRefundFailed(tx, refund);
+  });
 }
 
 function assertMatchingProviderRefund(
@@ -173,6 +219,7 @@ async function finalizeLedgerRefund(tx: Tx, refund: RefundWithRelations, now: Da
   if (payment.bookingId) {
     await syncPlaceAfterReversal(tx, {
       bookingId: payment.bookingId, studentId: payment.studentId, userId: payment.student.userId,
+      alreadyTold: refund.reason.startsWith(AUTOMATIC_REFUND),
     });
   }
   if (payment.packageId) {
@@ -222,7 +269,7 @@ export async function reconcileProviderRefund(
     if (snapshot.paymentIntent.kind === 'RENTAL') {
       if (!snapshot.paymentIntent.reservationId) throw new HttpError(409, 'The rental refund has no reservation');
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`venue-reservation:${snapshot.paymentIntent.reservationId}`}, 0))`;
-    } else {
+    } else if (snapshot.paymentId) {
       if (!snapshot.payment?.studentId) throw new HttpError(409, 'The live student payment cannot be refunded safely');
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`payment:${snapshot.payment.studentId}`}, 0))`;
       if (snapshot.payment.packageId) {
@@ -234,7 +281,15 @@ export async function reconcileProviderRefund(
     if (!refund) throw new HttpError(404, 'Payment refund not found');
     const prepared = preparation(refund, refund.paymentIntent);
     assertMatchingProviderRefund(prepared, remote);
-    if (refund.status === 'SUCCEEDED') return { refundId, status: 'SUCCEEDED' };
+    if (refund.status === 'SUCCEEDED') {
+      // A bank can return a refund after Stripe reported success. The ledger
+      // keeps the reversal; the club is told the money came back.
+      if (remote.state === 'FAILED' && refund.failureCode !== 'RETURNED_AFTER_SUCCESS') {
+        await tx.paymentRefund.update({ where: { id: refund.id }, data: { failureCode: 'RETURNED_AFTER_SUCCESS' } });
+        await notifyRefundFailed(tx, refund);
+      }
+      return { refundId, status: 'SUCCEEDED' };
+    }
     if (['FAILED', 'CANCELLED'].includes(refund.status) && remote.state !== 'SUCCEEDED') {
       return { refundId, status: refund.status as 'FAILED' | 'CANCELLED' };
     }
@@ -243,12 +298,16 @@ export async function reconcileProviderRefund(
       await tx.paymentRefund.update({ where: { id: refund.id }, data: {
         providerRefundId: remote.id, status: remote.state, failureCode: remote.failureCode,
       } });
+      if (remote.state !== 'PENDING') await notifyRefundFailed(tx, refund);
       return { refundId, status: remote.state === 'PENDING' ? 'PENDING' : remote.state };
     }
 
     const now = new Date();
+    // A partial refund from the Stripe Dashboard is recorded, but the purchase
+    // stands until everything has been returned.
+    const complete = await refundedAmount(tx, refund.paymentIntentId) + refund.amount >= refund.paymentIntent.amount;
     if (refund.paymentIntent.kind === 'RENTAL') await finalizeRentalRefund(tx, refund, now);
-    else await finalizeLedgerRefund(tx, refund, now);
+    else if (refund.paymentId && complete) await finalizeLedgerRefund(tx, refund, now);
     await tx.paymentRefund.update({ where: { id: refund.id }, data: {
       providerRefundId: remote.id, status: 'SUCCEEDED', failureCode: null, succeededAt: now,
     } });
@@ -304,6 +363,7 @@ export function providerRefundFromWebhook(event: StripeWebhookEvent): ProviderRe
   if (!['refund.created', 'refund.updated', 'refund.failed'].includes(event.type)) return null;
   const object = event.dataObject;
   const id = webhookString(object, 'id');
+  if (id && object.payment_intent === null) return null;
   const paymentIntentId = webhookString(object, 'payment_intent');
   const status = webhookString(object, 'status');
   const currency = webhookString(object, 'currency');
@@ -336,6 +396,30 @@ export async function applyProviderRefundWebhook(event: StripeWebhookEvent, remo
         providerRefundId: remote.id,
         paymentIntent: { provider: 'STRIPE', providerAccountReference: event.account },
       } });
-  if (!refund) throw new HttpError(404, 'Webhook refund is not known');
-  return reconcileProviderRefund(refund.id, remote);
+  const known = refund ?? await adoptDashboardRefund(event.account, remote);
+  // The club has its own Stripe account and may refund sales Courtly never saw.
+  if (!known) return null;
+  return reconcileProviderRefund(known.id, remote);
+}
+
+/** Refunds made in the club's Stripe Dashboard carry no Courtly metadata. */
+async function adoptDashboardRefund(account: string, remote: ProviderRefund) {
+  const intent = await prisma.paymentIntent.findFirst({
+    where: {
+      provider: 'STRIPE', providerAccountReference: account, providerReference: remote.paymentIntentId,
+    },
+    include: { payment: { select: { id: true } } },
+  });
+  if (!intent) return null;
+  if (!intent.payment || !['SUCCEEDED', 'REFUNDED'].includes(intent.status)) {
+    throw new HttpError(409, 'The refunded payment has not been recorded yet');
+  }
+  return prisma.paymentRefund.upsert({
+    where: { providerRefundId: remote.id },
+    create: {
+      businessId: intent.businessId, paymentIntentId: intent.id, paymentId: intent.payment.id,
+      amount: remote.amount, providerRefundId: remote.id, reason: 'Refunded in the club’s Stripe Dashboard',
+    },
+    update: {},
+  });
 }

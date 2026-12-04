@@ -76,14 +76,15 @@ after authentication; never mount a capability guard on the bare prefix).
   bookable combinations (`bookableInstructorWhere`). Bounded: at most 40
   service/venue/coach combinations and 600 slot evaluations per request; at
   most 40 results sorted by start time then price; `truncated` reports when a
-  bound was hit. Every slot comes from `evaluateSlot` (so group places,
-  conflicts and notice are authoritative). Shared rate limit, 30 requests per
+  bound was hit. Every slot is judged by `decideSlot`, the rules booking uses,
+  over rows read once for the whole search. A venue that schedules Classes onto
+  units but has no active unit is skipped. Shared rate limit, 30 requests per
   5 minutes per account. Each club that appears in results records one
   `SEARCH_IMPRESSION`.
 - `GET /api/public/:slug/next-available?serviceId&instructorId&locationId&limit`
   (public, slot rate limit) → `{ slots: Slot[] }`: the next `limit` (1–10,
   default 5) available slots within 28 days, at most 400 evaluations, using the
-  same 30-minute grid and `evaluateSlot` as `/slots`.
+  same 30-minute grid and batched evaluation as `/slots`.
 
 ## 3. Coach feedback and progress
 
@@ -159,7 +160,7 @@ bookable). Terminal rows never reopen (SQL). One live (WAITING/OFFERED) entry
 per student and booking (SQL partial unique index). Order is `sequence`.
 
 Held places: an OFFERED entry whose `offerExpiresAt` is in the future holds a
-place. `evaluateSlot` computes a joinable group's remaining places as
+place. `decideSlot` computes a joinable group's remaining places as
 `capacity − active participants − live offers` (excluding the accepting entry),
 so a public booking cannot take a held place.
 

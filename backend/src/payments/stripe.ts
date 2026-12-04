@@ -1,10 +1,13 @@
 import {
+  type ConnectProvider,
+  type CreateConnectedAccountInput,
   type CreatePaymentIntentInput,
   type CreateRefundInput,
   type PaymentIntentState,
   type PaymentProvider,
   PaymentProviderError,
   type ProviderBalanceTransaction,
+  type ProviderConnectedAccount,
   type ProviderPaymentIntent,
   type ProviderRefund,
   type ProviderRequestContext,
@@ -12,6 +15,9 @@ import {
 } from './provider.js';
 
 const defaultApiBase = 'https://api.stripe.com/v1';
+/** Pinned so a Dashboard upgrade cannot change response shapes under us. The
+ * webhook endpoint should be created with the same version. */
+export const STRIPE_API_VERSION = '2026-11-18.endive';
 
 export type StripeProviderConfig = {
   enabled: boolean;
@@ -87,6 +93,29 @@ function refund(record: StripeRecord): ProviderRefund {
   };
 }
 
+const codeList = (value: unknown) => Array.isArray(value)
+  ? value.filter((item): item is string => typeof item === 'string' && item.length > 0 && item.length <= 200).slice(0, 50)
+  : [];
+
+/** Parse the v1 Account shape, which both `account.updated` events and
+ * retrieval return for an account created through Accounts v2. */
+export function connectedAccountFromStripe(record: Readonly<Record<string, unknown>>): ProviderConnectedAccount {
+  const requirements = record.requirements && typeof record.requirements === 'object'
+    ? record.requirements as StripeRecord : {};
+  const currency = stringField(record, 'default_currency', false);
+  return {
+    id: stringField(record, 'id'),
+    chargesEnabled: record.charges_enabled === true,
+    payoutsEnabled: record.payouts_enabled === true,
+    detailsSubmitted: record.details_submitted === true,
+    currency: currency && /^[a-z]{3}$/iu.test(currency) ? currency.toUpperCase() : null,
+    requirementsDue: [...new Set([...codeList(requirements.past_due), ...codeList(requirements.currently_due)])],
+    pendingVerification: codeList(requirements.pending_verification).length > 0,
+    disabledReason: typeof requirements.disabled_reason === 'string' && requirements.disabled_reason
+      ? requirements.disabled_reason.slice(0, 200) : null,
+  };
+}
+
 function addMetadata(body: URLSearchParams, metadata?: Readonly<Record<string, string>>) {
   if (!metadata) return;
   for (const [key, value] of Object.entries(metadata).sort(([a], [b]) => a.localeCompare(b))) {
@@ -94,7 +123,7 @@ function addMetadata(body: URLSearchParams, metadata?: Readonly<Record<string, s
   }
 }
 
-export class StripePaymentProvider implements PaymentProvider {
+export class StripePaymentProvider implements PaymentProvider, ConnectProvider {
   readonly name = 'STRIPE' as const;
   readonly enabled: boolean;
   private readonly apiBase: string;
@@ -110,15 +139,18 @@ export class StripePaymentProvider implements PaymentProvider {
     if (!this.enabled) throw new PaymentProviderError('PAYMENT_PROVIDER_DISABLED', { status: 503 });
   }
 
-  private async request(path: string, context: ProviderRequestContext, init: RequestInit = {}) {
+  private async request(
+    path: string, context: ProviderRequestContext, init: RequestInit = {}, apiBase = this.apiBase,
+  ) {
     this.assertEnabled();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs);
     try {
-      const response = await fetch(`${this.apiBase}${path}`, {
+      const response = await fetch(`${apiBase}${path}`, {
         ...init,
         headers: {
           Authorization: `Bearer ${this.configuration.secretKey}`,
+          'Stripe-Version': STRIPE_API_VERSION,
           ...(context.providerAccountReference
             ? { 'Stripe-Account': context.providerAccountReference } : {}),
           ...init.headers,
@@ -184,6 +216,63 @@ export class StripePaymentProvider implements PaymentProvider {
     return paymentIntent(await this.request(
       `/payment_intents/${encodeURIComponent(id)}/cancel`, context, { method: 'POST' },
     ));
+  }
+
+  /** Accounts v2 takes JSON and lives beside, not under, the v1 API. */
+  private requestV2(path: string, body: unknown, idempotencyKey?: string) {
+    return this.request(path, { providerAccountReference: '' }, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+      },
+      body: JSON.stringify(body),
+    }, this.apiBase.replace(/\/v1$/u, ''));
+  }
+
+  /**
+   * The club is the merchant of record: it sees the full Stripe Dashboard and
+   * pays Stripe's fees itself, while Stripe collects its requirements and
+   * carries any negative balance. Stripe fixes these choices at creation.
+   */
+  async createConnectedAccount(input: CreateConnectedAccountInput) {
+    const record = await this.requestV2('/v2/core/accounts', {
+      display_name: input.displayName,
+      dashboard: 'full',
+      identity: { country: input.country.toLowerCase() },
+      configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
+      defaults: {
+        currency: input.currency.toLowerCase(),
+        responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' },
+        profile: {
+          product_description: 'Racket-sport coaching classes and class packages',
+          ...(input.businessUrl ? { business_url: input.businessUrl } : {}),
+        },
+      },
+      metadata: { courtlyBusinessId: input.businessId },
+    }, input.idempotencyKey);
+    return { id: stringField(record, 'id') };
+  }
+
+  async retrieveConnectedAccount(id: string) {
+    return connectedAccountFromStripe(await this.request(
+      `/accounts/${encodeURIComponent(id)}`, { providerAccountReference: '' },
+    ));
+  }
+
+  async createOnboardingLink(input: { accountId: string; returnUrl: string; refreshUrl: string }) {
+    const url = stringField(await this.requestV2('/v2/core/account_links', {
+      account: input.accountId,
+      use_case: {
+        type: 'account_onboarding',
+        account_onboarding: { return_url: input.returnUrl, refresh_url: input.refreshUrl },
+      },
+    }), 'url');
+    const target = URL.canParse(url) ? new URL(url) : null;
+    if (target?.protocol !== 'https:' || !target.hostname.endsWith('.stripe.com')) {
+      throw new PaymentProviderError('PROVIDER_RESPONSE_INVALID');
+    }
+    return { url };
   }
 
   async createRefund(input: CreateRefundInput) {

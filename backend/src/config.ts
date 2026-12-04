@@ -277,13 +277,15 @@ function paymentConfiguration() {
   const secretKey = (process.env.STRIPE_SECRET_KEY || '').trim();
   const publishableKey = (process.env.STRIPE_PUBLISHABLE_KEY || '').trim();
   const webhookSecret = (process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+  // Only needed when a second Stripe endpoint also posts to the webhook URL.
+  const connectWebhookSecret = (process.env.STRIPE_CONNECT_WEBHOOK_SECRET || '').trim();
   if (requested === 'stripe') {
     if (!secretKey || !publishableKey || !webhookSecret) throw new Error('Stripe mode requires STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, and STRIPE_WEBHOOK_SECRET');
-    const secretLive = secretKey.startsWith('sk_live_');
+    const secretLive = /^(?:sk|rk)_live_/u.test(secretKey);
     const publishableLive = publishableKey.startsWith('pk_live_');
     if (secretLive !== publishableLive) throw new Error('Stripe secret and publishable keys must use the same test or live mode');
   }
-  return { mode: requested as 'disabled' | 'stripe' | 'simulated', enabled: requested !== 'disabled', secretKey, publishableKey, webhookSecret };
+  return { mode: requested as 'disabled' | 'stripe' | 'simulated', enabled: requested !== 'disabled', secretKey, publishableKey, webhookSecret, connectWebhookSecret };
 }
 
 function emailConfiguration() {
@@ -367,6 +369,9 @@ export const config = {
   // and AES-256-GCM encryption for account MFA secrets. Retired keys must be
   // retained while any claim, MFA credential, or recovery code references one.
   accountSecurityKeys,
+  // Owner-controlled. When false, people may register while no verification
+  // email can be sent; their address stays unverified and grants nothing.
+  signupRequiresEmailVerification: featureFlag(process.env.SIGNUP_REQUIRES_EMAIL_VERIFICATION, true),
   publicAppOrigin: publicAppOriginConfiguration(email.enabled),
   // Public policy publication and signup acceptance are production-disabled
   // until an accountable owner records approval of this exact version and

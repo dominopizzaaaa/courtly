@@ -72,17 +72,13 @@ export function RefundsToReview({ canDecide, refresh, revision }: {
       <div><h2 id={headingId} className="!text-[15px] text-[#4f452d]">Refunds to review</h2><p className="!mt-1 text-xs leading-relaxed text-[#6b5f42]">These were paid for, then cancelled. Decide under your cancellation policy. Cash and bank transfers must be returned by you; a Stripe payment is refunded when you record it.</p></div>
     </div>
     <ul className="mt-4 divide-y divide-[#eadfc3]">
-      {items.map(item => {
-        const inProgress = item.severity === 'info';
-        return <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+      {items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
           <p className="min-w-0 break-words text-xs font-medium text-[#4f452d]">{item.detail}</p>
-          {inProgress ? <span className="text-[11px] text-[#6b5f42]">Refund in progress</span>
-            : canDecide ? <div className="flex flex-wrap gap-2">
+          {canDecide ? <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" aria-label={`Keep payment: ${item.detail}`} onClick={() => decide(item, 'keep')}>Keep payment</Button>
               <Button size="sm" aria-label={`Record refund: ${item.detail}`} onClick={() => decide(item, 'refund')}>Record refund</Button>
             </div> : <span className="text-[11px] text-[#6b5f42]">Waiting for someone who can reverse payments</span>}
-        </li>;
-      })}
+        </li>)}
     </ul>
     {nextCursor && <div className="mt-3 flex justify-center"><Button variant="ghost" size="sm" onClick={() => void load(nextCursor)}>Load more refunds</Button></div>}
     <ConfirmActionDialog

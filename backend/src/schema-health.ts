@@ -11,6 +11,7 @@ type SchemaProbe = {
   paymentProviderEvents: boolean;
   outboundDelivery: boolean;
   activeStripeBookingCheckoutGuard: boolean;
+  stripeConnectAccounts: boolean;
   paymentCompliance: boolean;
   paymentReceipts: boolean;
   guardianChildAccounts: boolean;
@@ -84,6 +85,12 @@ export async function inspectSchema(client: PrismaClient): Promise<SchemaHealth>
         AS \"accountSecurity\",
       to_regclass(current_schema() || '.\"PaymentIntent_one_active_stripe_booking_checkout\"') IS NOT NULL
         AS \"activeStripeBookingCheckoutGuard\",
+      to_regclass(current_schema() || '.\"PaymentIntent_open_stripe_checkout_idx\"') IS NOT NULL
+        AND (SELECT count(*) = 5 FROM information_schema.columns
+          WHERE table_schema = current_schema() AND table_name = 'BusinessPaymentAccount'
+            AND column_name IN ('requirementsDue', 'pendingVerification', 'disabledReason',
+              'checkoutDisabledAt', 'deauthorizedAt'))
+        AS \"stripeConnectAccounts\",
       (
         SELECT count(*) = 7 FROM information_schema.columns
         WHERE table_schema = current_schema() AND table_name = 'Business'
@@ -440,6 +447,7 @@ export async function inspectSchema(client: PrismaClient): Promise<SchemaHealth>
     ['outboundDelivery', 'outbound delivery'],
     ['accountSecurity', 'account security'],
     ['activeStripeBookingCheckoutGuard', 'active Stripe booking checkout guard'],
+    ['stripeConnectAccounts', 'Stripe connected-account status'],
     ['paymentCompliance', 'payment compliance schema'],
     ['paymentReceipts', 'payment receipts'],
     ['guardianChildAccounts', 'guardian and child accounts'],

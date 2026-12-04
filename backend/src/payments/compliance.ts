@@ -6,24 +6,24 @@ import { HttpError } from '../http.js';
 import { assertLegalAcceptanceEnabled } from '../legal-policy-gate.js';
 import { legalAcceptanceEnabled } from '../legal-policy.js';
 
-export const CHECKOUT_POLICY_VERSION = '2026-09-29' as const;
+export const CHECKOUT_POLICY_VERSION = '2026-12-04' as const;
 export const PAYMENT_COMMERCIAL_APPROVAL_VERSION = CHECKOUT_POLICY_VERSION;
 
 export const CHECKOUT_POLICIES = Object.freeze({
   terms: {
     kind: 'TERMS' as const, label: 'Terms of Service', version: CHECKOUT_POLICY_VERSION,
-    hash: '58d50fd77c5131360ae1290f3c25fa4789c80d574ddc77264e80af0e58b91413',
+    hash: 'adb66b31fc554319edb50005839fbe053871301b2dbe9c1a958768aecc88d127',
     path: '/legal/terms',
   },
   cancellationRefunds: {
     kind: 'CANCELLATION_REFUNDS' as const, label: 'Cancellation & Refund Policy',
     version: CHECKOUT_POLICY_VERSION,
-    hash: '45b76379bc6e275b2a1f9447e928f94294e170a81aee502f70d8d4365ab9c861',
+    hash: '0c914a7c4b0fa36055518784fc4aa6d0eb43ca764ebe9a9b9371baa34ecba735',
     path: '/legal/cancellation-refunds',
   },
   packageTerms: {
     kind: 'PACKAGE_TERMS' as const, label: 'Package Terms', version: CHECKOUT_POLICY_VERSION,
-    hash: '5ed24344fa81f460215c6b363c3b7f5121ed85769cc56085a29dc953f0a9f4a5',
+    hash: 'ad306362c8c54679b227f126dd5c866e465ac78177bdafdc696bc7b087c262b2',
     path: '/legal/package-terms',
   },
 });
@@ -69,10 +69,15 @@ export type CheckoutReview = {
 
 type ReviewBody = Omit<CheckoutReview, 'reviewHash'>;
 
-function merchantReview(business: MerchantBusiness): CheckoutReview['merchant'] {
-  const gstRegistrationStatus = ['NOT_REGISTERED', 'REGISTERED'].includes(business.gstRegistrationStatus)
+function declaredGstStatus(business: MerchantBusiness) {
+  return ['NOT_REGISTERED', 'REGISTERED'].includes(business.gstRegistrationStatus)
     ? business.gstRegistrationStatus as 'NOT_REGISTERED' | 'REGISTERED'
     : 'NOT_DECLARED';
+}
+
+/** Business details a club must still declare before any online checkout. */
+export function merchantMissingFields(business: MerchantBusiness) {
+  const gstRegistrationStatus = declaredGstStatus(business);
   const missingFields: string[] = [];
   if (!business.legalName.trim()) missingFields.push('legal business name');
   if (!business.supportEmail.trim()) missingFields.push('support email');
@@ -84,6 +89,12 @@ function merchantReview(business: MerchantBusiness): CheckoutReview['merchant'] 
   if (gstRegistrationStatus === 'REGISTERED' && business.pricesIncludeGst !== true) {
     missingFields.push('GST-inclusive displayed prices');
   }
+  return missingFields;
+}
+
+function merchantReview(business: MerchantBusiness): CheckoutReview['merchant'] {
+  const gstRegistrationStatus = declaredGstStatus(business);
+  const missingFields = merchantMissingFields(business);
   return {
     businessId: business.id, tradingName: business.name, legalName: business.legalName,
     registrationNumber: business.registrationNumber, supportEmail: business.supportEmail,
@@ -114,7 +125,7 @@ export function packageCheckoutReview(input: {
     kind: 'PACKAGE', merchant: merchantReview(input.business),
     platform: {
       name: 'Courtly',
-      role: 'Courtly records the selected club and uses that club’s configured connected-account payment route. These product facts do not decide the contracting seller, service provider, payment recipient, refund owner, or GST supplier.',
+      role: 'Courtly provides the booking platform and uses that club’s configured connected-account payment route. The club sells and delivers the activity and is responsible for refunds and taxes; Courtly is not a party to the sale.',
     },
     purchaser: input.purchaser,
     item: {
@@ -125,7 +136,7 @@ export function packageCheckoutReview(input: {
     amount: input.offer.price, currency: input.business.currency,
     cancellation: {
       deadline: null,
-      rule: 'Package purchases are not automatically refunded by Courtly. Contact the identified club as the first operational contact. Courtly’s supported full-Package reversal requires that no credit has been used and no live activity relies on the Package. This product rule does not decide who legally owes a refund or limit mandatory consumer rights.',
+      rule: 'Package purchases are not automatically refunded by Courtly. Contact the identified club as the first operational contact. Courtly’s supported full-Package reversal requires that no credit has been used and no live activity relies on the Package. Any refund is owed by the club, not Courtly. This rule does not limit mandatory consumer rights.',
     },
     policies: policySet('PACKAGE'),
   });
@@ -146,7 +157,7 @@ export function bookingCheckoutReview(input: {
     kind: 'BOOKING', merchant: merchantReview(input.business),
     platform: {
       name: 'Courtly',
-      role: 'Courtly records the selected club and uses that club’s configured connected-account payment route. These product facts do not decide the contracting seller, service provider, payment recipient, refund owner, or GST supplier.',
+      role: 'Courtly provides the booking platform and uses that club’s configured connected-account payment route. The club sells and delivers the activity and is responsible for refunds and taxes; Courtly is not a party to the sale.',
     },
     purchaser: input.purchaser,
     item: {
@@ -235,12 +246,15 @@ export function assertCurrentCheckoutMerchant(
   const { reviewHash: _acceptedReviewHash, ...acceptedBody } = acceptedReview;
   const currentReview = sealReview({ ...acceptedBody, merchant: merchantReview(business) });
   assertCheckoutBusinessDetailsReady(currentReview);
-  if (currentReview.reviewHash !== acceptedReview.reviewHash) {
+  // Compare the facts, not a recomputed hash: a review read back from JSONB has
+  // its keys in another order, so hashing it again never matches.
+  const facts = (merchant: CheckoutReview['merchant']) => JSON.stringify(Object.entries(merchant).sort(([a], [b]) => a < b ? -1 : 1));
+  if (facts(currentReview.merchant) !== facts(acceptedReview.merchant)) {
     throw new HttpError(409, 'Checkout details or terms changed. Review and accept them again.', {
       code: 'CHECKOUT_REVIEW_CHANGED', review: currentReview,
     });
   }
-  return currentReview;
+  return acceptedReview;
 }
 
 /** @deprecated Use assertCheckoutBusinessDetailsReady; completeness does not establish a merchant role. */

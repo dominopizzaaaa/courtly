@@ -4,7 +4,7 @@ import { app } from '../src/app.js';
 import { sendDueSessionReminders } from '../src/chat.js';
 import { config } from '../src/config.js';
 import { CaptureEmailProvider } from '../src/email-provider.js';
-import { canReceiveOptionalEmail } from '../src/outbound-guards.js';
+import { canReceiveEmail } from '../src/outbound-guards.js';
 import { processOutboundDeliveries, type DeliveryDb } from '../src/outbound-worker.js';
 import { createBookings } from '../src/scheduling.js';
 import { createSession, createStudent, inputFor, prisma, TestTenants, verifyTestDatabase, type Fixture } from './fixtures.js';
@@ -98,26 +98,34 @@ describe.sequential('emails to clubs, coaches and students', () => {
     expect((await send()).some(message => message.to.email === f.coachUser.email)).toBe(false);
   });
 
-  it('never queues optional mail for an unverified, opted-out or deactivated account', async () => {
+  it('sends essential booking mail to an unverified address but not reminders', async () => {
     await prisma.user.update({ where: { id: f.coachUser.id }, data: { emailVerifiedAt: null } });
     const student = await createStudent(f, { name: 'Unverified Student' });
-    await assign(student.id);
-    expect(await deliveries()).toHaveLength(0);
+    const { bookings } = await assign(student.id);
+    expect((await send()).map(message => message.to.email).sort()).toEqual([f.coachUser.email, student.email].sort());
+    await request(app).post(`/api/bookings/${bookings[0]!.id}/accept`).set('Cookie', f.coachCookie).send({}).expect(200);
+    await sendDueSessionReminders({ now: f.starts.minus({ hours: 20 }).toJSDate(), businessIds: [f.business.id] });
+    expect(await deliveries({ eventType: 'BOOKING_REMINDER' })).toHaveLength(0);
+    // An account that cannot sign in gets nothing at all.
+    const coach = { ...f.coachUser, emailVerifiedAt: new Date() };
+    expect(canReceiveEmail(coach)).toBe(true);
+    for (const state of [{ accountStatus: 'DELETION_PENDING' }, { passwordHash: null }, { accountControl: 'GUARDIAN_MANAGED' }]) {
+      expect(canReceiveEmail({ ...coach, ...state }, { essential: true })).toBe(false);
+    }
+  });
 
-    await prisma.user.update({ where: { id: f.coachUser.id }, data: { emailVerifiedAt: new Date() } });
+  it('respects email preferences when queueing and again when sending', async () => {
+    const student = await verifiedStudent();
     await prisma.notificationPreference.create({ data: { userId: f.coachUser.id, emailActionNeededEnabled: false } });
-    await assign(student.id, { startAt: f.starts.plus({ days: 1 }).toISO()! });
+    await assign(student.id);
     expect(await deliveries({ recipientUserId: f.coachUser.id }))
       .toEqual([expect.objectContaining({ status: 'SUPPRESSED', lastErrorCode: 'USER_PREFERENCE' })]);
-
-    // A choice made after queueing still counts.
-    await prisma.notificationPreference.update({ where: { userId: f.coachUser.id }, data: { emailActionNeededEnabled: true } });
-    await assign(student.id, { startAt: f.starts.plus({ days: 2 }).toISO()! });
-    await prisma.notificationPreference.update({ where: { userId: f.coachUser.id }, data: { emailActionNeededEnabled: false } });
+    const prefer = (emailActionNeededEnabled: boolean) =>
+      prisma.notificationPreference.update({ where: { userId: f.coachUser.id }, data: { emailActionNeededEnabled } });
+    await prefer(true);
+    await assign(student.id, { startAt: f.starts.plus({ days: 1 }).toISO()! });
+    await prefer(false);
     expect((await send()).some(message => message.to.email === f.coachUser.email)).toBe(false);
-    for (const state of [
-      { accountStatus: 'DELETION_PENDING' }, { accountStatus: 'ACTIVE', emailVerifiedAt: null }, { emailVerifiedAt: new Date(), passwordHash: null },
-    ]) expect(canReceiveOptionalEmail({ ...f.coachUser, emailVerifiedAt: new Date(), ...state })).toBe(false);
   });
 
   it('tells coach and club about a student booking and cancellation, and the club about a decline once', async () => {
@@ -189,6 +197,23 @@ describe.sequential('emails to clubs, coaches and students', () => {
     await prisma.participant.updateMany({ where: { bookingId: bookings[0]!.id }, data: { cancelledAt: new Date() } });
     expect((await send()).map(message => message.subject).filter(subject => subject.startsWith('Reminder')))
       .toHaveLength(1); // the coach; the student has left
+  });
+
+  it('does not remind people who were told the time during the last day, or about a started session', async () => {
+    const student = await verifiedStudent();
+    const joiner = await verifiedStudent('Late Joiner');
+    await prisma.service.update({ where: { id: f.service.id }, data: { type: 'GROUP', capacity: 4 } });
+    const { bookings } = await assign(student.id);
+    const id = bookings[0]!.id;
+    await request(app).post(`/api/bookings/${id}/accept`).set('Cookie', f.coachCookie).send({}).expect(200);
+    await assign(joiner.id);
+    const lastDay = f.starts.minus({ hours: 2 }).toJSDate();
+    await prisma.outboundDelivery.updateMany({ where: { bookingId: id, recipientUserId: joiner.userId }, data: { createdAt: lastDay } });
+    const sweep = (now: Date) => sendDueSessionReminders({ now, businessIds: [f.business.id] });
+    expect(await sweep(f.starts.plus({ minutes: 1 }).toJSDate())).toBe(0);
+    expect(await sweep(f.starts.minus({ minutes: 31 }).toJSDate())).toBe(1);
+    expect((await deliveries({ eventType: 'BOOKING_REMINDER' })).map(row => row.recipientUserId).sort())
+      .toEqual([f.coachUser.id, student.userId].sort());
   });
 
   it('emails an invitation link it never stored, and not after it is revoked', async () => {
