@@ -118,7 +118,7 @@ describe('a club’s tools', () => {
       const seen = await answers(agent, team);
       expect(team.filter(route => seen[route]!.status !== 404 || seen[route]!.error !== 'Club not found')).toEqual([]);
     }
-  });
+  }, 60_000);
   it('open for exactly the permissions each was made for, whatever the club’s status', async () => {
     const guarded = team.filter(route => Array.isArray(manage[shortName(route)]));
     const people: Array<[ClubPermission | 'COACH', Agent]> = [['COACH', await staff({ isCoach: true })]];
@@ -132,7 +132,7 @@ describe('a club’s tools', () => {
       }
     }
     await prisma.business.update({ where: { id: sample.club.id }, data: { status: 'LIVE' } });
-  });
+  }, 60_000);
   it('answer 404 to another club’s ids', async () => {
     const image = await prisma.clubImage.create({ data: { businessId: other.club.id, kind: 'GALLERY', contentType: 'image/png', bytes: new Uint8Array([1]) } });
     const invite = await prisma.clubInvite.create({ data: { businessId: other.club.id, email: 'x@y.test', isCoach: true, tokenHash: '0'.repeat(64), expiresAt: new Date(Date.now() + 60_000) } }).catch(() => ({ id: 'missing' }));

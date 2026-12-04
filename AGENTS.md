@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.1.0** · Last updated 2026-12-04
+**Version 5.2.0** · Last updated 2026-12-04
 
 A booking site for table tennis clubs. **Read `docs/CLUB_PLATFORM.md` first: it
 is the product contract agreed with the owner.** This file says where things are
@@ -78,6 +78,11 @@ frontend/               Next.js App Router, Tailwind
 - Money movement, refunds, payouts, team access and Stripe need
   `requireRecentAuth`. The browser asks for the password by itself.
 - `notify()` and `recordAudit()` belong in the same transaction as the change.
+  The audit row's `resourceType` decides who may read it (`historyFor()`).
+- Every route is listed with its audience in `tests/access-matrix.integration.test.ts`,
+  which fails for a new one until it is added. A route that sends messages, calls
+  a provider or stores files has a `personRateLimit()`: limits per network
+  address alone do not stop anyone with many addresses.
 - Payments, orders, credits, payouts and audit rows are never deleted. Reverse.
 - An unverified email is only a login name. Never grant access or link a record
   because an unverified address matches.
@@ -147,8 +152,9 @@ credentials into it, its issues, its pull requests, or its CI logs.
   long-running one. Vercel freezes a process between requests, so the timer
   workers never run there. `background-jobs.ts` runs one pass of each worker
   behind `CRON_SECRET`, and a successful write also delivers its queued email
-  and Calendar work after responding. **Add every new worker to both
-  `index.ts` and `background-jobs.ts`.**
+  and Calendar work after responding. **Add every new job to its
+  slice's `jobs.ts`.** One that calls a provider starts no new call after `until`:
+  Vercel ends the function at 60 seconds and the other jobs need their share.
 - `CRON_SECRET` must match in the `courtly-api` environment and the GitHub
   Actions secret. GitHub disables scheduled workflows after 60 days without
   repository activity; re-enable this one if reminders stop.
@@ -208,6 +214,14 @@ to a different product, RallyOne.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.2.0 — 2026-12-04
+
+Security and correctness review of the whole backend. Corrected what comes back
+after refunds and moves, coach pay for a late cancellation that was forgiven, and
+races with a payout or a leaving coach. Players can only be added once a club is
+live, the club's history shows each person their own part, limits count per
+account, and large clubs' calendars, open dates and sales files work.
 
 ### 5.1.0 — 2026-12-04
 

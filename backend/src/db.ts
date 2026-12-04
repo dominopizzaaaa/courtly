@@ -25,10 +25,11 @@ const TRANSACTION_ATTEMPTS = 8;
  * reads merely shared an index page, so it is not evidence of a real race.
  */
 export function isTransactionConflict(error: unknown) {
+  const aborted = /40001|40P01|could not serialize access|deadlock detected/;
+  // Prisma has no code of its own for a deadlock between ordinary queries.
+  if (error instanceof Prisma.PrismaClientUnknownRequestError) return aborted.test(error.message);
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
-  if (error.code === 'P2034') return true;
-  if (error.code !== 'P2010') return false;
-  return /40001|40P01|could not serialize access|deadlock detected/.test(JSON.stringify(error.meta ?? {}));
+  return error.code === 'P2034' || (error.code === 'P2010' && aborted.test(JSON.stringify(error.meta ?? {})));
 }
 
 /**

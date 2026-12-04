@@ -14,7 +14,7 @@ import { bookingsAccountRouter, bookingsPublicRouter, bookingsTeamRouter } from 
 import { calendarRouter } from './calendar.js';
 import { isImageUpload } from './clubs/images.js';
 import { clubsAccountRouter, clubsPublicRouter, clubsTeamRouter } from './clubs/routes.js';
-import { isTransactionTimeout, prisma } from './db.js';
+import { isTransactionConflict, isTransactionTimeout, prisma } from './db.js';
 import { HttpError, refuseUnstorableText } from './http.js';
 import { moneyAccountRouter, moneyPublicRouter, moneyTeamRouter } from './money/routes.js';
 import { notificationsRouter } from './notifications-routes.js';
@@ -104,8 +104,8 @@ const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
     // The booking constraints in the database refused an overlap.
     if (/BookingTable_no_overlap|Booking_coach_no_overlap/.test(error.message)) { res.status(409).json({ error: 'That time was just taken. Please pick another.', code: 'SLOT_TAKEN' }); return; }
     if (['P2025', 'P2003'].includes(error.code)) { res.status(400).json({ error: 'Record not found or still in use by another record' }); return; }
-    if (error.code === 'P2034') { res.status(409).json({ error: 'Another update occurred at the same time. Please try again.' }); return; }
   }
+  if (isTransactionConflict(error)) { res.status(409).json({ error: 'Another update occurred at the same time. Please try again.' }); return; }
   if (error instanceof Prisma.PrismaClientUnknownRequestError && /_no_overlap/.test(error.message)) {
     res.status(409).json({ error: 'That time was just taken. Please pick another.', code: 'SLOT_TAKEN' }); return;
   }
