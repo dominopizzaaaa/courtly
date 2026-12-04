@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { atClubMinute, clubWhen, weeksLater } from '../src/club-time.js';
 import { coachedTerms, tablePrice } from '../src/pricing.js';
-import { passCovers } from '../src/money/passes.js';
+import { ruleBroken } from '../src/money/passes.js';
 
 const club = { timezone: 'Asia/Singapore' };
 const at = (date: string, hour: number, minute = 0) => atClubMinute(club, date, hour * 60 + minute);
@@ -30,12 +30,12 @@ it('uses a coach’s own price and pay where set', () => {
 it('covers a booking only when every half hour is inside the pass', () => {
   const pass = {
     tierIds: ['normal'], windows: [{ weekdays: [5], startMinute: 8 * 60, endMinute: 12 * 60 }],
-    startsAt: at('2026-12-01', 0), endsAt: at('2026-12-31', 0), cancelledAt: null,
+    startsAt: at('2026-12-01', 0), endsAt: at('2026-12-31', 0),
   };
-  expect(passCovers(club, pass, { tierId: 'normal', startAt: at(FRIDAY, 11), minutes: 60 })).toBe(true);
-  expect(passCovers(club, pass, { tierId: 'normal', startAt: at(FRIDAY, 11), minutes: 90 })).toBe(false);
-  expect(passCovers(club, pass, { tierId: 'premium', startAt: at(FRIDAY, 11), minutes: 60 })).toBe(false);
-  expect(passCovers(club, pass, { tierId: 'normal', startAt: at('2026-12-07', 9), minutes: 60 })).toBe(false);
+  expect(ruleBroken(club, pass, { tierId: 'normal', startAt: at(FRIDAY, 11), minutes: 60 })).toBeNull();
+  expect(ruleBroken(club, pass, { tierId: 'normal', startAt: at(FRIDAY, 11), minutes: 90 })).toBe('TIME');
+  expect(ruleBroken(club, pass, { tierId: 'premium', startAt: at(FRIDAY, 11), minutes: 60 })).toBe('TIER');
+  expect(ruleBroken(club, pass, { tierId: 'normal', startAt: at('2026-12-07', 9), minutes: 60 })).toBe('TIME');
 });
 
 it('keeps club wall-clock time', () => {

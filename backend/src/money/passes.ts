@@ -7,7 +7,7 @@ type Tx = Prisma.TransactionClient;
 
 type TableTime = { tierId: string; startAt: Date; minutes: number };
 /** The first of its own rules that keeps a pass from covering this whole booking. */
-function ruleBroken(club: ClubClock, pass: Pick<Pass, 'tierIds' | 'windows' | 'startsAt' | 'endsAt'>, booking: TableTime): PassRefusal | null {
+export function ruleBroken(club: ClubClock, pass: Pick<Pass, 'tierIds' | 'windows' | 'startsAt' | 'endsAt'>, booking: TableTime): PassRefusal | null {
   const endAt = new Date(booking.startAt.getTime() + booking.minutes * 60_000);
   if (!pass.tierIds.includes(booking.tierId)) return 'TIER';
   if (booking.startAt < pass.startsAt || endAt > pass.endsAt) return 'DATES';
