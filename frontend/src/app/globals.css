@@ -43,3 +43,5 @@
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+/* The toast library's own green and amber text is too pale to read on its tint. */
+[data-sonner-toaster][data-sonner-theme] { --success-text: #1d6b45 !important; --warning-text: #855300 !important; --error-text: #a8321f !important; }

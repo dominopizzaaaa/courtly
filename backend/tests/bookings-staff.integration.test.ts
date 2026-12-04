@@ -72,6 +72,20 @@ describe('booking for people', () => {
     await created(owner, walkIn(clubHour(sample, day, 16).at, { for: { userId: person.id }, method: 'CREDITS', weeks: 2 }));
     expect(await balanceOf(sample, person.id)).toBe(600);
   });
+  it('can be previewed without booking anything', async () => {
+    const { at } = clubHour(sample, day, 20);
+    const preview = (agent: Agent, input: Input) => agent.post(url('/bookings/preview')).send({ outletId: sample.outlet.id, tableIds: tables(7), weeks: 1, notes: '', ...input });
+    await created(owner, walkIn(clubHour(sample, day + 7, 20).at, { tableIds: tables(7) }));
+    const before = await prisma.booking.count({ where: { businessId: sample.club.id } });
+    const answer = (await preview(owner, walkIn(at, { for: { userId: sample.player.id }, method: 'CREDITS', weeks: 3, minutes: 90 }))).body;
+    expect(answer).toMatchObject({ total: 7200, enough: true, each: [{ startAt: at, price: 2400 }, { price: 2400 }, { price: 2400 }], clashes: [{ startAt: clubHour(sample, day + 7, 20).at }] });
+    expect((await preview(coach, lesson(at))).body).toMatchObject({ total: 8000, enough: expect.any(Boolean), clashes: [] });
+    expect((await preview(coach, walkIn(at))).status).toBe(403);
+    expect(await prisma.booking.count({ where: { businessId: sample.club.id } })).toBe(before);
+    const options = (await coach.get(url('/booking-options'))).body;
+    expect(options).toMatchObject({ timezone: 'Asia/Singapore', coaches: [{ memberId: sample.coachMember.id, name: 'Chen Coach' }], outlets: [{ floors: [{ tables: expect.any(Array) }] }] });
+    expect(JSON.stringify(options)).not.toContain('coachPay');
+  });
   it('cannot put a coach in two places and says what is in the way', async () => {
     const { at } = clubHour(sample, day, 18);
     await created(owner, { kind: 'CLASS', startAt: at, classTypeId: sample.classType.id, memberId: sample.coachMember.id });
@@ -174,7 +188,10 @@ describe('changing bookings', () => {
     expect(cancelled.body).toMatchObject({ cancelled: true, places: [{ status: 'CANCELLED' }] });
     expect(await balanceOf(sample, sample.player.id)).toBe(before + 14_000);
     expect(await prisma.booking.findMany({ where: { seriesId: weekly[0]!.seriesId } })).toEqual(Array(2).fill(expect.objectContaining({ status: 'CANCELLED', coachPayDue: false })));
-    expect((await noticesTo(sample.player.id)).at(-1)!.body).toContain('Reason: Coach is ill');
+    // One message about both dates, with everything that came back.
+    const notices = (await noticesTo(sample.player.id)).filter(notice => notice.type === 'BOOKING_CANCELLED');
+    expect(notices.at(-1)!.body).toMatch(/and 1 later date\. Reason: Coach is ill\. 140 credits are back in your balance\./);
+    expect(notices.filter(notice => notice.body.includes('Coach is ill'))).toHaveLength(1);
   });
   it('can cancel one late place with or without giving it back, and change its mind', async () => {
     await topUp(sample.player.id, 1400);

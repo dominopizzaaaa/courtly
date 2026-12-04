@@ -1,0 +1,51 @@
+import type { BookingOptions, CalendarBooking, ManagePlace, MapTable, PlaceStatus } from '@/lib/contract';
+import type { Tone } from '@/components/ui/surface';
+import { atClubMinute, credits, dateKey, money, shortDate, time } from '@/lib/utils';
+
+/** Small facts about bookings that every staff screen words the same way. */
+
+export const SLOT = 30;
+export type TableOption = MapTable & { tierName: string; color: string; floorName: string };
+export const tablesOf = (options: BookingOptions, outletId: string): TableOption[] => {
+  const outlet = options.outlets.find(candidate => candidate.id === outletId);
+  return (outlet?.floors ?? []).flatMap(floor => floor.tables.map(table => {
+    const tier = options.tiers.find(candidate => candidate.id === table.tierId);
+    return { ...table, tierName: tier?.name ?? '', color: tier?.color ?? '#566459', floorName: floor.name };
+  })).sort((a, b) => a.number - b.number);
+};
+export const tableList = (booking: Pick<CalendarBooking, 'tables'>) => booking.tables.length
+  ? `${booking.tables.length > 1 ? 'Tables' : 'Table'} ${booking.tables.map(table => table.number).join(', ')}` : 'No table';
+
+export const personName = (place: ManagePlace) => place.guestName ? `${place.guestName} (booked by ${place.name})` : place.name;
+const people = (booking: CalendarBooking) => booking.places.filter(place => place.status !== 'CANCELLED');
+/** The short name on a calendar block: who it is for, or what it is. */
+export const bookingLabel = (booking: CalendarBooking) => {
+  if (booking.detailsHidden || booking.kind === 'BLOCK' || booking.kind === 'CLASS') return booking.title;
+  const first = people(booking)[0] ?? booking.places[0];
+  return first ? first.guestName || first.name : booking.title;
+};
+export const bookingNote = (booking: CalendarBooking) => booking.detailsHidden || booking.kind === 'BLOCK' ? ''
+  : booking.kind === 'CLASS' ? `${people(booking).length} of ${booking.capacity} places` : booking.kind === 'COACHING' ? `${booking.title} with ${booking.coach?.name ?? 'a coach'}` : 'Table booking';
+
+export const waitingPlaces = (booking: CalendarBooking) => booking.places.filter(place => place.status === 'REQUESTED' || (place.moveToStartAt && place.status === 'CONFIRMED'));
+export const statusText: Record<PlaceStatus, { label: string; tone: Tone }> = {
+  REQUESTED: { label: 'Waiting for an answer', tone: 'warning' }, AWAITING_PAYMENT: { label: 'Waiting for payment', tone: 'warning' },
+  CONFIRMED: { label: 'Confirmed', tone: 'success' }, CANCELLED: { label: 'Cancelled', tone: 'neutral' },
+};
+export const paidText = (place: ManagePlace, currency: string) => place.method === 'CREDITS' ? credits(place.price) : place.method === 'CARD' ? `${money(place.price, currency)} by card`
+  : place.method === 'COUNTER' ? `${money(place.price, currency)} at the counter` : place.method === 'PASS' ? 'Membership' : 'Free';
+
+/** Minutes after the start of that club day. A booking from the evening before
+ * starts below zero and one into the next day ends above 1440. */
+export const minuteOn = (at: string, date: string, timezone: string) => Math.round((Date.parse(at) - atClubMinute(date, 0, timezone).getTime()) / 60_000);
+export const isOnDate = (booking: CalendarBooking, date: string, timezone: string) => minuteOn(booking.endAt, date, timezone) > 0 && minuteOn(booking.startAt, date, timezone) < 1440;
+/** Every half hour of a day for a select, as minutes after midnight. */
+export const halfHours = Array.from({ length: 48 }, (_, index) => index * SLOT);
+export const lengths = (longest: number) => Array.from({ length: longest / SLOT }, (_, index) => (index + 1) * SLOT);
+export const minutesLong = (booking: Pick<CalendarBooking, 'startAt' | 'endAt'>) => (Date.parse(booking.endAt) - Date.parse(booking.startAt)) / 60_000;
+
+/** "7:00 PM", or with the date when it is another day. */
+export const until = (at: string, now: string, timezone: string) => dateKey(at, timezone) === dateKey(now, timezone) ? time(at, timezone) : `${time(at, timezone)}, ${shortDate(at, timezone)}`;
+
+/** What the calendar hands to the booking form. */
+export type NewBooking = { outletId: string; date: string; minute: number; tableIds: string[]; kind?: 'TABLE' | 'CLASS' | 'COACHING' | 'BLOCK' };

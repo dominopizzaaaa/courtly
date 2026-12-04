@@ -379,6 +379,14 @@ export type ManagePlace = {
 };
 /** GET /manage/bookings/:id -> CalendarBooking */
 
+/** GET /manage/booking-options (any member, whatever the club's status): what the
+ *  calendar and its booking form choose from. Only active things. */
+export type BookingOptions = {
+  timezone: string; currency: string; rules: BookingRules;
+  outlets: OutletSite[]; tiers: Tier[]; classTypes: ClassType[]; coachingTypes: CoachingType[];
+  coaches: Array<{ memberId: string; name: string }>;
+};
+
 /** Who an admin or coach is booking for. */
 export type BookFor = { userId: string; guest?: { name: string; age: number | null } } | { walkIn: string };
 /** POST /manage/bookings -> { bookings: CalendarBooking[] }. All dates or none;
@@ -394,6 +402,13 @@ export type StaffBookingInput = {
   | { kind: 'BLOCK'; minutes: number; title: string }
   | { kind: 'CLASS'; classTypeId: string; memberId: string | null }
   | { kind: 'COACHING'; coachingTypeId: string; memberId: string; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; price?: number });
+/** POST /manage/bookings/preview takes the same input and books nothing: what it
+ *  would cost, every clash, and whether the player's credits are enough (null
+ *  when credits are not used). */
+export type StaffBookingPreview = {
+  total: number; each: Array<{ startAt: string; endAt: string; price: number }>;
+  clashes: Array<{ startAt: string; reason: string }>; enough: boolean | null;
+};
 /** POST /manage/bookings/:id/move. `series` also moves every later date by the same amount. */
 export type StaffMoveInput = { startAt: string; minutes?: number; tableIds: string[]; memberId?: string | null; series: boolean };
 /** POST /manage/bookings/:id/cancel. Everyone gets everything back. */

@@ -20,7 +20,7 @@ export const bookingName = (booking: FullBooking) => booking.kind === 'TABLE' ? 
 export const bookingWhen = (booking: FullBooking) => clubWhen(booking.business, booking.startAt);
 export const playerName = (place: FullPlace) => place.guestName ? (place.user ? `${place.guestName} (booked by ${place.user.name})` : place.guestName) : place.user!.name;
 const where = (booking: FullBooking) => `${bookingWhen(booking)} at ${booking.business.name}, ${booking.outlet.name}${booking.kind === 'TABLE' || !booking.tables.length ? '' : `, ${tableNames(booking)}`}`;
-const because = (reason: string) => (reason ? ` Reason: ${reason}` : '');
+const because = (reason: string) => (reason ? ` Reason: ${reason}${/[.!?]$/u.test(reason) ? '' : '.'}` : '');
 
 type News = Pick<Notice, 'type' | 'title' | 'body' | 'email' | 'onlyWhile'>;
 const toPlayer = async (tx: Tx, booking: FullBooking, place: FullPlace, news: News) => {
@@ -35,9 +35,12 @@ const toTeam = (tx: Tx, booking: FullBooking, userIds: Iterable<string>, news: N
 });
 const coachOf = (booking: FullBooking, actorId: string | null) => (booking.coachUserId && booking.coachUserId !== actorId ? [booking.coachUserId] : []);
 
+/** ", and the same time for 3 more weeks": several dates make one message. */
+const andLater = (more: number, what: string) => (more ? `, and ${more} ${what}${more === 1 ? '' : 's'}` : '');
+
 /** The place is booked: by the player, by staff, after payment or after a yes. */
-export const tellConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace, title = `Booked: ${bookingName(booking)}`) => toPlayer(tx, booking, place, {
-  type: 'BOOKING_CONFIRMED', title, body: `${where(booking)}.${place.guestName ? ` For ${place.guestName}.` : ''}`,
+export const tellConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace, moreWeeks = 0) => toPlayer(tx, booking, place, {
+  type: 'BOOKING_CONFIRMED', title: `Booked: ${bookingName(booking)}`, body: `${where(booking)}${andLater(moreWeeks, 'more week')}.${place.guestName ? ` For ${place.guestName}.` : ''}`,
   email: { key: `confirmed:${place.id}` }, onlyWhile: { placeId: place.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
 });
 export const tellCoachConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace) => toTeam(tx, booking, coachOf(booking, null), {
@@ -83,8 +86,8 @@ export async function tellUnpaid(tx: Tx, booking: FullBooking, place: FullPlace)
   });
 }
 
-export const tellCancelledByClub = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, returned: number) => toPlayer(tx, booking, place, {
-  type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, body: `${where(booking)} was cancelled by the club.${because(reason)}${backText(returned)}`, email: { key: `cancelled:${place.id}` },
+export const tellCancelledByClub = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, returned: number, moreDates = 0) => toPlayer(tx, booking, place, {
+  type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, body: `The club cancelled ${where(booking)}${andLater(moreDates, 'later date')}.${because(reason)}${backText(returned)}`, email: { key: `cancelled:${place.id}` },
 });
 export const tellGivenBack = (tx: Tx, booking: FullBooking, place: FullPlace, returned: number) => toPlayer(tx, booking, place, {
   type: 'CREDITS_ADDED', title: `Credits returned: ${bookingName(booking)}`, body: `The club gave back your cancelled booking, ${where(booking)}.${backText(returned)}`, email: { key: `given-back:${place.id}` },
@@ -93,8 +96,8 @@ export const tellCoachPlayerLeft = (tx: Tx, booking: FullBooking, place: FullPla
   type: 'BOOKING_CANCELLED', title: `${playerName(place)} cancelled`, body: `${kindName(booking)}, ${where(booking)}.${late ? ' It was a late cancellation.' : ''}`, email: { key: `coach-cancelled:${place.id}` },
 });
 
-export const tellMoved = (tx: Tx, booking: FullBooking, place: FullPlace, from: Date, at: Date) => toPlayer(tx, booking, place, {
-  type: 'BOOKING_MOVED', title: `Moved: ${bookingName(booking)}`, body: `Now ${where(booking)}. It was ${clubWhen(booking.business, from)}.`,
+export const tellMoved = (tx: Tx, booking: FullBooking, place: FullPlace, from: Date, at: Date, moreDates = 0) => toPlayer(tx, booking, place, {
+  type: 'BOOKING_MOVED', title: `Moved: ${bookingName(booking)}`, body: `Now ${where(booking)}. It was ${clubWhen(booking.business, from)}.${moreDates ? ` ${moreDates} later ${moreDates === 1 ? 'date' : 'dates'} moved too.` : ''}`,
   email: { key: `moved:${place.id}:${at.getTime()}` }, onlyWhile: { placeId: place.id, status: ['REQUESTED', 'AWAITING_PAYMENT', 'CONFIRMED'], startAt: booking.startAt.toISOString() },
 });
 export const tellMoveRequested = (tx: Tx, booking: FullBooking, place: FullPlace, at: Date) => toTeam(tx, booking, coachOf(booking, null), {
@@ -108,13 +111,13 @@ export const tellMoveRefused = (tx: Tx, booking: FullBooking, place: FullPlace, 
 
 /** The coach's side of what staff arranged. */
 export const tellCoachAssigned = (tx: Tx, booking: FullBooking, count: number, actorId: string | null, at: Date) => toTeam(tx, booking, coachOf(booking, actorId), {
-  type: 'COACH_ASSIGNED', title: `You are coaching ${kindName(booking)}`, body: `${where(booking)}${count > 1 ? `, and the same time for ${count - 1} more ${count === 2 ? 'week' : 'weeks'}` : ''}.`, email: { key: `assigned:${booking.id}:${at.getTime()}` },
+  type: 'COACH_ASSIGNED', title: `You are coaching ${kindName(booking)}`, body: `${where(booking)}${andLater(count - 1, 'more week')}.`, email: { key: `assigned:${booking.id}:${at.getTime()}` },
 });
 export const tellCoachMoved = (tx: Tx, booking: FullBooking, from: Date, count: number, actorId: string | null, at: Date) => toTeam(tx, booking, coachOf(booking, actorId), {
   type: 'BOOKING_MOVED', title: `Moved: ${kindName(booking)}`, body: `Now ${where(booking)}. It was ${clubWhen(booking.business, from)}.${count > 1 ? ` ${count - 1} later ${count === 2 ? 'date' : 'dates'} moved too.` : ''}`, email: { key: `coach-moved:${booking.id}:${at.getTime()}` },
 });
 export const tellCoachCancelled = (tx: Tx, booking: FullBooking, count: number, coachUserId: string, reason: string, at: Date) => toTeam(tx, booking, [coachUserId], {
-  type: 'BOOKING_CANCELLED', title: `You are no longer coaching ${kindName(booking)}`, body: `${where(booking)}${count > 1 ? `, and ${count - 1} later ${count === 2 ? 'date' : 'dates'}` : ''}.${because(reason)}`, email: { key: `unassigned:${booking.id}:${at.getTime()}` },
+  type: 'BOOKING_CANCELLED', title: `You are no longer coaching ${kindName(booking)}`, body: `${where(booking)}${andLater(count - 1, 'later date')}.${because(reason)}`, email: { key: `unassigned:${booking.id}:${at.getTime()}` },
 });
 
 export const tellReminder = (tx: Tx, booking: FullBooking, place: FullPlace) => toPlayer(tx, booking, place, {

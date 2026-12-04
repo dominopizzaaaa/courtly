@@ -11,7 +11,8 @@ import { addDays, dayWindow, during, holdsItsTime } from './availability.js';
 import { cents, date, guest, id, instant, longMinutes, minutes, nothing, reason } from './input.js';
 import { bookingInclude, calendarBookingJson } from './json.js';
 import { acceptPlace, cancelPlaceByStaff, declinePlace, markAttendance, type Actor } from './places.js';
-import { addPlace, cancelByStaff, createByStaff, moveByStaff, updateBooking } from './staff.js';
+import { addPlace, cancelByStaff, createByStaff, moveByStaff, previewByStaff, updateBooking } from './staff.js';
+import { bookingOptions } from './options.js';
 import { clubToday } from './today.js';
 
 /** The staff calendar and everything pressed on it. After requireTeam. */
@@ -45,6 +46,8 @@ bookingsTeamRouter.get('/calendar', asyncRoute<TeamRequest>(async (req, res) => 
 }));
 bookingsTeamRouter.get('/bookings/:id', asyncRoute<TeamRequest>(async (req, res) => { res.json(await bookingJson(req, param(req, 'id'))); }));
 bookingsTeamRouter.get('/today', asyncRoute<TeamRequest>(async (req, res) => { res.json(await clubToday(req.club, req.member)); }));
+
+bookingsTeamRouter.get('/booking-options', asyncRoute<TeamRequest>(async (req, res) => { res.json(await bookingOptions(req.club)); }));
 
 bookingsTeamRouter.get('/live', desk, asyncRoute<TeamRequest>(async (req, res) => {
   const { outletId } = z.object({ outletId: id }).parse(req.query);
@@ -112,6 +115,7 @@ bookingsTeamRouter.post('/bookings', asyncRoute<TeamRequest>(async (req, res) =>
   const ids = await createByStaff(actorOf(req), create.parse(req.body));
   res.status(201).json({ bookings: await bookingsJson(req, ids) });
 }));
+bookingsTeamRouter.post('/bookings/preview', asyncRoute<TeamRequest>(async (req, res) => { res.json(await previewByStaff(actorOf(req), create.parse(req.body))); }));
 bookingsTeamRouter.patch('/bookings/:id', asyncRoute<TeamRequest>(async (req, res) => {
   const input = z.object({ notes: z.string().trim().max(2000).optional(), coachPayDue: z.boolean().optional() }).strict().parse(req.body);
   res.json(await bookingJson(req, await updateBooking(actorOf(req), param(req, 'id'), input)));
