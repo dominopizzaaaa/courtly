@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.2.1** · Last updated 2026-12-04
+**Version 5.2.2** · Last updated 2026-12-04
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -207,7 +207,7 @@ credentials into it, its issues, its pull requests, or its CI logs.
 | Website | Vercel project `booking-website`, root `frontend`, `https://booking-website-xi.vercel.app` |
 | API | Vercel project `courtly-api`, root `backend`, region `sin1`, `https://courtly-api.vercel.app` |
 | Database | Neon `courtly-db`, free plan, Singapore, provisioned through the Vercel Marketplace and connected only to `courtly-api` production |
-| Background jobs | `.github/workflows/background-jobs.yml` every 30 minutes, plus a daily Vercel cron |
+| Background jobs | After a request, once 30 minutes have passed (`api/index.js`), plus a daily Vercel cron. `.github/workflows/background-jobs.yml` should also run every 30 minutes, but GitHub often skips it: do not rely on it |
 | Payments | Courtly's own Stripe sandbox; see below |
 
 - Pushing `main` deploys the website to production. The API is **not** connected
@@ -225,7 +225,8 @@ credentials into it, its issues, its pull requests, or its CI logs.
 - `backend/api/index.js` is the Vercel entry point and `src/index.ts` the
   long-running one. Vercel freezes a process between requests, so
   timers never run there. `background-jobs.ts` runs one pass of every job behind
-  `CRON_SECRET`, and a successful write also runs the jobs marked `afterWrites`.
+  `CRON_SECRET` or after a request when one is due, and a successful write also runs
+  the jobs marked `afterWrites`.
   **Add repeated work to an area's `jobs.ts`; nothing else needs wiring.** One that
   calls a provider starts no new call after `until`: Vercel ends the function at
   60 seconds and the other jobs need their share.
@@ -302,6 +303,10 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.2.2 — 2026-12-04
+
+Using the site runs any background work that is due, because GitHub's timer never fired.
 
 ### 5.2.1 — 2026-12-04
 
