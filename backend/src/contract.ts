@@ -329,15 +329,23 @@ export type UpdateClubSettingsInput = Partial<Omit<ClubSettings, 'slug' | 'statu
 export type ClubImage = { id: string; kind: 'LOGO' | 'COVER' | 'GALLERY' | 'COACH'; memberId: string | null; url: string; alt: string };
 
 /** GET /manage/outlets (any member); POST, PATCH /manage/outlets/:id, DELETE (CATALOGUE) */
-export type ManageOutlet = OutletSite & { active: boolean; closures: Closure[] };
+export type ManageOutlet = OutletSite & {
+  active: boolean;
+  /** `bookings` is how many are still on it, for the team to move or cancel. */
+  closures: Array<Closure & { bookings: number }>;
+  /** Names the map exactly as it is now. Send it back when saving one. */
+  mapVersion: string;
+};
 export type OutletInput = { name: string; address: string; directions: string; mapsUrl: string; active?: boolean; openingHours: OpeningHour[] };
 export type Closure = { id: string; startAt: string; endAt: string; reason: string };
 /** POST /manage/outlets/:id/closures, DELETE /manage/closures/:id. Both answer ManageOutlet. */
 export type ClosureInput = { startAt: string; endAt: string; reason: string };
 /** PUT /manage/outlets/:id/map (CATALOGUE). Saves every floor at once. Rows
  *  without an id are new. A table left out is removed, which is refused with
- *  409 while it has future bookings. Answers ManageOutlet. */
+ *  409 while it has future bookings. Also 409 when the map is no longer the one
+ *  `version` (ManageOutlet's `mapVersion`) names. Answers ManageOutlet. */
 export type SaveMapInput = {
+  version: string;
   floors: Array<{
     id?: string; name: string; width: number; height: number; decorations: MapDecoration[];
     tables: Array<{ id?: string; number: number; tierId: string; x: number; y: number; rotation: number }>;
@@ -451,9 +459,25 @@ export type StaffBookingPreview = {
   closed: Array<{ startAt: string; reason: string }>;
 };
 /** POST /manage/bookings/:id/move. `series` also moves every later date by the same amount. */
-export type StaffMoveInput = { startAt: string; minutes?: number; tableIds: string[]; memberId?: string | null; series: boolean };
+export type StaffMoveInput = {
+  startAt: string; minutes?: number; tableIds: string[]; memberId?: string | null; series: boolean;
+  /** The booking as it was on screen. Answers 409 when someone changed it since. */
+  was?: { startAt: string; endAt: string; tableIds: string[]; memberId: string | null };
+};
 /** POST /manage/bookings/:id/cancel. Everyone gets everything back. */
 export type StaffCancelInput = { reason: string; series: boolean };
+/** GET /manage/bookings/:id/cancel, for the same people: who cancelling would affect. */
+export type StaffCancelPreview = { one: CancelEffect; /** With every later date. Null when there is none. */ series: CancelEffect | null };
+export type CancelEffect = {
+  /** Dates that end, and how many of those someone is booked on. */
+  dates: number; bookedDates: number;
+  /** Everyone with an account, once each. They are told, with the reason. */
+  players: string[];
+  /** Some of them paid, so they get it back; and some of that becomes credits that don't expire. */
+  givesBack: boolean; moneyBecomesCredits: boolean;
+  /** No account, so nobody tells them and money is handed back by hand. One for each date. */
+  walkIns: Array<{ name: string; startAt: string; price: number }>;
+};
 /** POST /manage/bookings/:id/places adds someone to a class. */
 export type AddPlaceInput = { for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; price?: number };
 /** POST /manage/places/:id/accept | /decline { reason }. The session's coach, or BOOKINGS. Also answers move requests. */
@@ -461,7 +485,8 @@ export type AddPlaceInput = { for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTE
  *  also for a place that was already cancelled late. */
 export type StaffCancelPlaceInput = { reason: string; giveBack: boolean };
 /** POST /manage/places/:id/attendance { attendance } once the session has started. */
-/** PATCH /manage/bookings/:id { notes?, coachPayDue? } */
+/** PATCH /manage/bookings/:id { notes?, notesWere?, coachPayDue? }. `notesWere` is
+ *  the text that was on screen: 409 when someone changed it since. */
 
 /** GET /manage/live?outletId= -> who is on each table now and next (BOOKINGS) */
 export type LiveTables = { now: string; tables: Array<{ tableId: string; current: CalendarBooking | null; next: CalendarBooking | null }> };

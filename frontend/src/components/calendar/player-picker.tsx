@@ -21,7 +21,7 @@ export function PlayerPicker({ slug, value, onChange }: { slug: string; value: P
   const { data, error, loading } = useApi<PlayerMatch[]>(search.length >= 2 ? `/clubs/${slug}/manage/player-search${query({ q: search })}` : null);
   if (value) return <div>
     <p className="text-sm font-semibold">Player</p>
-    <div className="mt-1.5 flex min-h-11 items-center gap-2 rounded-xl border border-brand bg-brand-soft py-1 pl-3 pr-1"><Check size={18} aria-hidden /><span className="min-w-0 flex-1 truncate font-medium">{value.name}{value.hint && <span className="font-normal text-muted"> · phone {value.hint}</span>}</span>
+    <div className="mt-1.5 flex min-h-11 items-center gap-2 rounded-xl border border-brand bg-brand-soft py-1 pl-3 pr-1"><Check size={18} aria-hidden /><span className="min-w-0 flex-1 leading-tight"><span className="block truncate font-medium">{value.name}</span>{/* Tells two people with one name apart. */}{value.hint && <span className="block text-sm text-muted">phone {value.hint}</span>}</span>
       <Button variant="ghost" size="sm" onClick={() => { setText(''); onChange(null); }}><X size={16} aria-hidden />Change</Button></div>
   </div>;
   return <div>

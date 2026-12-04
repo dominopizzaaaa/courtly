@@ -2,10 +2,10 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BadgeCheck, Banknote, Bell, CalendarDays, CreditCard, ExternalLink, GraduationCap, LayoutDashboard, Map, Menu, Package, Radio, ReceiptText, Settings, UserCog, UserRound, Users, Wallet, X } from 'lucide-react';
 import { CourtlyLogo } from '@/components/courtly-logo';
-import { Badge, EmptyState, Loading, Notice } from '@/components/ui/surface';
+import { Badge, EmptyState, Loading, Notice, PageHeader } from '@/components/ui/surface';
 import { RequireSignIn } from './require-sign-in';
 import type { ClubPermission, MyClubRole } from '@/lib/contract';
 import { may, useSession } from '@/lib/session';
@@ -54,11 +54,16 @@ function Shell({ slug, children }: { slug: string; children: ReactNode }) {
   const { me } = useSession();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
-    document.addEventListener('keydown', close);
-    return () => document.removeEventListener('keydown', close);
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { setOpen(false); menuButton.current?.focus(); } };
+    // On a wide screen the menu is always beside the page, so nothing may stay
+    // switched off behind it when a phone is turned or a window made wider.
+    const wide = window.matchMedia('(min-width: 64rem)');
+    const widened = () => { if (wide.matches) setOpen(false); };
+    document.addEventListener('keydown', close); wide.addEventListener('change', widened);
+    return () => { document.removeEventListener('keydown', close); wide.removeEventListener('change', widened); };
   }, [open]);
   const base = `/manage/${slug}`;
   const role = me?.clubs.find(club => club.slug === slug);
@@ -85,16 +90,18 @@ function Shell({ slug, children }: { slug: string; children: ReactNode }) {
       <li><Link href="/bookings" className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-muted hover:bg-sunken"><Users size={18} aria-hidden />My own bookings</Link></li>
     </ul></div>
   </nav>;
-  return <RoleContext.Provider value={role}><div className="lg:grid lg:min-h-dvh lg:grid-cols-[17rem_1fr]">
+  return <RoleContext.Provider value={role}><a href="#club-page-content" className="sr-only fixed left-3 top-3 z-50 rounded-lg bg-surface px-4 py-3 font-semibold shadow-lg focus:not-sr-only focus:fixed">Skip to the page</a><div className="lg:grid lg:min-h-dvh lg:grid-cols-[17rem_1fr]">
     <aside className="sticky top-0 hidden h-dvh overflow-y-auto border-r border-line bg-surface p-4 lg:block"><Link href="/" aria-label="Courtly home" className="mb-1 block px-3 py-2"><CourtlyLogo /></Link><p className="mb-6 px-3 font-semibold">{role.name}</p>{nav}</aside>
     <div className="min-w-0">
       <header className="sticky top-0 z-40 flex h-14 items-center gap-3 border-b border-line bg-surface px-4 lg:hidden"><p className="mr-auto truncate font-semibold">{role.name}</p>
-        <button type="button" aria-expanded={open} aria-controls="club-menu" onClick={() => setOpen(!open)} className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold hover:bg-sunken">{open ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}Menu</button></header>
+        <button ref={menuButton} type="button" aria-expanded={open} aria-controls="club-menu" onClick={() => setOpen(!open)} className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold hover:bg-sunken">{open ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}Menu</button></header>
       {/* Under the bar that stays on screen, however far down the page someone is. */}
       <div id="club-menu" hidden={!open} className="fixed inset-x-0 bottom-0 top-14 z-40 overflow-y-auto overscroll-contain bg-surface p-4 lg:hidden">{nav}</div>
-      {role.status !== 'LIVE' && <div className="px-4 pt-4 sm:px-8"><Notice tone="warning" title={role.status === 'PENDING' ? 'Waiting for Courtly to approve your club' : role.status === 'SUSPENDED' ? 'Your club is hidden from players' : 'Your club isn’t public yet'}>
-        {role.status !== 'DRAFT' ? 'Your team can still use every tool here.' : !may(role, 'SETTINGS') ? 'Its owner is still setting it up. You can already look around.' : <>Finish <Link href={`${base}/settings`} className="font-semibold underline">setting up</Link>, then submit it for approval.</>}</Notice></div>}
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-8">{allowed ? children : <EmptyState title="Your role at this club doesn’t include this page">Ask the club’s owner if you need it.</EmptyState>}</main>
+      {/* Covered by the open menu, so nobody can press or tab to what they can't see. */}
+      <div inert={open}>{role.status !== 'LIVE' && <div className="px-4 pt-4 sm:px-8"><Notice tone="warning" title={role.status === 'PENDING' ? 'Waiting for Courtly to approve your club' : role.status === 'SUSPENDED' ? 'Your club is hidden from players' : 'Your club isn’t public yet'}>
+        {role.status === 'SUSPENDED' && may(role, 'SETTINGS') ? <>Your team can still use every tool here. <Link href={`${base}/settings`} className="font-semibold underline">See why</Link></>
+          : role.status !== 'DRAFT' ? 'Your team can still use every tool here.' : !may(role, 'SETTINGS') ? 'Its owner is still setting it up. You can already look around.' : <>Finish <Link href={`${base}/settings`} className="font-semibold underline">setting up</Link>, then submit it for approval.</>}</Notice></div>}
+      <main id="club-page-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-6 outline-none sm:px-8 sm:py-8">{allowed ? children : <PageHeader title="Your role at this club doesn’t include this page" description="Ask the club’s owner if you need it." />}</main></div>
     </div>
   </div></RoleContext.Provider>;
 }

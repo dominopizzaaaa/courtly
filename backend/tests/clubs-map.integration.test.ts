@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tableNames } from '../src/clubs/map.js';
 import type { ManageOutlet, SaveMapInput } from '../src/contract.js';
 import { prisma } from '../src/db.js';
@@ -16,7 +16,8 @@ afterAll(() => prisma.$disconnect());
 const base = () => `/api/clubs/${sample.club.slug}/manage`;
 const outlet = async (): Promise<ManageOutlet> => (await owner.get(`${base()}/outlets`)).body[0];
 const save = (map: SaveMapInput, outletId = sample.outlet.id) => owner.put(`${base()}/outlets/${outletId}/map`).send(map);
-const current = async (): Promise<SaveMapInput> => ({ floors: (await outlet()).floors });
+const toInput = ({ mapVersion, floors }: ManageOutlet): SaveMapInput => ({ version: mapVersion, floors: structuredClone(floors) });
+const current = async (): Promise<SaveMapInput> => toInput(await outlet());
 
 it('names tables the way people do', () => {
   expect([[4], [5, 2], [8, 1, 2, 3, 12]].map(tableNames)).toEqual(['Table 4', 'Tables 2 and 5', 'Tables 1 to 3, 8 and 12']);
@@ -38,8 +39,48 @@ it('swaps two table numbers, moves, retiers and adds in one request', async () =
   const { items } = (await owner.get(`${base()}/audit`)).body;
   expect(items[0].summary).toBe('Map of Bukit Merah: added Table 50, renumbered Table 1 to 2, Table 2 to 1, changed Table 3 to Premium, moved 1 table and changed the rooms');
   // Saving the same map again changes nothing and leaves no history.
-  expect((await save({ floors: saved.floors })).status).toBe(200);
+  expect((await save(toInput(saved))).status).toBe(200);
   expect((await owner.get(`${base()}/audit`)).body.items).toHaveLength(items.length);
+});
+
+describe('a map someone else saved in the meantime', () => {
+  const changes: Array<[string, (map: SaveMapInput) => void]> = [
+    ['added a table', map => { map.floors[0]!.tables.push({ number: 60, tierId: sample.tiers.normal.id, x: 1000, y: 100, rotation: 0 }); }],
+    ['moved a table', map => { map.floors[0]!.tables[0]!.x += 10; }],
+    ['gave a table another price', map => { map.floors[0]!.tables[0]!.tierId = sample.tiers.private.id; }],
+    ['drew a door', map => { map.floors[0]!.decorations.push({ id: 'late-door', type: 'DOOR', x: 10, y: 10, width: 100, rotation: 0 }); }],
+    ['turned a table', map => { map.floors[0]!.tables[0]!.rotation = 15; }],
+    ['removed a table', map => { map.floors[0]!.tables = map.floors[0]!.tables.filter(table => table.number !== 60); }],
+  ];
+  it.each(changes)('is not written over when they %s', async (_what, change) => {
+    const [mine, theirs] = [await current(), await current()];
+    change(theirs);
+    expect((await save(theirs)).status).toBe(200);
+    const after = await outlet();
+    mine.floors[0]!.tables[1]!.y += 10;
+    const refused = await save(mine);
+    expect([refused.status, refused.body.error]).toEqual([409, 'Someone else changed this map. Reload the page to see it, then make your changes again.']);
+    expect((await owner.put(`${base()}/outlets/${sample.outlet.id}/map`).send({ floors: mine.floors })).status).toBe(409);
+    expect(await outlet()).toEqual(after);
+  });
+  it('lets two saves at the same moment through one at a time', async () => {
+    const [mine, theirs] = [await current(), await current()];
+    mine.floors[0]!.tables[0]!.y += 10; theirs.floors[0]!.tables[1]!.y += 10;
+    expect((await Promise.all([save(mine), save(theirs)])).map(response => response.status).sort()).toEqual([200, 409]);
+  });
+  it('lets one window save twice, and repeat a save whose answer was lost', async () => {
+    const first = await current();
+    first.floors[0]!.tables.push({ number: 61, tierId: sample.tiers.normal.id, x: 1000, y: 100, rotation: 0 });
+    const saved: ManageOutlet = (await save(first)).body;
+    const history = (await owner.get(`${base()}/audit`)).body.items.length;
+    const again = await save(first);
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual(saved);
+    expect((await owner.get(`${base()}/audit`)).body.items).toHaveLength(history);
+    const second = toInput(saved);
+    second.floors[0]!.tables = second.floors[0]!.tables.filter(table => table.number !== 61);
+    expect((await save(second)).status).toBe(200);
+  });
 });
 
 it('keeps a table that has bookings to come, and removes it afterwards', async () => {
@@ -80,7 +121,7 @@ it('refuses anything that belongs to another club', async () => {
   const withTier = structuredClone(map);
   withTier.floors[0]!.tables[0]!.tierId = other.tiers.normal.id;
   expect((await save(withTier)).status).toBe(400);
-  expect((await save({ floors: [] as SaveMapInput['floors'] })).status).toBe(400);
+  expect((await save({ ...map, floors: [] })).status).toBe(400);
   expect((await save(map, other.outlet.id)).status).toBe(404);
   expect((await owner.get(`/api/clubs/${other.club.slug}/manage/outlets`)).status).toBe(404);
   expect(await prisma.playTable.count({ where: { outletId: other.outlet.id, active: true } })).toBe(8);

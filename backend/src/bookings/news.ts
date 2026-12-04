@@ -99,6 +99,11 @@ export async function tellUnpaid(tx: Tx, booking: FullBooking, place: FullPlace)
 export const tellCancelledByClub = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, returned: number, moreDates = 0) => toPlayer(tx, booking, place, {
   type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, body: `The club cancelled ${where(booking)}${andLater(moreDates, 'later date')}.${because(reason)}${backText(returned)}`, email: { key: `cancelled:${place.id}` },
 });
+/** They asked staff to cancel. Says what their booking page says. */
+export const tellCancelledAsAsked = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, { returned, late }: { returned: number; late: boolean }) => toPlayer(tx, booking, place, {
+  type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, email: { key: `cancelled:${place.id}` },
+  body: `Cancelled at your request: ${where(booking)}.${because(reason)}${late ? ' It was after the free cancellation time, so nothing came back.' : backText(returned)}`,
+});
 export const tellGivenBack = (tx: Tx, booking: FullBooking, place: FullPlace, returned: number) => toPlayer(tx, booking, place, {
   type: 'CREDITS_ADDED', title: `Credits returned: ${bookingName(booking)}`, body: `The club gave back your cancelled booking, ${where(booking)}.${backText(returned)}`, email: { key: `given-back:${place.id}` },
 });

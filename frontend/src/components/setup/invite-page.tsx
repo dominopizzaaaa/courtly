@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { Card, EmptyState, Loading, Notice } from '@/components/ui/surface';
+import { Card, Loading, Notice, PageHeader } from '@/components/ui/surface';
 import { signInHref } from '@/lib/account-security';
 import { apiPost } from '@/lib/api';
 import type { InvitePreview, Me } from '@/lib/contract';
@@ -22,7 +22,7 @@ export function InvitePage({ token }: { token: string }) {
   const invite = useApi<InvitePreview>(me === undefined ? null : `/public/invites/${encodeURIComponent(token)}`);
   const here = `/invite/${encodeURIComponent(token)}`;
   if (me === undefined || invite.loading) return <Loading />;
-  if (!invite.data) return <main className="mx-auto max-w-xl px-4 py-12"><EmptyState title="This invitation can’t be opened" action={me ? <Button asChild variant="outline"><Link href="/bookings">Go to my bookings</Link></Button> : <Button asChild><Link href={signInHref(here)}>Sign in</Link></Button>}>{invite.error}</EmptyState></main>;
+  if (!invite.data) return <main className="mx-auto max-w-xl px-4 py-12"><PageHeader title="This invitation can’t be opened" description={invite.error} />{me ? <Button asChild variant="outline"><Link href="/bookings">Go to my bookings</Link></Button> : <Button asChild><Link href={signInHref(here)}>Sign in</Link></Button>}</main>;
   const { clubName, email, isCoach, permissions, expiresAt } = invite.data;
   const access = permissionCopy.filter(item => permissions.includes(item.value));
   const wrongPerson = me && me.user.email !== email;
