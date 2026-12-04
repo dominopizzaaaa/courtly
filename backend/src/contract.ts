@@ -28,6 +28,8 @@ export type ClubPermission = 'BOOKINGS' | 'PLAYERS' | 'CATALOGUE' | 'MONEY' | 'T
 export type BookingKind = 'TABLE' | 'CLASS' | 'COACHING' | 'BLOCK';
 export type PlaceStatus = 'REQUESTED' | 'AWAITING_PAYMENT' | 'CONFIRMED' | 'CANCELLED';
 export type PaymentMethod = 'CREDITS' | 'CARD' | 'PASS' | 'COUNTER' | 'FREE';
+/** What credits can pay for. An empty list means tables, classes and 1-1. */
+export type CreditUse = 'TABLE' | 'CLASS' | 'COACHING';
 export type Attendance = 'UNMARKED' | 'PRESENT' | 'ABSENT';
 export type TimeWindow = { weekdays: number[]; startMinute: number; endMinute: number };
 
@@ -141,6 +143,7 @@ export type CoachCard = { memberId: string; name: string; title: string; bio: st
 export type PackageOffer = {
   id: string; name: string; description: string; category: string;
   price: number; credits: number; validityDays: number | null;
+  usableFor: CreditUse[];
 };
 export type PassPlan = {
   id: string; name: string; description: string; price: number; durationDays: number;
@@ -188,6 +191,7 @@ export type Quote = {
   table: { id: string; number: number; tierId: string } | null;
   /** Methods this person can use now, best first. */
   methods: Array<
+    /** Only credits that work for this kind of booking count. */
     | { method: 'CREDITS'; balance: number; enough: boolean }
     | { method: 'PASS'; passId: string; name: string }
     | { method: 'CARD' }>;
@@ -240,8 +244,11 @@ export type MoveBookingInput = { startAt: string; tableId?: string | null; expec
 /** GET /api/me/wallets -> Wallet[] (one per club), GET /api/clubs/:slug/wallet -> Wallet */
 export type Wallet = {
   club: { slug: string; name: string; logoUrl: string | null };
+  /** Everything, limited credits included. */
   balance: number;
-  lots: Array<{ id: string; label: string; remaining: number; granted: number; expiresAt: string | null }>;
+  /** What can be spent on each kind. Limited credits make these differ. */
+  usable: Record<CreditUse, number>;
+  lots: Array<{ id: string; label: string; usableFor: CreditUse[]; remaining: number; granted: number; expiresAt: string | null }>;
   passes: PassSummary[];
 };
 export type PassSummary = { id: string; name: string; startsAt: string; endsAt: string; windows: TimeWindow[]; tierIds: string[]; maxBookingsPerDay: number | null };
@@ -405,7 +412,7 @@ export type ClubToday = {
 /** GET /manage/players?search=&cursor= -> Page<ClubPlayer> (PLAYERS) */
 export type ClubPlayer = { userId: string; name: string; email: string; phone: string; balance: number; activePass: string | null; lastBookingAt: string | null };
 /** GET /manage/player-search?q= -> PlayerMatch[] (BOOKINGS or coach). The club's
- *  own players only. `enoughFor` is filled when ?price= is given. */
+ *  own players only. `enoughFor` is filled when ?price= and ?use= are given. */
 export type PlayerMatch = { userId: string; name: string; enoughFor: boolean | null };
 /** POST /manage/players { email } adds an existing account by its exact email. */
 /** GET /manage/players/:userId */
@@ -414,7 +421,7 @@ export type PlayerDetail = ClubPlayer & {
 };
 /** PATCH /manage/players/:userId { notes } */
 /** POST /manage/players/:userId/credits (PLAYERS). Positive adds a lot; negative takes away. */
-export type AdjustCreditsInput = { amount: number; note: string; expiresAt?: string | null };
+export type AdjustCreditsInput = { amount: number; note: string; expiresAt?: string | null; /** Adding only. Omitted works for everything. */ usableFor?: CreditUse[] };
 /** PATCH /manage/credit-lots/:id { expiresAt } (PLAYERS) */
 /** POST /manage/players/:userId/sales (PLAYERS). Paid at the counter, so it is PAID at once. */
 export type CounterSaleInput = { item: OrderItem; amount: number; note: string };

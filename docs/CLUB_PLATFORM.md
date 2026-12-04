@@ -35,10 +35,14 @@ tennis. Do not bring them back without an owner decision.
 - All money is integer cents. **One credit is S$1 of list price**, so credits
   are also integer cents and every bookable thing has one `price`. Discounts
   come from packages granting more credits than they cost (S$120 → 144).
-- One credit balance per player per club. It pays for tables, classes and 1-1.
-  Credits bought at one club never work at another.
+- Credits belong to one player at one club and never work at another. A package
+  works for tables, classes and 1-1 unless the club limits it to some of those
+  (`usableFor`; empty means everything). Screens show one total, and what can be
+  spent on the thing being booked when limited credits make that different. A
+  package says what it works for before it is bought.
 - `CreditLot` is one grant with its own expiry; `CreditEntry` is the append-only
-  history. Spending uses the lot that expires soonest. Only `credits.ts` writes
+  history. Spending uses the lot that
+  expires soonest, then limited credits before flexible ones. Only `credits.ts` writes
   either table.
 - Ways to pay: `CREDITS`, `CARD` (card or PayNow through the club's own Stripe
   account), `PASS` (a membership covers the table), `COUNTER` (an admin took
@@ -63,7 +67,8 @@ tennis. Do not bring them back without an owner decision.
   peak prices for chosen weekdays and hours. Price is worked out per half hour
   by `pricing.ts`, the only place that does so.
 - Players choose date, start, length (1 to 3 hours in half hours by default),
-  then tap a free table on the map, pick from a list, or take "any free table".
+  then choose a free table on the map or from a list of names ("Normal Table 4"),
+  whichever they prefer, or take "any free table".
   Table bookings confirm at once.
 - Admin bookings: for a player or a typed walk-in name; free, player's credits
   or paid at the counter; block tables; repeat weekly; several tables at once.
