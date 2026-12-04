@@ -9,7 +9,6 @@ import { CheckRow, Field, MoneyInput, Segmented } from '@/components/ui/form';
 import { Badge, EmptyState, LoadError, Loading, Notice, PageHeader } from '@/components/ui/surface';
 import type { ClassTypeInput, CoachingTypeInput, CreditUse, ManageClassType, ManageCoachingType, ManagePackage, ManagePassPlan, ManageTier, PackageInput, PassPlanInput, TierInput } from '@/lib/contract';
 import { credits as creditText, money } from '@/lib/utils';
-import { NeedsAccess } from '../access';
 import { ArchiveButton, ArchivedList, ItemCard, Section } from '../catalogue-ui';
 import { FormDialog } from '../form-dialog';
 import { WholeNumber } from '../number-field';
@@ -22,9 +21,7 @@ type Packages = ReturnType<typeof useCatalogue<ManagePackage, PackageInput>>;
 type Plans = ReturnType<typeof useCatalogue<ManagePassPlan, PassPlanInput>>;
 const sold = (count: number) => (count ? <Badge tone="brand">{count} sold</Badge> : null);
 
-export function PackagesPage() { return <NeedsAccess to="CATALOGUE"><PackagesAndMemberships /></NeedsAccess>; }
-
-function PackagesAndMemberships() {
+export function PackagesPage() {
   const { slug } = useClubRole();
   const packages: Packages = useCatalogue(slug, 'packages');
   const plans: Plans = useCatalogue(slug, 'pass-plans');
@@ -79,7 +76,7 @@ function PackageDialog({ pack, packages, prices, onClose }: { pack: ManagePackag
   return <FormDialog open wide onClose={onClose} title={pack ? `Edit ${pack.name}` : 'Add a credit package'} description={pack?.soldCount ? 'Changes are for new buyers. Packages already sold stay as they were.' : undefined} save={save} onSave={() => void store()}
     extra={pack && <ArchiveButton name={pack.name} archive={() => packages.archive(pack.id)} onDone={onClose} explain="Nobody can buy it any more. Players keep the credits they have, and you can bring it back later." />}>
     <Field label="Name"><input {...field('name')} maxLength={80} required placeholder="10 + 2 hours" /></Field>
-    <div className="grid gap-5 sm:grid-cols-2">
+    <div className="grid items-end gap-5 sm:grid-cols-2">
       <Field label="Price"><MoneyInput value={price} onChange={setPrice} required /></Field>
       <Field label="Credits they get" hint="1 credit pays for S$1"><MoneyInput value={credits} onChange={setCredits} prefix="" required /></Field>
     </div>

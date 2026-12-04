@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CalendarBooking, StaffBookingInput } from '../src/contract.js';
+import type { CalendarBooking, CalendarRange, StaffBookingInput } from '../src/contract.js';
 import { prisma } from '../src/db.js';
 import { grantCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
@@ -60,6 +60,11 @@ describe('booking for people', () => {
     expect(refused.body).toMatchObject({ code: 'SLOT_TAKEN', clashes: [{ startAt: at(1) }, { startAt: at(3) }] });
     expect(refused.body.error).toMatch(/Nothing was booked.*Table 3 is taken.*Table 4 is taken/);
     expect(await count()).toBe(before);
+    // The dates that clash can be left out, and the rest is still one series.
+    const rest = await created(owner, walkIn(at(0), { kind: 'BLOCK', for: undefined, method: undefined, title: 'League', weeks: 4, tableIds: tables(2, 3), leaveOut: [at(1), at(3)] }));
+    expect(rest.map(booking => booking.startAt)).toEqual([at(0), at(2)]);
+    expect(rest[0]!.seriesId).toBe(rest[1]!.seriesId);
+    expect((await create(owner, walkIn(at(0), { weeks: 1, leaveOut: [at(0)] }))).status).toBe(400);
     const weekly = await created(owner, walkIn(at(0), { kind: 'BLOCK', for: undefined, method: undefined, title: 'League', weeks: 4, tableIds: tables(5) }));
     expect(weekly.map(booking => booking.startAt)).toEqual([0, 1, 2, 3].map(at));
     expect(new Set(weekly.map(booking => booking.seriesId)).size).toBe(1);
@@ -78,6 +83,11 @@ describe('booking for people', () => {
     const before = await prisma.booking.count({ where: { businessId: sample.club.id } });
     const answer = (await preview(owner, walkIn(at, { for: { userId: sample.player.id }, method: 'CREDITS', weeks: 3, minutes: 90 }))).body;
     expect(answer).toMatchObject({ total: 7200, enough: true, each: [{ startAt: at, price: 2400 }, { price: 2400 }, { price: 2400 }], clashes: [{ startAt: clubHour(sample, day + 7, 20).at }] });
+    // A closed day is pointed out. The desk may still book it.
+    const closure = await prisma.closure.create({ data: { outletId: sample.outlet.id, startAt: clubHour(sample, day + 14, 0).at, endAt: clubHour(sample, day + 15, 0).at, reason: 'Holiday' } });
+    expect((await preview(owner, walkIn(at, { weeks: 3, tableIds: tables(6) }))).body).toMatchObject({ clashes: [], closed: [{ startAt: clubHour(sample, day + 14, 20).at, reason: expect.stringContaining('(Holiday)') }] });
+    expect((await preview(owner, walkIn(at, { weeks: 3, tableIds: tables(6), leaveOut: [clubHour(sample, day + 14, 20).at] }))).body).toMatchObject({ closed: [], each: [{ startAt: at }, {}] });
+    await prisma.closure.delete({ where: { id: closure.id } });
     expect((await preview(coach, lesson(at))).body).toMatchObject({ total: 8000, enough: expect.any(Boolean), clashes: [] });
     expect((await preview(coach, walkIn(at))).status).toBe(403);
     expect(await prisma.booking.count({ where: { businessId: sample.club.id } })).toBe(before);
@@ -198,6 +208,12 @@ describe('changing bookings', () => {
     const [booking] = await created(owner, walkIn(clubHour(sample, 1, 10).at, { for: { userId: sample.player.id }, method: 'CREDITS', tableIds: tables(4) }));
     const cancel = (giveBack: boolean) => owner.post(url(`/places/${booking!.places[0]!.id}/cancel`)).send({ reason: '', giveBack });
     expect((await cancel(false)).body).toMatchObject({ cancelled: true, places: [{ lateCancel: true }] });
+    // It no longer holds its time, but the desk can still find it to give it back.
+    const day1 = { from: clubHour(sample, 0, 0).date, to: clubHour(sample, 3, 0).date };
+    const calendar = (await owner.get(url('/calendar')).query(day1)).body as CalendarRange;
+    expect(calendar.bookings.map(row => row.id)).not.toContain(booking!.id);
+    expect(calendar.cancelled).toContainEqual(expect.objectContaining({ id: booking!.id, cancelled: true, places: [expect.objectContaining({ lateCancel: true })] }));
+    expect(((await coach.get(url('/calendar')).query(day1)).body as CalendarRange).cancelled.every(row => !row.detailsHidden)).toBe(true);
     expect(await balanceOf(sample, sample.player.id)).toBe(before - 1400);
     expect((await cancel(true)).status).toBe(200);
     expect(await balanceOf(sample, sample.player.id)).toBe(before);

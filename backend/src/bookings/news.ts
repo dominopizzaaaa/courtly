@@ -35,12 +35,12 @@ const toTeam = (tx: Tx, booking: FullBooking, userIds: Iterable<string>, news: N
 });
 const coachOf = (booking: FullBooking, actorId: string | null) => (booking.coachUserId && booking.coachUserId !== actorId ? [booking.coachUserId] : []);
 
-/** ", and the same time for 3 more weeks": several dates make one message. */
+/** ", and 3 more weekly dates": several dates make one message. */
 const andLater = (more: number, what: string) => (more ? `, and ${more} ${what}${more === 1 ? '' : 's'}` : '');
 
 /** The place is booked: by the player, by staff, after payment or after a yes. */
-export const tellConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace, moreWeeks = 0) => toPlayer(tx, booking, place, {
-  type: 'BOOKING_CONFIRMED', title: `Booked: ${bookingName(booking)}`, body: `${where(booking)}${andLater(moreWeeks, 'more week')}.${place.guestName ? ` For ${place.guestName}.` : ''}`,
+export const tellConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace, moreDates = 0) => toPlayer(tx, booking, place, {
+  type: 'BOOKING_CONFIRMED', title: `Booked: ${bookingName(booking)}`, body: `${where(booking)}${andLater(moreDates, 'more weekly date')}.${place.guestName ? ` For ${place.guestName}.` : ''}`,
   email: { key: `confirmed:${place.id}` }, onlyWhile: { placeId: place.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
 });
 export const tellCoachConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace) => toTeam(tx, booking, coachOf(booking, null), {

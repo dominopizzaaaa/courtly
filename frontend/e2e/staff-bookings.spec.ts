@@ -66,6 +66,12 @@ test('the booking desk books, moves and cancels from the calendar', async ({ pag
   await dialog.getByLabel('Repeat every week').check();
   await expect(dialog.getByText(/8:00 pm \(Table 2 is taken\)/)).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Block 4 dates' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Leave it out' }).click();
+  await expect(dialog.getByText(/^Left out: /)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Block 3 dates' })).toBeEnabled();
+  // Another first day is another series, so nothing is left out of it.
+  await dialog.getByLabel('Date').fill(new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10));
+  await expect(dialog.getByRole('button', { name: 'Block 4 dates' })).toBeEnabled();
   await page.getByRole('button', { name: 'Close dialog' }).click();
 
   await page.getByRole('button', { name: /^Pat Player, Table booking, Table 2, 8:00 PM/ }).click();
@@ -75,6 +81,12 @@ test('the booking desk books, moves and cancels from the calendar', async ({ pag
   await expect(drawer.getByText('Cancelled', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Close dialog' }).click();
   await expect(page.getByRole('button', { name: /^Pat Player, Table booking/ })).toHaveCount(0);
+  // Cancelled ones stay within reach, for giving credits back later.
+  await expect(drawer).toBeHidden();
+  await page.getByRole('main').getByText(/^Cancelled \(\d+\)$/).click();
+  await page.getByRole('button', { name: /^Pat Player, Table booking, cancelled, Table 2, 8:00 PM/ }).first().click();
+  await expect(drawer.getByText('Cancelled', { exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Close dialog' }).click();
   await page.getByText('Week', { exact: true }).click();
   await expect(page.getByText('Nothing booked').filter({ visible: true }).first()).toBeVisible();
   await accessible(page); await noSideScroll(page);
@@ -119,6 +131,17 @@ test('a coach answers a request and books a session with the player’s credits'
     expect((await page.request.post(`${manage}/bookings/${booking.id}/cancel`, { data: { reason: '', series: false } })).ok()).toBe(true);
   }
   await playerPage.close();
+});
+
+test('on a phone the menu opens wherever the page is scrolled to', async ({ page }) => {
+  test.skip(!isPhone(page));
+  await signIn(page, 'owner');
+  await page.goto(`/manage/${club}/settings`);
+  await page.getByRole('heading', { name: 'History of changes' }).scrollIntoViewIfNeeded();
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await expect(page.getByRole('link', { name: 'Calendar' })).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('link', { name: 'Calendar' })).toBeHidden();
 });
 
 test('tables now shows who is playing and takes a walk-in', async ({ page }) => {

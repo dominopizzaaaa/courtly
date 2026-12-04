@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { Business, Order, Place, Prisma, User } from '@prisma/client';
+import type { Business, Order, Place, Prisma, PrismaClient, User } from '@prisma/client';
 import { recordAudit } from '../audit.js';
 import { confirmPaidPlace } from '../bookings/places.js';
 import { clubWhen } from '../club-time.js';
@@ -26,6 +26,13 @@ export type OrderSnapshot =
   | { kind: 'PASS'; name: string; description: string; durationDays: number; maxBookingsPerDay: number | null; windows: TimeWindow[]; tierIds: string[]; tierNames: string[] }
   | { kind: 'PLACE'; bookingId: string };
 export const orderSnapshot = (order: Pick<Order, 'snapshot'>) => order.snapshot as unknown as OrderSnapshot;
+
+/** What a club took for these orders, less what it refunded of them. Today and
+ * Sales both show this, so they always agree. */
+export async function moneyTaken(db: Tx | PrismaClient, where: Prisma.OrderWhereInput) {
+  const { _sum } = await db.order.aggregate({ where: { AND: [where, { status: { in: ['PAID', 'REFUNDED'] } }] }, _sum: { amount: true, refundedAmount: true } });
+  return (_sum.amount ?? 0) - (_sum.refundedAmount ?? 0);
+}
 
 /* ---- Called by the booking slice, inside its own transactions ------------ */
 

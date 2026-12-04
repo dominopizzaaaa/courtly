@@ -43,14 +43,15 @@ export type PricedTable = LoadedOutlet['tables'][number];
 export class OutletTimes {
   constructor(
     private readonly club: ClubClock, readonly outlet: LoadedOutlet,
-    private readonly closures: Interval[], private readonly taken: Map<string, Interval[]>,
+    private readonly closures: Array<Interval & { reason: string }>, private readonly taken: Map<string, Interval[]>,
   ) {}
   get tables() { return this.outlet.tables; }
 
+  closureDuring(slot: Interval) { return this.closures.find(closure => overlaps(closure, slot)) ?? null; }
   /** Open for every half hour of it, and not closed for a holiday. */
   isOpen(startAt: Date, minutes: number) {
     const endAt = plus(startAt, minutes);
-    if (this.closures.some(closure => overlaps(closure, { startAt, endAt }))) return false;
+    if (this.closureDuring({ startAt, endAt })) return false;
     for (let at = startAt; at < endAt; at = plus(at, SLOT_MINUTES)) {
       const local = localTime(this.club, at);
       const weekday = weekdayOf(local); const minute = minuteOfDay(local);

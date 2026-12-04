@@ -5,10 +5,12 @@ import { clubDate } from '../club-time.js';
 import type { ClubToday } from '../contract.js';
 import { prisma } from '../db.js';
 import { owedToCoaches } from '../money/coach-pay.js';
+import { moneyTaken } from '../money/orders.js';
 import { addDays, dayWindow, livePlace } from './availability.js';
 import { bookingInclude, calendarBookingJson, isWaiting } from './json.js';
 
-/** Days of their own sessions a coach sees on the first screen. */
+/** A coach's first screen shows their sessions today and this many days after,
+ * so a weekly class is there on its own weekday too. */
 const COACH_DAYS = 7;
 
 /** The first screen of the club tools: what needs an answer, then the day. */
@@ -21,7 +23,7 @@ export async function clubToday(club: Business, member: ClubMember): Promise<Clu
   const [waiting, sessions, mine, money] = await Promise.all([
     desk || member.isCoach ? load({ ...(desk ? {} : own), startAt: { gt: now }, places: { some: { OR: [{ status: 'REQUESTED', holdExpiresAt: { gt: now } }, { moveToStartAt: { not: null } }] } } }) : [],
     desk ? load({ kind: { not: 'BLOCK' }, startAt: { gte: today.startAt, lt: today.endAt }, OR: [{ kind: 'CLASS' }, { places: { some: livePlace(now) } }] }, 400) : [],
-    member.isCoach ? load({ ...own, endAt: { gt: now }, startAt: { lt: dayWindow(club, addDays(clubDate(club, now), COACH_DAYS - 1)).endAt }, OR: [{ kind: 'CLASS' }, { places: { some: { status: 'CONFIRMED' } } }] }) : [],
+    member.isCoach ? load({ ...own, endAt: { gt: now }, startAt: { lt: dayWindow(club, addDays(clubDate(club, now), COACH_DAYS)).endAt }, OR: [{ kind: 'CLASS' }, { places: { some: { status: 'CONFIRMED' } } }] }) : [],
     can(member, 'MONEY') ? figures(club, now) : null,
   ]);
   const json = (row: (typeof waiting)[number]) => calendarBookingJson(row, member);
@@ -35,7 +37,7 @@ async function figures(club: Business, now: Date) {
   const monthStart = DateTime.fromJSDate(now, { zone: club.timezone }).startOf('month').toJSDate();
   const [owed, taken] = await Promise.all([
     owedToCoaches(club.id),
-    prisma.order.aggregate({ where: { businessId: club.id, status: { in: ['PAID', 'REFUNDED'] }, paidAt: { gte: monthStart } }, _sum: { amount: true, refundedAmount: true } }),
+    moneyTaken(prisma, { businessId: club.id, paidAt: { gte: monthStart } }),
   ]);
-  return { owed, taken: (taken._sum.amount ?? 0) - (taken._sum.refundedAmount ?? 0) };
+  return { owed, taken };
 }

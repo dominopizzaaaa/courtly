@@ -11,11 +11,13 @@ export function backendOrigin() {
 /**
  * One public GET. Null means Courtly itself said "no such thing". Anything else
  * that goes wrong throws, so an outage is never shown as a missing club.
- * Without `revalidate` the answer is always fresh.
+ * Without `revalidate` the answer is always fresh. `cookie` reads it as someone
+ * signed in, which is never cached.
  */
-export async function publicApi<T>(path: string, options: { revalidate?: number } = {}): Promise<T | null> {
+export async function publicApi<T>(path: string, options: { revalidate?: number; cookie?: undefined } | { revalidate?: undefined; cookie: string } = {}): Promise<T | null> {
   const response = await fetch(`${backendOrigin()}/api/public${path}`, {
     signal: AbortSignal.timeout(timeoutMs),
+    ...(options.cookie && { headers: { cookie: options.cookie } }),
     ...(options.revalidate === undefined ? { cache: 'no-store' as const } : { next: { revalidate: options.revalidate } }),
   });
   const body: unknown = response.headers.get('content-type')?.includes('application/json') ? await response.json() : undefined;

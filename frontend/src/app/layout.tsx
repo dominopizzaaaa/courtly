@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Toaster } from 'sonner';
+import { Toaster } from '@/components/ui/toaster';
 import { RecentAuthProvider } from '@/components/account-security/recent-auth-provider';
 import { SessionProvider } from '@/lib/session';
 import { SITE_DESCRIPTION, siteOrigin } from '@/lib/site';
@@ -22,5 +22,5 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: '#214e3e' };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body><SessionProvider><RecentAuthProvider>{children}</RecentAuthProvider></SessionProvider><Toaster position="bottom-right" richColors closeButton /></body></html>;
+  return <html lang="en"><body><SessionProvider><RecentAuthProvider>{children}</RecentAuthProvider></SessionProvider><Toaster /></body></html>;
 }

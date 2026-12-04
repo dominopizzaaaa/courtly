@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import type { BookingOptions, CalendarBooking } from '@/lib/contract';
+import type { BookingOptions, CalendarBooking, Closure } from '@/lib/contract';
 import { clockTime, cn } from '@/lib/utils';
 import { BookingBlock } from './booking-block';
 import { isOnDate, minuteOn, SLOT, tablesOf } from './shared';
@@ -10,8 +10,8 @@ const ROW = 28;
 
 /** One day, a column for each table. Press an empty half hour to book it. The
  * free times are one tab stop; arrow keys move between them. */
-export function DayGrid({ options, outletId, date, bookings, onOpen, onCreate }: {
-  options: BookingOptions; outletId: string; date: string; bookings: CalendarBooking[]; onOpen: (id: string) => void; onCreate?: (tableId: string, minute: number) => void;
+export function DayGrid({ options, outletId, date, bookings, closures, onOpen, onCreate }: {
+  options: BookingOptions; outletId: string; date: string; bookings: CalendarBooking[]; closures: Closure[]; onOpen: (id: string) => void; onCreate?: (tableId: string, minute: number) => void;
 }) {
   const { timezone } = options;
   const tables = tablesOf(options, outletId);
@@ -21,7 +21,8 @@ export function DayGrid({ options, outletId, date, bookings, onOpen, onCreate }:
   const first = Math.floor(Math.min(...(hours.length ? hours.map(row => row.startMinute) : [9 * 60]), ...today.map(row => row.from)) / 60) * 60;
   const last = Math.ceil(Math.max(...(hours.length ? hours.map(row => row.endMinute) : [18 * 60]), ...today.map(row => row.to)) / 60) * 60;
   const rows = Array.from({ length: (last - first) / SLOT }, (_, index) => first + index * SLOT);
-  const isOpen = (minute: number) => hours.some(row => row.startMinute <= minute && minute < row.endMinute);
+  const shut = closures.map(closure => ({ from: minuteOn(closure.startAt, date, timezone), to: minuteOn(closure.endAt, date, timezone) }));
+  const isOpen = (minute: number) => hours.some(row => row.startMinute <= minute && minute < row.endMinute) && !shut.some(row => row.from < minute + SLOT && row.to > minute);
   const isTaken = (tableId: string, minute: number) => today.some(row => row.from < minute + SLOT && row.to > minute && row.booking.tables.some(table => table.id === tableId));
 
   const grid = useRef<HTMLDivElement>(null);

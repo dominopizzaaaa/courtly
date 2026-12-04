@@ -374,9 +374,11 @@ export type Invite = InviteInput & { id: string; expiresAt: string; link?: strin
  *  in with the invited, verified address. */
 export type InvitePreview = { clubName: string; email: string; isCoach: boolean; permissions: ClubPermission[]; expiresAt: string };
 
-/** GET /manage/calendar?from=&to=&outletId=&memberId= -> { bookings: CalendarBooking[] }.
- *  Both dates are included, at most 42 days. BOOKINGS sees everything; a coach
+/** GET /manage/calendar?from=&to=&outletId=&memberId= -> CalendarRange.
+ *  Both dates are included, at most 42 days. `cancelled` are the ones the club or a player
+ *  called off, which no longer hold their time but can still be opened to give credits back. BOOKINGS sees everything; a coach
  *  gets full details of their own sessions, and other bookings as busy only. */
+export type CalendarRange = { bookings: CalendarBooking[]; cancelled: CalendarBooking[]; closures: Closure[] };
 export type CalendarBooking = {
   id: string; kind: BookingKind; startAt: string; endAt: string; outletId: string;
   tables: Array<{ id: string; number: number }>;
@@ -384,7 +386,7 @@ export type CalendarBooking = {
   classTypeId: string | null; coachingTypeId: string | null; capacity: number | null;
   seriesId: string | null; notes: string;
   /** Empty when the viewer may only see that the time is taken. Cancelled
-   * places are only listed by GET /manage/bookings/:id. */
+   * places are only listed by GET /manage/bookings/:id and in the calendar's `cancelled`. */
   places: ManagePlace[]; detailsHidden: boolean;
   /** Left out where it is not cancelled. */
   cancelled?: boolean;
@@ -418,6 +420,8 @@ export type StaffBookingInput = {
   outletId: string; startAt: string; tableIds: string[];
   /** Same weekday and time each week, this many times in all. 1 is a single booking. */
   weeks: number; notes: string;
+  /** Weekly dates to leave out, by their start, such as ones that clash. They still count as a week. */
+  leaveOut?: string[];
 } & (
   | { kind: 'TABLE'; minutes: number; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; /** COUNTER only: what was taken for each date. */ price?: number }
   | { kind: 'BLOCK'; minutes: number; title: string }
@@ -429,6 +433,8 @@ export type StaffBookingInput = {
 export type StaffBookingPreview = {
   total: number; each: Array<{ startAt: string; endAt: string; price: number }>;
   clashes: Array<{ startAt: string; reason: string }>; enough: boolean | null;
+  /** Dates in one of the outlet's closures. Staff may book them, so these only warn. */
+  closed: Array<{ startAt: string; reason: string }>;
 };
 /** POST /manage/bookings/:id/move. `series` also moves every later date by the same amount. */
 export type StaffMoveInput = { startAt: string; minutes?: number; tableIds: string[]; memberId?: string | null; series: boolean };
@@ -451,6 +457,7 @@ export type ClubToday = {
   requests: CalendarBooking[];
   sessionsToday: CalendarBooking[];
   owedToCoaches: number | null;
+  /** Money paid since the 1st, less refunds of it. */
   takenThisMonth: number | null;
   mySessions: CalendarBooking[];
 };
@@ -479,7 +486,12 @@ export type Sellable = { packages: PackageOffer[]; passPlans: PassPlan[] };
 export type CounterSaleInput = { item: OrderItem; amount: number; note: string };
 
 /* Money (MONEY) */
-/** GET /manage/orders?status=&search=&from=&to=&cursor= -> Page<ManageOrder>; GET /manage/orders.csv */
+/** GET /manage/orders?status=&search=&from=&to=&cursor= -> ManageOrders; GET /manage/orders.csv.
+ *  Dates are when it was paid, or started when it is not paid. */
+export type ManageOrders = Page<ManageOrder> & {
+  /** Money taken less money refunded, for everything the filter matches. */
+  taken: number;
+};
 export type ManageOrder = OrderDetail & {
   playerName: string; playerUserId: string | null; recordedBy: string | null; note: string;
   /** Credits from this order that a refund would take back. Null when it gave none. */
@@ -522,6 +534,8 @@ export type AdminClub = {
   slug: string; name: string; status: ClubStatus; statusNote: string; ownerName: string; ownerEmail: string;
   legalName: string; registrationNumber: string | null; submittedAt: string | null; createdAt: string;
   counts: { outlets: number; tables: number; players: number; bookings: number };
+  /** What its page says, because an operator cannot open the page before it is live. */
+  page: { tagline: string; description: string; contact: string[]; addresses: string[]; pictures: Array<{ url: string; alt: string }> };
 };
 /** GET /api/admin/overview */
 export type AdminOverview = { clubs: Record<ClubStatus, number>; people: number; bookingsThisWeek: number; paidOrdersThisMonth: number };

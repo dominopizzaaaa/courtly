@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/form';
 import { EmptyState, Loading, LoadError, Notice, PageHeader } from '@/components/ui/surface';
 import type { BookingOptions, CalendarBooking, LiveTables } from '@/lib/contract';
-import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { cn, dateKey, time } from '@/lib/utils';
 import { BookingDialog } from './booking-dialog';
@@ -21,11 +20,7 @@ import { WithOptions } from './with-options';
 const REFRESH = 60_000;
 const IN_USE = '#566459';
 
-export const LivePage = () => {
-  const role = useClubRole();
-  if (!may(role, 'BOOKINGS')) return <EmptyState title="This page is for the booking desk">Ask the club owner if you need to see who is on each table.</EmptyState>;
-  return <WithOptions>{options => <Live options={options} />}</WithOptions>;
-};
+export const LivePage = () => <WithOptions>{options => <Live options={options} />}</WithOptions>;
 
 function Live({ options }: { options: BookingOptions }) {
   const role = useClubRole();

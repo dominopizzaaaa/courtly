@@ -97,12 +97,13 @@ frontend/               Next.js App Router, Tailwind
   src/components/ui/    Button, Dialog, Field, Card, Badge, Notice, EmptyState …
   src/components/map/   FloorMap: the one drawing of tables
   src/components/calendar/ Today, calendar, tables now, booking form and drawer
-  src/components/shell/ Player header, club-tools shell and its menu
+  src/components/shell/ Player header, club-tools shell. Its menu table also decides who may open each page
   src/components/setup/ Club setup pages and the map editor. Its state is the pure reducer in map/editor-state.ts
   src/components/admin/ Operator console at /admin
   src/app/(site)/       Player pages and club pages (/c/<slug>)
   src/proxy.ts          `/` is /home for someone with a session cookie
-  src/lib/backend.ts    The API as the server reads it while rendering a page
+  src/lib/backend.ts    The API as the server reads it while rendering a page. club-site.ts lets a
+                        club's own team see its page before it is live
   src/lib/booking/      Choices kept in the address, the words for a booking, the price shown while choosing
   src/components/booking/  The table, class and 1-1 choosers, the one confirm step, my bookings
   e2e/fixtures/         A typed stand-in API for browser journeys (E2E_FIXTURES=1)
@@ -282,6 +283,11 @@ to a different product, RallyOne.
 
 Added a start here guide, where to go for each task, the words that differ
 between screens and code, and the release order.
+
+Club side, after using it end to end: the team can open the club page before it
+is live, weekly bookings can leave out clashing or closed dates, the calendar
+shows closures and cancelled bookings, Sales shows what was taken, and operators
+see a club's page before approving it.
 
 ### 5.1.0 — 2026-12-04
 

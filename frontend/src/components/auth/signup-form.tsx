@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { AuthShell, textLink } from './auth-shell';
 import { useLeaveWhenSignedIn } from './login-form';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,8 @@ import { Field } from '@/components/ui/form';
 import { Notice } from '@/components/ui/surface';
 import { registerAccount } from '@/lib/account-api';
 import { authDestination, safeLocalReturnPath, signInHref } from '@/lib/account-security';
-import { ApiError, errorCode, errorMessage } from '@/lib/api';
+import { api, ApiError, errorCode, errorMessage } from '@/lib/api';
+import type { InvitePreview } from '@/lib/contract';
 import { CURRENT_LEGAL_POLICY_SET_HASH, CURRENT_PRIVACY_NOTICE_VERSION, CURRENT_TERMS_VERSION, POLICY_PATHS } from '@/lib/policies';
 import { useSession } from '@/lib/session';
 
@@ -26,6 +27,11 @@ export function SignupForm() {
   const [failure, setFailure] = useState<{ message: string; exists: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   useLeaveWhenSignedIn(next, busy);
+  // An invitation only works for the address it was sent to, so start with it.
+  const inviteToken = /^\/invite\/([\w-]+)$/u.exec(next ?? '')?.[1];
+  useEffect(() => {
+    if (inviteToken) api<InvitePreview>(`/public/invites/${inviteToken}`).then(invite => setValues(current => current.email ? current : { ...current, email: invite.email }), () => undefined);
+  }, [inviteToken]);
   const bind = (key: keyof typeof values) => ({ value: values[key], onChange: (event: { target: { value: string } }) => { setValues(current => ({ ...current, [key]: event.target.value })); setErrors(current => ({ ...current, [key]: undefined })); } });
 
   async function submit(event: FormEvent<HTMLFormElement>) {

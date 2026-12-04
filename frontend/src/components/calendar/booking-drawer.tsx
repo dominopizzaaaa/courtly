@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { Phone, Plus } from 'lucide-react';
 import { toast } from 'sonner';
@@ -54,6 +55,7 @@ function Details({ booking, options, onDone, onChanged, setMode }: { booking: Ca
     {booking.cancelled && <Badge>Cancelled</Badge>}
     <dl className="grid grid-cols-[5rem_1fr] gap-y-2"><dt className="text-muted">Where</dt><dd>{tableList(booking)}{outlet && options.outlets.length > 1 && `, ${outlet.name}`}</dd>
       {(booking.kind === 'CLASS' || booking.coach) && <><dt className="text-muted">Coach</dt><dd>{booking.coach?.name ?? 'No coach yet'}</dd></>}
+      {booking.seriesId && <><dt className="text-muted">Repeats</dt><dd>One of several weekly dates</dd></>}
       {booking.capacity !== null && <><dt className="text-muted">Places</dt><dd>{active.length} of {booking.capacity} taken</dd></>}</dl>
     {waiting.map(place => <section key={place.id} aria-label="Waiting for your answer" className="rounded-xl bg-warning-soft p-4"><AnswerRequest slug={role.slug} booking={booking} place={place} timezone={options.timezone} onDone={onDone} /></section>)}
     {booking.kind !== 'BLOCK' && <section><div className="flex items-center justify-between gap-2"><h3 className="font-semibold">{booking.kind === 'CLASS' ? 'Who is coming' : 'Player'}</h3>
@@ -78,12 +80,12 @@ function Person({ place, booking, options, started, desk, onChanged, onCancel }:
     catch (cause) { toast.error(errorMessage(cause)); }
   };
   return <li className="space-y-2 py-3">
-    <div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="font-medium">{personName(place)}{place.guestAge !== null && <span className="font-normal text-muted">, age {place.guestAge}</span>}</p>
+    <div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="font-medium">{place.userId && may(role, 'PLAYERS') ? <Link href={`/manage/${role.slug}/players/${place.userId}`} className="underline underline-offset-4">{personName(place)}</Link> : personName(place)}{place.guestAge !== null && <span className="font-normal text-muted">, age {place.guestAge}</span>}</p>
       <p className="text-sm text-muted">{paidText(place, options.currency)}</p></div><Badge tone={status.tone}>{status.label}</Badge></div>
-    {place.phone && <a href={`tel:${place.phone.replace(/[^+\d]/gu, '')}`} className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium underline underline-offset-2"><Phone size={15} aria-hidden />{place.phone}</a>}
+    <div className="flex flex-wrap items-center gap-x-5">{place.phone && <a href={`tel:${place.phone.replace(/[^+\d]/gu, '')}`} className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium underline underline-offset-2"><Phone size={15} aria-hidden />{place.phone}</a>}
+      {desk && (booking.kind === 'CLASS' || booking.kind === 'TABLE' || booking.kind === 'COACHING') && place.status !== 'REQUESTED' && <Button size="sm" variant="ghost" className="-ml-3" onClick={onCancel}>{booking.kind === 'CLASS' ? 'Take out of the class' : 'The player wants to cancel'}</Button>}</div>
     {started && place.status === 'CONFIRMED' && <Segmented<Attendance> label={`Did ${personName(place)} come?`} value={place.attendance} onChange={value => void mark(value)}
       options={[{ value: 'PRESENT', label: 'Came' }, { value: 'ABSENT', label: 'Didn’t come' }, ...(place.attendance === 'UNMARKED' ? [{ value: 'UNMARKED' as const, label: 'Not marked' }] : [])]} />}
-    {desk && (booking.kind === 'CLASS' || booking.kind === 'TABLE' || booking.kind === 'COACHING') && place.status !== 'REQUESTED' && <Button size="sm" variant="ghost" className="-ml-3" onClick={onCancel}>{booking.kind === 'CLASS' ? 'Take out of the class' : 'Cancel for the player'}</Button>}
   </li>;
 }
 
