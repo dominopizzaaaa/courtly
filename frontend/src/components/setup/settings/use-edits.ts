@@ -1,7 +1,8 @@
 import { useState } from 'react';
 
+/** Lists, such as opening hours, count by what is in them. */
 export const changedFrom = <T extends object>(saved: T, edits: Partial<T>) =>
-  Object.fromEntries(Object.entries(edits).filter(([key, value]) => value !== saved[key as keyof T])) as Partial<T>;
+  Object.fromEntries(Object.entries(edits).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(saved[key as keyof T]))) as Partial<T>;
 
 /**
  * A form that holds only what this person changed. Everything else shows what is

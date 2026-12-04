@@ -51,7 +51,7 @@ export function TeamPage() {
     </div>
     {editing?.part === 'role' && <RoleDialog base={base} me={role} member={editing.member} onSaved={change} onClose={close} />}
     {editing?.part === 'card' && <CardDialog slug={slug} base={base} member={editing.member} onSaved={change} onClose={close} />}
-    {editing?.part === 'rates' && <CoachRatesDialog slug={slug} member={editing.member} classes={classes.items ?? []} coaching={coaching.items ?? []} onSaved={change} onClose={close} />}
+    {editing?.part === 'rates' && <CoachRatesDialog slug={slug} member={editing.member} classes={classes.items ?? []} coaching={coaching.items ?? []} reload={members.reload} onSaved={change} onClose={close} />}
     {editing?.part === 'remove' && <RemoveDialog base={base} member={editing.member} onSaved={change} onClose={close} />}
   </>;
 }

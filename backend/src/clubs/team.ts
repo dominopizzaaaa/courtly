@@ -3,18 +3,21 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { ALL_PERMISSIONS, can, effectivePermissions, requirePermission, type TeamRequest } from '../access.js';
 import { recordAudit } from '../audit.js';
-import type { ClubMember as ClubMemberJson, MyCoachPage, MyCoachPageInput } from '../contract.js';
+import type { ClubMember as ClubMemberJson, CoachRate, MyCoachPage, MyCoachPageInput } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError, requireRecentAuth } from '../http.js';
 import { clubImageUrl } from '../images.js';
 import { lockCoaches } from '../locks.js';
 import { notify } from '../notify.js';
+import { changesTo, wasInput } from './changes.js';
 import { cents, id, plural, text } from './input.js';
 import { byOrder } from './json.js';
 import { assertMayChangeAccess, assertSomeRole, lockTeam, permissionList, roleWords } from './team-rules.js';
 
 type Tx = Prisma.TransactionClient;
 const memberInclude = { user: { select: { name: true, email: true } }, coachRates: { orderBy: { id: 'asc' } } } satisfies Prisma.ClubMemberInclude;
+
+const ratesJson = (rates: CoachRate[]): CoachRate[] => rates.map(({ classTypeId, coachingTypeId, coachPay, price }) => ({ classTypeId, coachingTypeId, coachPay, price }));
 
 async function membersJson(req: TeamRequest, where: Prisma.ClubMemberWhereInput = {}): Promise<ClubMemberJson[]> {
   const businessId = req.club.id;
@@ -30,7 +33,7 @@ async function membersJson(req: TeamRequest, where: Prisma.ClubMemberWhereInput 
     email: team ? member.user.email : '',
     isOwner: member.isOwner, isCoach: member.isCoach, permissions: member.active ? effectivePermissions(member) : member.permissions, active: member.active,
     coachTitle: member.coachTitle, coachBio: member.coachBio, photoUrl: clubImageUrl(photos.find(photo => photo.memberId === member.id)?.id ?? null),
-    rates: seesRates ? member.coachRates.map(({ classTypeId, coachingTypeId, coachPay, price }) => ({ classTypeId, coachingTypeId, coachPay, price })) : [],
+    rates: seesRates ? ratesJson(member.coachRates) : [],
   }));
 }
 
@@ -133,17 +136,17 @@ teamRouter.patch('/my-coach-page', asyncRoute<TeamRequest>(async (req, res) => {
 const ratesInput = z.object({ rates: z.array(z.object({
   classTypeId: id.nullable(), coachingTypeId: id.nullable(), coachPay: cents.nullable(), price: cents.nullable(),
 }).strict().refine(rate => (rate.classTypeId === null) !== (rate.coachingTypeId === null), 'Each line is for one class or one 1-1 session')
-  .refine(rate => rate.price === null || rate.coachingTypeId !== null, 'A class costs the same whoever teaches it')).max(200) }).strict();
+  .refine(rate => rate.price === null || rate.coachingTypeId !== null, 'A class costs the same whoever teaches it')).max(200), was: wasInput }).strict();
 
 teamRouter.put('/members/:id/rates', requirePermission('TEAM', 'MONEY'), asyncRoute<TeamRequest>(async (req, res) => {
-  const { rates } = ratesInput.parse(req.body);
+  const { rates, was } = ratesInput.parse(req.body);
   const businessId = req.club.id; const memberId = String(req.params.id);
   const set = rates.filter(rate => rate.coachPay !== null || rate.price !== null);
   const targets = set.map(rate => rate.classTypeId ?? rate.coachingTypeId!);
   if (new Set(targets).size !== targets.length) throw new HttpError(400, 'The same class or session is listed twice');
   await prisma.$transaction(async tx => {
     await lockTeam(tx, businessId);
-    const member = await tx.clubMember.findFirst({ where: { id: memberId, businessId }, include: { user: { select: { name: true } } } });
+    const member = await tx.clubMember.findFirst({ where: { id: memberId, businessId }, include: memberInclude });
     if (!member) throw new HttpError(404, 'That person is not on this club’s team');
     if (!member.isCoach) throw new HttpError(409, `${member.user.name} is not a coach at this club`);
     const [classes, coaching] = await Promise.all([
@@ -151,6 +154,7 @@ teamRouter.put('/members/:id/rates', requirePermission('TEAM', 'MONEY'), asyncRo
       tx.coachingType.count({ where: { businessId, id: { in: set.flatMap(rate => rate.coachingTypeId ?? []) } } }),
     ]);
     if (classes + coaching !== set.length) throw new HttpError(404, 'One of those classes or sessions was not found. Reload the page.');
+    if (!changesTo('These prices and pay', { rates: ratesJson(member.coachRates) }, { rates: set }, was).rates) return;
     await tx.coachRate.deleteMany({ where: { memberId, businessId } });
     if (set.length) await tx.coachRate.createMany({ data: set.map(rate => ({ ...rate, memberId, businessId })) });
     await recordAudit(tx, req.auth.user, { businessId, action: 'team.rates', resourceType: 'member', resourceId: memberId, summary: `Changed ${member.user.name}’s own prices and pay` });

@@ -12,3 +12,8 @@ it('sends only what differs from what is saved', () => {
 it('drops an edit once someone else has saved the same', () => {
   expect(changedFrom({ ...saved, tagline: 'New' }, { tagline: 'New' })).toEqual({});
 });
+it('counts a list by what is in it', () => {
+  const opened = { hours: [{ weekday: 1, startMinute: 540 }] };
+  expect(changedFrom(opened, { hours: [{ weekday: 1, startMinute: 540 }] })).toEqual({});
+  expect(changedFrom(opened, { hours: [] })).toEqual({ hours: [] });
+});

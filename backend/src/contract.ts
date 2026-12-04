@@ -13,7 +13,7 @@
  */
 
 export type Page<T> = { items: T[]; nextCursor: string | null };
-export type ApiError = { error: string; code?: ApiErrorCode; /** Only with ALREADY_YOURS. */ placeId?: string };
+export type ApiError = { error: string; code?: ApiErrorCode; /** Only with ALREADY_YOURS. */ placeId?: string; /** Only with CHANGED_SINCE: what is saved now. */ latest?: object };
 export type ApiErrorCode =
   /** The session is over. The browser asks the person to sign in again. */
   | 'SIGNED_OUT'
@@ -27,6 +27,8 @@ export type ApiErrorCode =
   | 'NOT_ENOUGH_CREDITS'
   /** The price or terms moved between showing and confirming. */
   | 'QUOTE_CHANGED'
+  /** Someone else saved the same thing after this form was opened. Nothing was stored. */
+  | 'CHANGED_SINCE'
   | 'CLUB_NOT_LIVE' | 'ONLINE_PAYMENT_UNAVAILABLE' | 'CHECKOUT_REVIEW_CHANGED' | 'PAYMENT_PROCESSING';
 
 export type ClubStatus = 'DRAFT' | 'PENDING' | 'LIVE' | 'SUSPENDED';
@@ -354,7 +356,14 @@ export type UpdateClubSettingsInput = Partial<Omit<ClubSettings, 'slug' | 'statu
  *  GET /api/public/images/:id serves it with a long cache. */
 export type ClubImage = { id: string; kind: 'LOGO' | 'COVER' | 'GALLERY' | 'COACH'; memberId: string | null; url: string; alt: string };
 
-/** GET /manage/outlets (any member); POST, PATCH /manage/outlets/:id, DELETE (CATALOGUE) */
+/** The body of a PATCH in club setup: the fields to change and, in `was`, every
+ *  field as the form had it when it was opened. Answers 409 CHANGED_SINCE, and
+ *  stores nothing, when a changed field, or one that belongs with it such as the
+ *  credits for a price, is no longer what `was` says. Without `was` nothing is compared. */
+export type EditInput<Input> = Partial<Input> & { was?: Partial<Input> };
+
+/** GET /manage/outlets (any member); POST, DELETE, PATCH /manage/outlets/:id with
+ *  EditInput<OutletInput> (CATALOGUE) */
 export type ManageOutlet = OutletSite & {
   active: boolean;
   /** `bookings` is how many are still on it, for the team to move or cancel. */
@@ -380,8 +389,8 @@ export type SaveMapInput = {
 
 /** GET|POST /manage/tiers, PATCH|DELETE /manage/tiers/:id (CATALOGUE). The same
  *  pattern holds for classes, coaching, packages and pass-plans. DELETE archives.
- *  PATCH takes some of the same fields, and `active: true` brings an archived one
- *  back. Lists include archived items, last. Anyone on the team may read them;
+ *  PATCH takes an EditInput of the same fields, and `active: true` brings an archived
+ *  one back. Lists include archived items, last. Anyone on the team may read them;
  *  `coachPay` is 0 without CATALOGUE or MONEY. */
 export type TierInput = Omit<Tier, 'id'>;
 export type ManageTier = Tier & { active: boolean; tableCount: number };
@@ -403,8 +412,9 @@ export type ClubMember = {
   rates: CoachRate[];
 };
 export type CoachRate = { classTypeId: string | null; coachingTypeId: string | null; coachPay: number | null; price: number | null };
-/** PATCH /manage/members/:id, DELETE deactivates (TEAM). PUT
- *  /manage/members/:id/rates { rates } replaces them all (TEAM or MONEY). */
+/** PUT /manage/members/:id/rates replaces them all (TEAM or MONEY). `was` works as in EditInput. */
+export type CoachRatesInput = { rates: CoachRate[]; was?: { rates: CoachRate[] } };
+/** PATCH /manage/members/:id, DELETE deactivates (TEAM). */
 export type UpdateMemberInput = { isCoach?: boolean; permissions?: ClubPermission[]; coachTitle?: string; coachBio?: string; active?: boolean };
 /** GET|PATCH /manage/my-coach-page: a coach's own card. They may also upload and
  *  remove their own COACH image. */

@@ -69,7 +69,7 @@ export const packageJson = (pack: Prisma.PackageGetPayload<object>): PackageOffe
   usableFor: pack.usableFor,
 });
 
-export const passPlanInclude = { tiers: { select: { tierId: true } } } satisfies Prisma.PassPlanInclude;
+export const passPlanInclude = { tiers: { select: { tierId: true }, orderBy: { tierId: 'asc' } } } satisfies Prisma.PassPlanInclude;
 export const passPlanJson = (plan: Prisma.PassPlanGetPayload<{ include: typeof passPlanInclude }>): PassPlan => ({
   id: plan.id, name: plan.name, description: plan.description, price: plan.price, durationDays: plan.durationDays, maxBookingsPerDay: plan.maxBookingsPerDay,
   windows: plan.windows as unknown as TimeWindow[], tierIds: plan.tiers.map(tier => tier.tierId),
