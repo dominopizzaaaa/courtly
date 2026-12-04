@@ -159,8 +159,15 @@ describe('pictures', () => {
     expect((await upload(owner, 'kind=COACH', png)).status).toBe(400);
     expect((await stranger.delete(`${url()}/${photo.id}`).send({})).status).toBe(404);
     expect((await stranger.delete(`/api/clubs/${other.club.slug}/manage/images/${photo.id}`).send({})).status).toBe(404);
-    expect((await upload(await signIn(sample.coach), 'kind=LOGO', png)).status).toBe(403);
-    expect((await owner.delete(`${url()}/${photo.id}`).send({})).status).toBe(200);
+    const coach = await signIn(sample.coach); const page = `/api/clubs/${sample.club.slug}/manage/my-coach-page`;
+    expect((await upload(coach, 'kind=LOGO', png)).status).toBe(403);
+    // Coaches look after their own card, and nobody else's.
+    expect((await upload(coach, `kind=COACH&memberId=${sample.ownerMember.id}`, png)).status).toBe(403);
+    const own = (await upload(coach, `kind=COACH&memberId=${sample.coachMember.id}`, png)).body;
+    expect((await coach.patch(page).send({ coachTitle: 'Senior coach' })).body).toMatchObject({ coachTitle: 'Senior coach', photoId: own.id });
+    expect((await coach.patch(page).send({ permissions: ['MONEY'] })).status).toBe(400);
+    expect((await owner.get(page)).status).toBe(404);
+    expect((await coach.delete(`${url()}/${own.id}`).send({})).status).toBe(200);
   });
 });
 

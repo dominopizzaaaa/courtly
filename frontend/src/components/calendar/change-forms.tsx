@@ -14,7 +14,7 @@ import { atClubMinute, credits, dateKey, money } from '@/lib/utils';
 import { minuteOn, minutesLong, personName, tablesOf } from './shared';
 import { TablePicker } from './table-picker';
 import { WhenFields } from './when-fields';
-import { nobody, whoInput, WhoFields } from './who-fields';
+import { nobody, whoInput, WhoFields, withoutPass } from './who-fields';
 
 /** The forms the booking drawer opens: move, cancel, add and take out someone. */
 type Props = { booking: CalendarBooking; options: BookingOptions; onDone: (booking: CalendarBooking) => void; onBack: () => void };
@@ -98,7 +98,7 @@ export function AddPlaceForm({ booking, options, onDone, onBack }: Props) {
   const role = useClubRole();
   const [who, setWho] = useState(nobody);
   const { busy, failure, send } = useWrite(onDone);
-  const input = whoInput(who);
+  const input = whoInput(withoutPass(who));
   const price = options.classTypes.find(type => type.id === booking.classTypeId)?.price;
   return <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (!('missing' in input)) void send(`/clubs/${role.slug}/manage/bookings/${booking.id}/places`, input, 'Added to the class'); }}>
     <h3 className="text-lg font-semibold">Add someone to this class</h3>

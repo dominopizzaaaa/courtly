@@ -1,4 +1,4 @@
-import express, { Router, type ErrorRequestHandler } from 'express';
+import express, { Router, type ErrorRequestHandler, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { requirePermission, type TeamRequest, can } from '../access.js';
 import { recordAudit } from '../audit.js';
@@ -39,17 +39,21 @@ const labels = { LOGO: 'logo', COVER: 'cover photo', GALLERY: 'gallery photo', C
 const tooLarge: ErrorRequestHandler = (error, _req, _res, next) =>
   next((error as { type?: string })?.type === 'entity.too.large' ? new HttpError(413, 'That picture is too large. Please choose one under 600 KB.') : error);
 
-/** Coach photos belong to whoever runs the team; the rest to whoever runs the page. */
-function assertMayChange(req: TeamRequest, kind: ClubImage['kind']) {
+/** Coach photos belong to whoever runs the team and to the coach; the rest to
+ * whoever runs the page. */
+function assertMayChange(req: TeamRequest, kind: ClubImage['kind'], memberId: string | null | undefined) {
+  if (kind === 'COACH' && req.member.isCoach && memberId === req.member.id) return;
   if (!can(req.member, kind === 'COACH' ? 'TEAM' : 'SETTINGS')) throw new HttpError(403, 'Your role at this club does not include this. Ask the owner to give you access.');
 }
 
 export const imagesRouter = Router({ mergeParams: true });
-imagesRouter.post('/images', requirePermission('SETTINGS', 'TEAM'),
+/** Refuse before reading the file; assertMayChange then decides on this picture. */
+const mayHavePictures: RequestHandler = (req, res, next) => ((req as unknown as TeamRequest).member.isCoach ? next() : requirePermission('SETTINGS', 'TEAM')(req, res, next));
+imagesRouter.post('/images', mayHavePictures,
   express.raw({ type: ['image/webp', 'image/png', 'image/jpeg'], limit: MAX_IMAGE_BYTES, inflate: false }), tooLarge,
   asyncRoute<TeamRequest>(async (req, res) => {
     const { kind, memberId, alt } = uploadQuery.parse(req.query);
-    assertMayChange(req, kind);
+    assertMayChange(req, kind, memberId);
     const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     const contentType = imageType(bytes);
     if (!contentType) throw new HttpError(415, 'That file is not a picture Courtly can show. Please use a JPG, PNG or WebP.');
@@ -75,11 +79,11 @@ imagesRouter.post('/images', requirePermission('SETTINGS', 'TEAM'),
     res.status(201).json(imageJson(image));
   }));
 
-imagesRouter.delete('/images/:id', requirePermission('SETTINGS', 'TEAM'), asyncRoute<TeamRequest>(async (req, res) => {
+imagesRouter.delete('/images/:id', mayHavePictures, asyncRoute<TeamRequest>(async (req, res) => {
   const businessId = req.club.id;
   const image = await prisma.clubImage.findFirst({ where: { id: String(req.params.id), businessId }, select: imageFields });
   if (!image) throw new HttpError(404, 'That picture was already removed');
-  assertMayChange(req, image.kind);
+  assertMayChange(req, image.kind, image.memberId);
   await prisma.$transaction(async tx => {
     await tx.clubImage.deleteMany({ where: { id: image.id, businessId } });
     await recordAudit(tx, req.auth.user, { businessId, action: 'image.removed', resourceType: 'image', resourceId: image.id, summary: `Removed a ${labels[image.kind]}` });

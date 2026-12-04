@@ -9,6 +9,7 @@ import { HttpError } from '../http.js';
 import { lockCoaches, lockOutlets, lockWallet } from '../locks.js';
 import { creditBalance, spendCredits } from '../money/credits.js';
 import { recordCounterPlaceOrder } from '../money/orders.js';
+import { usablePasses } from '../money/passes.js';
 import { coachedTerms, SLOT_MINUTES } from '../pricing.js';
 import { clashText, DAY, isOnGrid, loadCommitments, loadOutletTimes, overlaps, plus, type Commitment, type Db, type Interval, type OutletTimes, type PricedTable } from './availability.js';
 import { endBooking, endPlace, lockBooking, lockBookings, placeIn, releaseExpiredHolds, reload } from './ending.js';
@@ -19,6 +20,7 @@ import { assertRunsSession, audit, paidOut, type Actor } from './places.js';
 import { coachedType, listPrice, named } from './target.js';
 
 type Tx = Prisma.TransactionClient;
+type Method = 'FREE' | 'CREDITS' | 'COUNTER' | 'PASS';
 
 /**
  * What the booking desk and coaches do. They may ignore opening hours, notice,
@@ -38,6 +40,7 @@ async function prepare(actor: Actor, input: StaffBookingInput, now: Date) {
   if (!isOnGrid(club, first)) throw new HttpError(400, `Start times are every ${SLOT_MINUTES} minutes.`);
   if (first.getTime() < now.getTime() - LATEST_ENTRY) throw new HttpError(400, 'That was more than a day ago.');
   if (!input.tableIds.length && input.kind !== 'COACHING') throw new HttpError(400, 'Please choose at least one table.');
+  if (input.kind === 'TABLE' && input.method === 'PASS' && new Set(input.tableIds).size > 1) throw new HttpError(400, 'A membership covers one table at a time. Book the other tables separately.');
   const plan = await planFor(club, input);
   const player = 'for' in input ? await whoFor(club, input.for, input.method) : null;
   if (plan.coach && player?.userId === plan.coach.userId) throw new HttpError(400, 'A coach can’t have a session with themselves.');
@@ -57,15 +60,23 @@ async function workOut(db: Db, club: Business, input: StaffBookingInput, { plan,
   const commitments = plan.coach ? await loadCommitments(db, plan.coach.userId, window, { now, google: false }) : [];
   const { clashes, tablesAt } = findClashes(club, slots, { times, tables, pickFrom: plan.tierId, commitments, coachName: plan.coach?.name ?? '' });
   const prices = slots.map((slot, index) => {
-    if (!('method' in input) || input.method === 'FREE') return 0;
+    if (!('method' in input) || input.method === 'FREE' || input.method === 'PASS') return 0;
     if (input.method === 'COUNTER' && input.price !== undefined) return input.price;
     return input.kind === 'TABLE' ? listPrice(club, tablesAt[index]!, slot.startAt, plan.minutes) : plan.price;
   });
+  // Their membership that ends soonest, for each date. Dates it does not cover
+  // are named with the clashes, so a weekly booking can leave them out.
+  const passIds: Array<string | null> = [];
+  if ('method' in input && input.method === 'PASS') for (const [index, slot] of slots.entries()) {
+    const [pass] = await usablePasses(db as Tx, club, player!.userId!, { tierId: tables[0]!.tierId, startAt: slot.startAt, minutes: plan.minutes });
+    passIds[index] = pass?.id ?? null;
+    if (!pass && !clashes.some(clash => clash.startAt.getTime() === slot.startAt.getTime())) clashes.push({ startAt: slot.startAt, text: `${clubWhen(club, slot.startAt)} (no membership of theirs covers this)` });
+  }
   const total = prices.reduce((sum, price) => sum + price, 0);
   // Only ever "enough" or "not enough": coaches may not know the balance.
   const enough = 'method' in input && input.method === 'CREDITS' ? await creditBalance(db as Tx, { businessId: club.id, userId: player!.userId! }, input.kind, now) >= total : null;
   const closed = slots.flatMap(slot => { const closure = times.closureDuring(slot); return closure ? [{ startAt: slot.startAt, text: `${clubWhen(club, slot.startAt)}${closure.reason ? ` (${closure.reason})` : ''}` }] : []; });
-  return { clashes, closed, tablesAt, prices, total, enough };
+  return { clashes, closed, tablesAt, prices, passIds, total, enough };
 }
 
 export async function previewByStaff(actor: Actor, input: StaffBookingInput): Promise<StaffBookingPreview> {
@@ -87,7 +98,7 @@ export async function createByStaff(actor: Actor, input: StaffBookingInput): Pro
     await lockOutlets(tx, input.outletId);
     if (plan.coach) await lockCoaches(tx, plan.coach.userId);
     if (player?.userId) await lockWallet(tx, club.id, player.userId);
-    const { clashes, tablesAt, prices, enough } = await workOut(tx, club, input, prepared, now);
+    const { clashes, tablesAt, prices, passIds, enough } = await workOut(tx, club, input, prepared, now);
     if (clashes.length) throw clashError(clashes, 'Nothing was booked.');
     if (enough === false) throw notEnough();
 
@@ -101,7 +112,7 @@ export async function createByStaff(actor: Actor, input: StaffBookingInput): Pro
         tables: { create: tablesAt[index]!.map(table => ({ tableId: table.id, ...slot })) },
       } });
       ids.push(booking.id);
-      if (player && 'method' in input) await addConfirmedPlace(tx, actor, booking.id, player, input.method, prices[index]!, now);
+      if (player && 'method' in input) await addConfirmedPlace(tx, actor, booking.id, player, input.method, prices[index]!, now, passIds[index]);
       await enqueueCalendarSync(tx, booking.id);
     }
     const firstBooking = await reload(tx, ids[0]!);
@@ -133,9 +144,9 @@ async function coachById(club: Business, memberId: string) {
 
 type Player = { userId: string | null; guestName: string; guestAge: number | null };
 /** Only people this club already knows; anyone else is typed as a walk-in. */
-async function whoFor(club: Business, who: BookFor, method: 'FREE' | 'CREDITS' | 'COUNTER'): Promise<Player> {
+async function whoFor(club: Business, who: BookFor, method: Method): Promise<Player> {
   if ('walkIn' in who) {
-    if (method === 'CREDITS') throw new HttpError(400, 'A walk-in has no credits. Choose a player, or another way to pay.');
+    if (method === 'CREDITS' || method === 'PASS') throw new HttpError(400, `A walk-in has no ${method === 'PASS' ? 'membership' : 'credits'}. Choose a player, or another way to pay.`);
     return { userId: null, guestName: who.walkIn, guestAge: null };
   }
   if (!await prisma.clubPlayer.findUnique({ where: { businessId_userId: { businessId: club.id, userId: who.userId } } })) throw new HttpError(404, 'Player not found');
@@ -143,8 +154,8 @@ async function whoFor(club: Business, who: BookFor, method: 'FREE' | 'CREDITS' |
 }
 const notEnough = () => new HttpError(409, 'This player does not have enough credits for this.', { code: 'NOT_ENOUGH_CREDITS' });
 
-async function addConfirmedPlace(tx: Tx, actor: Actor, bookingId: string, player: Player, method: 'FREE' | 'CREDITS' | 'COUNTER', price: number, now: Date) {
-  const place = await tx.place.create({ data: { businessId: actor.club.id, bookingId, ...player, status: 'CONFIRMED', method, price } });
+async function addConfirmedPlace(tx: Tx, actor: Actor, bookingId: string, player: Player, method: Method, price: number, now: Date, passId: string | null = null) {
+  const place = await tx.place.create({ data: { businessId: actor.club.id, bookingId, ...player, status: 'CONFIRMED', method, price, passId } });
   if (player.userId) await rememberPlayer(tx, actor.club.id, player.userId);
   const booking = await reload(tx, bookingId);
   if (method === 'CREDITS') await spendCredits(tx, { businessId: actor.club.id, userId: player.userId! }, booking.kind as CreditUse, price, place.id, actor.user.id, now);

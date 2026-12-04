@@ -16,7 +16,7 @@ import { tablesOf, type NewBooking } from './shared';
 import { TablePicker } from './table-picker';
 import { usePreview } from './use-preview';
 import { WhenFields } from './when-fields';
-import { nobody, whoInput, WhoFields, type Who } from './who-fields';
+import { nobody, whoInput, WhoFields, withoutPass, type Who } from './who-fields';
 
 type Kind = StaffBookingInput['kind'];
 const kinds: Array<{ value: Kind; label: string }> = [{ value: 'TABLE', label: 'Table' }, { value: 'CLASS', label: 'Class' }, { value: 'COACHING', label: '1-1' }, { value: 'BLOCK', label: 'Block' }];
@@ -66,7 +66,8 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
   // Only dates of the series as it now stands, so another time or day starts afresh.
   const skipped = weekly ? leftOut.filter(at => atClubMinute(dateKey(at, timezone), minute, timezone).getTime() === Date.parse(at) && isWeekOf(date, dateKey(at, timezone), weeks)) : [];
   const common = { outletId, startAt: startAt.toISOString(), tableIds, weeks: weekly ? weeks : 1, notes, ...(skipped.length ? { leaveOut: skipped } : {}) };
-  const person = whoInput(who);
+  const payer = kind === 'TABLE' ? who : withoutPass(who);
+  const person = whoInput(payer);
   const input = ((): StaffBookingInput | { missing: string } => {
     if (kind !== 'COACHING' && !tableIds.length) return { missing: 'Choose at least one table.' };
     if (kind === 'BLOCK') return { ...common, kind, minutes, title: title.trim() };
@@ -74,7 +75,9 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
     if (kind === 'COACHING' && !coachingTypeId) return { missing: 'Choose a kind of session.' };
     if (kind === 'COACHING' && !memberId) return { missing: 'Choose a coach.' };
     if ('missing' in person) return person;
-    return kind === 'TABLE' ? { ...common, kind, minutes, ...person } : { ...common, kind, coachingTypeId, memberId, ...person };
+    if (kind === 'TABLE') return { ...common, kind, minutes, ...person };
+    const session = whoInput(withoutPass(who));
+    return 'missing' in session ? session : { ...common, kind, coachingTypeId, memberId, ...session };
   })();
   const complete = 'missing' in input ? null : input;
   const { preview, error: previewError, checking } = usePreview(role.slug, complete);
@@ -109,7 +112,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
           <option value="">{kind === 'CLASS' ? 'No coach yet' : 'Choose a coach'}</option>{options.coaches.map(coach => <option key={coach.memberId} value={coach.memberId}>{coach.name}</option>)}</select></Field>}
         <WhenFields date={date} minute={minute} minutes={length} onDate={setDate} onMinute={setMinute} onMinutes={kind === 'TABLE' || kind === 'BLOCK' ? setMinutes : undefined} />
         <TablePicker tables={tablesOf(options, outletId)} value={tableIds} taken={taken} onChange={setTableIds} hint={kind === 'COACHING' ? 'Leave it empty for any free table.' : undefined} />
-        {(kind === 'TABLE' || kind === 'COACHING') && <WhoFields slug={role.slug} desk={desk} value={who} onChange={setWho} each={weekly} />}
+        {(kind === 'TABLE' || kind === 'COACHING') && <WhoFields slug={role.slug} desk={desk} membership={kind === 'TABLE'} value={payer} onChange={setWho} each={weekly} />}
         {kind === 'BLOCK' && <Field label="Reason" hint="Only your team sees this." optional><input value={title} maxLength={120} placeholder="Repairs, private event…" onChange={event => setTitle(event.target.value)} /></Field>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><CheckRow label="Repeat every week" checked={weekly} onChange={event => setWeekly(event.target.checked)} />
           {weekly && <label className="flex items-center gap-2">for<select className="!w-auto" value={weeks} aria-label="Number of weeks" onChange={event => setWeeks(Number(event.target.value))}>{Array.from({ length: 51 }, (_, index) => index + 2).map(count => <option key={count} value={count}>{count} weeks</option>)}</select></label>}</div>
@@ -128,7 +131,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
           // The whole story is above, perhaps out of view.
           : preview?.clashes.length ? <span className="font-medium text-danger">{weekly ? count(preview.clashes, 'date clashes', 'dates clash') : 'This time clashes'}</span>
           : preview?.enough === false ? <span className="font-medium text-danger">Not enough credits</span>
-          : preview && <><strong>{time(startAt, timezone)} – {time(endAt, timezone)}</strong>{preview.total > 0 && <>, {kind !== 'CLASS' && who.method === 'CREDITS' ? credits(preview.total) : money(preview.total, currency)}{preview.each.length > 1 && ' in all'}</>}</>}</p>
+          : preview && <><strong>{time(startAt, timezone)} – {time(endAt, timezone)}</strong>{preview.total > 0 && <>, {kind !== 'CLASS' && payer.method === 'CREDITS' ? credits(preview.total) : money(preview.total, currency)}{preview.each.length > 1 && ' in all'}</>}</>}</p>
         <Button type="submit" busy={busy} disabled={blocked || checking || Boolean(noSessions)}>{kind === 'BLOCK' ? 'Block' : 'Book'}{weekly ? ` ${count({ length: weeks - skipped.length }, 'date', 'dates')}` : ''}</Button>
       </div>
     </form>

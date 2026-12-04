@@ -96,6 +96,17 @@ export const tellCoachPlayerLeft = (tx: Tx, booking: FullBooking, place: FullPla
   type: 'BOOKING_CANCELLED', title: `${playerName(place)} cancelled`, body: `${kindName(booking)}, ${where(booking)}.${late ? ' It was a late cancellation.' : ''}`, email: { key: `coach-cancelled:${place.id}` },
 });
 
+/** The desk sees every free table in Courtly; an email only helps when there is
+ * little time left to fill it. */
+export async function tellDeskPlayerLeft(tx: Tx, booking: FullBooking, place: FullPlace, late: boolean, now: Date) {
+  const desk = (await teamWith(tx, booking.businessId, 'BOOKINGS', place.userId)).filter(id => id !== booking.coachUserId);
+  const soon = booking.startAt.getTime() - now.getTime() < 24 * 3_600_000;
+  await toTeam(tx, booking, desk, {
+    type: 'BOOKING_CANCELLED', title: `${playerName(place)} cancelled ${bookingName(booking)}`, body: `${where(booking)}.${late ? ' It was a late cancellation.' : ''}`,
+    email: soon ? { key: `desk-cancelled:${place.id}` } : null,
+  });
+}
+
 export const tellMoved = (tx: Tx, booking: FullBooking, place: FullPlace, from: Date, at: Date, moreDates = 0) => toPlayer(tx, booking, place, {
   type: 'BOOKING_MOVED', title: `Moved: ${bookingName(booking)}`, body: `Now ${where(booking)}. It was ${clubWhen(booking.business, from)}.${moreDates ? ` ${moreDates} later ${moreDates === 1 ? 'date' : 'dates'} moved too.` : ''}`,
   email: { key: `moved:${place.id}:${at.getTime()}` }, onlyWhile: { placeId: place.id, status: ['REQUESTED', 'AWAITING_PAYMENT', 'CONFIRMED'], startAt: booking.startAt.toISOString() },

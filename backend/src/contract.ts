@@ -365,6 +365,10 @@ export type CoachRate = { classTypeId: string | null; coachingTypeId: string | n
 /** PATCH /manage/members/:id, DELETE deactivates (TEAM). PUT
  *  /manage/members/:id/rates { rates } replaces them all (TEAM or MONEY). */
 export type UpdateMemberInput = { isCoach?: boolean; permissions?: ClubPermission[]; coachTitle?: string; coachBio?: string; active?: boolean };
+/** GET|PATCH /manage/my-coach-page: a coach's own card. They may also upload and
+ *  remove their own COACH image. */
+export type MyCoachPage = { memberId: string; name: string; coachTitle: string; coachBio: string; photoId: string | null; photoUrl: string | null };
+export type MyCoachPageInput = { coachTitle?: string; coachBio?: string };
 /** GET|POST /manage/invites, DELETE /manage/invites/:id. `link` and
  *  `emailed` (whether Courtly also sent it) only on creation. */
 export type InviteInput = { email: string; isCoach: boolean; permissions: ClubPermission[] };
@@ -423,7 +427,8 @@ export type StaffBookingInput = {
   /** Weekly dates to leave out, by their start, such as ones that clash. They still count as a week. */
   leaveOut?: string[];
 } & (
-  | { kind: 'TABLE'; minutes: number; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; /** COUNTER only: what was taken for each date. */ price?: number }
+  /** PASS is the player's own membership. It covers one table, and a date it does not cover is a clash. */
+  | { kind: 'TABLE'; minutes: number; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER' | 'PASS'; /** COUNTER only: what was taken for each date. */ price?: number }
   | { kind: 'BLOCK'; minutes: number; title: string }
   | { kind: 'CLASS'; classTypeId: string; memberId: string | null }
   | { kind: 'COACHING'; coachingTypeId: string; memberId: string; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; price?: number });

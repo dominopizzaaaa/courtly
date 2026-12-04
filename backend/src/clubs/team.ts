@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { ALL_PERMISSIONS, can, effectivePermissions, requirePermission, type TeamRequest } from '../access.js';
 import { recordAudit } from '../audit.js';
-import type { ClubMember as ClubMemberJson } from '../contract.js';
+import type { ClubMember as ClubMemberJson, MyCoachPage, MyCoachPageInput } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError, requireRecentAuth } from '../http.js';
 import { clubImageUrl } from '../images.js';
@@ -110,6 +110,24 @@ teamRouter.patch('/members/:id', requirePermission('TEAM'), recentAuthForAccess,
 /** Past sessions, payouts and history keep naming them. */
 teamRouter.delete('/members/:id', requirePermission('TEAM'), requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
   res.json(await updateMember(req, String(req.params.id), { active: false }));
+}));
+
+/** A coach looks after their own card. What they may do at the club is not here. */
+async function myCoachPage(req: TeamRequest): Promise<MyCoachPage> {
+  const member = await prisma.clubMember.findUniqueOrThrow({ where: { id: req.member.id }, include: memberInclude });
+  if (!member.isCoach) throw new HttpError(404, 'Only coaches have a page like this');
+  const photo = await prisma.clubImage.findFirst({ where: { businessId: req.club.id, kind: 'COACH', memberId: member.id }, select: { id: true } });
+  return { memberId: member.id, name: member.user.name, coachTitle: member.coachTitle, coachBio: member.coachBio, photoId: photo?.id ?? null, photoUrl: clubImageUrl(photo?.id ?? null) };
+}
+teamRouter.get('/my-coach-page', asyncRoute<TeamRequest>(async (req, res) => { res.json(await myCoachPage(req)); }));
+teamRouter.patch('/my-coach-page', asyncRoute<TeamRequest>(async (req, res) => {
+  const input = updateInput.pick({ coachTitle: true, coachBio: true }).strict().parse(req.body) satisfies MyCoachPageInput;
+  await myCoachPage(req);
+  await prisma.$transaction(async tx => {
+    await tx.clubMember.update({ where: { id: req.member.id }, data: input });
+    await recordAudit(tx, req.auth.user, { businessId: req.club.id, action: 'team.updated', resourceType: 'member', resourceId: req.member.id, summary: 'Changed their own coach page' });
+  });
+  res.json(await myCoachPage(req));
 }));
 
 const ratesInput = z.object({ rates: z.array(z.object({

@@ -94,8 +94,9 @@ tennis. Do not bring them back without an owner decision.
   then choose a free table on the map or from a list of names ("Normal Table 4"),
   whichever they prefer, or take "any free table".
   Table bookings confirm at once.
-- Admin bookings: for a player or a typed walk-in name; free, player's credits
-  or paid at the counter; block tables; repeat weekly; several tables at once.
+- Admin bookings: for a player or a typed walk-in name; free, the
+  player's credits or membership (one table, on dates it covers), or paid at the
+  counter; block tables; repeat weekly; several tables at once.
   A weekly booking is made for all its dates or none. Dates that clash are named
   and can be left out; dates when the outlet is closed are pointed out too.
   Admins may ignore opening hours, notice, length and advance limits. Nobody can
@@ -163,6 +164,11 @@ can give a late cancellation back afterwards: the calendar lists what was
 cancelled that day. A walk-in who paid has no account, so staff hand the money
 back and record the refund under Sales. A coach may move and cancel their
 own 1-1 sessions; classes and tables belong to the booking desk.
+
+When a player cancels an agreed booking, staff with BOOKINGS get an alert, and an
+email too if it was to start within 24 hours. Coaches are always emailed about
+their own 1-1s. Coaches edit their own photo, title and description; photos are
+shrunk in the browser and the API refuses more than 600 KB.
 
 ## 9. Engineering rules
 

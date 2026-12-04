@@ -10,7 +10,7 @@ import { usablePasses } from '../money/passes.js';
 import { DAY, livePlace, loadOutletTimes, MINUTE, plus } from './availability.js';
 import { endPlace, giveBack, lockBooking, placeIn, releaseExpiredHolds, reload } from './ending.js';
 import { bookingInclude, canMove, comesBack, type FullBooking, type FullPlace } from './json.js';
-import { tellCoachPlayerLeft, tellConfirmed, tellMoved, tellMoveRequested, tellRequested } from './news.js';
+import { tellCoachPlayerLeft, tellConfirmed, tellDeskPlayerLeft, tellMoved, tellMoveRequested, tellRequested } from './news.js';
 import { takesCards } from './online-payment.js';
 import { answerBy, assertBookableTime, coachedType, decide, freeCoachingTable, listPrice, named, type Decision } from './target.js';
 
@@ -143,6 +143,7 @@ export async function cancelMyPlace(user: User, placeId: string) {
     await endPlace(tx, booking, place, { by: 'PLAYER', reason: '', everythingBack, actorId: null, now });
     // The coach was told about the request too, but only an agreed session needs news.
     if (booking.kind === 'COACHING' && wasAgreed) await tellCoachPlayerLeft(tx, booking, place, !everythingBack);
+    if (wasAgreed) await tellDeskPlayerLeft(tx, booking, place, !everythingBack, now);
   });
 }
 

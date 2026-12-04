@@ -43,6 +43,25 @@ describe('booking for people', () => {
     expect((await noticesTo(sample.player.id)).at(-1)).toMatchObject({ type: 'BOOKING_CONFIRMED', title: 'Booked: Tables 1 and 5' });
     expect((await create(owner, walkIn(clubHour(sample, day, 14).at, { method: 'CREDITS' }))).status).toBe(400);
   });
+  it('uses a player’s membership for one table, only when it covers the date', async () => {
+    const member = await newPerson('Member Player');
+    await prisma.clubPlayer.create({ data: { businessId: sample.club.id, userId: member.id } });
+    const base = walkIn(clubHour(sample, day, 10).at, { for: { userId: member.id }, method: 'PASS', tableIds: tables(3) });
+    const none = await create(owner, base);
+    expect([none.status, none.body.clashes[0].reason]).toEqual([409, expect.stringContaining('no membership')]);
+    // Ends after the second of three weeks.
+    const pass = await prisma.pass.create({ data: { businessId: sample.club.id, userId: member.id, planId: sample.passPlan.id, name: 'Any time', tierIds: [sample.tiers.normal.id], windows: [], startsAt: new Date(Date.now() - 1000), endsAt: new Date(clubHour(sample, day + 8, 0).at) } });
+    const weekly = { ...base, weeks: 3 };
+    const preview = await owner.post(url('/bookings/preview')).send({ outletId: sample.outlet.id, notes: '', ...weekly });
+    expect(preview.body).toMatchObject({ total: 0, clashes: [{ startAt: clubHour(sample, day + 14, 10).at }] });
+    const booked = await created(owner, { ...weekly, leaveOut: [clubHour(sample, day + 14, 10).at] });
+    expect(booked.map(booking => booking.places[0])).toEqual([expect.objectContaining({ method: 'PASS', price: 0 }), expect.objectContaining({ method: 'PASS', price: 0 })]);
+    expect(await prisma.place.count({ where: { passId: pass.id } })).toBe(2);
+    expect((await create(owner, { ...base, startAt: clubHour(sample, day, 13).at, tableIds: tables(2, 3) })).status).toBe(400);
+    expect((await create(owner, { ...base, startAt: clubHour(sample, day, 13).at, tableIds: tables(7) })).status).toBe(409);
+    expect((await create(owner, walkIn(clubHour(sample, day, 13).at, { method: 'PASS' }))).status).toBe(400);
+    expect((await create(owner, lesson(clubHour(sample, day, 13).at, { method: 'PASS' }))).status).toBe(400);
+  });
   it('only finds and books the club’s own players', async () => {
     const stranger = await newPerson('Unknown Person');
     expect((await create(owner, walkIn(clubHour(sample, day, 10).at, { for: { userId: stranger.id } }))).status).toBe(404);

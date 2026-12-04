@@ -135,6 +135,8 @@ describe('cancelling', () => {
     const late = await booked(player, { target: tableTarget(sample, clubHour(sample, 2, 10).at), expectedPrice: 1200 });
     expect(late).toMatchObject({ canCancel: true, canMove: false, creditsBackNow: 0 });
     expect((await cancel(player, late.placeId)).body).toMatchObject({ status: 'CANCELLED', lateCancel: true });
+    // The desk hears about both, so a free table is not missed.
+    expect((await noticesTo(sample.owner.id)).filter(notice => notice.type === 'BOOKING_CANCELLED').map(notice => notice.body)).toEqual(expect.arrayContaining([expect.stringContaining('late cancellation')]));
     expect(await balanceOf(sample, sample.player.id)).toBe(start - 2400);
   });
   it('is only for the person who booked', async () => {

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { BadgeCheck, Banknote, Bell, CalendarDays, CreditCard, ExternalLink, GraduationCap, LayoutDashboard, Map, Menu, Package, Radio, ReceiptText, Settings, UserCog, Users, Wallet, X } from 'lucide-react';
+import { BadgeCheck, Banknote, Bell, CalendarDays, CreditCard, ExternalLink, GraduationCap, LayoutDashboard, Map, Menu, Package, Radio, ReceiptText, Settings, UserCog, UserRound, Users, Wallet, X } from 'lucide-react';
 import { CourtlyLogo } from '@/components/courtly-logo';
 import { Badge, EmptyState, Loading, Notice } from '@/components/ui/surface';
 import { RequireSignIn } from './require-sign-in';
@@ -21,6 +21,7 @@ const groups: Array<{ label: string; items: Item[] }> = [
     { path: '/calendar', label: 'Calendar', icon: CalendarDays },
     { path: '/players', label: 'Players', icon: Users, needs: ['PLAYERS'] },
     { path: '/my-pay', label: 'My pay', icon: Banknote, needs: [], coach: true },
+    { path: '/my-coach-page', label: 'My coach page', icon: UserRound, needs: [], coach: true },
   ] },
   { label: 'Money', items: [
     { path: '/orders', label: 'Sales', icon: ReceiptText, needs: ['MONEY'] },
