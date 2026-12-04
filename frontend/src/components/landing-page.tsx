@@ -35,7 +35,7 @@ const audiences = [
       'Search clubs, coaches and open times by sport',
       'Suggest a new time when plans change, and the coach replies',
       'See coach feedback, progress and remaining package credits',
-      'Parents use their own account, with a separate profile for each child',
+      'Message your club or coach and agree the next session in chat',
     ],
   },
 ] as const;

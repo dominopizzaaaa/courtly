@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { currentLegalAcceptance } from './legal-acceptance';
 
 const password = 'CourtlyShell!2026';
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-const uniqueName = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+const uniqueName = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${randomUUID().slice(0, 5)}`;
 
 async function register(page: Page, accountType: 'CLUB' | 'COACH' | 'STUDENT') {
   const username = uniqueName(accountType.toLowerCase());
@@ -122,9 +123,9 @@ test('the student app waits for Explore before it reads the club and rental dire
   await register(page, 'STUDENT');
   const requested: string[] = [];
   page.on('request', request => {
-    const { pathname } = new URL(request.url());
+    const { hostname, pathname } = new URL(request.url());
     if (pathname === '/api/account/clubs' || pathname === '/api/rentals') requested.push(pathname);
-    if (request.url().includes('js.stripe.com')) requested.push('stripe');
+    if (hostname === 'js.stripe.com') requested.push('stripe');
   });
   await page.goto('/manage?tab=home');
   await expect(page.getByRole('heading', { name: 'My bookings', exact: true })).toBeVisible();

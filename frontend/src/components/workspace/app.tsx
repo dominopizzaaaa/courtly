@@ -176,7 +176,9 @@ function updateRoute(view: string, businessId: string, replace = false, threadId
   url.searchParams.set('tab', tab);
   if (isExploreView(view) || view === 'settings') url.searchParams.set('view', view);
   if (view === 'chat' && threadId) url.searchParams.set('thread', threadId);
-  const previous = window.history.state || {};
+  // Next ignores a history write carrying its own markers, so its router would
+  // keep the old address and could restore it later. Next adds them back itself.
+  const { __NA, _N, __PRIVATE_NEXTJS_INTERNALS_TREE, ...previous } = window.history.state || {};
   // A conversation opened from the chat list sits directly above it, so the
   // on-screen back arrow can pop history instead of stacking another list.
   const chatListBelow = view === 'chat' && !!threadId

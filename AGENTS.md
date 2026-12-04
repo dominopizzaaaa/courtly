@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 4.12.0** · Last updated 2026-12-04
+**Version 4.13.0** · Last updated 2026-12-04
 
 Orientation for coding agents working on this repository. Read this before
 exploring; it exists so you do not start cold. **Update it in the same commit
@@ -1736,6 +1736,18 @@ quickest way to tell which mode a deployment is in.
 ---
 
 ## Changelog
+
+### 4.13.0 — 2026-12-04
+
+Applied the first round of a full-site audit. Simulated checkout is now refused
+outside simulated mode, so priced court rentals stay closed until Stripe covers
+them. Addressed invitations need a verified email unless the secret link is
+held. Database transactions default to 30 seconds, and compressed request bodies
+are rejected. Signed-out visitors get a landing page, clubs get every tool in the
+sidebar, and outages read as outages. The booking page keeps its choices in the
+address, offers the next open day, returns real 404s, and describes each club for
+sharing. Workspace history writes no longer copy Next's internal markers, which
+had let the router restore an outdated address.
 
 ### 4.12.0 — 2026-12-04
 

@@ -12,15 +12,16 @@ export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: Props, parent: ResolvingMetadata): Promise<Metadata> {
   const lookup = await lookUpClub((await params).slug);
-  if (lookup.state === 'missing') return { title: 'Club not found | Courtly', robots: { index: false } };
-  if (lookup.state === 'unavailable') return { title: 'Book a class | Courtly', description: 'Choose a class, coach and time, and book online.' };
+  if (lookup.state === 'missing') return { title: 'Club not found', robots: { index: false } };
+  if (lookup.state === 'unavailable') return { title: 'Book a class', description: 'Choose a class, coach and time, and book online.' };
   const title = clubPageTitle(lookup.club);
   const description = clubPageDescription(lookup.club);
   const path = `/book/${encodeURIComponent(lookup.club.business.slug)}`;
   // Declaring openGraph replaces the layout's, so its preview image is kept.
   const images = (await parent).openGraph?.images ?? [];
   return {
-    title,
+    // Already names Courtly, so it skips the layout's title template.
+    title: { absolute: title },
     description,
     // One address per club: the booking flow keeps its choices in the query.
     alternates: { canonical: path },
