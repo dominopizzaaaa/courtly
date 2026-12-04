@@ -7,7 +7,8 @@ import { cn } from '@/lib/utils';
 const buttonVariants = cva('inline-flex items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50', {
   variants: {
     variant: {
-      default: 'bg-brand text-brand-ink hover:bg-[color-mix(in_oklab,var(--brand)_88%,black)]',
+      // The edge is only seen on a club's light colour; otherwise it is the button's own colour.
+      default: 'bg-brand text-brand-ink shadow-[inset_0_0_0_1px_var(--brand-edge)] hover:bg-[color-mix(in_oklab,var(--brand)_88%,black)] hover:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--brand-edge)_88%,black)]',
       outline: 'border border-line bg-surface text-ink hover:bg-sunken',
       ghost: 'text-muted hover:bg-sunken hover:text-ink',
       destructive: 'bg-danger-soft text-danger hover:bg-[color-mix(in_oklab,var(--color-danger-soft)_92%,black)]',

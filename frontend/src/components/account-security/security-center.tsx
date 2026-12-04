@@ -12,6 +12,7 @@ import {
   confirmTotpEnrollment, disableAccountMfa, loadAccountSecurity, regenerateMfaRecoveryCodes, requestAccountEmailChange, revokeAccountSecuritySession, revokeOtherAccountSecuritySessions, startTotpEnrollment,
 } from '@/lib/account-api';
 import type { AccountSecurity, AccountSecuritySession, TotpEnrollment } from '@/lib/account-types';
+import { signInHref } from '@/lib/account-security';
 import { errorCode, errorMessage } from '@/lib/api';
 import { useSession } from '@/lib/session';
 
@@ -96,7 +97,7 @@ export function SecurityCenter() {
         <form onSubmit={changeEmail} noValidate className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end"><Field label="New email"><input type="email" autoComplete="email" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} /></Field><Button type="submit" variant="outline" busy={busy === 'email'}>Change email</Button></form>
         <p className="mt-2 text-sm text-muted">We send a link to the new address first.</p>
       </Section>
-      <Section title="Password"><p className="text-muted">We email you a link to set a new one. Every device is signed out when you do.</p><Button asChild variant="outline" className="mt-4"><Link href="/forgot-password">Change password</Link></Button></Section>
+      <Section title="Password"><p className="text-muted">We email you a link to set a new one. Every device is signed out when you do.</p><Button asChild variant="outline" className="mt-4"><Link href={signInHref('/account/security', '/forgot-password')}>Change password</Link></Button></Section>
       <Section title="Two-step sign-in" aside={<Badge tone={security.mfa.enabled ? 'success' : 'neutral'}>{security.mfa.enabled ? 'On' : 'Off'}</Badge>}>
         <p className="text-muted">{security.mfa.enabled ? `After your password, you type a code from your authenticator app. ${security.mfa.recoveryCodesRemaining} recovery ${security.mfa.recoveryCodesRemaining === 1 ? 'code' : 'codes'} left.` : 'Ask for a code from an authenticator app after your password. It keeps others out even if they know it.'}</p>
         {!security.mfa.enabled && !enrollment && <Button className="mt-4" busy={busy === 'enroll'} onClick={() => void run('enroll', async () => { setEnrollment(await startTotpEnrollment()); setCode(''); setCodeError(null); return null; })}>Set it up</Button>}

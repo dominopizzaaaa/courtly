@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { BadgeCheck, Coins, CreditCard } from 'lucide-react';
 import { coachingPrice } from './coaching-chooser';
 import { BuyButton } from '@/components/money/buy-button';
+import { SessionLoading } from '@/components/shell/require-sign-in';
 import { Button } from '@/components/ui/button';
 import { CheckRow, Field } from '@/components/ui/form';
 import { Card, EmptyState, Loading, LoadError, Notice } from '@/components/ui/surface';
@@ -172,7 +173,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
       <p>{failure.message}</p><div className="mt-4 flex flex-wrap gap-2">{failure.placeId && <Button asChild><Link href={`/bookings/${failure.placeId}`}>See your booking</Link></Button>}
         <Button asChild variant={failure.placeId ? 'outline' : 'default'}><Link href={again}>{failure.taken || failure.placeId ? 'Pick another time' : 'Go back'}</Link></Button>{!failure.taken && !failure.placeId && <Button variant="outline" onClick={() => void loadQuote()}>Try again</Button>}</div>
     </Notice>
-      : me === undefined ? <Loading /> : me === null ? <section aria-labelledby="sign-in-first">
+      : me === undefined ? <SessionLoading /> : me === null ? <section aria-labelledby="sign-in-first">
         <h2 id="sign-in-first" className="text-xl font-semibold tracking-tight">Sign in to book</h2>
         <p className="mt-1.5 text-muted">Your choice is kept. You’ll come straight back here to pay and confirm.</p>
         <div className="mt-5 grid gap-2 sm:flex"><Button asChild size="lg"><Link href={signInHref(here)}>Sign in</Link></Button><Button asChild size="lg" variant="outline"><Link href={signInHref(here, '/signup')}>Create an account</Link></Button></div>

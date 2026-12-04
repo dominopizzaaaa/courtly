@@ -4,6 +4,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Copy, DoorOpen, Grid2x2Plus, Minus, Plus, Redo2, RotateCw, SquareDashedMousePointer, Trash2, Type, Undo2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DialogPanel } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/form';
 import { Notice } from '@/components/ui/surface';
 import { apiPut } from '@/lib/api';
@@ -44,7 +45,7 @@ export default function MapEditor({ outlet, tiers, slug, onSaved, onClose }: {
   const some = state.selected.length > 0;
   const tableCount = state.rooms.reduce((sum, candidate) => sum + candidate.tables.length, 0);
 
-  return <DialogPrimitive.Root open onOpenChange={open => { if (!open) askToLeave(); }}><DialogPrimitive.Portal><DialogPrimitive.Content aria-describedby={undefined}
+  return <DialogPrimitive.Root open onOpenChange={open => { if (!open) askToLeave(); }}><DialogPrimitive.Portal><DialogPanel aria-describedby={undefined}
     onEscapeKeyDown={event => event.preventDefault()} onInteractOutside={event => event.preventDefault()}
     onKeyDown={event => {
       if (!(event.metaKey || event.ctrlKey) || (event.target as Element).closest('input, textarea')) return;
@@ -103,7 +104,7 @@ export default function MapEditor({ outlet, tiers, slug, onSaved, onClose }: {
 
     <AddTables open={adding} onClose={() => setAdding(false)} tiers={tiers} space={MAX_TABLES - tableCount} onAdd={(count, tierId) => { dispatch(count === 1 ? { type: 'addTable', tierId } : { type: 'layOut', count, tierId }); setAdding(false); }} />
     <ConfirmDialog open={leaving} onClose={() => setLeaving(false)} title="Leave without saving?" confirmLabel="Leave without saving" save={save} onConfirm={leave}>The changes you made to this map will be lost. Go back and press “Save map” to keep them.</ConfirmDialog>
-  </DialogPrimitive.Content></DialogPrimitive.Portal></DialogPrimitive.Root>;
+  </DialogPanel></DialogPrimitive.Portal></DialogPrimitive.Root>;
 }
 
 const toolStyle = 'inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium hover:bg-sunken disabled:opacity-40 disabled:hover:bg-transparent';

@@ -3,6 +3,7 @@ import {
   ApiError, api, readTimeoutMessage, readTimeoutMs, serviceUnavailableMessage, unknownWriteMessage, writeTimeoutMs,
 } from '../src/lib/api';
 import { registerRecentAuthHandler } from '../src/lib/recent-auth-coordinator';
+import { finishSignIn, registerSignInPrompt } from '../src/lib/sign-in-coordinator';
 
 type Call = { url: string; init: RequestInit };
 let calls: Call[] = [];
@@ -155,6 +156,56 @@ describe('api', () => {
       await expect(result).resolves.toEqual({ ok: true });
       unregister();
     } finally { vi.useRealTimers(); }
+  });
+
+  describe('when the session has ended', () => {
+    const ended = { body: { error: 'Please sign in to continue', code: 'SIGNED_OUT' }, status: 401 };
+    const write = { method: 'POST', body: '{"guest":"Mei"}' };
+    /** Answers the prompt once everything that was asked has been refused. */
+    const asked = (how: Parameters<typeof finishSignIn>[0]) => {
+      const prompt = vi.fn((asking: boolean) => { if (asking) setTimeout(() => finishSignIn(how), 5); });
+      return { prompt, unregister: registerSignInPrompt(prompt) };
+    };
+
+    it('asks once for everything on the page, then sends each request again as it was', async () => {
+      respondResults([ended, ended, ended, { body: 'a' }, { body: 'b' }, { body: 'c' }]);
+      const { prompt, unregister } = asked('here');
+      await expect(Promise.all([api('/me/wallets'), api('/clubs/a/bookings', write), api('/auth/me', { ...write, method: 'PATCH' })])).resolves.toEqual(['a', 'b', 'c']);
+      expect(prompt.mock.calls).toEqual([[true], [false]]);
+      expect(calls.map(call => call.init.body)).toEqual([undefined, write.body, write.body, undefined, write.body, write.body]);
+      unregister();
+    });
+
+    it('never sends one person’s form for another', async () => {
+      respondResults([ended, { body: 'sent' }]);
+      const { unregister } = asked('someone-else');
+      await expect(api('/clubs/a/bookings', write)).rejects.toMatchObject({ status: 401, message: 'You’re signed in as someone else now, so this was not sent.' });
+      expect(calls).toHaveLength(1);
+      unregister();
+    });
+
+    it('reads again but changes nothing by itself after a sign-in in another tab', async () => {
+      respondResults([ended, ended, { body: 'a' }]);
+      const { unregister } = asked('elsewhere');
+      const results = await Promise.allSettled([api('/me/wallets'), api('/clubs/a/bookings', write)]);
+      expect(results).toMatchObject([{ value: 'a' }, { reason: { message: 'You’re signed in again. Press the button once more to go on.' } }]);
+      expect(calls).toHaveLength(3);
+      unregister();
+    });
+
+    it('does not ask a visitor, for the session check, for another kind of 401, or twice in a row', async () => {
+      respondResults([ended]);
+      await expect(api('/me/wallets')).rejects.toMatchObject({ status: 401 });
+      const { prompt, unregister } = asked('here');
+      respondResults([ended, { body: { error: 'Email or password is incorrect' }, status: 401 }]);
+      await expect(api('/auth/me')).rejects.toMatchObject({ status: 401 });
+      await expect(api('/auth/login', write)).rejects.toMatchObject({ message: 'Email or password is incorrect' });
+      expect(prompt).not.toHaveBeenCalled();
+      respondResults([ended, ended]);
+      await expect(api('/me/wallets')).rejects.toMatchObject({ status: 401 });
+      expect(prompt.mock.calls).toEqual([[true], [false]]);
+      unregister();
+    });
   });
 
   it('falls back to the outage sentence when an error body carries no message', async () => {

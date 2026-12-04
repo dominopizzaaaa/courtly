@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   authDestination, clearMfaLoginChallenge, consumeFragmentToken, isRecentAuthRequired, readMfaLoginChallenge,
-  safeLocalReturnPath, signInHref, storeMfaLoginChallenge,
+  readMfaReturnPath, readResetReturn, rememberResetReturn, safeLocalReturnPath, signInHref, storeMfaLoginChallenge,
 } from '../src/lib/account-security';
 import { registerRecentAuthHandler, requestRecentAuthentication } from '../src/lib/recent-auth-coordinator';
 import type { MfaRequired } from '../src/lib/contract';
@@ -50,6 +50,8 @@ describe('MFA login challenge storage', () => {
   it('fails closed for expired or malformed challenges', () => {
     const storage = { getItem: () => JSON.stringify({ ...challenge, expiresAt: '2000-01-01T00:00:00.000Z' }) };
     expect(readMfaLoginChallenge(storage)).toBeNull();
+    // Starting again still leads back to what they were doing.
+    expect(readMfaReturnPath({ getItem: () => JSON.stringify({ ...challenge, expiresAt: '2000-01-01T00:00:00.000Z', returnTo: '/wallet' }) })).toBe('/wallet');
     expect(readMfaLoginChallenge({ getItem: () => '{not json' })).toBeNull();
   });
 });
@@ -59,6 +61,28 @@ describe('post-login destination', () => {
     expect(authDestination('/c/club/book')).toBe('/c/club/book');
     expect(authDestination('//attacker.example')).toBe('/');
     expect(signInHref('/invite/abc')).toBe('/login?next=%2Finvite%2Fabc');
+    expect(signInHref(null, '/signup')).toBe('/signup');
+  });
+
+  it('never returns to a page for signing in', () => {
+    for (const path of ['/login', '/login?next=/login', '/signup', '/auth/mfa', '/forgot-password', '/account/reset-password', '/x/../login']) expect(authDestination(path)).toBe('/');
+    expect(authDestination('/account/security')).toBe('/account/security');
+    expect(authDestination('/c/club/confirm?kind=TABLE&date=2026-12-10')).toBe('/c/club/confirm?kind=TABLE&date=2026-12-10');
+  });
+
+  it('remembers what someone was doing while they reset their password, in this browser and for a while', () => {
+    const values = new Map<string, string>();
+    const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value), removeItem: (key: string) => void values.delete(key) };
+    rememberResetReturn('/c/club/confirm?kind=TABLE', storage);
+    expect(readResetReturn(storage)).toBe('/c/club/confirm?kind=TABLE');
+    values.forEach((value, key) => values.set(key, JSON.stringify({ ...JSON.parse(value), until: Date.now() - 1 })));
+    expect(readResetReturn(storage)).toBeNull();
+    values.forEach((_value, key) => values.set(key, JSON.stringify({ path: '//attacker.example', until: Date.now() + 1000 })));
+    expect(readResetReturn(storage)).toBeNull();
+    // Asking without a booking on the way forgets an older one.
+    rememberResetReturn('/wallet', storage); rememberResetReturn(null, storage);
+    expect(readResetReturn(storage)).toBeNull();
+    expect(readResetReturn({ getItem: () => '{not json' })).toBeNull();
   });
 });
 

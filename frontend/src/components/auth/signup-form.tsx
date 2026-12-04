@@ -3,13 +3,14 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
 import { AuthShell, textLink } from './auth-shell';
 import { useLeaveWhenSignedIn } from './login-form';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/form';
 import { Notice } from '@/components/ui/surface';
-import { registerAccount } from '@/lib/account-api';
-import { authDestination, safeLocalReturnPath, signInHref } from '@/lib/account-security';
+import { isAccountEmailAvailable, registerAccount } from '@/lib/account-api';
+import { authDestination, signInHref, signInReturnPath } from '@/lib/account-security';
 import { api, ApiError, errorCode, errorMessage } from '@/lib/api';
 import type { InvitePreview } from '@/lib/contract';
 import { CURRENT_LEGAL_POLICY_SET_HASH, CURRENT_PRIVACY_NOTICE_VERSION, CURRENT_TERMS_VERSION, POLICY_PATHS } from '@/lib/policies';
@@ -20,7 +21,7 @@ type Errors = Partial<Record<'name' | 'email' | 'phone' | 'password' | 'accepted
 export function SignupForm() {
   const { setMe } = useSession();
   const router = useRouter();
-  const next = safeLocalReturnPath(useSearchParams().get('next'));
+  const next = signInReturnPath(useSearchParams().get('next'));
   const [values, setValues] = useState({ name: '', email: '', phone: '', password: '' });
   const [accepted, setAccepted] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
@@ -55,12 +56,14 @@ export function SignupForm() {
         termsVersion: CURRENT_TERMS_VERSION, privacyPolicyVersion: CURRENT_PRIVACY_NOTICE_VERSION, policySetHash: CURRENT_LEGAL_POLICY_SET_HASH,
       }));
       router.replace(authDestination(next));
+      const email = values.email.trim();
+      void isAccountEmailAvailable().then(available => { if (available) toast.success('Your account is ready', { description: `We sent an email to ${email}. Open its link to confirm the address.` }); });
     } catch (cause) {
       setBusy(false);
       setFailure({ exists: cause instanceof ApiError && cause.status === 409 && errorCode(cause) !== 'LEGAL_DOCUMENTS_CHANGED', message: errorCode(cause) === 'LEGAL_DOCUMENTS_CHANGED' ? 'Our Terms or Privacy Notice just changed. Reload this page, read them and try again.' : errorMessage(cause) });
     }
   }
-  const signIn = next ? signInHref(next) : '/login';
+  const signIn = signInHref(next);
   return <AuthShell title="Create your account" description="One account for every club on Courtly.">
     <form onSubmit={event => void submit(event)} noValidate className="space-y-5">
       <Field label="Name" error={errors.name}><input name="name" autoComplete="name" maxLength={120} {...bind('name')} /></Field>
