@@ -12,7 +12,7 @@ export function ClubHeader({ club, links, whatsapp }: {
 }) {
   const pathname = usePathname();
   const base = `/c/${club.slug}`;
-  return <header className="relative overflow-hidden bg-brand text-brand-ink">
+  return <section aria-label={club.name} className="relative overflow-hidden bg-brand text-brand-ink">
     <TableLines />
     <div className="relative mx-auto max-w-6xl px-4 pt-5 sm:px-6 sm:pt-7">
       <div className="flex items-center gap-4">
@@ -22,7 +22,7 @@ export function ClubHeader({ club, links, whatsapp }: {
         </Link>
         {whatsapp && <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-current px-2.5 text-sm font-semibold sm:px-4"><MessageCircle size={18} aria-hidden /><span className="max-sm:sr-only">WhatsApp</span></a>}
       </div>
-      <nav aria-label={club.name} className="mt-4 sm:mt-6"><ul className="-mx-2 flex justify-between sm:justify-start sm:gap-2">{links.map(link => {
+      <nav aria-label="Club pages" className="mt-4 sm:mt-6"><ul className="-mx-2 flex justify-between sm:justify-start sm:gap-2">{links.map(link => {
         const href = base + link.path;
         const active = link.path ? pathname.startsWith(href) : pathname === base;
         return <li key={link.path}><Link href={href} aria-current={active ? 'page' : undefined}
@@ -30,7 +30,7 @@ export function ClubHeader({ club, links, whatsapp }: {
           <span className="sm:hidden">{link.short}</span><span className="hidden sm:inline">{link.label}</span></Link></li>;
       })}</ul></nav>
     </div>
-  </header>;
+  </section>;
 }
 
 /** The white lines and net of a table, seen from above, behind the club's name. */

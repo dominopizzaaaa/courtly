@@ -46,7 +46,7 @@ test('the booking desk books, moves and cancels from the calendar', async ({ pag
   await dialog.getByRole('button', { name: 'Book', exact: true }).click();
   await expect(dialog).toBeHidden();
 
-  const booking = page.getByRole('button', { name: /^Pat Player, Table booking, Table 2, 7:00 PM/ });
+  const booking = page.getByRole('button', { name: /^Pat Player, Table booking, Table 2, 7:00 pm/ });
   await booking.click();
   const drawer = page.getByRole('dialog', { name: 'Table booking' });
   await expect(drawer.getByText('Confirmed')).toBeVisible();
@@ -54,7 +54,7 @@ test('the booking desk books, moves and cancels from the calendar', async ({ pag
   await drawer.getByRole('button', { name: 'Move or change' }).click();
   await drawer.getByLabel('Start').selectOption({ label: '8 pm' });
   await drawer.getByRole('button', { name: 'Save changes' }).click();
-  await expect(drawer.getByText('8:00 PM – 9:00 PM')).toBeVisible();
+  await expect(drawer.getByText('8:00 pm – 9:00 pm')).toBeVisible();
   await page.getByRole('button', { name: 'Close dialog' }).click();
 
   // A weekly block runs into it and says so before anything is booked.
@@ -68,7 +68,7 @@ test('the booking desk books, moves and cancels from the calendar', async ({ pag
   await expect(dialog.getByRole('button', { name: 'Block 4 dates' })).toBeDisabled();
   await page.getByRole('button', { name: 'Close dialog' }).click();
 
-  await page.getByRole('button', { name: /^Pat Player, Table booking, Table 2, 8:00 PM/ }).click();
+  await page.getByRole('button', { name: /^Pat Player, Table booking, Table 2, 8:00 pm/ }).click();
   await drawer.getByRole('button', { name: 'Cancel booking' }).click();
   await drawer.getByLabel('Reason').fill('Floor repairs');
   await drawer.getByRole('button', { name: 'Cancel it' }).click();

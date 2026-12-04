@@ -57,6 +57,7 @@ function resetError(cause: unknown) {
 }
 
 export function ResetPasswordPage() {
+  const { setMe } = useSession();
   const [token] = useState(consumeWindowFragmentToken);
   const released = useRef(false);
   const [password, setPassword] = useState('');
@@ -72,7 +73,7 @@ export function ResetPasswordPage() {
     if (password.length < 12) { setErrors({ password: 'Use at least 12 characters.' }); return; }
     if (password !== confirmation) { setErrors({ confirmation: 'The two passwords are different.' }); return; }
     setBusy(true); setErrors({});
-    try { await resetAccountPassword(token, password); setComplete(true); setPassword(''); setConfirmation(''); }
+    try { await resetAccountPassword(token, password); setMe(null); setComplete(true); setPassword(''); setConfirmation(''); }
     catch (cause) { setErrors({ form: resetError(cause) }); }
     finally { setBusy(false); }
   }

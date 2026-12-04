@@ -35,12 +35,12 @@ export default async function ClubHome({ params }: Props) {
       {club.coverUrl ? <img src={club.coverUrl} alt="" fetchPriority="high" className="aspect-[4/3] w-full rounded-3xl object-cover" /> : firstFloor && <FloorPreview floor={firstFloor} tiers={club.tiers} className="rounded-3xl" />}
     </section>
 
-    {offers.tables && <Part title="Tables" link={{ href: `${base}/pricing`, label: 'All prices and memberships' }}><TableRates club={club} /></Part>}
+    {offers.tables && <Part title="Tables" link={{ href: `${base}/pricing`, label: club.passPlans.length ? 'All prices and memberships' : 'All prices' }}><TableRates club={club} /></Part>}
     {offers.classes && <Part title="Classes" link={{ href: `${base}/classes`, label: 'See dates' }}><ClassRates club={club} /></Part>}
 
     {club.coaches.length > 0 && <Part title={club.coaches.length === 1 ? 'Your coach' : 'Coaches'} link={offers.coaching ? { href: `${base}/coaching`, label: 'Book a 1-1' } : undefined}>
       <ul className="grid gap-x-10 gap-y-7 sm:grid-cols-2">{club.coaches.map(coach => <li key={coach.memberId} className="flex gap-4">
-        <CoachPhoto coach={coach} className="h-18 w-18 text-xl" /><div className="min-w-0"><h3 className="text-lg font-semibold">{coach.name}</h3>{coach.title && <p className="text-muted">{coach.title}</p>}{coach.bio && <p className="mt-1.5 leading-relaxed">{coach.bio}</p>}</div>
+        <CoachPhoto coach={coach} className="h-18 w-18 text-xl" /><div className="min-w-0"><h3 className="text-lg font-semibold">{coach.name}</h3>{coach.title && <p className="text-muted">{coach.title}</p>}{coach.bio && <p className="mt-1.5 whitespace-pre-line leading-relaxed">{coach.bio}</p>}</div>
       </li>)}</ul>
     </Part>}
 

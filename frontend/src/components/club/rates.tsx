@@ -13,7 +13,7 @@ export const TableRates = ({ club }: { club: ClubSite }) => <ul className="divid
 
 export const ClassRates = ({ club }: { club: ClubSite }) => <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">{club.classTypes.map(type =>
   <li key={type.id} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-5 py-4">
-    <div className="min-w-0 flex-1 basis-56"><p className="font-semibold">{type.name}</p><p className="text-sm text-muted">{[type.level, type.ageGroup, duration(type.minutes), `up to ${type.capacity} people`].filter(Boolean).join(' · ')}</p>{type.description && <p className="mt-1 text-sm">{type.description}</p>}</div>
+    <div className="min-w-0 flex-1 basis-56"><p className="font-semibold">{type.name}</p><p className="text-sm text-muted">{[type.level, type.ageGroup, duration(type.minutes), `up to ${type.capacity} ${type.capacity === 1 ? 'person' : 'people'}`].filter(Boolean).join(' · ')}</p>{type.description && <p className="mt-1 whitespace-pre-line text-sm">{type.description}</p>}</div>
     <p><span className="text-lg font-semibold">{money(type.price, club.currency)}</span> <span className="text-sm text-muted">a class</span></p>
   </li>)}</ul>;
 
@@ -22,7 +22,7 @@ export function CoachingRates({ club }: { club: ClubSite }) {
     const prices = club.coaches.map(coach => type.coachPrices.find(item => item.memberId === coach.memberId)?.price ?? type.price);
     const lowest = prices.length ? Math.min(...prices) : type.price;
     return <li key={type.id} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-5 py-4">
-      <div className="min-w-0 flex-1 basis-56"><p className="font-semibold">{type.name}</p><p className="text-sm text-muted">{duration(type.minutes)} · table included</p>{type.description && <p className="mt-1 text-sm">{type.description}</p>}</div>
+      <div className="min-w-0 flex-1 basis-56"><p className="font-semibold">{type.name}</p><p className="text-sm text-muted">{duration(type.minutes)} · table included</p>{type.description && <p className="mt-1 whitespace-pre-line text-sm">{type.description}</p>}</div>
       <p>{prices.some(price => price !== lowest) && <span className="text-sm text-muted">from </span>}<span className="text-lg font-semibold">{money(lowest, club.currency)}</span> <span className="text-sm text-muted">a session</span></p>
     </li>;
   })}</ul>;

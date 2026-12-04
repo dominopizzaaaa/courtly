@@ -44,7 +44,7 @@ export const halfHours = Array.from({ length: 48 }, (_, index) => index * SLOT);
 export const lengths = (longest: number) => Array.from({ length: longest / SLOT }, (_, index) => (index + 1) * SLOT);
 export const minutesLong = (booking: Pick<CalendarBooking, 'startAt' | 'endAt'>) => (Date.parse(booking.endAt) - Date.parse(booking.startAt)) / 60_000;
 
-/** "7:00 PM", or with the date when it is another day. */
+/** "7:00 pm", or with the date when it is another day. */
 export const until = (at: string, now: string, timezone: string) => dateKey(at, timezone) === dateKey(now, timezone) ? time(at, timezone) : `${time(at, timezone)}, ${shortDate(at, timezone)}`;
 
 /** What the calendar hands to the booking form. */

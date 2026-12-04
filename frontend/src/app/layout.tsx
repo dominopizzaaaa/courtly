@@ -22,5 +22,5 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: '#214e3e' };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body><SessionProvider><RecentAuthProvider>{children}</RecentAuthProvider></SessionProvider><Toaster position="bottom-right" richColors closeButton /></body></html>;
+  return <html lang="en"><body><SessionProvider><RecentAuthProvider>{children}</RecentAuthProvider></SessionProvider><Toaster position="bottom-right" mobileOffset={{ bottom: '5rem' }} richColors closeButton /></body></html>;
 }

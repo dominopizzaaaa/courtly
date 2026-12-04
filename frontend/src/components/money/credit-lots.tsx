@@ -10,7 +10,7 @@ export function Balance({ wallet }: { wallet: Wallet }) {
   const limits = usableText(wallet);
   return <>
     <p className="text-3xl font-semibold tracking-tight">{credits(wallet.balance)}</p>
-    {limits && <p className="mt-1 text-sm text-muted">{limits}</p>}
+    {limits && <p className="mt-1 text-sm text-muted">{limits.split(/(1-1)/u).map((part, index) => part === '1-1' ? <span key={index} className="whitespace-nowrap">{part}</span> : part)}</p>}
   </>;
 }
 
