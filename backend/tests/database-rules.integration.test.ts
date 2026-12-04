@@ -51,31 +51,46 @@ describe('credits', () => {
   };
   it('spends the soonest to expire first and returns to the same lots', async () => {
     const soon = new Date(Date.now() + 5 * 86_400_000);
-    const lot = await prisma.$transaction(tx => grantCredits(tx, holder(), { amount: 3000, source: 'ADMIN', label: 'Promo', expiresAt: soon }));
+    const lot = await prisma.$transaction(tx => grantCredits(tx, holder(), { amount: 3000, source: 'ADMIN', label: 'Promo', usableFor: [], expiresAt: soon }));
     const { id } = await place();
-    await prisma.$transaction(tx => spendCredits(tx, holder(), 5000, id));
+    await prisma.$transaction(tx => spendCredits(tx, holder(), 'TABLE', 5000, id));
     expect((await prisma.creditLot.findUniqueOrThrow({ where: { id: lot.id } })).remaining).toBe(0);
-    expect(await creditBalance(prisma, holder())).toBe(18000);
+    expect(await creditBalance(prisma, holder(), null)).toBe(18000);
     // A cheaper move keeps the never-expiring credits; the rest follows, once.
     expect(await prisma.$transaction(tx => returnCredits(tx, holder(), id, { amount: 1000 }))).toBe(1000);
     expect(await creditsHeldByPlace(prisma, id)).toBe(4000);
     expect(await prisma.$transaction(tx => returnCredits(tx, holder(), id))).toBe(4000);
     expect(await prisma.$transaction(tx => returnCredits(tx, holder(), id))).toBe(0);
-    expect(await creditBalance(prisma, holder())).toBe(23000);
+    expect(await creditBalance(prisma, holder(), null)).toBe(23000);
   });
   it('gives returned credits 30 days when their lot has expired', async () => {
-    const lot = await prisma.$transaction(tx => grantCredits(tx, holder(), { amount: 1000, source: 'ADMIN', label: 'Old', expiresAt: new Date(Date.now() + 60_000) }));
+    const lot = await prisma.$transaction(tx => grantCredits(tx, holder(), { amount: 1000, source: 'ADMIN', label: 'Old', usableFor: [], expiresAt: new Date(Date.now() + 60_000) }));
     const { id } = await place();
-    await prisma.$transaction(tx => spendCredits(tx, holder(), 1000, id));
+    await prisma.$transaction(tx => spendCredits(tx, holder(), 'TABLE', 1000, id));
     const later = new Date(Date.now() + 10 * 86_400_000);
     await prisma.$transaction(tx => returnCredits(tx, holder(), id, { now: later }));
     const after = await prisma.creditLot.findUniqueOrThrow({ where: { id: lot.id } });
     expect(after.expiresAt!.getTime()).toBe(later.getTime() + 30 * 86_400_000);
     expect(await prisma.$transaction(tx => closeCreditLot(tx, lot.id, 'EXPIRE'))).toBe(1000);
   });
+  it('keeps limited credits for what the club allowed', async () => {
+    const other = await prisma.$transaction(tx => createSampleClub(tx));
+    const who = { businessId: other.club.id, userId: other.player.id };
+    await prisma.$transaction(tx => grantCredits(tx, who, { amount: 14400, source: 'ADMIN', label: 'Tables only', usableFor: ['TABLE'], expiresAt: null }));
+    expect(await creditBalance(prisma, who, null)).toBe(34400);
+    expect(await creditBalance(prisma, who, 'TABLE')).toBe(34400);
+    expect(await creditBalance(prisma, who, 'COACHING')).toBe(20000);
+    const booking = await prisma.booking.create({ data: { businessId: other.club.id, outletId: other.outlet.id, kind: 'TABLE', startAt: hour(9), endAt: hour(10) } });
+    const { id } = await prisma.place.create({ data: { ...who, bookingId: booking.id, status: 'CONFIRMED', method: 'CREDITS', price: 1200 } });
+    await expect(prisma.$transaction(tx => spendCredits(tx, who, 'COACHING', 20100, id))).rejects.toThrow(/not enough credits/);
+    // A table uses the limited credits first, so the flexible ones last longer.
+    await prisma.$transaction(tx => spendCredits(tx, who, 'TABLE', 1200, id));
+    expect(await creditBalance(prisma, who, 'COACHING')).toBe(20000);
+    expect(await creditBalance(prisma, who, 'TABLE')).toBe(33200);
+  });
   it('refuses overspending and any balance without history', async () => {
     const { id } = await place();
-    await expect(prisma.$transaction(tx => spendCredits(tx, holder(), 9_999_999, id))).rejects.toThrow(/not enough credits/);
+    await expect(prisma.$transaction(tx => spendCredits(tx, holder(), 'TABLE', 9_999_999, id))).rejects.toThrow(/not enough credits/);
     const lot = await prisma.creditLot.findFirstOrThrow({ where: holder() });
     await expect(prisma.creditLot.update({ where: { id: lot.id }, data: { remaining: { increment: 1 } } })).rejects.toThrow(/does not match/);
     await expect(prisma.creditEntry.updateMany({ where: { lotId: lot.id }, data: { delta: 1 } })).rejects.toThrow(/cannot be changed/);
