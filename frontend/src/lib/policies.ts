@@ -12,7 +12,7 @@ export const CURRENT_PACKAGE_TERMS_VERSION = POLICY_EFFECTIVE_DATE;
 // src/content/policies.json. Checkout records can retain these content-derived
 // identifiers even when a stable policy URL later serves a newer version.
 export const POLICY_CONTENT_HASHES = {
-  privacy: '8eb076afd83b241f05a41359090e13db7b332ba16ffc1188411c569475d53594',
+  privacy: 'b19b22f0cecfe812e97a57f64ca50083bcf0ebb476244e5939c46a57eef0eec9',
   childPrivacy: '84484853609df7a6215b5a205080f26042cd140da2df5d583affb6c5526e7ad2',
   terms: 'adb66b31fc554319edb50005839fbe053871301b2dbe9c1a958768aecc88d127',
   acceptableUse: '0a75d2e6450664c17beae636f5b4831e2d12dccf8d73b5b1d39d1359a407df65',
@@ -23,7 +23,7 @@ export const POLICY_CONTENT_HASHES = {
 // SHA-256 of the canonical ordered map { policyKey: { version, hash } }. The
 // backend requires this exact value as well as the version before production
 // acceptance paths are opened.
-export const CURRENT_LEGAL_POLICY_SET_HASH = 'a80c0ac0dc920c37f2ec021dfa7581ad556b53809a59e5ca871e66cc44fb38be' as const;
+export const CURRENT_LEGAL_POLICY_SET_HASH = 'c135a94567fa240e1c52136114c6ee434bb0672598812627c27373075c3d85d8' as const;
 
 export const COURTLY_CONTACT_EMAIL = 'domksj23@gmail.com' as const;
 

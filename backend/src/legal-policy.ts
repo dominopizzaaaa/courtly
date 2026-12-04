@@ -3,7 +3,7 @@ import { config, production } from './config.js';
 export const CURRENT_TERMS_VERSION = '2026-12-04' as const;
 export const CURRENT_PRIVACY_NOTICE_VERSION = '2026-12-04' as const;
 export const CURRENT_CHILD_PRIVACY_POLICY_VERSION = '2026-12-04' as const;
-export const CURRENT_LEGAL_POLICY_SET_HASH = 'a80c0ac0dc920c37f2ec021dfa7581ad556b53809a59e5ca871e66cc44fb38be' as const;
+export const CURRENT_LEGAL_POLICY_SET_HASH = 'c135a94567fa240e1c52136114c6ee434bb0672598812627c27373075c3d85d8' as const;
 
 export const LEGAL_ROUTES = Object.freeze({
   terms: '/legal/terms',
