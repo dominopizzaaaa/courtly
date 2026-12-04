@@ -262,9 +262,12 @@ export type OrderDetail = {
   club: { slug: string; name: string };
   paidAt: string | null; createdAt: string; receiptId: string | null;
   placeId: string | null; payBefore: string | null;
+  /** On its way back through Stripe, not yet in refundedAmount. */
+  refundPending: number;
 };
 /** GET /api/me/orders/:orderId/checkout -> CheckoutReview, shown before paying.
- *  POST /api/me/orders/:orderId/checkout { acceptance, idempotencyKey } -> CheckoutSession */
+ *  POST /api/me/orders/:orderId/checkout { acceptance, idempotencyKey } -> CheckoutSession
+ *  POST /api/me/orders/:orderId/checkout/refresh {} -> OrderDetail, after asking Stripe how the open payment is doing */
 export type CheckoutReview = {
   reviewHash: string; amount: number; currency: string;
   merchant: { name: string; legalName: string; registrationNumber: string | null; supportEmail: string; supportAddress: string; gstRegistrationNumber: string | null; pricesIncludeGst: boolean | null };
@@ -274,6 +277,13 @@ export type CheckoutReview = {
 };
 export type CheckoutAcceptance = { accepted: true; reviewHash: string; termsVersion: string; cancellationPolicyVersion: string; packageTermsVersion: string | null };
 export type CheckoutSession = { intentId: string; status: string; clientSecret: string | null; publishableKey: string; stripeAccountId: string };
+/** GET /api/me/receipts/:id. What was accepted and paid never changes; the refund amounts are live. */
+export type Receipt = Pick<CheckoutReview, 'merchant' | 'item' | 'cancellation' | 'amount' | 'currency'> & {
+  id: string; number: string; issuedAt: string; orderId: string;
+  club: { slug: string; name: string; timezone: string };
+  purchaser: { name: string; email: string };
+  refundedAmount: number; refundPending: number;
+};
 
 /* ------------------------------------------------------------------------- *
  * Club team. All under /api/clubs/:slug/manage, guarded by ClubPermission.
@@ -421,9 +431,14 @@ export type CounterSaleInput = { item: OrderItem; amount: number; note: string }
 
 /* Money (MONEY) */
 /** GET /manage/orders?status=&search=&from=&to=&cursor= -> Page<ManageOrder>; GET /manage/orders.csv */
-export type ManageOrder = OrderDetail & { playerName: string; playerUserId: string | null; recordedBy: string | null; note: string };
-/** POST /manage/orders/:id/refund. Card money goes back through Stripe; counter
- *  money is recorded as handed back. Unused credits or the pass are taken back. */
+export type ManageOrder = OrderDetail & {
+  playerName: string; playerUserId: string | null; recordedBy: string | null; note: string;
+  /** Credits from this order that a refund would take back. Null when it gave none. */
+  unusedCredits: number | null;
+};
+/** POST /manage/orders/:id/refund -> ManageOrder. Card money goes back through Stripe; counter
+ *  money is recorded as handed back. Unused credits or the pass are taken back.
+ *  An amount of 0 is only for an order that cost nothing: it takes back what was given. */
 export type RefundInput = { amount: number; reason: string };
 /** GET /manage/coach-pay -> CoachPaySummary[] */
 export type CoachPaySummary = { memberId: string; name: string; active: boolean; owed: number; sessionCount: number; paidThisYear: number };
@@ -436,13 +451,15 @@ export type CoachPayDetail = {
 export type CoachPaySession = { bookingId: string; title: string; startAt: string; pay: number; due: boolean };
 /** POST /manage/coach-pay/:memberId/payouts { bookingIds, paidAt, note }; POST /manage/payouts/:id/reverse {} */
 
-/** GET /manage/stripe -> StripeStatus; POST /manage/stripe/connect { startOver?, email? } -> { url };
+/** GET /manage/stripe -> StripeStatus (?refresh=true asks Stripe first); POST /manage/stripe/connect { startOver?, email? } -> { url };
  *  POST /manage/stripe/switch { on } */
 export type StripeStatus = {
   platformReady: boolean;
   state: 'NOT_CONNECTED' | 'PENDING' | 'RESTRICTED' | 'ACTIVE' | 'DISABLED' | 'DEAUTHORIZED';
   switchedOff: boolean; acceptingPayments: boolean; requirementsDue: string[]; canStartOver: boolean;
   missingBusinessDetails: string[];
+  /** Stripe's practice mode: no real money moves. */
+  testMode: boolean;
 };
 /** GET /manage/audit -> Page<AuditItem> (SETTINGS) */
 export type AuditItem = { id: string; actorName: string; summary: string; createdAt: string };

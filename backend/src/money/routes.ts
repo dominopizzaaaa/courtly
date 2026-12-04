@@ -1,4 +1,24 @@
-import { Router } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
+import { z } from 'zod';
+import { can, requireLiveClub, requirePermission, type ClubRequest, type TeamRequest } from '../access.js';
+import { atClubMinute, clubDate } from '../club-time.js';
+import { config, skipRateLimits } from '../config.js';
+import type { CheckoutSession, OrderDetail, Page } from '../contract.js';
+import { prisma } from '../db.js';
+import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from '../http.js';
+import { pageOf, pageQuery } from '../paging.js';
+import { checkoutReview, refreshCheckout, startCheckout } from '../payments/checkout.js';
+import { checkoutAcceptanceSchema, publicReview } from '../payments/compliance.js';
+import { onlinePaymentAvailable, setOnlinePayments, startConnectOnboarding, stripeStatusJson, syncConnectedAccount } from '../payments/connect.js';
+import { receiptJson } from '../payments/receipts.js';
+import { refundOrder } from '../payments/refunds.js';
+import { paymentRuntime, providerHttpError } from '../payments/runtime.js';
+import { sharedRateLimit } from '../rate-limit.js';
+import { coachPayDetail, coachPaySummary, recordPayout, reversePayout } from './coach-pay.js';
+import { manageOrderJson, orderInclude, orderJson, ordersCsv } from './order-json.js';
+import { openOrder, recordCounterSale } from './orders.js';
+import { addPlayer, adjustCredits, listPlayers, playerDetail, setLotExpiry, setPlayerNotes } from './players.js';
+import { creditHistory, walletClubSelect, walletJson, walletsFor } from './wallet.js';
 
 /** Credits, purchases, players and coach pay. Mounted by app.ts. */
 
@@ -8,3 +28,199 @@ export const moneyPublicRouter = Router();
 export const moneyAccountRouter = Router();
 /** Under /api/clubs/:slug/manage, after requireTeam. Add requirePermission per route. */
 export const moneyTeamRouter = Router({ mergeParams: true });
+
+const id = z.string().min(1).max(64);
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, 'Use a date such as 2026-12-04');
+const orderItem = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('PACKAGE'), packageId: id }).strict(), z.object({ kind: z.literal('PASS'), passPlanId: id }).strict(),
+]);
+/** Typos of a few extra zeros should not become a million credits. */
+const MOST_CENTS = 5_000_000;
+const futureDate = z.string().datetime({ offset: true }).refine(value => new Date(value) > new Date(), 'Choose a date in the future').nullable();
+
+/* ---- The player's own wallet, orders and receipts ------------------------ */
+
+const myId = (req: AuthRequest) => req.auth.user.id;
+/** Credits stay visible to their owner even while a club is hidden. */
+async function walletClub(req: Request) {
+  const userId = myId(req as AuthRequest);
+  const club = await prisma.business.findFirst({
+    where: { slug: String(req.params.slug), OR: [{ status: 'LIVE' }, { players: { some: { userId } } }, { creditLots: { some: { userId } } }] }, select: walletClubSelect,
+  });
+  if (!club) throw new HttpError(404, 'Club not found');
+  return club;
+}
+moneyAccountRouter.get('/me/wallets', asyncRoute(async (req, res) => { res.json(await walletsFor(prisma, myId(req))); }));
+moneyAccountRouter.get('/clubs/:slug/wallet', asyncRoute(async (req, res) => { res.json(await walletJson(prisma, await walletClub(req), myId(req))); }));
+moneyAccountRouter.get('/clubs/:slug/wallet/history', asyncRoute(async (req, res) => {
+  res.json(await creditHistory(prisma, await walletClub(req), myId(req), pageQuery.parse(req.query)));
+}));
+
+const myOrder = async (userId: string, orderId: string): Promise<OrderDetail> => {
+  const order = await prisma.order.findFirst({ where: { id: orderId, userId }, include: orderInclude });
+  if (!order) throw new HttpError(404, 'Order not found');
+  return orderJson(prisma, order);
+};
+moneyAccountRouter.post('/clubs/:slug/orders', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
+  const { item } = z.object({ item: orderItem }).strict().parse(req.body);
+  const paymentAccount = await prisma.businessPaymentAccount.findUnique({ where: { businessId: req.club.id } });
+  if (!onlinePaymentAvailable({ ...req.club, paymentAccount })) {
+    throw new HttpError(409, 'This club isn’t taking online payments right now. Please ask the club.', { code: 'ONLINE_PAYMENT_UNAVAILABLE' });
+  }
+  const order = await openOrder(req.club, myId(req), item);
+  res.status(201).json(await myOrder(myId(req), order.id));
+}));
+moneyAccountRouter.get('/me/orders', asyncRoute(async (req, res) => {
+  const { cursor, take } = pageQuery.parse(req.query);
+  // Purchases that were started and dropped would only confuse people.
+  const rows = await prisma.order.findMany({
+    where: { userId: myId(req), NOT: { status: 'CANCELLED' } }, include: orderInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+  });
+  const page = pageOf(rows, take, row => row);
+  res.json({ items: await Promise.all(page.items.map(row => orderJson(prisma, row))), nextCursor: page.nextCursor } satisfies Page<OrderDetail>);
+}));
+moneyAccountRouter.get('/me/orders/:orderId', asyncRoute(async (req, res) => { res.json(await myOrder(myId(req), req.params.orderId!)); }));
+moneyAccountRouter.get('/me/orders/:orderId/checkout', asyncRoute(async (req, res) => {
+  res.json(publicReview(await checkoutReview(myId(req), req.params.orderId!)));
+}));
+moneyAccountRouter.post('/me/orders/:orderId/checkout', requireRecentAuth, asyncRoute(async (req, res) => {
+  const input = z.object({ acceptance: checkoutAcceptanceSchema, idempotencyKey: z.string().trim().min(8).max(100) }).strict().parse(req.body);
+  if (!paymentRuntime.provider.enabled) throw new HttpError(503, 'Online payment is not switched on.', { code: 'ONLINE_PAYMENT_UNAVAILABLE' });
+  try {
+    const { intent, clientSecret, replay } = await startCheckout(paymentRuntime.provider, {
+      ...input, userId: myId(req), orderId: req.params.orderId!, sessionId: req.auth.session.id, ip: req.ip, userAgent: req.get('user-agent'),
+    });
+    res.status(replay ? 200 : 201).json({
+      intentId: intent.id, status: intent.status, clientSecret, publishableKey: paymentRuntime.publishableKey,
+      // Direct charges belong to the club's own Stripe account, which the
+      // browser names when it confirms the payment.
+      stripeAccountId: intent.providerAccountReference,
+    } satisfies CheckoutSession);
+  } catch (error) { throw providerHttpError(error, 'this payment'); }
+}));
+moneyAccountRouter.post('/me/orders/:orderId/checkout/refresh', asyncRoute(async (req, res) => {
+  const orderId = req.params.orderId!;
+  await myOrder(myId(req), orderId);
+  try { await refreshCheckout(paymentRuntime.provider, myId(req), orderId); } catch (error) { throw providerHttpError(error); }
+  res.json(await myOrder(myId(req), orderId));
+}));
+moneyAccountRouter.get('/me/receipts/:id', asyncRoute(async (req, res) => {
+  const receipt = await receiptJson(prisma, { id: req.params.id!, userId: myId(req) });
+  if (!receipt) throw new HttpError(404, 'Receipt not found');
+  res.json(receipt);
+}));
+
+/* ---- Players, by staff (PLAYERS) ----------------------------------------- */
+
+const players = requirePermission('PLAYERS');
+const note = z.string().trim().max(300);
+// Each wrong guess says whether an address has an account, so guessing is slow.
+const addPlayerLimit = sharedRateLimit({
+  name: 'club-add-player', windowMs: 15 * 60_000, limit: 40, standardHeaders: 'draft-8', legacyHeaders: false, skip: skipRateLimits,
+  keyGenerator: req => myId(req as AuthRequest), message: { error: 'Too many tries. Please wait a few minutes.' },
+});
+moneyTeamRouter.get('/players', players, asyncRoute<TeamRequest>(async (req, res) => {
+  res.json(await listPlayers(req.club, pageQuery.extend({ search: z.string().trim().max(100).optional() }).parse(req.query)));
+}));
+moneyTeamRouter.post('/players', players, addPlayerLimit, asyncRoute<TeamRequest>(async (req, res) => {
+  const { email } = z.object({ email: z.string().trim().toLowerCase().max(254).email('Enter an email address') }).strict().parse(req.body);
+  res.status(201).json(await addPlayer(req.club, email, req.auth.user));
+}));
+moneyTeamRouter.get('/players/:userId', players, asyncRoute<TeamRequest>(async (req, res) => { res.json(await playerDetail(req.club, req.params.userId!)); }));
+moneyTeamRouter.patch('/players/:userId', players, asyncRoute<TeamRequest>(async (req, res) => {
+  const { notes } = z.object({ notes: z.string().trim().max(2000) }).strict().parse(req.body);
+  await setPlayerNotes(req.club, req.params.userId!, notes);
+  res.json(await playerDetail(req.club, req.params.userId!));
+}));
+moneyTeamRouter.post('/players/:userId/credits', players, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+  const input = z.object({
+    amount: z.number().int().min(-MOST_CENTS).max(MOST_CENTS).refine(value => value !== 0, 'Enter how many credits'),
+    note: note.min(1, 'Say why, so the player understands'), expiresAt: futureDate.optional(),
+  }).strict().parse(req.body);
+  await adjustCredits(req.club, req.params.userId!, input, req.auth.user);
+  res.json(await playerDetail(req.club, req.params.userId!));
+}));
+moneyTeamRouter.patch('/credit-lots/:id', players, asyncRoute<TeamRequest>(async (req, res) => {
+  const { expiresAt } = z.object({ expiresAt: futureDate }).strict().parse(req.body);
+  res.json(await playerDetail(req.club, await setLotExpiry(req.club, req.params.id!, expiresAt ? new Date(expiresAt) : null, req.auth.user)));
+}));
+moneyTeamRouter.post('/players/:userId/sales', players, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+  const input = z.object({ item: orderItem, amount: z.number().int().min(0).max(MOST_CENTS), note }).strict().parse(req.body);
+  await recordCounterSale(req.club, req.params.userId!, input, req.auth.user);
+  res.status(201).json(await playerDetail(req.club, req.params.userId!));
+}));
+
+/* ---- Sales, refunds, coach pay and Stripe (MONEY) ------------------------ */
+
+const money = requirePermission('MONEY');
+const ordersQuery = z.object({
+  status: z.enum(['PENDING', 'PAID', 'CANCELLED', 'REFUNDED']).optional(), search: z.string().trim().max(100).optional(), from: date.optional(), to: date.optional(),
+});
+function ordersWhere({ club }: TeamRequest, query: z.infer<typeof ordersQuery>) {
+  const contains = { contains: query.search, mode: 'insensitive' as const };
+  return {
+    businessId: club.id, status: query.status,
+    createdAt: { gte: query.from ? atClubMinute(club, query.from, 0) : undefined, lt: query.to ? atClubMinute(club, query.to, 1440) : undefined },
+    ...(query.search ? { OR: [{ description: contains }, { note: contains }, { user: { name: contains } }, { user: { email: contains } }, { place: { guestName: contains } }, { receipt: { receiptNumber: contains } }] } : {}),
+  };
+}
+moneyTeamRouter.get('/orders', money, asyncRoute<TeamRequest>(async (req, res) => {
+  const { cursor, take, ...query } = ordersQuery.merge(pageQuery).parse(req.query);
+  const rows = await prisma.order.findMany({
+    where: ordersWhere(req, query), include: orderInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+  });
+  const page = pageOf(rows, take, row => row);
+  res.json({ items: await Promise.all(page.items.map(row => manageOrderJson(prisma, row))), nextCursor: page.nextCursor });
+}));
+moneyTeamRouter.get('/orders.csv', money, asyncRoute<TeamRequest>(async (req, res) => {
+  const query = ordersQuery.parse(req.query);
+  const MOST_ROWS = 10_000;
+  const rows = await prisma.order.findMany({ where: ordersWhere(req, query), include: orderInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: MOST_ROWS + 1 });
+  if (rows.length > MOST_ROWS) throw new HttpError(400, 'That is too many sales for one file. Choose shorter dates.');
+  res.attachment(`${req.club.slug}-sales-${clubDate(req.club, new Date())}.csv`).type('text/csv; charset=utf-8').send(ordersCsv(rows));
+}));
+moneyTeamRouter.post('/orders/:id/refund', money, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+  const input = z.object({ amount: z.number().int().min(0).max(MOST_CENTS), reason: note.min(1, 'Say why you are refunding this') }).strict().parse(req.body);
+  await refundOrder(req.club.id, req.params.id!, input, req.auth.user);
+  res.json(await manageOrderJson(prisma, await prisma.order.findFirstOrThrow({ where: { id: req.params.id!, businessId: req.club.id }, include: orderInclude })));
+}));
+
+moneyTeamRouter.get('/coach-pay', money, asyncRoute<TeamRequest>(async (req, res) => { res.json(await coachPaySummary(req.club)); }));
+moneyTeamRouter.get('/coach-pay/:memberId', asyncRoute<TeamRequest>(async (req, res) => {
+  if (req.member.id !== req.params.memberId && !can(req.member, 'MONEY')) throw new HttpError(403, 'You can only see your own pay.');
+  res.json(await coachPayDetail(req.club, req.params.memberId!));
+}));
+moneyTeamRouter.post('/coach-pay/:memberId/payouts', money, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+  const input = z.object({ bookingIds: z.array(id).min(1, 'Choose at least one session').max(500), paidAt: z.string().datetime({ offset: true }), note }).strict().parse(req.body);
+  await recordPayout(req.club, req.params.memberId!, { ...input, paidAt: new Date(input.paidAt) }, req.auth.user);
+  res.status(201).json(await coachPayDetail(req.club, req.params.memberId!));
+}));
+moneyTeamRouter.post('/payouts/:id/reverse', money, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+  res.json(await coachPayDetail(req.club, await reversePayout(req.club, req.params.id!, req.auth.user)));
+}));
+
+const stripeStatus = async (club: TeamRequest['club']) => stripeStatusJson({ ...club, paymentAccount: await prisma.businessPaymentAccount.findUnique({ where: { businessId: club.id } }) });
+const requireConnect: RequestHandler = (_req, _res, next) =>
+  next(paymentRuntime.mode === 'stripe' && paymentRuntime.connect?.enabled ? undefined : new HttpError(503, 'Online payment is not switched on for Courtly yet.'));
+moneyTeamRouter.get('/stripe', money, asyncRoute<TeamRequest>(async (req, res) => {
+  const { refresh } = z.object({ refresh: z.enum(['true', 'false']).optional() }).parse(req.query);
+  if (refresh === 'true' && paymentRuntime.connect?.enabled) {
+    const account = await prisma.businessPaymentAccount.findUnique({ where: { businessId: req.club.id } });
+    try { if (account && !account.deauthorizedAt) await syncConnectedAccount(paymentRuntime.connect, account.providerAccountId); } catch (error) { throw providerHttpError(error); }
+  }
+  res.json(await stripeStatus(req.club));
+}));
+// Stripe's page asks the club for identity and bank details. Courtly only
+// hands over a single-use link and never sees the answers.
+moneyTeamRouter.post('/stripe/connect', money, requireConnect, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+  const input = z.object({ startOver: z.boolean().optional(), email: z.string().trim().toLowerCase().max(254).email('Enter an email address').optional() }).strict().parse(req.body);
+  try {
+    res.status(201).json(await startConnectOnboarding({ ...input, provider: paymentRuntime.connect!, club: req.club, actor: req.auth.user, appOrigin: config.publicAppOrigin }));
+  } catch (error) { throw providerHttpError(error); }
+}));
+moneyTeamRouter.post('/stripe/switch', money, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+  const { on } = z.object({ on: z.boolean() }).strict().parse(req.body);
+  await setOnlinePayments(req.club, req.auth.user, on);
+  res.json(await stripeStatus(req.club));
+}));

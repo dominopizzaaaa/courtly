@@ -238,6 +238,7 @@ export class StripePaymentProvider implements PaymentProvider, ConnectProvider {
   async createConnectedAccount(input: CreateConnectedAccountInput) {
     const record = await this.requestV2('/v2/core/accounts', {
       display_name: input.displayName,
+      ...(input.contactEmail ? { contact_email: input.contactEmail } : {}),
       dashboard: 'full',
       identity: { country: input.country.toLowerCase() },
       configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
@@ -245,7 +246,7 @@ export class StripePaymentProvider implements PaymentProvider, ConnectProvider {
         currency: input.currency.toLowerCase(),
         responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' },
         profile: {
-          product_description: 'Racket-sport coaching classes and class packages',
+          product_description: 'Table tennis tables, classes, coaching and credit packages',
           ...(input.businessUrl ? { business_url: input.businessUrl } : {}),
         },
       },

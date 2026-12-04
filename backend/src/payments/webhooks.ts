@@ -32,33 +32,6 @@ export type PaymentProviderEventRecord = {
   providerCreatedAt: Date | null;
 };
 
-/** Fields used to create or reconcile a PaymentRefund without Prisma coupling. */
-export type PaymentRefundRecord = {
-  businessId: string;
-  paymentIntentId: string;
-  paymentId?: string | null;
-  amount: number;
-  status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
-  reason: string;
-  providerRefundId?: string | null;
-  requestedByUserId?: string | null;
-  failureCode?: string | null;
-  succeededAt?: Date | null;
-};
-
-/** Persistence-safe view of BusinessPaymentAccount provider state. */
-export type BusinessPaymentAccountRecord = {
-  businessId: string;
-  provider: 'STRIPE';
-  providerAccountId: string;
-  onboardingState: string;
-  chargesEnabled: boolean;
-  payoutsEnabled: boolean;
-  detailsSubmitted: boolean;
-  settlementCurrency: string;
-  lastSyncedAt: Date | null;
-};
-
 function signatureParts(header: string) {
   let timestamp: number | null = null;
   const signatures: string[] = [];
