@@ -89,7 +89,7 @@ function RefundDialog({ order, onClose, onSubmit }: { order: ManageOrder | null;
       {!free && <li>{order.method === 'CARD' ? 'The money goes back to how they paid, from your Stripe account.' : 'Give the money back yourself. This only records it.'}</li>}
       {order.unusedCredits !== null && <li>{order.unusedCredits ? <>The {credits(order.unusedCredits)} they haven’t used are taken back, even if you refund only part.</> : 'They have used all the credits, so there are none to take back.'}</li>}
       {order.kind === 'PASS' && <li>Their membership ends now. Bookings they already made with it stay.</li>}
-      {order.kind === 'PLACE' && <li>The booking itself stays. Cancel it in the calendar if they aren’t coming.</li>}
+      {order.kind === 'PLACE' && order.place?.status !== 'CANCELLED' && <li>The booking itself stays. Cancel it in the calendar if they aren’t coming.</li>}
     </ul></Notice>}
   </FormDialog>;
 }

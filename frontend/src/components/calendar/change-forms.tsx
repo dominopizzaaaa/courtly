@@ -57,6 +57,7 @@ export function MoveForm({ booking, options, onDone, onFailed, onBack }: Props) 
   const day = useApi<CalendarRange>(`/clubs/${role.slug}/manage/calendar${query({ from: date, to: date, outletId: booking.outletId })}`);
   const taken = new Set((day.data?.bookings ?? []).filter(other => other.id !== booking.id && Date.parse(other.startAt) < endAt.getTime() && Date.parse(other.endAt) > startAt.getTime()).flatMap(other => other.tables.map(table => table.id)));
   const coached = booking.kind === 'CLASS' || booking.kind === 'COACHING';
+  const differs = startAt.getTime() !== Date.parse(was.startAt) || endAt.getTime() !== Date.parse(was.endAt) || (memberId || null) !== was.memberId || tableIds.length !== was.tableIds.length || tableIds.some(id => !was.tableIds.includes(id));
   const ends = booking.kind === 'TABLE' || booking.kind === 'BLOCK';
   return <form className="space-y-4" onSubmit={event => {
     event.preventDefault();
@@ -74,7 +75,7 @@ export function MoveForm({ booking, options, onDone, onFailed, onBack }: Props) 
     {booking.seriesId && <CheckRow label="Move every later date too" hint="They all shift by the same amount." checked={series} onChange={event => setSeries(event.target.checked)} />}
     {booking.places.some(place => place.price > 0) && <p className="text-sm text-muted">Moving never changes what was paid.</p>}
     {failure && <Notice tone="danger">{failure}</Notice>}
-    <Buttons busy={busy} label={series ? 'Move all' : 'Save changes'} disabled={!tableIds.length} onBack={onBack} />
+    <Buttons busy={busy} label={series ? 'Move all' : 'Save changes'} disabled={!tableIds.length || (!differs && !series)} onBack={onBack} />
   </form>;
 }
 

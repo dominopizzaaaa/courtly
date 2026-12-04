@@ -1,6 +1,7 @@
 import { isRecentAuthRequired } from './account-security';
 import { requestRecentAuthentication } from './recent-auth-coordinator';
 import { askToSignIn } from './sign-in-coordinator';
+import { watchPage } from './still-here';
 
 /**
  * The only way the browser talks to the API. It sends the session, limits how
@@ -80,15 +81,23 @@ async function maySendAgain(path: string, options: RequestInit, result: { respon
 }
 
 /** The time limit covers each attempt, never the wait for someone to sign in or confirm their identity. */
-async function apiFetch<T>(path: string, options: RequestInit, read: (response: Response) => Promise<T>, allowRecentAuthRetry = true, allowSignInRetry = true): Promise<{ response: Response; body: T }> {
-  const result = await sendOnce(path, options, read);
-  if (allowSignInRetry && await maySendAgain(path, options, result)) return apiFetch(path, options, read, allowRecentAuthRetry, false);
-  if (allowRecentAuthRetry && path !== '/account/security/recent-auth' && result.response.status === 428
-    && isRecentAuthRequired({ status: 428, details: result.body })
-    && await requestRecentAuthentication()) {
-    return apiFetch(path, options, read, false, allowSignInRetry);
-  }
-  return result;
+async function apiFetch<T>(path: string, options: RequestInit, read: (response: Response) => Promise<T>): Promise<{ response: Response; body: T }> {
+  const page = watchPage();
+  // A read may go on: it only shows something. A change belongs to the page it was made on.
+  const mayGoOn = () => { if (!isRead(options) && !page.stillHere()) throw new ApiError('You left that page, so nothing was sent.', 401); };
+  try {
+    let result = await sendOnce(path, options, read);
+    let askedToSignIn = false;
+    let askedWho = false;
+    for (;;) {
+      if (!askedToSignIn && await maySendAgain(path, options, result)) askedToSignIn = true;
+      else if (!askedWho && path !== '/account/security/recent-auth' && result.response.status === 428
+        && isRecentAuthRequired({ status: 428, details: result.body }) && await requestRecentAuthentication()) askedWho = true;
+      else return result;
+      mayGoOn();
+      result = await sendOnce(path, options, read);
+    }
+  } finally { page.stop(); }
 }
 
 /**

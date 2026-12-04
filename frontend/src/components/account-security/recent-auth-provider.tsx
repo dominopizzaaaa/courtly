@@ -42,7 +42,7 @@ export function RecentAuthProvider({ children }: { children: ReactNode }) {
     const active = pending.current;
     pending.current = null;
     clear();
-    active?.reject(new ApiError('Identity confirmation was cancelled.', 428, { code: 'RECENT_AUTH_CANCELLED' }));
+    active?.reject(new ApiError('You didn’t confirm it’s you, so nothing was sent.', 428, { code: 'RECENT_AUTH_CANCELLED' }));
   }, [clear]);
 
   const prompt = useCallback(() => new Promise<void>((resolve, reject) => {

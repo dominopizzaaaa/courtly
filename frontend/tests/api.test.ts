@@ -196,6 +196,17 @@ describe('api', () => {
       unregister();
     });
 
+    it('sends nothing when the person went back before signing in, though what is shown may load', async () => {
+      const page = Object.assign(new EventTarget(), { location: { pathname: '/c/a/confirm', search: '?start=1' } });
+      vi.stubGlobal('window', page);
+      respondResults([ended, ended, { body: 'read' }]);
+      const unregister = registerSignInPrompt(asking => { if (asking) setTimeout(() => { page.location.pathname = '/c/a/tables'; page.dispatchEvent(new Event('popstate')); finishSignIn('here'); }, 5); });
+      const results = await Promise.allSettled([api('/me/wallets'), api('/clubs/a/bookings', write)]);
+      expect(results).toMatchObject([{ value: 'read' }, { reason: { message: 'You left that page, so nothing was sent.' } }]);
+      expect(calls).toHaveLength(3);
+      unregister();
+    });
+
     it('reads again but changes nothing by itself after a sign-in in another tab', async () => {
       respondResults([ended, ended, { body: 'a' }]);
       const { unregister } = asked('elsewhere');

@@ -181,6 +181,17 @@ describe('a coach without BOOKINGS', () => {
 });
 
 describe('changing bookings', () => {
+  it('tells nobody when nothing was changed', async () => {
+    const [session] = await created(owner, { kind: 'CLASS', startAt: clubHour(sample, day, 16).at, classTypeId: sample.classType.id, memberId: sample.coachMember.id, weeks: 1, tableIds: tables(5) });
+    const save = (hour: number) => owner.post(url(`/bookings/${session!.id}/move`)).send({ startAt: clubHour(sample, day, hour).at, tableIds: tables(5), memberId: sample.coachMember.id, series: false }).expect(200);
+    const heard = async () => (await noticesTo(sample.coach.id)).length;
+    const before = await heard();
+    await save(16);
+    expect(await heard()).toBe(before);
+    expect(await prisma.businessAuditEvent.count({ where: { resourceId: session!.id, action: 'BOOKING_MOVED' } })).toBe(0);
+    await save(17);
+    expect(await heard()).toBe(before + 1);
+  });
   it('moves a whole series by the same amount, or nothing', async () => {
     const weekly = await created(owner, { kind: 'CLASS', startAt: clubHour(sample, day, 10).at, classTypeId: sample.classType.id, memberId: null, weeks: 3, tableIds: tables(6) });
     const move = (index: number, days: number, hour: number, series = true) => owner.post(url(`/bookings/${weekly[index]!.id}/move`)).send({ startAt: clubHour(sample, day + days, hour).at, tableIds: tables(6), series });

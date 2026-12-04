@@ -16,14 +16,15 @@ const endOfDay = (key: string) => atClubMinute(key, 1439, 'Asia/Singapore').toIS
 const today = () => dateKey();
 
 /** Pressing again after a lost answer must not sell or give twice, so one
- * change keeps its key until the form says something else or is opened again.
+ * change keeps its key until something other than its note differs, or the
+ * dialog is opened again.
  * The player is also read again, so the dialog shows what did go through. */
 function useStaffWrite({ slug, player, open, onChange }: Props) {
   const attempt = useRef<{ body: string; key: string } | null>(null);
   useEffect(() => { if (open) attempt.current = null; }, [open]);
   const path = `/clubs/${slug}/manage/players/${player.userId}`;
   return async (what: 'sales' | 'credits', input: CounterSaleInput | AdjustCreditsInput) => {
-    const body = JSON.stringify(input);
+    const body = JSON.stringify({ ...input, note: '' });
     if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() };
     try { onChange(await apiPost<PlayerDetail>(`${path}/${what}`, { ...input, idempotencyKey: attempt.current.key })); }
     catch (cause) {
@@ -48,7 +49,7 @@ export function SaleDialog(props: Props) {
   ];
   const choice = choices.find(row => row.id === picked);
   return <FormDialog open={open} onClose={onClose} title={`Sell to ${player.name}`} submitLabel={!choice || amount === null ? 'Record sale' : amount ? `Record ${money(amount)} paid` : 'Give it for free'} disabled={!choice || amount === null}
-    description="For cash or a transfer you have already received. The player gets it at once."
+    description={<>For cash or a transfer you have already received. The player gets it at once. {player.name} has {credits(player.balance)} now.</>}
     onSubmit={() => write('sales', { item: choice!.item, amount: amount!, note })}>
     {catalogue.error ? <LoadError message={catalogue.error} retry={catalogue.reload} /> : !catalogue.data ? <Loading /> : !choices.length ? <Notice>There is nothing on sale yet. Add a package or membership first.</Notice> : <>
       <Field label="What"><select required value={picked} onChange={event => { setPicked(event.target.value); setAmount(choices.find(row => row.id === event.target.value)?.price ?? null); }}>

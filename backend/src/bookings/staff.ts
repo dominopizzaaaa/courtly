@@ -296,11 +296,12 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
     }
     const after = await reload(tx, first.id);
     for (const [coachUserId, theirs] of byCoach(moving)) {
-      if (!changesCoach) await tellCoachMoved(tx, await reload(tx, theirs[0]!.id), theirs[0]!.startAt, theirs.length, actor.user.id, now);
+      const moved = theirs.filter(booking => changed.has(booking.id));
+      if (!changesCoach) { if (moved[0]) await tellCoachMoved(tx, await reload(tx, moved[0].id), moved[0].startAt, moved.length, actor.user.id, now); }
       else if (coachUserId !== newCoach?.userId && coachUserId !== actor.user.id) await tellCoachCancelled(tx, theirs[0]!, theirs.length, coachUserId, '', now);
     }
     if (changesCoach) await tellCoachAssigned(tx, after, moving.length, actor.user.id, now);
-    await audit(tx, actor, after, 'BOOKING_MOVED', `Moved ${bookingName(first)} from ${bookingWhen(first)} to ${bookingWhen(after)}${moving.length > 1 ? `, and ${moving.length - 1} later dates` : ''}`);
+    if (changed.size || changesCoach) await audit(tx, actor, after, 'BOOKING_MOVED', `Moved ${bookingName(first)} from ${bookingWhen(first)} to ${bookingWhen(after)}${moving.length > 1 ? `, and ${moving.length - 1} later dates` : ''}`);
   });
   return bookingId;
 }
