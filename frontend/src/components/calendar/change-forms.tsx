@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { CheckRow, Field } from '@/components/ui/form';
 import { Notice } from '@/components/ui/surface';
 import { apiPost, errorMessage, query } from '@/lib/api';
-import type { BookingOptions, CalendarBooking, ManagePlace } from '@/lib/contract';
+import type { BookingOptions, CalendarBooking, CalendarRange, ManagePlace } from '@/lib/contract';
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { atClubMinute, credits, dateKey, money } from '@/lib/utils';
@@ -51,7 +51,7 @@ export function MoveForm({ booking, options, onDone, onBack }: Props) {
   const { busy, failure, send } = useWrite(onDone);
   const startAt = atClubMinute(date, minute, timezone);
   const endAt = new Date(startAt.getTime() + minutes * 60_000);
-  const day = useApi<{ bookings: CalendarBooking[] }>(`/clubs/${role.slug}/manage/calendar${query({ from: date, to: date, outletId: booking.outletId })}`);
+  const day = useApi<CalendarRange>(`/clubs/${role.slug}/manage/calendar${query({ from: date, to: date, outletId: booking.outletId })}`);
   const taken = new Set((day.data?.bookings ?? []).filter(other => other.id !== booking.id && Date.parse(other.startAt) < endAt.getTime() && Date.parse(other.endAt) > startAt.getTime()).flatMap(other => other.tables.map(table => table.id)));
   const coached = booking.kind === 'CLASS' || booking.kind === 'COACHING';
   const ends = booking.kind === 'TABLE' || booking.kind === 'BLOCK';

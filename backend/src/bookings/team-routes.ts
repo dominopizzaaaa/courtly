@@ -1,7 +1,8 @@
 import { Router, type Request } from 'express';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { can, requirePermission, type TeamRequest } from '../access.js';
-import type { AddPlaceInput, BookFor, CalendarBooking, LiveTables, PlayerMatch, StaffBookingInput, StaffCancelInput, StaffCancelPlaceInput, StaffMoveInput } from '../contract.js';
+import type { AddPlaceInput, BookFor, CalendarBooking, CalendarRange, LiveTables, PlayerMatch, StaffBookingInput, StaffCancelInput, StaffCancelPlaceInput, StaffMoveInput } from '../contract.js';
 import { clubDate } from '../club-time.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
@@ -9,7 +10,7 @@ import { creditBalance } from '../money/credits.js';
 import { coachedTerms } from '../pricing.js';
 import { addDays, dayWindow, during, holdsItsTime } from './availability.js';
 import { cents, date, guest, id, instant, longMinutes, minutes, nothing, reason } from './input.js';
-import { bookingInclude, calendarBookingJson } from './json.js';
+import { bookingInclude, calendarBookingJson, seesDetails } from './json.js';
 import { acceptPlace, cancelPlaceByStaff, declinePlace, markAttendance, type Actor } from './places.js';
 import { addPlace, cancelByStaff, createByStaff, moveByStaff, previewByStaff, updateBooking } from './staff.js';
 import { bookingOptions } from './options.js';
@@ -37,12 +38,19 @@ bookingsTeamRouter.get('/calendar', asyncRoute<TeamRequest>(async (req, res) => 
   const query = z.object({ from: date, to: date, outletId: id.optional(), memberId: id.optional() }).parse(req.query);
   if (query.to < query.from || query.to > addDays(query.from, 41)) throw new HttpError(400, 'Please ask for at most six weeks at a time.');
   const window = { startAt: dayWindow(req.club, query.from).startAt, endAt: dayWindow(req.club, query.to).endAt };
-  const rows = await prisma.booking.findMany({
-    where: {
-      businessId: req.club.id, ...holdsItsTime(new Date()), ...during(window), ...(query.outletId ? { outletId: query.outletId } : {}), ...(query.memberId ? { coachMemberId: query.memberId } : {}),
-    }, include: bookingInclude, orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+  const load = (which: Prisma.BookingWhereInput) => prisma.booking.findMany({
+    where: { AND: [which, { businessId: req.club.id, ...during(window), ...(query.outletId ? { outletId: query.outletId } : {}), ...(query.memberId ? { coachMemberId: query.memberId } : {}) }] },
+    include: bookingInclude, orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
   });
-  res.json({ bookings: rows.map(row => calendarBookingJson(row, req.member)) });
+  const [bookings, cancelled] = await Promise.all([
+    load(holdsItsTime(new Date())),
+    // Not the requests and holds that simply ran out.
+    load({ status: 'CANCELLED', kind: { not: 'BLOCK' }, OR: [{ kind: 'CLASS' }, { places: { some: { cancelledBy: { not: 'SYSTEM' } } } }] }),
+  ]);
+  res.json({
+    bookings: bookings.map(row => calendarBookingJson(row, req.member)),
+    cancelled: cancelled.filter(row => seesDetails(req.member, row)).map(row => calendarBookingJson(row, req.member, { cancelledPlaces: true })),
+  } satisfies CalendarRange);
 }));
 bookingsTeamRouter.get('/bookings/:id', asyncRoute<TeamRequest>(async (req, res) => { res.json(await bookingJson(req, param(req, 'id'))); }));
 bookingsTeamRouter.get('/today', asyncRoute<TeamRequest>(async (req, res) => { res.json(await clubToday(req.club, req.member)); }));

@@ -4,7 +4,7 @@ import { bookingLabel, bookingNote, tableList, waitingPlaces } from './shared';
 
 /** How each kind looks on every calendar: classes are solid, 1-1 outlined,
  * tables tinted, anything waiting amber, blocks and hidden ones grey. */
-export const blockLook = (booking: CalendarBooking) => booking.detailsHidden || booking.kind === 'BLOCK' ? 'border-line bg-sunken text-muted'
+export const blockLook = (booking: CalendarBooking) => booking.detailsHidden || booking.cancelled || booking.kind === 'BLOCK' ? 'border-line bg-sunken text-muted'
   : waitingPlaces(booking).length || booking.places.some(place => place.status === 'AWAITING_PAYMENT') ? 'border-warning bg-warning-soft text-ink'
     : booking.kind === 'CLASS' ? 'border-brand bg-brand text-brand-ink' : booking.kind === 'COACHING' ? 'border-brand bg-surface text-ink' : 'border-brand/20 bg-brand-soft text-ink';
 export const lookKey: Array<{ label: string; look: string }> = [

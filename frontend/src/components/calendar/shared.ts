@@ -24,7 +24,7 @@ export const bookingLabel = (booking: CalendarBooking) => {
   const first = people(booking)[0] ?? booking.places[0];
   return first ? first.guestName || first.name : booking.title;
 };
-export const bookingNote = (booking: CalendarBooking) => booking.detailsHidden || booking.kind === 'BLOCK' ? ''
+export const bookingNote = (booking: CalendarBooking) => booking.detailsHidden || booking.kind === 'BLOCK' ? '' : booking.cancelled ? `${booking.title}, ${booking.places.some(place => place.lateCancel) ? 'cancelled late' : 'cancelled'}`
   : booking.kind === 'CLASS' ? `${people(booking).length} of ${booking.capacity} places` : booking.kind === 'COACHING' ? `${booking.title} with ${booking.coach?.name ?? 'a coach'}` : 'Table booking';
 
 export const waitingPlaces = (booking: CalendarBooking) => booking.places.filter(place => place.status === 'REQUESTED' || (place.moveToStartAt && place.status === 'CONFIRMED'));

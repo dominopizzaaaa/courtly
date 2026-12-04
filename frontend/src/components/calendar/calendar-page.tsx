@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/form';
 import { Loading, LoadError, Notice, PageHeader } from '@/components/ui/surface';
 import { query } from '@/lib/api';
-import type { BookingOptions, CalendarBooking } from '@/lib/contract';
+import type { BookingOptions, CalendarRange } from '@/lib/contract';
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { addDaysKey, cn, dateKey, monthLabelForKey, shortDateKey } from '@/lib/utils';
@@ -16,7 +16,7 @@ import { lookKey } from './booking-block';
 import { BookingDialog } from './booking-dialog';
 import { BookingDrawer } from './booking-drawer';
 import { DayGrid } from './day-grid';
-import { minuteOn, SLOT, type NewBooking } from './shared';
+import { isOnDate, minuteOn, SLOT, type NewBooking } from './shared';
 import { Agenda, WeekView } from './week-view';
 import { WithOptions } from './with-options';
 
@@ -46,7 +46,7 @@ function Calendar({ options }: { options: BookingOptions }) {
   const mayCreate = desk || role.isCoach;
   const monday = addDaysKey(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
   const dates = view === 'week' ? Array.from({ length: 7 }, (_, index) => addDaysKey(monday, index)) : [date];
-  const { data, error, loading, reload } = useApi<{ bookings: CalendarBooking[] }>(
+  const { data, error, loading, reload } = useApi<CalendarRange>(
     `/clubs/${role.slug}/manage/calendar${query({ from: dates[0], to: dates.at(-1), outletId, memberId: coachId })}`, { refreshMs: 120_000 });
   const bookings = data?.bookings ?? [];
   /** The next half hour today, otherwise 10 am. */
@@ -73,6 +73,9 @@ function Calendar({ options }: { options: BookingOptions }) {
         ? <WeekView options={options} dates={dates} today={today} bookings={bookings} onOpen={id => go({ booking: id })} onDay={day => go({ date: day, view: null })} onCreate={mayCreate ? create : undefined} />
         : <DayGrid key={`${outletId}:${date}`} options={options} outletId={outletId} date={date} bookings={bookings} onOpen={id => go({ booking: id })} onCreate={mayCreate ? (tableId, minute) => create(date, minute, [tableId]) : undefined} />}
         <ul aria-label="Colours" className="mt-3 flex flex-wrap gap-4 text-sm text-muted">{lookKey.map(({ label, look }) => <li key={label} className="flex items-center gap-1.5"><span aria-hidden className={cn('size-4 rounded border-2', look)} />{label}</li>)}</ul></div>
+      {data.cancelled.length > 0 && <details className="mt-6 max-w-xl"><summary className="cursor-pointer py-2.5 font-semibold">Cancelled ({data.cancelled.length})</summary>
+        <p className="mb-2 text-sm text-muted">Their tables are free again. Open one to give credits back after a late cancellation.</p>
+        <Agenda options={options} dates={dates.filter(day => data.cancelled.some(booking => isOnDate(booking, day, timezone)))} bookings={data.cancelled} onOpen={id => go({ booking: id })} /></details>}
     </>}
     {draft && <BookingDialog options={options} start={draft} onClose={() => setDraft(null)} onBooked={booked => { setDraft(null); if (!dates.includes(dateKey(booked[0].startAt, timezone))) go({ date: dateKey(booked[0].startAt, timezone) }); void reload(); }} />}
     {openId && <BookingDrawer key={openId} bookingId={openId} options={options} onClose={() => go({ booking: null })} onChanged={() => void reload()} />}

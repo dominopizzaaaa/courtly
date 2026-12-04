@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CalendarBooking, StaffBookingInput } from '../src/contract.js';
+import type { CalendarBooking, CalendarRange, StaffBookingInput } from '../src/contract.js';
 import { prisma } from '../src/db.js';
 import { grantCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
@@ -208,6 +208,12 @@ describe('changing bookings', () => {
     const [booking] = await created(owner, walkIn(clubHour(sample, 1, 10).at, { for: { userId: sample.player.id }, method: 'CREDITS', tableIds: tables(4) }));
     const cancel = (giveBack: boolean) => owner.post(url(`/places/${booking!.places[0]!.id}/cancel`)).send({ reason: '', giveBack });
     expect((await cancel(false)).body).toMatchObject({ cancelled: true, places: [{ lateCancel: true }] });
+    // It no longer holds its time, but the desk can still find it to give it back.
+    const day1 = { from: clubHour(sample, 0, 0).date, to: clubHour(sample, 3, 0).date };
+    const calendar = (await owner.get(url('/calendar')).query(day1)).body as CalendarRange;
+    expect(calendar.bookings.map(row => row.id)).not.toContain(booking!.id);
+    expect(calendar.cancelled).toContainEqual(expect.objectContaining({ id: booking!.id, cancelled: true, places: [expect.objectContaining({ lateCancel: true })] }));
+    expect(((await coach.get(url('/calendar')).query(day1)).body as CalendarRange).cancelled.every(row => !row.detailsHidden)).toBe(true);
     expect(await balanceOf(sample, sample.player.id)).toBe(before - 1400);
     expect((await cancel(true)).status).toBe(200);
     expect(await balanceOf(sample, sample.player.id)).toBe(before);

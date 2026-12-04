@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { CheckRow, Field, Segmented } from '@/components/ui/form';
 import { Notice } from '@/components/ui/surface';
 import { apiPost, errorMessage, query } from '@/lib/api';
-import type { BookingOptions, CalendarBooking, StaffBookingInput, StaffBookingPreview } from '@/lib/contract';
+import type { BookingOptions, CalendarBooking, CalendarRange, StaffBookingInput, StaffBookingPreview } from '@/lib/contract';
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { atClubMinute, credits, dateKey, duration, money, shortDate, time } from '@/lib/utils';
@@ -60,7 +60,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
   const endAt = new Date(startAt.getTime() + length * 60_000);
 
   // Show which tables are taken before anyone presses Book.
-  const day = useApi<{ bookings: CalendarBooking[] }>(`/clubs/${role.slug}/manage/calendar${query({ from: date, to: date, outletId })}`);
+  const day = useApi<CalendarRange>(`/clubs/${role.slug}/manage/calendar${query({ from: date, to: date, outletId })}`);
   const taken = new Set((day.data?.bookings ?? []).filter(booking => Date.parse(booking.startAt) < endAt.getTime() && Date.parse(booking.endAt) > startAt.getTime()).flatMap(booking => booking.tables.map(table => table.id)));
 
   // Only dates of the series as it now stands, so another time or day starts afresh.

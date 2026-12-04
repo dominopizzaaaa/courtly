@@ -374,9 +374,11 @@ export type Invite = InviteInput & { id: string; expiresAt: string; link?: strin
  *  in with the invited, verified address. */
 export type InvitePreview = { clubName: string; email: string; isCoach: boolean; permissions: ClubPermission[]; expiresAt: string };
 
-/** GET /manage/calendar?from=&to=&outletId=&memberId= -> { bookings: CalendarBooking[] }.
- *  Both dates are included, at most 42 days. BOOKINGS sees everything; a coach
+/** GET /manage/calendar?from=&to=&outletId=&memberId= -> CalendarRange.
+ *  Both dates are included, at most 42 days. `cancelled` are the ones the club or a player
+ *  called off, which no longer hold their time but can still be opened to give credits back. BOOKINGS sees everything; a coach
  *  gets full details of their own sessions, and other bookings as busy only. */
+export type CalendarRange = { bookings: CalendarBooking[]; cancelled: CalendarBooking[] };
 export type CalendarBooking = {
   id: string; kind: BookingKind; startAt: string; endAt: string; outletId: string;
   tables: Array<{ id: string; number: number }>;
@@ -384,7 +386,7 @@ export type CalendarBooking = {
   classTypeId: string | null; coachingTypeId: string | null; capacity: number | null;
   seriesId: string | null; notes: string;
   /** Empty when the viewer may only see that the time is taken. Cancelled
-   * places are only listed by GET /manage/bookings/:id. */
+   * places are only listed by GET /manage/bookings/:id and in the calendar's `cancelled`. */
   places: ManagePlace[]; detailsHidden: boolean;
   /** Left out where it is not cancelled. */
   cancelled?: boolean;
