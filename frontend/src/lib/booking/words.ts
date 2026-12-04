@@ -107,10 +107,13 @@ export function cancelOutcome(booking: MyBooking, now = Date.now()): { losesMone
 }
 
 /** The free-cancellation promise. How it is paid decides what comes back. */
-export function freeCancelText(until: string, timezone: string, now = Date.now(), paid?: Pick<MyBooking, 'method' | 'price'>) {
+export function freeCancelText(until: string, timezone: string, now = Date.now(), paid?: Pick<MyBooking, 'method' | 'price'> & Partial<Pick<MyBooking, 'creditsBackNow'>>) {
   const nothing = paid?.method === 'PASS' ? 'it can still count as one of your membership bookings that day.' : 'you get nothing back.';
   if (Date.parse(until) <= now) return `It’s too close to the start to cancel for free. If you cancel, ${nothing}`;
-  const back = paid && (paid.method === 'CARD' || paid.method === 'COUNTER') && paid.price ? `: the ${money(paid.price)} then becomes credits at this club, not money back` : '';
+  // Before it is booked there is only a price. Afterwards the club may have refunded some or all of it.
+  const worth = paid?.creditsBackNow ?? paid?.price ?? 0;
+  if (paid?.price && !worth) return `You can cancel until ${moment(until, timezone)}. The club already refunded what you paid, so nothing more comes back.`;
+  const back = paid && (paid.method === 'CARD' || paid.method === 'COUNTER') && worth ? `: the ${money(worth)} then becomes credits at this club, not money back` : '';
   return `Free to cancel until ${moment(until, timezone)}${back}. After that ${nothing}`;
 }
 export function approvalText(needs: NonNullable<Quote['needsApproval']>, coachName: string | null, method: 'CREDITS' | 'CARD' | 'PASS' | null) {

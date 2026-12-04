@@ -299,7 +299,8 @@ export type OrderStatus = 'PENDING' | 'PAID' | 'CANCELLED' | 'REFUNDED';
 export type OrderDetail = {
   id: string; kind: 'PACKAGE' | 'PASS' | 'PLACE'; status: OrderStatus; method: 'CARD' | 'COUNTER';
   description: string; amount: number; refundedAmount: number; currency: string;
-  club: { slug: string; name: string };
+  /** `live` is false while Courtly hides the club, so its pages can't be opened. */
+  club: { slug: string; name: string; live: boolean };
   paidAt: string | null; createdAt: string; receiptId: string | null;
   placeId: string | null; payBefore: string | null;
   /** What became of the booking this paid for. Null for a package or membership. */

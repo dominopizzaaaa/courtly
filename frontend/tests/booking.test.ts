@@ -103,6 +103,8 @@ describe('what a booking says', () => {
     expect(freeCancelText('2026-12-08T11:30:00Z', club.timezone, now)).toBe('Free to cancel until Tue, 8 Dec, 7:30 pm. After that you get nothing back.');
     expect(freeCancelText('2026-12-01T11:30:00Z', club.timezone, now)).toContain('too close to the start');
     expect(freeCancelText('2026-12-08T11:30:00Z', club.timezone, now, { method: 'CARD', price: 1200 })).toBe('Free to cancel until Tue, 8 Dec, 7:30 pm: the S$12 then becomes credits at this club, not money back. After that you get nothing back.');
+    expect(freeCancelText('2026-12-08T11:30:00Z', club.timezone, now, { method: 'CARD', price: 1200, creditsBackNow: 500 })).toContain('the S$5 then becomes credits');
+    expect(freeCancelText('2026-12-08T11:30:00Z', club.timezone, now, { method: 'CARD', price: 1200, creditsBackNow: 0 })).toBe('You can cancel until Tue, 8 Dec, 7:30 pm. The club already refunded what you paid, so nothing more comes back.');
     expect(approvalText('COACH', 'Chen Coach', 'CARD')).toMatch(/^Chen Coach has to say yes first\..*You pay only after a yes\.$/u);
     expect(approvalText('CLUB', null, 'CREDITS')).toBe('The club has to say yes first. Your place is held while you wait. If the answer is no, you get everything back.');
     expect(moveDifference(sampleBooking(), 1800)).toBe('The new time costs 6 credits more, taken from your credits.');

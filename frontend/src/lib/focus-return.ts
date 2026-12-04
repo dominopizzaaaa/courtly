@@ -10,9 +10,11 @@ if (typeof document !== 'undefined') {
 
 /** What has the focus, or was just pressed, then everything around it, inside out. */
 export function placeToReturnTo(): HTMLElement[] {
-  const active = document.activeElement;
+  const active = document.activeElement as HTMLElement | null;
   const path: HTMLElement[] = [];
-  for (let at = active && active !== document.body ? active as HTMLElement : lastPressed; at && at !== document.body; at = at.parentElement) path.push(at);
+  // Safari gives the focus to whatever focusable thing is around a clicked button.
+  const pressedInside = lastPressed?.isConnected && active?.contains(lastPressed);
+  for (let at = !active || active === document.body || pressedInside ? lastPressed ?? active : active; at && at !== document.body; at = at.parentElement) path.push(at);
   return path;
 }
 

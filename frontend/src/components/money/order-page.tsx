@@ -76,11 +76,11 @@ function Pay({ order, failed, reload, onChange, onPaid }: {
     } finally { setBusy(false); }
   }
 
-  const back = <Link href={`/c/${order.club.slug}`} className="font-semibold underline underline-offset-4">Back to {order.club.name}</Link>;
+  const back = order.club.live ? <Link href={`/c/${order.club.slug}`} className="font-semibold underline underline-offset-4">Back to {order.club.name}</Link> : order.club.name;
   if (over || review.error) return <>
     <PageHeader title={order.description} description={back} />
     <Notice tone="warning" title={over ? 'The time to pay ran out' : 'This can’t be paid here right now'}>{over
-      ? <><p>This place was released. If you had already paid, you get the place or all of your money back.</p>{order.place && <Button asChild className="mt-4"><Link href={bookAgainHref(order.club.slug, order.place.kind)}>Book again</Link></Button>}</> : review.error}</Notice>
+      ? <><p>This place was released. If you had already paid, you get the place or all of your money back.</p>{order.place && order.club.live && <Button asChild className="mt-4"><Link href={bookAgainHref(order.club.slug, order.place.kind)}>Book again</Link></Button>}</> : review.error}</Notice>
   </>;
   /** Another tab may have paid this, and then the form here can only fail. */
   async function settledElsewhere() {
@@ -167,7 +167,7 @@ function Settled({ order, next }: { order: OrderDetail; next: string | null }) {
       : cancelled ? 'This booking was cancelled' : order.kind === 'PLACE' ? 'You’re booked' : 'Thank you, it’s yours';
   return <div ref={heading} tabIndex={-1} className="outline-none">
     <PageHeader title={title}
-      description={<Link href={`/c/${order.club.slug}`} className="font-semibold underline underline-offset-4">{order.club.name}</Link>} />
+      description={order.club.live ? <Link href={`/c/${order.club.slug}`} className="font-semibold underline underline-offset-4">{order.club.name}</Link> : order.club.name} />
     <Card className="max-w-xl">
       <div className="flex items-start justify-between gap-4"><h2 className="text-lg font-semibold">{order.description}</h2><Badge tone={state.tone}>{state.label}</Badge></div>
       <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
@@ -186,8 +186,8 @@ function Settled({ order, next }: { order: OrderDetail; next: string | null }) {
         {order.status !== 'CANCELLED' && (order.placeId
           ? <Button asChild variant={cancelled ? 'outline' : 'default'}><Link href={`/bookings/${order.placeId}`}>See your booking</Link></Button>
           : order.status === 'PAID' && <Button asChild variant={next ? 'outline' : 'default'}><Link href="/wallet">See your credits</Link></Button>)}
-        {place && (order.status === 'CANCELLED' || cancelled) && <Button asChild><Link href={bookAgainHref(order.club.slug, place.kind)}>Book again</Link></Button>}
-        {!place && order.status === 'CANCELLED' && <Button asChild><Link href={`/c/${order.club.slug}/pricing`}>See prices</Link></Button>}
+        {place && order.club.live && (order.status === 'CANCELLED' || cancelled) && <Button asChild><Link href={bookAgainHref(order.club.slug, place.kind)}>Book again</Link></Button>}
+        {!place && order.club.live && order.status === 'CANCELLED' && <Button asChild><Link href={`/c/${order.club.slug}/pricing`}>See prices</Link></Button>}
         {order.receiptId && <Button asChild variant="outline"><Link href={`/orders/${order.id}/receipt`}>Receipt</Link></Button>}
       </div>
     </Card>

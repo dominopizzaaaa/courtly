@@ -7,7 +7,7 @@ import { orderLots, refundPending } from './orders.js';
 type Tx = Prisma.TransactionClient;
 
 export const orderInclude = {
-  business: { select: { slug: true, name: true, timezone: true } }, receipt: { select: { id: true } }, user: { select: { name: true } },
+  business: { select: { slug: true, name: true, timezone: true, status: true } }, receipt: { select: { id: true } }, user: { select: { name: true } },
   place: { select: { id: true, userId: true, status: true, holdExpiresAt: true, guestName: true, price: true, lateCancel: true, cancelledBy: true, booking: { select: { kind: true } } } },
 } satisfies Prisma.OrderInclude;
 export type OrderRow = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
@@ -17,7 +17,7 @@ export async function orderJson(tx: Tx, order: OrderRow): Promise<OrderDetail> {
   return {
     id: order.id, kind: order.kind, status: order.status, method: order.method as OrderDetail['method'],
     description: order.description, amount: order.amount, refundedAmount: order.refundedAmount, currency: order.currency,
-    club: { slug: order.business.slug, name: order.business.name },
+    club: { slug: order.business.slug, name: order.business.name, live: order.business.status === 'LIVE' },
     paidAt: order.paidAt?.toISOString() ?? null, createdAt: order.createdAt.toISOString(), receiptId: order.receipt?.id ?? null,
     placeId: order.placeId, payBefore: order.status === 'PENDING' && order.place?.status === 'AWAITING_PAYMENT' ? order.place.holdExpiresAt!.toISOString() : null,
     place: place && {

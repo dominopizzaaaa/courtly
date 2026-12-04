@@ -134,7 +134,8 @@ const emailVerificationAttemptLimit = sharedRateLimit({
 });
 const credentials = z.object({
   email: z.string().trim().max(254).email().transform(value => value.toLowerCase()),
-  password: z.string().min(8).max(72).refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Password must fit within 72 UTF-8 bytes'),
+  // No account has such a password, so it is simply a wrong one.
+  password: z.string().min(8, 'Email or password is incorrect').max(72, 'Email or password is incorrect').refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Email or password is incorrect'),
 }).strict();
 const personName = z.string().trim().min(2, 'Enter your name').max(120);
 const phoneNumber = z.string().trim().min(6, 'Enter your phone number').max(40).regex(/^[+()\d\s-]+$/, 'Enter a phone number using digits');
