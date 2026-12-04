@@ -1,4 +1,4 @@
-import type { MyBooking, Quote } from '../contract';
+import type { CreditUse, MyBooking, PackageOffer, Quote } from '../contract';
 import type { Tone } from '@/components/ui/surface';
 import { credits, duration, money, shortDate, time } from '../utils';
 
@@ -26,10 +26,18 @@ export function bookingStatus(booking: MyBooking, now = Date.now()): { label: st
   return { label: 'Booked', tone: 'success', detail: null };
 }
 
-/** "Table 3, Premium", "Tables 1 and 2", or nothing yet. */
+/** What a table is called everywhere: "Normal Table 4". */
+export const tableName = (table: { number: number }, tierName?: string | null) =>
+  !tierName ? `Table ${table.number}` : /\btable$/iu.test(tierName.trim()) ? `${tierName.trim()} ${table.number}` : `${tierName.trim()} Table ${table.number}`;
+/** What a kind of booking is called in "credits you can use for …". */
+export const creditUseWords: Record<CreditUse, string> = { TABLE: 'tables', CLASS: 'classes', COACHING: '1-1 coaching' };
+/** Packages whose credits pay for this kind of booking. */
+export const packagesFor = (packages: PackageOffer[], use: CreditUse) => packages.filter(item => !item.usableFor.length || item.usableFor.includes(use));
+
+/** "Premium Table 3", "Tables 1 and 2", or nothing yet. */
 export function tableText(tables: MyBooking['tables']) {
   if (!tables.length) return null;
-  if (tables.length === 1) return `Table ${tables[0]!.number}${tables[0]!.tierName ? `, ${tables[0]!.tierName}` : ''}`;
+  if (tables.length === 1) return tableName(tables[0]!, tables[0]!.tierName);
   return `Tables ${new Intl.ListFormat('en-SG').format(tables.map(table => String(table.number)))}`;
 }
 

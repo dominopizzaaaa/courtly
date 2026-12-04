@@ -356,7 +356,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Credits, packages, and memberships are sold by one club and can be used only at that club. They are not money, not a deposit, and not a balance held by Courtly. They cannot be exchanged for cash or moved to another club or person, and they may expire. Courtly does not guarantee that a club will continue to operate or honour them. The [Package & Membership Terms](/legal/package-terms) form part of these Terms whenever you buy or use them."
+            "text": "Credits, packages, and memberships are sold by one club and can be used only at that club, and a club may limit credits to some activities, which is shown before you buy. They are not money, not a deposit, and not a balance held by Courtly. They cannot be exchanged for cash or moved to another club or person, and they may expire. Courtly does not guarantee that a club will continue to operate or honour them. The [Package & Membership Terms](/legal/package-terms) form part of these Terms whenever you buy or use them."
           }
         ]
       },
@@ -678,7 +678,7 @@
           {
             "kind": "list",
             "items": [
-              "Paid with credits: the credits go back where they came from, with the same expiry date. If that date has already passed, they can be used for 30 more days.",
+              "Paid with credits: the credits go back where they came from, with the same expiry date and any limit on what they pay for. If that date has already passed, they can be used for 30 more days.",
               "Paid online by card or PayNow: the amount comes back as credits at that club, and those credits do not expire. It is not sent back to your card automatically. You can ask the club for a refund to your card instead.",
               "Booked with a membership: the booking is released. It no longer counts towards your bookings for that day.",
               "Not paid yet, or still waiting for an answer: the place is released and anything already taken is returned in full."
@@ -779,7 +779,8 @@
           {
             "kind": "list",
             "items": [
-              "One credit pays for S$1 of a club’s listed prices. Credits pay for tables, classes, and 1-1 coaching at that club.",
+              "One credit pays for S$1 of a club’s listed prices. Credits pay for tables, classes, and 1-1 coaching at that club, unless the club limits them.",
+              "A club may limit a package’s credits to some activities, for example tables only. Courtly shows this before you buy and next to your credits. Limited credits cannot be used for anything else.",
               "Credits are a way to book, not money. They are not a deposit, not an e-wallet, and not a balance held by Courtly. They cannot be exchanged for cash, sold, or moved to another person or another club.",
               "A package may give you more credits than it costs. The extra credits are a discount from the club and have no separate price.",
               "You can use your credits to book for someone else, such as your child."
@@ -793,7 +794,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Before you pay, Courtly shows the club, the name of the package or membership, the price, the credits or the tables and times it covers, and how long it lasts. A purchase is complete only when payment succeeds and the credits or membership appear under Credits in your account. If the club later changes or removes the offer, what you already bought does not change."
+            "text": "Before you pay, Courtly shows the club, the name of the package or membership, the price, the credits and any limit on what they pay for, or the tables and times a membership covers, and how long it lasts. A purchase is complete only when payment succeeds and the credits or membership appear under Credits in your account. If the club later changes or removes the offer, what you already bought does not change."
           },
           {
             "kind": "paragraph",
@@ -813,7 +814,7 @@
             "kind": "list",
             "items": [
               "Credits are taken when you book. For a 1-1 session, or a class the club approves, they are taken when you ask and returned in full if the answer is no.",
-              "If you have several lots of credits, the ones that expire soonest are used first.",
+              "Only credits that work for what you are booking can be used for it. Among those, the ones that expire soonest are used first.",
               "Having credits does not guarantee a particular table, coach, class, or time. Normal availability and booking rules apply."
             ]
           }

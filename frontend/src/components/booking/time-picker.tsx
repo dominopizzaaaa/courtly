@@ -16,7 +16,7 @@ export function TimePicker({ options, value, onChange, timezone, label = 'Start 
     <legend className="sr-only">{label}</legend>
     {groupTimes(options, startAt => Number(formatInTimeZone(startAt, timezone, 'H'))).map(group => <div key={group.label}>
       <p className="mb-1.5 text-sm text-muted">{group.label}</p>
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-5">{group.slots.map(option => <label key={option.startAt}
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">{group.slots.map(option => <label key={option.startAt}
         className={cn('relative flex min-h-12 flex-col items-center justify-center rounded-xl border px-1 text-center font-semibold tabular-nums transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand',
           option.startAt === value && option.available ? 'border-brand bg-brand text-brand-ink' : 'border-line bg-surface hover:bg-sunken', !option.available && 'pointer-events-none border-transparent bg-sunken font-normal text-muted')}>
         <input type="radio" name={name} className="sr-only" checked={option.startAt === value && option.available} disabled={!option.available} onChange={() => onChange(option.startAt)} />

@@ -1,12 +1,15 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import robots from '../src/app/robots';
 import sitemap from '../src/app/sitemap';
 import { PUBLIC_PAGE_PATHS, siteOrigin } from '../src/lib/site';
 
 const src = join(process.cwd(), 'src');
 const sources = (readdirSync(src, { recursive: true }) as string[]).filter(path => /\.tsx?$/u.test(path));
+/** A page file, whether or not it sits in the (site) group. */
+const pageFile = (path: string) => [join(src, 'app', path, 'page.tsx'), join(src, 'app', '(site)', path, 'page.tsx')].find(existsSync);
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('public site address', () => {
   it('prefers the configured origin and drops any path', () => {
@@ -21,19 +24,26 @@ describe('public site address', () => {
 });
 
 describe('search engines', () => {
-  it('lists only public pages that exist', () => {
-    expect(sitemap()).toHaveLength(PUBLIC_PAGE_PATHS.length);
+  it('lists only public pages that exist', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed'); }));
+    expect(await sitemap()).toHaveLength(PUBLIC_PAGE_PATHS.length);
     for (const path of PUBLIC_PAGE_PATHS) {
-      const page = join(src, 'app', path, 'page.tsx');
-      expect(existsSync(page), page).toBe(true);
-      // The home page is indexable for visitors and not for the signed-in app.
-      if (path !== '/') expect(readFileSync(page, 'utf8')).not.toContain('index: false');
+      const page = pageFile(path);
+      expect(page, path).toBeDefined();
+      expect(readFileSync(page!, 'utf8'), path).not.toContain('index: false');
     }
+  });
+
+  it('adds every live club to the sitemap, page by page', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.includes('cursor=two')
+      ? { items: [{ slug: 'second-club' }], nextCursor: null } : { items: [{ slug: 'first-club' }], nextCursor: 'two' })));
+    const urls = (await sitemap()).map(entry => new URL(entry.url).pathname);
+    expect(urls.slice(-2)).toEqual(['/c/first-club', '/c/second-club']);
   });
 
   it('leaves private pages crawlable so their noindex can be read', () => {
     expect(robots().rules).toEqual({ userAgent: '*', allow: '/', disallow: '/api/' });
-    for (const page of ['manage/page.tsx', 'manage/[token]/page.tsx', 'account/layout.tsx', 'family/page.tsx', 'family/handover/page.tsx', 'admin/page.tsx', 'auth/mfa/page.tsx', 'forgot-password/page.tsx', 'reset-password/page.tsx']) {
+    for (const page of ['manage/[slug]/layout.tsx', '(site)/account/layout.tsx', '(site)/bookings/page.tsx', '(site)/bookings/[placeId]/page.tsx', '(site)/bookings/[placeId]/move/page.tsx', '(site)/c/[slug]/confirm/page.tsx', '(site)/notifications/page.tsx', 'auth/mfa/page.tsx', 'forgot-password/page.tsx', 'reset-password/page.tsx']) {
       expect(readFileSync(join(src, 'app', page), 'utf8'), page).toContain('index: false');
     }
   });
@@ -42,15 +52,16 @@ describe('search engines', () => {
 describe('code that small pages must not download', () => {
   const read = (path: string) => readFileSync(join(src, path), 'utf8');
 
-  it('takes the logo from its own file', () => {
-    for (const path of sources) expect(read(path), path).not.toMatch(/CourtlyLogo[^;]*from ['"]@\/components\/public-booking['"]/u);
+  it('keeps the logo free of other code', () => {
     expect(read('components/courtly-logo.tsx')).not.toMatch(/^import /mu);
   });
 
-  it('loads Stripe and the chat screen only on demand', () => {
-    const stripe = sources.filter(path => /from '@stripe\//u.test(read(path)));
-    expect(stripe).toEqual([join('components', 'student', 'live-checkout-dialog.tsx')]);
-    const staticImport = /^import (?!type )[^;]*from '@\/components\/(?:student\/live-checkout-dialog|chat\/chat-inbox)'/mu;
-    for (const path of ['components/student-app.tsx', 'components/workspace/app.tsx']) expect(read(path), path).not.toMatch(staticImport);
+  it('never loads Stripe or the map editor with a player page', () => {
+    for (const path of sources.filter(path => !/components\/(?:money|payments|manage)|app\/manage/u.test(path))) expect(read(path), path).not.toMatch(/from '@stripe\//u);
+    for (const path of sources.filter(path => /^(?:app\/\(site\)|components\/(?:booking|club|home|account|auth))/u.test(path))) expect(read(path), path).not.toMatch(/map-editor/u);
+  });
+
+  it('never puts a typed name or note in an address', () => {
+    expect(read('lib/booking/choices.ts')).not.toMatch(/guest|note:/iu);
   });
 });

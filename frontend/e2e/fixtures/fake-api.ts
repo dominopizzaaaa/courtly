@@ -1,0 +1,177 @@
+import type {
+  ApiError, BookingTarget, ClassSession, ClubCard, CoachingSlots, CreateBookingInput, MoveBookingInput, MyBooking, OpenDates, OrderDetail, Page, Quote, TableSlots, Wallet,
+} from '../../src/lib/contract';
+import { previewTablePrice } from '../../src/lib/booking/price-preview';
+import { addDaysKey, atClubMinute, dateKey } from '../../src/lib/utils';
+import { CLUB_SLUG, club, sampleBooking } from './club';
+
+/**
+ * A small in-memory stand-in for the parts of the API that other slices own.
+ * It answers only with contract types, so the compiler keeps it honest, and it
+ * keeps enough state for a booking to be made, moved and cancelled.
+ */
+const zone = club.timezone;
+const HOUR = 3_600_000;
+export type FakeAnswer = { status: number; body: unknown };
+const ok = <T>(body: T, status = 200): FakeAnswer => ({ status, body });
+const fail = (status: number, body: ApiError): FakeAnswer => ({ status, body });
+const tables = club.outlets[0]!.floors.flatMap(floor => floor.tables);
+const taken = () => fail(409, { error: 'That time was just taken. Please pick another.', code: 'SLOT_TAKEN' });
+
+export class FakeApi {
+  bookings: MyBooking[] = [];
+  /** Credits by what they work for, like a wallet with one limited lot. */
+  flexible = 20_000;
+  tablesOnly = 3_200;
+  /** Make the next booking or quote go wrong the way a busy club does. */
+  nextBooking: 'ok' | 'taken' | 'price' | 'credits' = 'ok';
+  busy = new Set<string>();
+  private keys = new Map<string, MyBooking>();
+  private count = 0;
+
+  /** True when the real API has no such endpoint in this checkout. */
+  static owns(path: string) {
+    return /^\/api\/(?:public\/clubs|clubs\/|me\/(?:bookings|wallets|orders))/u.test(path);
+  }
+
+  handle(method: string, url: URL, input: unknown): FakeAnswer {
+    const path = url.pathname.replace(/^\/api/u, '');
+    const inClub = path.match(/^\/(?:public\/)?clubs\/([^/]+)(\/.*)?$/u);
+    if (path === '/public/clubs') return ok(this.directory(url.searchParams.get('search') ?? ''));
+    if (inClub) {
+      if (inClub[1] !== CLUB_SLUG) return fail(404, { error: 'Club not found' });
+      const rest = inClub[2] ?? '';
+      if (!rest) return ok(club);
+      if (rest === '/open-dates') return ok(this.openDates(url.searchParams));
+      if (rest === `/outlets/outlet-bm/table-slots`) return ok(this.tableSlots(url.searchParams));
+      if (rest === '/classes') return ok(this.classes(url.searchParams.get('from')!, Number(url.searchParams.get('days'))));
+      if (rest === '/coaching-slots') return ok(this.coachingSlots(url.searchParams));
+      if (rest === '/wallet') return ok(this.wallet());
+      if (rest === '/quote' && method === 'POST') return this.quote((input as { target: BookingTarget }).target);
+      if (rest === '/bookings' && method === 'POST') return this.book(input as CreateBookingInput);
+      if (rest === '/orders' && method === 'POST') return ok(this.order(), 201);
+    }
+    if (path === '/me/wallets') return ok([this.wallet()]);
+    if (path === '/me/bookings') {
+      const past = url.searchParams.get('when') === 'past';
+      const over = (booking: MyBooking) => booking.status === 'CANCELLED' || Date.parse(booking.endAt) < Date.now();
+      return ok<Page<MyBooking>>({ items: this.bookings.filter(booking => over(booking) === past).sort((a, b) => a.startAt.localeCompare(b.startAt)), nextCursor: null });
+    }
+    const one = path.match(/^\/me\/bookings\/([^/]+)(?:\/(cancel|move))?$/u);
+    const booking = this.bookings.find(item => item.placeId === one?.[1]);
+    if (!booking) return fail(404, { error: 'We couldn’t find that booking.' });
+    if (one![2] === 'cancel') return ok(this.cancel(booking));
+    if (one![2] === 'move') return ok(this.move(booking, input as MoveBookingInput));
+    return ok(booking);
+  }
+
+  private directory(search: string): Page<ClubCard> {
+    const card: ClubCard = { slug: club.slug, name: club.name, tagline: club.tagline, brandColor: club.brandColor, logoUrl: null, coverUrl: null, outlets: club.outlets.map(({ name, address }) => ({ name, address })), fromHourlyPrice: 1200 };
+    return { items: `${card.name} ${card.outlets[0]!.address}`.toLowerCase().includes(search.toLowerCase()) ? [card] : [], nextCursor: null };
+  }
+  private today() { return dateKey(new Date(), zone); }
+  /** The third day from now is closed, so a closed day is always on screen. */
+  private closed(date: string) { return date === addDaysKey(this.today(), 2); }
+  private openDates(params: URLSearchParams): OpenDates {
+    return { dates: Array.from({ length: Number(params.get('days')) }, (_, index) => addDaysKey(params.get('from')!, index)).map(date => ({ date, open: !this.closed(date) })) };
+  }
+  private freeAt(startAt: string) {
+    const hour = new Date(startAt).getUTCHours() + 8;
+    return tables.filter(table => !(hour === 19 && table.number <= 2) && hour !== 20 && !this.busy.has(`${table.id}@${startAt}`)).map(table => table.id);
+  }
+  private tableSlots(params: URLSearchParams): TableSlots {
+    const date = params.get('date')!;
+    const minutes = Number(params.get('minutes'));
+    const slots: TableSlots['slots'] = [];
+    for (let minute = 8 * 60; !this.closed(date) && minute + minutes <= 22 * 60; minute += 30) {
+      const startAt = atClubMinute(date, minute, zone).toISOString();
+      if (Date.parse(startAt) > Date.now()) slots.push({ startAt, freeTableIds: this.freeAt(startAt) });
+    }
+    return { date, minutes, slots };
+  }
+  private classes(from: string, days: number): ClassSession[] {
+    return Array.from({ length: days }, (_, index) => addDaysKey(from, index)).filter(date => [0, 3, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay()) && date > this.today()).map(date => {
+      const startAt = atClubMinute(date, 14 * 60, zone).toISOString();
+      const mine = this.bookings.find(booking => booking.kind === 'CLASS' && booking.startAt === startAt && booking.status !== 'CANCELLED');
+      return {
+        bookingId: `session-${date}`, classTypeId: 'class-beginner', startAt, endAt: new Date(Date.parse(startAt) + 2 * HOUR).toISOString(), outletId: 'outlet-bm', outletName: 'Bukit Merah', tableNumbers: [1, 2],
+        coach: { memberId: 'coach-chen', name: 'Chen Coach' }, price: 7000, capacity: 4, placesLeft: new Date(`${date}T00:00:00Z`).getUTCDay() === 3 ? 0 : 3 - Number(Boolean(mine)), requiresApproval: false, myPlaceStatus: mine?.status ?? null,
+      };
+    });
+  }
+  private coachingPrice(memberId: string) { return memberId === 'coach-lin' ? 9000 : 8000; }
+  private coachingSlots(params: URLSearchParams): CoachingSlots {
+    const date = params.get('date')!;
+    return { date, minutes: 60, price: this.coachingPrice(params.get('memberId')!), slots: this.closed(date) ? [] : [600, 660, 900, 1080].map(minute => ({ startAt: atClubMinute(date, minute, zone).toISOString() })).filter(slot => Date.parse(slot.startAt) > Date.now()) };
+  }
+  private wallet(): Wallet {
+    return {
+      club: { slug: club.slug, name: club.name, logoUrl: null }, balance: this.flexible + this.tablesOnly, usable: { TABLE: this.flexible + this.tablesOnly, CLASS: this.flexible, COACHING: this.flexible },
+      lots: [{ id: 'lot-1', label: 'Welcome credits', usableFor: [], remaining: this.flexible, granted: 20_000, expiresAt: null }, { id: 'lot-2', label: 'Table credits', usableFor: ['TABLE'], remaining: this.tablesOnly, granted: 3_200, expiresAt: null }], passes: [],
+    };
+  }
+  private quote(target: BookingTarget): FakeAnswer {
+    let price: number, startAt: string, minutes: number, table: Quote['table'] = null, cancelHours: number;
+    if (target.kind === 'TABLE') {
+      const free = tables.filter(item => this.freeAt(target.startAt).includes(item.id) && (!target.tierId || item.tierId === target.tierId));
+      const found = target.tableId ? free.find(item => item.id === target.tableId) : free[0];
+      if (!found) return taken();
+      ({ startAt, minutes } = target); cancelHours = club.rules.tableCancelHours;
+      table = { id: found.id, number: found.number, tierId: found.tierId };
+      price = previewTablePrice(club.tiers.find(tier => tier.id === found.tierId)!, startAt, minutes, zone);
+    } else if (target.kind === 'CLASS') {
+      const session = this.classes(target.bookingId.replace('session-', ''), 1)[0]!;
+      ({ startAt, price } = session); minutes = 120; cancelHours = club.rules.classCancelHours;
+    } else { startAt = target.startAt; price = this.coachingPrice(target.memberId); minutes = 60; cancelHours = club.rules.coachingCancelHours; }
+    const balance = this.wallet().usable[target.kind];
+    return ok<Quote>({
+      price, startAt, endAt: new Date(Date.parse(startAt) + minutes * 60_000).toISOString(), table,
+      methods: [{ method: 'CREDITS', balance, enough: balance >= price }, { method: 'CARD' }], needsApproval: target.kind === 'COACHING' ? 'COACH' : null, freeCancelUntil: new Date(Date.parse(startAt) - cancelHours * HOUR).toISOString(),
+    });
+  }
+  private spend(amount: number, kind: MyBooking['kind']) {
+    const limited = kind === 'TABLE' ? Math.min(this.tablesOnly, amount) : 0;
+    this.tablesOnly -= limited; this.flexible -= amount - limited;
+  }
+  private book(input: CreateBookingInput): FakeAnswer {
+    const before = this.keys.get(input.idempotencyKey);
+    if (before) return ok(before);
+    const trouble = this.nextBooking;
+    this.nextBooking = 'ok';
+    if (trouble === 'taken') { if (input.target.kind === 'TABLE') this.busy.add(`${input.target.tableId}@${input.target.startAt}`); return taken(); }
+    if (trouble === 'price') return fail(409, { error: 'The price changed.', code: 'QUOTE_CHANGED' });
+    if (trouble === 'credits') { this.flexible = 0; this.tablesOnly = 0; return fail(409, { error: 'You don’t have enough credits.', code: 'NOT_ENOUGH_CREDITS' }); }
+    const answer = this.quote(input.target);
+    if (answer.status !== 200) return answer;
+    const quote = answer.body as Quote;
+    const { target } = input;
+    const coached = target.kind === 'COACHING' ? { coachingTypeId: target.coachingTypeId, memberId: target.memberId } : null;
+    const card = input.method === 'CARD';
+    if (!card) this.spend(quote.price, target.kind);
+    if (quote.table) this.busy.add(`${quote.table.id}@${quote.startAt}`);
+    const booking = sampleBooking({
+      placeId: `place-${++this.count}`, kind: target.kind, status: coached ? 'REQUESTED' : card ? 'AWAITING_PAYMENT' : 'CONFIRMED',
+      title: coached ? '1-1 coaching' : target.kind === 'CLASS' ? 'Beginner class' : 'Table booking', startAt: quote.startAt, endAt: quote.endAt,
+      tables: quote.table ? [{ id: quote.table.id, number: quote.table.number, tierName: club.tiers.find(tier => tier.id === quote.table!.tierId)!.name }] : [{ id: 'table-1', number: 1, tierName: 'Normal' }],
+      coachName: coached ? club.coaches.find(coach => coach.memberId === coached.memberId)!.name : target.kind === 'CLASS' ? 'Chen Coach' : null, coaching: coached, guestName: input.guest?.name ?? '',
+      method: input.method, price: quote.price, holdExpiresAt: card || coached ? new Date(Date.now() + (coached ? 24 * HOUR : 15 * 60_000)).toISOString() : null, orderId: card && !coached ? 'order-1' : null,
+      canMove: target.kind !== 'CLASS', freeCancelUntil: quote.freeCancelUntil, creditsBackNow: card ? 0 : Date.parse(quote.freeCancelUntil) > Date.now() ? quote.price : 0,
+    });
+    this.bookings.push(booking); this.keys.set(input.idempotencyKey, booking);
+    return ok(booking, 201);
+  }
+  private replace(booking: MyBooking) { this.bookings = this.bookings.map(item => item.placeId === booking.placeId ? booking : item); return booking; }
+  private cancel(booking: MyBooking) {
+    this.flexible += booking.creditsBackNow;
+    return this.replace({ ...booking, status: 'CANCELLED', canCancel: false, canMove: false, lateCancel: booking.creditsBackNow === 0 && booking.method === 'CREDITS', creditsBackNow: 0 });
+  }
+  private move(booking: MyBooking, input: MoveBookingInput) {
+    if (booking.kind === 'COACHING') return this.replace({ ...booking, status: 'CONFIRMED', holdExpiresAt: null, moveToStartAt: input.startAt });
+    const table = tables.find(item => item.id === input.tableId)!;
+    this.spend(input.expectedPrice - booking.price, booking.kind);
+    return this.replace({ ...booking, startAt: input.startAt, endAt: new Date(Date.parse(input.startAt) + Date.parse(booking.endAt) - Date.parse(booking.startAt)).toISOString(), price: input.expectedPrice, creditsBackNow: input.expectedPrice, tables: [{ id: table.id, number: table.number, tierName: club.tiers.find(tier => tier.id === table.tierId)!.name }] });
+  }
+  private order(): OrderDetail {
+    return { id: 'order-9', kind: 'PACKAGE', status: 'PENDING', method: 'CARD', description: '100 credits', amount: 9500, refundedAmount: 0, currency: 'SGD', club: { slug: club.slug, name: club.name }, paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: null, payBefore: null };
+  }
+}

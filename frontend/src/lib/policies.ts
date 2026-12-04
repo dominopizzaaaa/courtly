@@ -15,16 +15,16 @@ export const CURRENT_PACKAGE_TERMS_VERSION = POLICY_VERSION;
 // identifiers even when a stable policy URL later serves a newer version.
 export const POLICY_CONTENT_HASHES = {
   privacy: '2c8fda0b454d1ad1fb32f1d3324321f09fb4607ca3463fbc85d9f540f78843d8',
-  terms: '5358da1ab8c7b4b28d204f6b2c319667d8365352d41004421b22749671c7cd1b',
+  terms: 'c712a1b7f58905b5793546e46503b8e2bf1e9412063c3ca81058c46627222484',
   acceptableUse: 'ff459740e633cc28989026fff9eb1c058f0a82c3dc3ae00c225e8d6ea123aa90',
-  cancellationRefunds: 'dd884d456f988e5b4ce2e239b699f723111358e1e4422910b54686a461495812',
-  packageTerms: 'c1f50efd88e2579bdd12373cc040525afa41196cd88cab1358c6a44449e54539',
+  cancellationRefunds: '1b4aa8bd77967b3f4a6e20afa2c2f22620adbcb938c0180331572b3d08de8ca7',
+  packageTerms: '3b1339667a8e258a638e62be815eabe647f5759795ef3a76b42f7e4d0e26feb5',
 } as const;
 
 // SHA-256 of the canonical ordered map { policyKey: { version, hash } }. The
 // backend requires this exact value as well as the version before production
 // acceptance paths are opened.
-export const CURRENT_LEGAL_POLICY_SET_HASH = '543dfdeb44e05e2d6a9e5d3e9c197ccd2c035521205ad6ab31dde420b75cac8a' as const;
+export const CURRENT_LEGAL_POLICY_SET_HASH = '4539cf0c5aaad4da0a44a245ddec9ae05d774591d333b6d95f434ffc7cbce676' as const;
 
 export const COURTLY_CONTACT_EMAIL = 'domksj23@gmail.com' as const;
 

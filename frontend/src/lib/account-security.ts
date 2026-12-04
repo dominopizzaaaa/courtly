@@ -22,8 +22,8 @@ export function safeLocalReturnPath(value: string | null | undefined) {
   }
 }
 
-/** Where to go after signing in: what they were doing, or their bookings. */
-export const authDestination = (requested?: string | null) => safeLocalReturnPath(requested) ?? '/bookings';
+/** Where to go after signing in: what they were doing, or their own home page. */
+export const authDestination = (requested?: string | null) => safeLocalReturnPath(requested) ?? '/';
 /** A link to sign in (or up) that comes back here afterwards. */
 export const signInHref = (returnTo: string, page: '/login' | '/signup' = '/login') => `${page}?${new URLSearchParams({ next: returnTo })}`;
 

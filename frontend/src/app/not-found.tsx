@@ -5,9 +5,8 @@ export const metadata: Metadata = { title: 'Page not found', robots: { index: fa
 
 export default function NotFound() {
   return <StatusPage
-    eyebrow="Out of bounds"
     title="We couldn’t find that page."
-    actions={<><a href="/" className={statusPrimaryAction}>Go to Courtly</a><a href="/login" className={statusSecondaryAction}>Sign in</a></>}
+    actions={<><a href="/" className={statusPrimaryAction}>Go to Courtly</a><a href="/clubs" className={statusSecondaryAction}>Find a club</a></>}
   >
     <p>The link may be old or mistyped. If a club sent it to you, ask them for a new one.</p>
   </StatusPage>;

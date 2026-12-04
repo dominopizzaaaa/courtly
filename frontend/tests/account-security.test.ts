@@ -54,7 +54,7 @@ describe('MFA login challenge storage', () => {
 describe('post-login destination', () => {
   it('returns to a safe page and ignores an external one', () => {
     expect(authDestination('/c/club/book')).toBe('/c/club/book');
-    expect(authDestination('//attacker.example')).toBe('/bookings');
+    expect(authDestination('//attacker.example')).toBe('/');
     expect(signInHref('/invite/abc')).toBe('/login?next=%2Finvite%2Fabc');
   });
 });

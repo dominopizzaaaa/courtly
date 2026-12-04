@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Bell, CalendarDays, Search, UserRound, Wallet } from 'lucide-react';
 import { CourtlyLogo } from '@/components/courtly-logo';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ const isActive = (pathname: string, href: string) => pathname === href || pathna
 /** The player side: a top bar, plus a bottom bar on phones when signed in. */
 export function SiteHeader() {
   const pathname = usePathname();
+  const router = useRouter();
   const { me } = useSession();
   const links = me ? playerLinks : playerLinks.slice(0, 1);
   return <>
@@ -34,7 +35,11 @@ export function SiteHeader() {
         {me ? <Link href="/notifications" aria-label={me.unreadNotifications ? `Notifications, ${me.unreadNotifications} unread` : 'Notifications'} className="relative grid h-11 w-11 place-items-center rounded-xl text-muted hover:bg-sunken">
           <Bell size={20} aria-hidden />{me.unreadNotifications > 0 && <span aria-hidden className="absolute right-1.5 top-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-danger px-1 text-[.6875rem] font-bold text-white">{Math.min(me.unreadNotifications, 99)}</span>}
         </Link>
-          : me === null && <Button asChild size="sm"><Link href={pathname === '/' ? '/login' : signInHref(pathname)}>Sign in</Link></Button>}
+          : me === null && <Button asChild size="sm"><Link href={pathname === '/' ? '/login' : signInHref(pathname)} onClick={event => {
+            // Choices live in the query string, and they must survive signing in.
+            if (!window.location.search || event.metaKey || event.ctrlKey) return;
+            event.preventDefault(); router.push(signInHref(pathname + window.location.search));
+          }}>Sign in</Link></Button>}
       </div>
     </header>
     {me && <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"><ul className="grid grid-cols-4">

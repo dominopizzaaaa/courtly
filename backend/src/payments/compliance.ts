@@ -12,18 +12,18 @@ export const PAYMENT_COMMERCIAL_APPROVAL_VERSION = CHECKOUT_POLICY_VERSION;
 export const CHECKOUT_POLICIES = Object.freeze({
   terms: {
     kind: 'TERMS' as const, label: 'Terms of Service', version: CHECKOUT_POLICY_VERSION,
-    hash: '5358da1ab8c7b4b28d204f6b2c319667d8365352d41004421b22749671c7cd1b',
+    hash: 'c712a1b7f58905b5793546e46503b8e2bf1e9412063c3ca81058c46627222484',
     path: '/legal/terms',
   },
   cancellationRefunds: {
     kind: 'CANCELLATION_REFUNDS' as const, label: 'Cancellation & Refund Policy',
     version: CHECKOUT_POLICY_VERSION,
-    hash: 'dd884d456f988e5b4ce2e239b699f723111358e1e4422910b54686a461495812',
+    hash: '1b4aa8bd77967b3f4a6e20afa2c2f22620adbcb938c0180331572b3d08de8ca7',
     path: '/legal/cancellation-refunds',
   },
   packageTerms: {
     kind: 'PACKAGE_TERMS' as const, label: 'Package & Membership Terms', version: CHECKOUT_POLICY_VERSION,
-    hash: 'c1f50efd88e2579bdd12373cc040525afa41196cd88cab1358c6a44449e54539',
+    hash: '3b1339667a8e258a638e62be815eabe647f5759795ef3a76b42f7e4d0e26feb5',
     path: '/legal/package-terms',
   },
 });

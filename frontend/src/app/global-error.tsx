@@ -11,12 +11,11 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
   return <html lang="en"><body>
     <title>Courtly stopped working | Courtly</title>
     <StatusPage
-      eyebrow="Something broke"
       title="Courtly stopped working."
       actions={<><button type="button" onClick={reset} className={statusPrimaryAction}>Try again</button><a href="/" className={statusSecondaryAction}>Reload Courtly</a></>}
     >
       <p>If you were booking or paying, check whether it was saved before you repeat it.</p>
-      {error.digest && <p className="!mt-3 text-xs">Reference: {error.digest}</p>}
+      {error.digest && <p className="mt-3 text-sm">Reference: {error.digest}</p>}
     </StatusPage>
   </body></html>;
 }

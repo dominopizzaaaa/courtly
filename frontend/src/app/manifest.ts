@@ -3,12 +3,11 @@ import type { MetadataRoute } from 'next';
 // Installable, but deliberately without a service worker: authenticated booking data must never be served stale from an offline cache.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    // '/' routes every account type: students to /manage, providers to their
-    // workspace, and signed-out people to the public home page.
+    // '/' is someone's own home page when they are signed in, see proxy.ts.
     id: '/',
     name: 'Courtly',
     short_name: 'Courtly',
-    description: 'Book Classes, follow your schedule, and read coach feedback from every club you train with.',
+    description: 'Book tables, classes and coaching at table tennis clubs.',
     start_url: '/',
     scope: '/',
     display: 'standalone',

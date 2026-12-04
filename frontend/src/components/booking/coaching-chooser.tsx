@@ -40,21 +40,21 @@ export function CoachingChooser({ club, today, choices, onChange, fixed = false,
       <fieldset><legend className="sr-only">Coach</legend><div className="grid gap-3 md:grid-cols-2">{club.coaches.map(item => <label key={item.memberId}
         className={cn('relative flex items-start gap-4 rounded-2xl border p-4 font-normal transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand', item.memberId === choices.memberId ? 'border-brand bg-brand-soft' : 'border-line bg-surface hover:bg-sunken')}>
         <input type="radio" name="coach" className="sr-only" checked={item.memberId === choices.memberId} onChange={() => onChange({ coach: item.memberId, start: null })} />
-        <CoachPhoto coach={item} className="h-14 w-14 text-base" />
+        <CoachPhoto coach={item} className={cn('h-14 w-14 text-base', item.memberId === choices.memberId && 'bg-surface')} />
         <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><span className="text-base font-semibold">{item.name}</span><span className="font-semibold">{money(coachingPrice(type, item.memberId), club.currency)}</span></span>
           {item.title && <span className="block text-muted">{item.title}</span>}{item.bio && <span className="mt-1.5 block leading-relaxed">{item.bio}</span>}</span>
       </label>)}</div></fieldset>
     </Step>}
     {!fixed && outlets.length > 1 && <Step title="Where"><Segmented label="Where" value={choices.outletId} options={outlets.map(item => ({ value: item.id, label: item.name }))} onChange={outlet => onChange({ outlet, start: null })} /></Step>}
-    {choices.memberId ? <>
-      <Step title="Which day"><DayPicker value={choices.date} min={today} max={lastDate(club, today)} week={week} onWeek={setWeek} onChange={date => onChange({ date, start: null })} /></Step>
-      <Step title="What time" hint={`${shortDateKey(choices.date)}, ${duration(type.minutes)}${coach ? ` with ${coach.name}` : ''}`}>
+    {choices.memberId ? <div className="border-t border-line pt-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-14">
+      <Step className="lg:border-t-0 lg:pt-0" title="Which day"><DayPicker value={choices.date} min={today} max={lastDate(club, today)} week={week} onWeek={setWeek} onChange={date => onChange({ date, start: null })} /></Step>
+      <Step className="lg:border-t-0 lg:pt-0" title="What time" hint={`${shortDateKey(choices.date)}, ${duration(type.minutes)}${coach ? ` with ${coach.name}` : ''}`}>
         {slots.loading ? <Loading label="Looking for free times…" /> : slots.error && !slots.data ? <LoadError message={slots.error} retry={() => void slots.reload()} />
           : slots.data?.slots.length ? <TimePicker timezone={club.timezone} value={chosen?.startAt ?? null} onChange={start => onChange({ start })} options={slots.data.slots.map(slot => ({ startAt: slot.startAt, available: true }))} />
             : <EmptyState title="No free times on this day">Try another day{club.coaches.length > 1 && !fixed ? ' or another coach' : ''}.</EmptyState>}
         {choices.startAt && !chosen && slots.data && <Notice tone="warning" className="mt-4">That time isn’t free any more. Pick another one.</Notice>}
       </Step>
-    </> : <p className="border-t border-line py-6 text-muted">Choose a coach to see free times.</p>}
+    </div> : <p className="border-t border-line py-6 text-muted">Choose a coach to see free times.</p>}
     {children(chosen && slots.data ? { startAt: chosen.startAt, price: slots.data.price } : null)}
   </div>;
 }

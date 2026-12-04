@@ -12,8 +12,9 @@ import { signInHref } from '@/lib/account-security';
 import { apiPost, errorCode, errorMessage, query } from '@/lib/api';
 import { chooseAgainHref, readConfirmTarget } from '@/lib/booking/choices';
 import { previewTablePrice } from '@/lib/booking/price-preview';
-import { approvalText, freeCancelText } from '@/lib/booking/words';
-import type { BookingTarget, ClassSession, ClubSite, CreateBookingInput, MyBooking, Quote } from '@/lib/contract';
+import { approvalText, creditUseWords, freeCancelText, packagesFor, tableName } from '@/lib/booking/words';
+import type { BookingTarget, ClassSession, ClubSite, CreateBookingInput, MyBooking, OrderDetail, OrderItem, Quote, Wallet } from '@/lib/contract';
+import { creditUseLabel } from '@/lib/credit-use';
 import { useSession } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { cn, credits, duration, money, shortDate, timeRange } from '@/lib/utils';
@@ -55,7 +56,7 @@ function describe(club: ClubSite, target: BookingTarget, session: ClassSession |
   const { tableId, tierId } = target as Extract<BookingTarget, { kind: 'TABLE' }>;
   const table = club.outlets.flatMap(outlet => outlet.floors).flatMap(floor => floor.tables).find(item => item.id === tableId);
   const tier = club.tiers.find(item => item.id === (table?.tierId ?? tierId));
-  return { ...shared, title: table ? `Table ${table.number}` : 'Any free table', lines: [tier?.name, duration(minutes)].filter(Boolean) as string[], price: tier ? previewTablePrice(tier, target.startAt, minutes, club.timezone) : null, coachName: null };
+  return { ...shared, title: table ? tableName(table, tier?.name) : tier ? `Any free ${tier.name} table` : 'Any free table', lines: [duration(minutes)].filter(Boolean) as string[], price: tier ? previewTablePrice(tier, target.startAt, minutes, club.timezone) : null, coachName: null };
 }
 
 function Confirm({ club, date, target, session }: { club: ClubSite; date: string; target: BookingTarget; session: ClassSession | null }) {
@@ -96,13 +97,15 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
   const startAt = quote?.startAt ?? known.startAt;
   const endAt = quote?.endAt ?? known.endAt;
   const price = quote?.price ?? known.price;
-  const quotedTier = quote?.table && club.tiers.find(tier => tier.id === quote.table!.tierId);
+  const tierName = (table: { tierId: string }) => club.tiers.find(tier => tier.id === table.tierId)?.name;
   const methods = quote?.methods ?? [];
   const method = methods.find(item => methodKey(item) === picked && usable(item)) ?? methods.find(usable) ?? null;
   const creditsMethod = methods.find(item => item.method === 'CREDITS');
+  // Only needed to explain why some of their credits don't count here.
+  const wallet = useApi<Wallet>(userId ? `/clubs/${club.slug}/wallet` : null);
   const again = chooseAgainHref(club.slug, target, date);
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!quote || !method || busy) return;
     const age = guestAge.trim() ? Number(guestAge) : null;
@@ -111,7 +114,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
       ...(age !== null && !(Number.isInteger(age) && age >= 1 && age <= 120) && { age: 'Type their age in years, or leave it empty.' }),
     } : {};
     setGuestError(errors);
-    if (Object.keys(errors).length) return;
+    if (Object.keys(errors).length) { event.currentTarget.querySelector<HTMLInputElement>(errors.name ? '[name=guest-name]' : '[name=guest-age]')?.focus(); return; }
     const request: Omit<CreateBookingInput, 'idempotencyKey'> = {
       // Book the very table that was shown, even when it was picked for them.
       target: target.kind === 'TABLE' && quote.table ? { ...target, tableId: quote.table.id } : target,
@@ -130,10 +133,10 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
       const code = errorCode(cause);
       if (code === 'SLOT_TAKEN') {
         const next = target.kind === 'TABLE' && !target.tableId ? await loadQuote() : null;
-        if (next?.table) setNotice(`Table ${quote.table?.number ?? ''} was just taken. Table ${next.table.number} is free instead. Check it, then book.`.replace('  ', ' '));
+        if (next?.table) setNotice(`${quote.table ? tableName(quote.table, tierName(quote.table)) : 'That table'} was just taken. ${tableName(next.table, tierName(next.table))} is free instead. Check it, then book.`);
         else setFailure({ message: errorMessage(cause), taken: true });
       } else if (code === 'QUOTE_CHANGED' || code === 'NOT_ENOUGH_CREDITS') {
-        const next = await loadQuote();
+        const [next] = await Promise.all([loadQuote(), wallet.reload()]);
         if (next) setNotice(code === 'NOT_ENOUGH_CREDITS' ? 'You don’t have enough credits for this any more. Buy more or pay another way.'
           : next.price === quote.price ? 'The details of this booking changed. Check them, then book.' : `The price changed from ${money(quote.price, club.currency)} to ${money(next.price, club.currency)}. Check it, then book.`);
       } else setNotice(errorMessage(cause));
@@ -141,9 +144,9 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
   }
 
   const summary = <Card className="h-fit p-0">
-    <div className="rounded-t-2xl bg-brand px-5 py-4 text-brand-ink"><p className="text-sm">{club.name}</p><h1 className="text-2xl font-semibold tracking-tight">{quote?.table ? `Table ${quote.table.number}` : known.title}</h1></div>
+    <div className="rounded-t-2xl bg-brand px-5 py-4 text-brand-ink"><p className="text-sm">{club.name}</p><h1 className="text-2xl font-semibold tracking-tight">{quote?.table ? tableName(quote.table, tierName(quote.table)) : known.title}</h1></div>
     <dl className="divide-y divide-line px-5 text-sm [&_dd]:mt-0.5 [&_dd]:text-base [&_dt]:text-muted [&>div]:py-3.5">
-      {(quotedTier || known.lines.length > 0) && <div><dt>What</dt><dd>{quotedTier ? `${quotedTier.name} table${target.kind === 'TABLE' ? `, ${duration(target.minutes)}` : ''}` : known.lines[0]}</dd>{known.lines.slice(1).filter(() => !quotedTier).map(line => <dd key={line}>{line}</dd>)}</div>}
+      {known.lines.length > 0 && <div><dt>{target.kind === 'TABLE' ? 'Length' : 'What'}</dt>{known.lines.map(line => <dd key={line}>{line}</dd>)}</div>}
       <div><dt>When</dt><dd className="font-semibold">{shortDate(startAt, club.timezone)}</dd><dd>{timeRange(startAt, endAt, club.timezone)}</dd></div>
       {outlet && <div><dt>Where</dt><dd>{outlet.name}</dd>{outlet.address && <dd className="text-muted">{outlet.address}</dd>}</div>}
       {price !== null && <div className="flex items-baseline justify-between"><dt>Price</dt><dd className="text-xl font-semibold">{money(price, club.currency)}</dd></div>}
@@ -165,15 +168,15 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
           <div aria-live="polite">{notice && <Notice tone="warning">{notice}</Notice>}</div>
           <section aria-labelledby="who"><h2 id="who" className="mb-3 text-lg font-semibold tracking-tight">Who is it for</h2>
             <CheckRow label="This is for someone else" hint="For example your child. You still pay and get the messages." checked={forOther} onChange={event => setForOther(event.target.checked)} />
-            {forOther && <div className="mt-4 space-y-3 rounded-2xl border border-line bg-surface p-4"><div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
-              <Field label="Their name" error={guestError.name}><input value={guestName} onChange={event => setGuestName(event.target.value)} maxLength={120} autoComplete="off" /></Field>
-              <Field label="Their age" hint="Empty for an adult" error={guestError.age} className="flex flex-col"><input value={guestAge} onChange={event => setGuestAge(event.target.value)} inputMode="numeric" maxLength={3} autoComplete="off" /></Field>
+            {forOther && <div className="mt-4 space-y-3 rounded-2xl border border-line bg-surface p-4"><div className="grid gap-4 sm:grid-cols-[1fr_10rem]">
+              <Field label="Their name" error={guestError.name}><input name="guest-name" value={guestName} onChange={event => { setGuestName(event.target.value); setGuestError(current => ({ ...current, name: undefined })); }} maxLength={120} autoComplete="off" /></Field>
+              <Field label="Their age, if a child" error={guestError.age}><input name="guest-age" value={guestAge} onChange={event => { setGuestAge(event.target.value); setGuestError(current => ({ ...current, age: undefined })); }} inputMode="numeric" maxLength={3} autoComplete="off" /></Field>
             </div><p className="text-sm text-muted">The club and coach see this. By booking, you confirm that you may share it and, for a child, that you are their parent or guardian or have that person’s permission.</p></div>}
           </section>
           <fieldset><legend className="mb-3 text-lg font-semibold tracking-tight">How to pay</legend><div className="space-y-2">
-            {methods.map(item => <MethodRow key={methodKey(item)} method={item} club={club} price={quote.price} checked={item === method} onPick={() => setPicked(methodKey(item))} />)}
+            {methods.map(item => <MethodRow key={methodKey(item)} method={item} club={club} price={quote.price} kind={target.kind} total={wallet.data?.balance ?? null} checked={item === method} onPick={() => setPicked(methodKey(item))} />)}
           </div>
-            {creditsMethod && !creditsMethod.enough && <p className="mt-3 text-sm">You’re short of {credits(quote.price - creditsMethod.balance)}. <Link href={`/c/${club.slug}/pricing?${new URLSearchParams({ next: here })}`} className="font-semibold underline underline-offset-4">Buy credits</Link></p>}
+            {creditsMethod && !creditsMethod.enough && <BuyCredits club={club} kind={target.kind} short={quote.price - creditsMethod.balance} here={here} />}
             {!method && !creditsMethod && <p className="text-sm text-muted">This club isn’t taking online payment, and you have no credits or membership here. Ask the club how to pay.</p>}
           </fieldset>
           {quote.needsApproval && <Notice title="This is a request">{approvalText(quote.needsApproval, known.coachName, method?.method ?? null)}</Notice>}
@@ -192,10 +195,39 @@ function submitLabel(quote: Quote, method: Method | null, currency: string) {
   return method.method === 'PASS' ? `${verb} with membership` : `${verb} for ${credits(quote.price)}`;
 }
 
-function MethodRow({ method, club, price, checked, onPick }: { method: Method; club: ClubSite; price: number; checked: boolean; onPick: () => void }) {
+/** Packages that would pay for this, when credits run short. */
+function BuyCredits({ club, kind, short, here }: { club: ClubSite; kind: BookingTarget['kind']; short: number; here: string }) {
+  const router = useRouter();
+  const [buying, setBuying] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const packages = club.onlinePayment ? packagesFor(club.packages, kind).sort((a, b) => Number(b.credits >= short) - Number(a.credits >= short) || a.price - b.price).slice(0, 3) : [];
+  async function buy(packageId: string) {
+    setBuying(packageId); setError(null);
+    try {
+      const order = await apiPost<OrderDetail>(`/clubs/${club.slug}/orders`, { item: { kind: 'PACKAGE', packageId } satisfies OrderItem });
+      router.push(`/orders/${order.id}?${new URLSearchParams({ next: here })}`);
+    } catch (cause) { setError(errorMessage(cause)); setBuying(null); }
+  }
+  if (!packages.length) return <p className="mt-3 text-sm text-muted">You need {credits(short)} more to use credits for this. Ask {club.name} how to get them.</p>;
+  return <section aria-labelledby="buy-credits" className="mt-4 rounded-2xl border border-line bg-surface p-4">
+    <h3 id="buy-credits" className="font-semibold">Buy credits for {creditUseWords[kind]}</h3><p className="text-sm text-muted">You need {credits(short)} more.</p>
+    <ul className="mt-2 divide-y divide-line">{packages.map(item => <li key={item.id} className="flex items-center justify-between gap-4 py-3">
+      <div className="min-w-0 text-sm"><p className="font-semibold">{item.name}</p><p className="text-muted">{[credits(item.credits), creditUseLabel(item.usableFor)].filter(Boolean).join('. ')}</p></div>
+      <Button variant="outline" className="shrink-0" busy={buying === item.id} disabled={buying !== null} aria-label={`Buy ${item.name} for ${money(item.price, club.currency)}`} onClick={() => void buy(item.id)}>Buy, {money(item.price, club.currency)}</Button>
+    </li>)}</ul>
+    {error && <Notice tone="danger">{error}</Notice>}
+  </section>;
+}
+
+/** Says which credits count when some are limited to other things. */
+function creditsHeld(balance: number, total: number | null, kind: BookingTarget['kind']) {
+  return total !== null && total !== balance ? `You have ${credits(balance)} you can use for ${creditUseWords[kind]}, out of ${credits(total)} in all` : `You have ${credits(balance)}`;
+}
+
+function MethodRow({ method, club, price, kind, total, checked, onPick }: { method: Method; club: ClubSite; price: number; kind: BookingTarget['kind']; total: number | null; checked: boolean; onPick: () => void }) {
   const enough = usable(method);
   const { icon: Icon, label, detail } = method.method === 'CREDITS' ? {
-    icon: Coins, label: `Credits, ${credits(price)}`, detail: enough ? `You have ${credits(method.balance)}. ${credits(method.balance - price)} left after this.` : `You have ${credits(method.balance)}, which isn’t enough.`,
+    icon: Coins, label: `Credits, ${credits(price)}`, detail: `${creditsHeld(method.balance, total, kind)}. ${enough ? `${credits(method.balance - price)} left after this.` : 'That isn’t enough.'}`,
   } : method.method === 'PASS' ? { icon: BadgeCheck, label: method.name, detail: 'Your membership covers this. Nothing to pay.' }
     : { icon: CreditCard, label: `Card or PayNow, ${money(price, club.currency)}`, detail: `You pay ${club.name} on the next page.` };
   return <label className={cn('flex items-center gap-3.5 rounded-2xl border p-4 font-normal transition-colors', checked ? 'border-brand bg-brand-soft' : enough ? 'border-line bg-surface hover:bg-sunken' : 'cursor-not-allowed border-line bg-sunken')}>
