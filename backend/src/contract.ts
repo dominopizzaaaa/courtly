@@ -72,7 +72,7 @@ export type NotificationType =
   | 'REQUEST_RECEIVED' | 'REQUEST_ACCEPTED' | 'REQUEST_DECLINED' | 'REQUEST_EXPIRED'
   | 'PAYMENT_NEEDED' | 'PAYMENT_RECEIVED' | 'PAYMENT_REFUNDED'
   | 'CREDITS_ADDED' | 'CREDITS_EXPIRING' | 'PASS_ADDED'
-  | 'COACH_ASSIGNED' | 'PAYOUT_RECORDED' | 'CLUB_STATUS' | 'STRIPE_ATTENTION';
+  | 'COACH_ASSIGNED' | 'PAYOUT_RECORDED' | 'CLUB_STATUS' | 'STRIPE_ATTENTION' | 'PRIVACY_REQUEST';
 export type NotificationItem = {
   id: string; type: NotificationType; title: string; body: string; href: string;
   clubName: string | null; readAt: string | null; createdAt: string;
