@@ -193,8 +193,13 @@ register({
 
 /* Credit packages */
 const validity = z.number().int().min(1, 'Enter at least 1 day').max(3650, 'Enter at most 3,650 days (10 years)');
+const creditUses = ['TABLE', 'CLASS', 'COACHING'] as const;
+/** What the credits may pay for. Everything is always stored as an empty list.
+ * Credits already bought carry their own copy, so an edit leaves them alone. */
+const usableFor = z.array(z.enum(creditUses)).refine(uses => new Set(uses).size === uses.length, 'The same use is listed twice')
+  .transform(uses => (uses.length === creditUses.length ? [] : creditUses.filter(use => uses.includes(use))));
 const packageFields = z.object({
-  name: name('this package'), description: text(2000), category: text(60), price: cents, credits: cents.refine(value => value > 0, 'Enter how many credits people get'), validityDays: validity.nullable(),
+  name: name('this package'), description: text(2000), category: text(60), price: cents, credits: cents.refine(value => value > 0, 'Enter how many credits people get'), validityDays: validity.nullable(), usableFor,
 }).strict();
 register({
   path: 'packages', noun: 'package', input: packageFields, patch: packageFields.partial(),

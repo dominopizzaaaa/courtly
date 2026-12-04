@@ -7,6 +7,7 @@ import { generateTotpCode } from '../src/account-security-crypto.js';
 import { config } from '../src/config.js';
 import type { ClubSettings } from '../src/contract.js';
 import { prisma } from '../src/db.js';
+import { grantCredits } from '../src/money/credits.js';
 import { createPerson, createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { signIn } from './helpers/session.js';
 
@@ -187,6 +188,21 @@ describe('what a club sells', () => {
     const closing = await owner.delete(`${base}/outlets/${sample.outlet.id}`).send({});
     expect([closing.status, closing.body.error]).toEqual([409, 'Bukit Merah still has 1 booking to come. Move or cancel it in the calendar first.']);
     await prisma.booking.delete({ where: { id: session.id } });
+  });
+
+  it('limits what a package pays for without touching credits already bought', async () => {
+    const owner = await signIn(sample.owner); const base = `/api/clubs/${sample.club.slug}/manage/packages`;
+    const input = { name: 'Tables only', description: '', category: 'Table rental', price: 12000, credits: 14400, validityDays: 180 };
+    expect((await owner.post(base).send({ ...input, usableFor: ['TABLE', 'TABLE'] })).status).toBe(400);
+    expect((await owner.post(base).send({ ...input, usableFor: ['BLOCK'] })).status).toBe(400);
+    const pack = (await owner.post(base).send({ ...input, usableFor: ['CLASS', 'TABLE'] })).body;
+    expect(pack.usableFor).toEqual(['TABLE', 'CLASS']);
+    const onSite = async () => (await request(app).get(`/api/public/clubs/${sample.club.slug}`)).body.packages.find((item: { id: string }) => item.id === pack.id);
+    expect((await onSite()).usableFor).toEqual(['TABLE', 'CLASS']);
+    const lot = await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: sample.player.id }, { amount: 100, source: 'PACKAGE', label: 'Tables only', usableFor: ['TABLE', 'CLASS'], expiresAt: null }));
+    expect((await owner.patch(`${base}/${pack.id}`).send({ usableFor: ['COACHING', 'CLASS', 'TABLE'] })).body.usableFor).toEqual([]);
+    expect((await onSite()).usableFor).toEqual([]);
+    expect((await prisma.creditLot.findUniqueOrThrow({ where: { id: lot.id } })).usableFor).toEqual(['TABLE', 'CLASS']);
   });
 
   it('shows closures until they are over', async () => {

@@ -59,6 +59,7 @@ export const coachingTypeJson = (type: Prisma.CoachingTypeGetPayload<{ include: 
 
 export const packageJson = (pack: Prisma.PackageGetPayload<object>): PackageOffer => ({
   id: pack.id, name: pack.name, description: pack.description, category: pack.category, price: pack.price, credits: pack.credits, validityDays: pack.validityDays,
+  usableFor: pack.usableFor,
 });
 
 export const passPlanInclude = { tiers: { select: { tierId: true } } } satisfies Prisma.PassPlanInclude;
