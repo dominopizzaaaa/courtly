@@ -125,6 +125,9 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
       </div>
       <div className="sticky -bottom-6 -mx-6 -mb-6 flex items-center justify-between gap-3 border-t border-line bg-surface px-6 py-4">
         <p className="text-sm">{'missing' in input ? <span className="text-muted">{input.missing}</span> : checking ? <span className="text-muted">Checking…</span>
+          // The whole story is above, perhaps out of view.
+          : preview?.clashes.length ? <span className="font-medium text-danger">{weekly ? count(preview.clashes, 'date clashes', 'dates clash') : 'This time clashes'}</span>
+          : preview?.enough === false ? <span className="font-medium text-danger">Not enough credits</span>
           : preview && <><strong>{time(startAt, timezone)} – {time(endAt, timezone)}</strong>{preview.total > 0 && <>, {kind !== 'CLASS' && who.method === 'CREDITS' ? credits(preview.total) : money(preview.total, currency)}{preview.each.length > 1 && ' in all'}</>}</>}</p>
         <Button type="submit" busy={busy} disabled={blocked || checking || Boolean(noSessions)}>{kind === 'BLOCK' ? 'Block' : 'Book'}{weekly ? ` ${count({ length: weeks - skipped.length }, 'date', 'dates')}` : ''}</Button>
       </div>

@@ -32,6 +32,12 @@ function useWrite(onDone: (booking: CalendarBooking) => void) {
 const Buttons = ({ busy, label, danger, disabled, onBack }: { busy: boolean; label: ReactNode; danger?: boolean; disabled?: boolean; onBack: () => void }) =>
   <div className="flex gap-2"><Button type="submit" variant={danger ? 'destructive' : 'default'} busy={busy} disabled={disabled}>{label}</Button><Button variant="ghost" onClick={onBack}>Back</Button></div>;
 
+/** A walk-in has no account to put credits in. */
+function WalkInCash({ places, currency }: { places: ManagePlace[]; currency: string }) {
+  const paid = places.filter(place => !place.userId && place.price > 0);
+  return paid.length > 0 && <Notice tone="warning">{paid.map(place => `${place.name} paid ${money(place.price, currency)} at the counter`).join('. ')}. To give it back, hand over the money and record the refund under Sales.</Notice>;
+}
+
 export function MoveForm({ booking, options, onDone, onBack }: Props) {
   const role = useClubRole();
   const { timezone } = options;
@@ -53,7 +59,7 @@ export function MoveForm({ booking, options, onDone, onBack }: Props) {
     event.preventDefault();
     void send(`/clubs/${role.slug}/manage/bookings/${booking.id}/move`, {
       startAt: startAt.toISOString(), tableIds, series, ...(ends ? { minutes } : {}), ...(coached && may(role, 'BOOKINGS') ? { memberId: memberId || null } : {}),
-    }, 'Moved. Everyone has been told.');
+    }, booking.coach || booking.places.some(place => place.userId) ? 'Moved. Everyone has been told.' : 'Moved');
   }}>
     <h3 className="text-lg font-semibold">Move or change</h3>
     <WhenFields date={date} minute={minute} minutes={minutes} onDate={setDate} onMinute={setMinute} onMinutes={ends ? setMinutes : undefined} />
@@ -69,16 +75,19 @@ export function MoveForm({ booking, options, onDone, onBack }: Props) {
   </form>;
 }
 
-export function CancelForm({ booking, onDone, onBack }: Props) {
+export function CancelForm({ booking, options, onDone, onBack }: Props) {
   const role = useClubRole();
   const [reason, setReason] = useState('');
   const [series, setSeries] = useState(false);
   const { busy, failure, send } = useWrite(onDone);
-  const people = booking.places.filter(place => place.status !== 'CANCELLED').length;
+  const coming = booking.places.filter(place => place.status !== 'CANCELLED');
+  const players = coming.filter(place => place.userId);
+  const paid = players.filter(place => place.price > 0);
   return <form className="space-y-4" onSubmit={event => { event.preventDefault(); void send(`/clubs/${role.slug}/manage/bookings/${booking.id}/cancel`, { reason, series }, 'Cancelled'); }}>
     <h3 className="text-lg font-semibold">Cancel this {booking.kind === 'BLOCK' ? 'block' : booking.kind === 'CLASS' ? 'class' : 'booking'}?</h3>
-    {people > 0 && <p>{people === 1 ? 'The player is told and gets' : `All ${people} players are told and get`} everything back, whatever the cancellation limit. Card payments come back as credits that don’t expire.</p>}
-    {booking.kind !== 'BLOCK' && <Field label="Reason" hint="Players see this." optional><input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} /></Field>}
+    {players.length > 0 && <p>{players.length === 1 ? `${personName(players[0]!)} is told` : `All ${players.length} players are told`}{paid.length > 0 && `${players.length === 1 ? ' and gets' : ' and get'} everything back, whatever the cancellation limit`}.{paid.some(place => place.method !== 'CREDITS') && ' Money paid by card or at the counter comes back as credits that don’t expire.'}</p>}
+    <WalkInCash places={coming} currency={options.currency} />
+    {players.length > 0 && <Field label="Reason" hint="Players see this." optional><input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} /></Field>}
     {booking.seriesId && <CheckRow label="Cancel every later date too" checked={series} onChange={event => setSeries(event.target.checked)} />}
     {failure && <Notice tone="danger">{failure}</Notice>}
     <Buttons busy={busy} danger label={series ? 'Cancel all dates' : 'Cancel it'} onBack={onBack} />
@@ -111,9 +120,11 @@ export function CancelPlaceForm({ booking, options, place, onDone, onBack }: Pro
   const worth = place.method === 'CREDITS' || place.method === 'CARD' || (place.method === 'COUNTER' && Boolean(place.userId));
   return <form className="space-y-4" onSubmit={event => { event.preventDefault(); void send(`/clubs/${role.slug}/manage/places/${place.id}/cancel`, { reason, giveBack }, `${personName(place)} is cancelled`); }}>
     <h3 className="text-lg font-semibold">Cancel for {personName(place)}?</h3>
+    <p className="text-sm text-muted">Use this when they ask to cancel. If it is the club that cancels, go back and cancel the {booking.kind === 'CLASS' ? 'class' : 'booking'}: everyone then gets everything back.</p>
     {worth && place.price > 0 && (late ? <><p>It is past your {hours}-hour limit, so nothing comes back unless you choose to.</p><CheckRow label={`Give back ${credits(place.price)} anyway`} checked={giveBack} onChange={event => setGiveBack(event.target.checked)} /></>
       : <p>They get {credits(place.price)} back.</p>)}
-    <Field label="Reason" hint="The player sees this." optional><input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} /></Field>
+    <WalkInCash places={[place]} currency={options.currency} />
+    <Field label="Reason" hint={place.userId ? 'The player sees this.' : 'Only your team sees this.'} optional><input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} /></Field>
     {failure && <Notice tone="danger">{failure}</Notice>}
     <Buttons busy={busy} danger label="Cancel their place" onBack={onBack} />
   </form>;
