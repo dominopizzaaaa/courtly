@@ -17,10 +17,8 @@ export function GoLive({ settings, onChange }: { settings: ClubSettings; onChang
   const left = checklist.filter(item => item.required && !item.done);
   const list = status === 'LIVE' ? checklist.filter(item => !item.done) : checklist;
   if (status === 'LIVE' && !list.length) return null;
-  const noPayment = checklist.some(item => item.key === 'PAYMENTS' && !item.done);
   return <Card className="p-0"><div className="p-5"><h2 className="text-lg font-semibold">{status === 'DRAFT' ? 'Get your club live' : status === 'PENDING' ? 'Courtly is checking your club' : status === 'SUSPENDED' ? 'Your club is hidden' : 'Do more with your club'}</h2>
     <p className="mt-0.5 text-sm text-muted">{status === 'DRAFT' ? 'Finish these, then submit your club. Courtly looks at every new club before players can see it.' : status === 'PENDING' ? 'We’ll let you know when it is approved. You can keep changing things meanwhile.' : status === 'SUSPENDED' ? 'Players can’t see or book it for now. Your team can still use every tool.' : 'Your club is live. These are optional.'}</p>
-    {noPayment && status !== 'SUSPENDED' && <Notice tone="warning" title="New players can’t book by themselves yet" className="mt-4">Until online payment is on, players can only book with credits or a membership you have given them. {status === 'LIVE' ? 'Turn it on below' : 'Set it up before you share your page'}, or sell them at the counter under Players.</Notice>}
     {statusNote && status !== 'LIVE' && <Notice tone="warning" title="Note from Courtly" className="mt-4">{statusNote}</Notice>}</div>
     <ul className="divide-y divide-line border-t border-line">{list.map(item => <li key={item.key}><Link href={`/manage/${slug}${places[item.key]}`} className="flex min-h-14 items-center gap-3 px-5 py-3 hover:bg-sunken">
       {item.done ? <CheckCircle2 size={20} className="shrink-0 text-success" aria-hidden /> : <Circle size={20} className="shrink-0 text-muted" aria-hidden />}
