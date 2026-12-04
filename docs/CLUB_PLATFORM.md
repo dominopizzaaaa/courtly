@@ -30,7 +30,8 @@ tennis. Do not bring them back without an owner decision.
 - To be submitted, a club needs an address, opening hours and tables at every
   outlet, a description with one way to contact it, and its business details.
   Online payment and things to sell are optional. Its team can look at the page
-  before it is live.
+  before it is live, except to book. The operator sees its words, addresses and
+  pictures before deciding.
 - Only the owner gives or takes access to the team, and nobody changes the
   owner's access. Others can only give access they have. The owner can also be a
   coach. Someone with sessions ahead cannot stop coaching until those are given
@@ -77,6 +78,7 @@ tennis. Do not bring them back without an owner decision.
   only changes the money.
 - A payment that arrives when nothing can be delivered is refunded in full by
   itself.
+- Today and Sales show money paid less refunds, counted on the day it was paid.
 - `Order` is what someone bought and whether it was paid. `PaymentIntent` is
   one attempt to pay an order at Stripe. Reversals and refunds never delete.
 
@@ -94,6 +96,8 @@ tennis. Do not bring them back without an owner decision.
   Table bookings confirm at once.
 - Admin bookings: for a player or a typed walk-in name; free, player's credits
   or paid at the counter; block tables; repeat weekly; several tables at once.
+  A weekly booking is made for all its dates or none. Dates that clash are named
+  and can be left out; dates when the outlet is closed are pointed out too.
   Admins may ignore opening hours, notice, length and advance limits. Nobody can
   double-book a table or a coach: PostgreSQL exclusion constraints enforce it.
 - Paying by card holds the table (or class place) for 15 minutes. One person may
@@ -155,7 +159,9 @@ player always gets everything back.
 A 1-1 keeps its old time until the coach accepts the move; an unanswered move
 lapses like a request. A request nobody has accepted can always be withdrawn for
 everything back. When staff move a booking, what was paid stays the same. Staff
-can give a late cancellation back afterwards. A coach may move and cancel their
+can give a late cancellation back afterwards: the calendar lists what was
+cancelled that day. A walk-in who paid has no account, so staff hand the money
+back and record the refund under Sales. A coach may move and cancel their
 own 1-1 sessions; classes and tables belong to the booking desk.
 
 ## 9. Engineering rules
