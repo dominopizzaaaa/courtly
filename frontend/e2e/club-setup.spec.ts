@@ -113,4 +113,15 @@ test('a new owner sets up a club and submits it', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Courtly is checking your club' })).toBeVisible();
   await expect(page.getByText('Waiting for Courtly to approve your club')).toBeVisible();
   await fitsAndReads(page);
+
+  // Its team can look at the page already. Nobody else can.
+  await page.goto(`/c/${slug}`);
+  await expect(page.getByText('Only your team can see this page')).toBeVisible();
+  await expect(page.getByText('Six friendly tables in the middle of Toa Payoh.')).toBeVisible();
+  await fitsAndReads(page);
+  await page.getByRole('link', { name: 'Book a table' }).first().click();
+  await expect(page.getByText('Players will book here')).toBeVisible();
+  await page.context().clearCookies();
+  await page.goto(`/c/${slug}`);
+  await expect(page.getByRole('heading', { name: 'We couldn’t find that club' })).toBeVisible();
 });
