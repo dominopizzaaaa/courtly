@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
 import { config, production, skipRateLimits } from './config.js';
 import type { Me } from './contract.js';
-import { sharedRateLimit } from './rate-limit.js';
+import { accountKey, personRateLimit, sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError, type AuthRequest } from './http.js';
 import { effectivePermissions } from './access.js';
 import { clubImageUrl } from './images.js';
@@ -112,10 +112,17 @@ const loginLimit = sharedRateLimit({
   skipSuccessfulRequests: true,
   message: { error: 'Too many attempts. Please try again later.' },
 });
-const emailVerificationLimit = sharedRateLimit({
-  name: 'auth-verification-resend',
-  windowMs: 60 * 60_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false,
-  skip: skipRateLimits,
+// The limit above is per network address, and an attacker can have thousands.
+// This one belongs to the account. It is high enough that a stranger cannot
+// easily lock someone out, and far too low to guess a password.
+const accountLoginLimit = sharedRateLimit({
+  name: 'auth-login-account',
+  windowMs: 60 * 60_000, limit: 50, skipSuccessfulRequests: true,
+  keyGenerator: accountKey,
+  message: { error: 'Too many wrong passwords for this account. Please try again in an hour, or reset your password.' },
+});
+const emailVerificationLimit = personRateLimit({
+  name: 'auth-verification-resend', windowMs: 60 * 60_000, limit: 5,
   message: { error: 'Too many verification emails requested. Please try again later.' },
 });
 const emailVerificationAttemptLimit = sharedRateLimit({
@@ -286,7 +293,7 @@ authRouter.post('/email-verification/resend', requireAuth, emailVerificationLimi
   });
 }));
 
-authRouter.post('/login', loginLimit, asyncRoute(async (req, res) => {
+authRouter.post('/login', loginLimit, accountLoginLimit, asyncRoute(async (req, res) => {
   const body = credentials.parse(req.body);
   const user = await prisma.user.findUnique({ where: { email: body.email }, include: { mfaCredential: { select: { enabledAt: true } } } });
   // Compare against a real hash either way, so timing does not reveal accounts.

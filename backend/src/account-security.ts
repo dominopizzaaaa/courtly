@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
 import { config, skipRateLimits } from './config.js';
-import { sharedRateLimit } from './rate-limit.js';
+import { accountKey, sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from './http.js';
 import { lockAccountEmailClaim, normalizedAccountEmail } from './account-email-claim.js';
 import {
@@ -19,6 +19,8 @@ import {
 const RESET_LIFETIME_MS = 30 * 60_000;
 const EMAIL_CHANGE_LIFETIME_MS = 30 * 60_000;
 const MFA_CHALLENGE_LIFETIME_MS = 5 * 60_000;
+/** Wrong codes a day, over every sign-in. Whoever gets here knows the password. */
+const MFA_WRONG_CODES_A_DAY = 20;
 const tokenSchema = z.string().trim().min(32).max(200).regex(/^[A-Za-z0-9_-]+$/);
 const passwordSchema = z.string().min(12, 'Use a password with at least 12 characters').max(72)
   .refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Password must fit within 72 UTF-8 bytes');
@@ -27,6 +29,12 @@ const passwordResetRequestLimit = sharedRateLimit({
   name: 'password-reset-request',
   windowMs: 60 * 60_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false,
   skip: skipRateLimits, message: { error: 'Too many security requests. Please try again later.' },
+});
+/** Keeps one mailbox from being flooded from many network addresses. It counts
+ * for addresses without an account too, so it says nothing about who has one. */
+const passwordResetAccountLimit = sharedRateLimit({
+  name: 'password-reset-account', windowMs: 60 * 60_000, limit: 5, keyGenerator: accountKey,
+  message: { error: 'Too many reset emails for this address. Please check your inbox and spam folder, or try again in an hour.' },
 });
 const passwordResetConfirmLimit = sharedRateLimit({
   name: 'password-reset-confirm',
@@ -127,6 +135,8 @@ export async function createMfaLoginChallenge(userId: string) {
   const expiresAt = new Date(now.getTime() + MFA_CHALLENGE_LIFETIME_MS);
   await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:mfa-challenge:${userId}`}, 0))`;
+    const wrong = await tx.mfaLoginChallenge.aggregate({ where: { userId, createdAt: { gt: new Date(now.getTime() - 24 * 60 * 60_000) } }, _sum: { attempts: true } });
+    if ((wrong._sum.attempts ?? 0) >= MFA_WRONG_CODES_A_DAY) throw new HttpError(429, 'Too many wrong codes today. Please try again tomorrow.', { code: 'MFA_TOO_MANY_ATTEMPTS' });
     await tx.mfaLoginChallenge.updateMany({
       where: { userId, consumedAt: null, revokedAt: null }, data: { revokedAt: now },
     });
@@ -165,7 +175,7 @@ export async function consumeMfaLoginChallenge(
 export const accountSecurityPublicRouter = Router();
 export const accountSecurityRouter = Router();
 
-accountSecurityPublicRouter.post('/password-reset/request', passwordResetRequestLimit, asyncRoute(async (req, res) => {
+accountSecurityPublicRouter.post('/password-reset/request', passwordResetRequestLimit, passwordResetAccountLimit, asyncRoute(async (req, res) => {
   const { email } = z.object({ email: z.string().trim().max(254).email().transform(normalizedAccountEmail) }).strict().parse(req.body);
   // Always return the same result, including when delivery or the keyring is
   // unavailable. Recovery requests must not disclose account existence.

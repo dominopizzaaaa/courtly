@@ -5,6 +5,7 @@ import { recordAudit } from '../audit.js';
 import type { ClubImage } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
+import { personRateLimit } from '../rate-limit.js';
 import { id, text } from './input.js';
 import { imageFields, imageJson } from './json.js';
 
@@ -45,7 +46,9 @@ function assertMayChange(req: TeamRequest, kind: ClubImage['kind']) {
 }
 
 export const imagesRouter = Router({ mergeParams: true });
-imagesRouter.post('/images', requirePermission('SETTINGS', 'TEAM'),
+/** Pictures live in the database, which is small. */
+const uploadLimit = personRateLimit({ name: 'club-image', windowMs: 60 * 60_000, limit: 60, message: { error: 'You have added a lot of pictures. Please try again in an hour.' } });
+imagesRouter.post('/images', requirePermission('SETTINGS', 'TEAM'), uploadLimit,
   express.raw({ type: ['image/webp', 'image/png', 'image/jpeg'], limit: MAX_IMAGE_BYTES, inflate: false }), tooLarge,
   asyncRoute<TeamRequest>(async (req, res) => {
     const { kind, memberId, alt } = uploadQuery.parse(req.query);

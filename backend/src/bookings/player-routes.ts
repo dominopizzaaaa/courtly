@@ -5,6 +5,7 @@ import type { BookingTarget, CreateBookingInput, MoveBookingInput, MyBooking } f
 import { prisma } from '../db.js';
 import { asyncRoute } from '../http.js';
 import { pageOf, pageQuery } from '../paging.js';
+import { personRateLimit } from '../rate-limit.js';
 import { placeValue } from './ending.js';
 import { bookForPlayer, cancelMyPlace, moveMyPlace, myPlace } from './engine.js';
 import { cents, guest, id, instant, minutes, nothing } from './input.js';
@@ -30,11 +31,15 @@ const mine = async (userId: string, placeId: string): Promise<MyBooking> => {
   return myBookingJson(booking, place, await placeValue(prisma, place), new Date());
 };
 
+/** Unpaid holds and requests cost nothing and write to a coach or the desk, so
+ * nobody may keep making them. Far more than a family books in an hour. */
+const bookingLimit = personRateLimit({ name: 'booking-change', windowMs: 60 * 60_000, limit: 60, message: { error: 'You have made a lot of bookings in the last hour. Please wait a while, or contact the club.' } });
+
 bookingsAccountRouter.post('/clubs/:slug/quote', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
   const input = z.object({ target }).strict().parse(req.body);
   res.json(await quote(prisma, req.club, req.auth.user, input.target, new Date()));
 }));
-bookingsAccountRouter.post('/clubs/:slug/bookings', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
+bookingsAccountRouter.post('/clubs/:slug/bookings', bookingLimit, requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
   const placeId = await bookForPlayer(req.club, req.auth.user, create.parse(req.body));
   res.status(201).json(await mine(req.auth.user.id, placeId));
 }));
@@ -59,7 +64,7 @@ bookingsAccountRouter.post('/me/bookings/:placeId/cancel', asyncRoute(async (req
   await cancelMyPlace(req.auth.user, placeId);
   res.json(await mine(req.auth.user.id, placeId));
 }));
-bookingsAccountRouter.post('/me/bookings/:placeId/move', asyncRoute(async (req, res) => {
+bookingsAccountRouter.post('/me/bookings/:placeId/move', bookingLimit, asyncRoute(async (req, res) => {
   const placeId = String(req.params.placeId);
   await moveMyPlace(req.auth.user, placeId, move.parse(req.body));
   res.json(await mine(req.auth.user.id, placeId));

@@ -3,18 +3,16 @@ import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { recordAudit } from '../audit.js';
-import { skipRateLimits } from '../config.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError, type AuthRequest } from '../http.js';
-import { sharedRateLimit } from '../rate-limit.js';
+import { personRateLimit } from '../rate-limit.js';
 import { name } from './input.js';
 import { slugFromName, slugTaken } from './slug.js';
 
 /** Enough for a person with several clubs; not enough to fill the database. */
 const MAX_UNAPPROVED = 5;
-const createLimit = sharedRateLimit({
-  name: 'club-create', windowMs: 24 * 60 * 60_000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, skip: skipRateLimits,
-  keyGenerator: req => (req as AuthRequest).auth.user.id,
+const createLimit = personRateLimit({
+  name: 'club-create', windowMs: 24 * 60 * 60_000, limit: 10,
   message: { error: 'You have created several clubs today. Please try again tomorrow.' },
 });
 
