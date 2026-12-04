@@ -368,6 +368,12 @@ export const resendAccountEmailVerification = () =>
   api<{ ok: true; emailQueued: boolean; alreadyVerified: boolean; expiresAt?: string | null }>(
     '/auth/email-verification/resend', { method: 'POST', body: JSON.stringify({}) },
   );
+/** Assumes email works unless the API says otherwise: the form then explains itself. */
+export async function isAccountEmailAvailable(): Promise<boolean> {
+  try { return (await api<{ accountEmailAvailable?: boolean }>('/public/compliance')).accountEmailAvailable !== false; }
+  catch { return true; }
+}
+
 export const requestPasswordReset = (email: string) =>
   api<{ ok: true }>('/auth/password-reset/request', { method: 'POST', body: JSON.stringify({ email }) });
 export const resetAccountPassword = (token: string, newPassword: string) =>

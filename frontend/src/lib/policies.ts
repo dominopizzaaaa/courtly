@@ -1,5 +1,5 @@
-export const POLICY_EFFECTIVE_DATE = '2026-09-29' as const;
-export const POLICY_EFFECTIVE_DATE_LABEL = '29 September 2026' as const;
+export const POLICY_EFFECTIVE_DATE = '2026-12-04' as const;
+export const POLICY_EFFECTIVE_DATE_LABEL = '4 December 2026' as const;
 
 export const CURRENT_PRIVACY_NOTICE_VERSION = POLICY_EFFECTIVE_DATE;
 export const CURRENT_CHILD_PRIVACY_NOTICE_VERSION = POLICY_EFFECTIVE_DATE;
@@ -12,18 +12,18 @@ export const CURRENT_PACKAGE_TERMS_VERSION = POLICY_EFFECTIVE_DATE;
 // src/content/policies.json. Checkout records can retain these content-derived
 // identifiers even when a stable policy URL later serves a newer version.
 export const POLICY_CONTENT_HASHES = {
-  privacy: '871e9102e55b025e294a1a31e7f5405d1f3aac80b4e27137ca8044f211949ac7',
-  childPrivacy: 'd939552453c2057cc4254f9756e4c0a0880e0c153af22a0d4200dfbb245b34e7',
-  terms: '58d50fd77c5131360ae1290f3c25fa4789c80d574ddc77264e80af0e58b91413',
-  acceptableUse: '4f28aa8b349206328ed9d8f4fae9fdc29c7728f57e9f9e11449d2bf66cff34f1',
-  cancellationRefunds: '45b76379bc6e275b2a1f9447e928f94294e170a81aee502f70d8d4365ab9c861',
-  packageTerms: '5ed24344fa81f460215c6b363c3b7f5121ed85769cc56085a29dc953f0a9f4a5',
+  privacy: 'b19b22f0cecfe812e97a57f64ca50083bcf0ebb476244e5939c46a57eef0eec9',
+  childPrivacy: '84484853609df7a6215b5a205080f26042cd140da2df5d583affb6c5526e7ad2',
+  terms: 'adb66b31fc554319edb50005839fbe053871301b2dbe9c1a958768aecc88d127',
+  acceptableUse: '0a75d2e6450664c17beae636f5b4831e2d12dccf8d73b5b1d39d1359a407df65',
+  cancellationRefunds: '0c914a7c4b0fa36055518784fc4aa6d0eb43ca764ebe9a9b9371baa34ecba735',
+  packageTerms: 'ad306362c8c54679b227f126dd5c866e465ac78177bdafdc696bc7b087c262b2',
 } as const;
 
 // SHA-256 of the canonical ordered map { policyKey: { version, hash } }. The
 // backend requires this exact value as well as the version before production
 // acceptance paths are opened.
-export const CURRENT_LEGAL_POLICY_SET_HASH = 'b976fbfacdb7f9baf2e5a6f9cfc5c7773e30a8e9a650295ec4824d3e33c3c557' as const;
+export const CURRENT_LEGAL_POLICY_SET_HASH = 'c135a94567fa240e1c52136114c6ee434bb0672598812627c27373075c3d85d8' as const;
 
 export const COURTLY_CONTACT_EMAIL = 'domksj23@gmail.com' as const;
 

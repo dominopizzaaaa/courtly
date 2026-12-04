@@ -1,9 +1,9 @@
 import { config, production } from './config.js';
 
-export const CURRENT_TERMS_VERSION = '2026-09-29' as const;
-export const CURRENT_PRIVACY_NOTICE_VERSION = '2026-09-29' as const;
-export const CURRENT_CHILD_PRIVACY_POLICY_VERSION = '2026-09-29' as const;
-export const CURRENT_LEGAL_POLICY_SET_HASH = 'b976fbfacdb7f9baf2e5a6f9cfc5c7773e30a8e9a650295ec4824d3e33c3c557' as const;
+export const CURRENT_TERMS_VERSION = '2026-12-04' as const;
+export const CURRENT_PRIVACY_NOTICE_VERSION = '2026-12-04' as const;
+export const CURRENT_CHILD_PRIVACY_POLICY_VERSION = '2026-12-04' as const;
+export const CURRENT_LEGAL_POLICY_SET_HASH = 'c135a94567fa240e1c52136114c6ee434bb0672598812627c27373075c3d85d8' as const;
 
 export const LEGAL_ROUTES = Object.freeze({
   terms: '/legal/terms',

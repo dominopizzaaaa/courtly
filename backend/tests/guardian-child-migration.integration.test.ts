@@ -364,17 +364,8 @@ describe.sequential('guardian-managed child migration', () => {
           suffix: 'missing',
           consentSql: '',
         },
-        {
-          suffix: 'stale',
-          consentSql: `
-            INSERT INTO "ChildConsentRecord"
-              ("id", "linkId", "guardianUserId", "childUserId", "eventType",
-                "relationshipType", "privacyPolicyVersion", "permissions")
-            VALUES ('invalid-consent-stale', 'invalid-link-stale', 'guardian-one',
-              'invalid-child-stale', 'GRANTED', 'PARENT', '2026-09-28',
-              ARRAY['PROFILE_MANAGE']::TEXT[])
-          `,
-        },
+        // An older policy version is not a database violation: the application
+        // decides which version is current (see children-policy.test.ts).
         {
           suffix: 'withdrawn',
           consentSql: `
