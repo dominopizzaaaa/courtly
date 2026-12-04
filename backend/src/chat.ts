@@ -10,7 +10,7 @@ import { asyncRoute, HttpError, type AccountRequest, type AccountType } from './
 import { loadAccountPolicy } from './account-policy.js';
 import { ageOnSingaporeDate } from './children-policy.js';
 import {
-  bookingInput, bookableInstructorWhere, createBookingsInTransaction, evaluateSlot, lockInstructors, schedulingContext, type Tx,
+  availabilityEvaluator, bookingInput, bookableInstructorWhere, createBookingsInTransaction, evaluateSlot, lockInstructors, schedulingContext, type Tx,
 } from './scheduling.js';
 import {
   CHAT_TIME_ZONE, chatEligible, chatWhen, ensureChatThread, postChatSystemLine, postThreadSystemLine, silentChatEventsFor,
@@ -793,10 +793,10 @@ function suggestionOption(options: SchedulingOption[], draft: ScheduleDraft) {
  */
 async function suggestionAvailability(option: SchedulingOption, startAt: Date, db: Tx | typeof prisma) {
   try {
-    // It writes nothing, so it needs no transaction of its own; inside one,
+    // It writes nothing, so it needs no locks or transaction of its own; inside one,
     // schedulingContext's parallel reads would also run one at a time.
     const context = await schedulingContext(db, option.businessId, option.serviceId, option.instructorId, option.locationId);
-    const slot = await evaluateSlot(db, context, startAt);
+    const slot = await availabilityEvaluator(db, [context], [startAt])(context, startAt);
     return slot.available
       ? { status: 'AVAILABLE' as const }
       : { status: 'UNAVAILABLE' as const, reason: slot.reason ?? 'Not available' };

@@ -11,7 +11,7 @@ import { flagPrivateSessionsAfterClub } from './integrity.js';
 import { enqueueCalendarSync } from './calendar-sync.js';
 import { ensureChatThread, noteSessionCancelled, noteSessionMoved, noteStudentJoined } from './chat-events.js';
 import { config } from './config.js';
-import { availableClassUnit, releaseBookingUnit, replaceBookingUnit, reserveBookingUnit } from './venue-allocations.js';
+import { loadClassUnits, NO_CLASS_UNIT_MESSAGE, releaseBookingUnit, replaceBookingUnit, reserveBookingUnit, type ClassUnit } from './venue-allocations.js';
 import { ADULT_AGE, ageOnSingaporeDate } from './children-policy.js';
 import { withCreditContext } from './credit-ledger.js';
 
@@ -200,24 +200,49 @@ export function fitsWorkingHours(startAt: Date, endAt: Date, timezone: string, b
       && end.toMillis() <= end.startOf('day').plus({ hours: endHour, minutes: endMinute }).toMillis();
   });
 }
-export async function schedulingContext(tx: Tx, businessId: string, serviceId: string, instructorId: string, locationId: string) {
-  const [business, service, instructor, location, blocks, exceptions] = await Promise.all([
-    tx.business.findUniqueOrThrow({ where: { id: businessId } }),
-    tx.service.findFirst({ where: { id: serviceId, businessId, active: true }, include: { locations: { include: { instructors: true } } } }),
-    tx.instructor.findFirst({
-      where: { id: instructorId, ...bookableInstructorWhere(businessId) },
-      include: { membership: { select: { userId: true } } },
+type SchedulingTuple = { businessId: string; serviceId: string; instructorId: string; locationId: string };
+
+/**
+ * The live rules for several Class/coach/venue combinations, read with one set
+ * of queries however many are asked for. An entry is the HttpError that
+ * explains why its combination cannot be booked, so one stale combination does
+ * not fail the others.
+ */
+export async function schedulingContexts(tx: Tx, tuples: SchedulingTuple[]) {
+  const ids = (key: keyof SchedulingTuple) => [...new Set(tuples.map(tuple => tuple[key]))];
+  const [businesses, services, instructors, locations, blocks, exceptions] = await Promise.all([
+    tx.business.findMany({ where: { id: { in: ids('businessId') } } }),
+    tx.service.findMany({ where: { id: { in: ids('serviceId') }, active: true }, include: { locations: { include: { instructors: true } } } }),
+    tx.instructor.findMany({
+      where: { id: { in: ids('instructorId') }, ...bookableInstructorWhere() },
+      include: { membership: { select: { userId: true, businessId: true } } },
     }),
-    tx.location.findFirst({ where: { id: locationId, businessId, active: true } }),
-    tx.availability.findMany({ where: { businessId, instructorId, locationId } }),
-    tx.availabilityException.findMany({ where: { businessId, instructorId } }),
+    tx.location.findMany({ where: { id: { in: ids('locationId') }, active: true } }),
+    tx.availability.findMany({ where: { instructorId: { in: ids('instructorId') }, locationId: { in: ids('locationId') } } }),
+    tx.availabilityException.findMany({ where: { instructorId: { in: ids('instructorId') } } }),
   ]);
-  if (!service || !instructor || !location) throw new HttpError(404, 'Service, coach or location not found');
-  const assignment = service.locations.find(l => l.locationId === locationId && l.instructors.some(i => i.instructorId === instructorId));
-  if (!assignment) throw new HttpError(400, 'This service is not offered by that coach at this location');
-  return { business, service, instructor, location, blocks, exceptions, assignment };
+  return tuples.map(({ businessId, serviceId, instructorId, locationId }) => {
+    const business = businesses.find(row => row.id === businessId);
+    const service = services.find(row => row.id === serviceId && row.businessId === businessId);
+    const instructor = instructors.find(row => row.id === instructorId && row.businessId === businessId
+      && row.membership?.businessId === businessId);
+    const location = locations.find(row => row.id === locationId && row.businessId === businessId);
+    if (!business || !service || !instructor || !location) return new HttpError(404, 'Service, coach or location not found');
+    const assignment = service.locations.find(l => l.locationId === locationId && l.instructors.some(i => i.instructorId === instructorId));
+    if (!assignment) return new HttpError(400, 'This service is not offered by that coach at this location');
+    return {
+      business, service, instructor, location, assignment,
+      blocks: blocks.filter(row => row.businessId === businessId && row.instructorId === instructorId && row.locationId === locationId),
+      exceptions: exceptions.filter(row => row.businessId === businessId && row.instructorId === instructorId),
+    };
+  });
 }
-type Context = Awaited<ReturnType<typeof schedulingContext>>;
+export async function schedulingContext(tx: Tx, businessId: string, serviceId: string, instructorId: string, locationId: string) {
+  const [context] = await schedulingContexts(tx, [{ businessId, serviceId, instructorId, locationId }]);
+  if (context instanceof HttpError) throw context;
+  return context;
+}
+export type SchedulingContext = Awaited<ReturnType<typeof schedulingContext>>;
 type SlotEvaluationOptions = {
   excludeBookingId?: string;
   snapshot?: { duration: number; bufferMinutes: number };
@@ -230,6 +255,8 @@ export const GROUP_FULL_REASON = 'This group is full';
 type EvaluatedSlot = {
   startAt: Date; endAt: Date; available: boolean; placesRemaining: number;
   reason?: string; groupId?: string; venueUnit?: { id: string; name: string } | null;
+  /** The price a joined group was created at, which later catalogue edits do not change. */
+  groupPrice?: number;
 };
 
 /**
@@ -238,68 +265,81 @@ type EvaluatedSlot = {
  * worker records it as EXPIRED. The accepting entry is excluded so the
  * student claiming a held place is not blocked by their own hold.
  */
+const heldWaitlistOfferWhere = (now: Date, exceptEntryId?: string): Prisma.WaitlistEntryWhereInput => ({
+  status: 'OFFERED', offerExpiresAt: { gt: now },
+  ...(exceptEntryId ? { id: { not: exceptEntryId } } : {}),
+});
 export async function countHeldWaitlistOffers(tx: Pick<Tx, 'waitlistEntry'>, bookingId: string, exceptEntryId?: string, now = new Date()) {
-  return tx.waitlistEntry.count({
-    where: {
-      bookingId, status: 'OFFERED', offerExpiresAt: { gt: now },
-      ...(exceptEntryId ? { id: { not: exceptEntryId } } : {}),
-    },
-  });
+  return tx.waitlistEntry.count({ where: { bookingId, ...heldWaitlistOfferWhere(now, exceptEntryId) } });
 }
 
-async function hasCachedCalendarBusy(
-  tx: Tx,
-  candidate: { userId: string; startAt: Date; endAt: Date },
-) {
-  if (!config.googleCalendar.enabled) return false;
-  return (await tx.calendarBusyInterval.findFirst({
-    where: {
-      connection: { userId: candidate.userId, status: 'ACTIVE', busyCheckEnabled: true },
-      expiresAt: { gt: new Date() },
-      startAt: { lt: candidate.endAt },
-      endAt: { gt: candidate.startAt },
-    },
-    select: { id: true },
-  })) !== null;
-}
+type Interval = { startAt: Date; endAt: Date };
+const overlaps = (row: Interval, window: Interval) => row.startAt < window.endAt && row.endAt > window.startAt;
+const overlapWhere = (window: Interval) => ({ startAt: { lt: window.endAt }, endAt: { gt: window.startAt } });
 
-export async function evaluateSlot(
-  tx: Tx,
-  ctx: Context,
-  startAt: Date,
-  optionsOrBookingId: SlotEvaluationOptions | string = {},
-  legacySnapshot?: { duration: number; bufferMinutes: number },
-) {
-  // Accept the old positional form while callers migrate to the options bag.
-  const options = typeof optionsOrBookingId === 'string'
-    ? { excludeBookingId: optionsOrBookingId, snapshot: legacySnapshot }
-    : optionsOrBookingId;
-  const { excludeBookingId, snapshot } = options;
-  const studentUserIds = [...new Set(options.studentUserIds?.filter((id): id is string => !!id) ?? [])];
-  await lockStudents(tx, studentUserIds);
+// Travel and preparation buffers reach beyond the slot itself, so a coach's
+// neighbouring sessions are read a day either side.
+const TRAVEL_CONTEXT_MS = 86400_000;
+const withTravelContext = (window: Interval): Interval => ({
+  startAt: new Date(window.startAt.getTime() - TRAVEL_CONTEXT_MS), endAt: new Date(window.endAt.getTime() + TRAVEL_CONTEXT_MS),
+});
+
+/** What the slot decision needs to know about one booking on a coach's schedule. */
+const coachBookingQuery = (now: Date, exceptWaitlistEntryId?: string) => ({
+  select: {
+    id: true, businessId: true, instructorId: true, serviceId: true, locationId: true,
+    type: true, status: true, startAt: true, endAt: true, bufferMinutes: true, capacity: true, price: true,
+    location: { select: { id: true, travelMinutes: true } },
+    _count: { select: {
+      participants: { where: { cancelledAt: null } },
+      waitlistEntries: { where: heldWaitlistOfferWhere(now, exceptWaitlistEntryId) },
+    } },
+  },
+  // Which of several conflicts is reported must not depend on row order.
+  orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+} satisfies Prisma.BookingFindManyArgs);
+type CoachBooking = Prisma.BookingGetPayload<ReturnType<typeof coachBookingQuery>>;
+type StudentBooking = Interval & { id: string; userIds: string[] };
+type BusyInterval = Interval & { userId: string };
+
+/**
+ * Where a slot decision gets its facts. Every method may return more rows than
+ * the window asks for; decideSlot applies the rules itself. There are two
+ * sources: one reads a single slot inside the caller's locks, the other reads
+ * a whole range once for read-only availability.
+ */
+type SlotFacts = {
+  now: Date;
+  coachBookings(ctx: SchedulingContext, window: Interval): Promise<CoachBooking[]>;
+  studentBookings(userIds: string[], window: Interval): Promise<StudentBooking[]>;
+  calendarBusy(userIds: string[], window: Interval): Promise<BusyInterval[]>;
+  classUnits(location: SchedulingContext['location'], window: Interval): Promise<ClassUnit[]>;
+};
+
+/**
+ * The only definition of whether a slot can be booked. Availability pages and
+ * booking creation both come through here, so a time that is offered is judged
+ * by the rules that will accept it. It never queries: facts are asked for only
+ * once the cheaper rules have passed.
+ */
+async function decideSlot(
+  ctx: SchedulingContext, startAt: Date, facts: SlotFacts,
+  { excludeBookingId, snapshot, studentUserIds }: Pick<SlotEvaluationOptions, 'excludeBookingId' | 'snapshot'> & { studentUserIds: string[] },
+): Promise<EvaluatedSlot> {
   const duration = snapshot?.duration ?? ctx.assignment.duration;
   const buffer = snapshot?.bufferMinutes ?? ctx.service.bufferMinutes;
   const endAt = new Date(startAt.getTime() + duration * 60_000);
+  const slot = { startAt, endAt };
   const result = (reason: string, placesRemaining = 0, groupId?: string): EvaluatedSlot => ({
     startAt, endAt, available: !reason, placesRemaining, reason: reason || undefined, groupId,
   });
-  if (startAt.getTime() < Date.now() + ctx.service.noticeHours * 3600_000) return result(`At least ${ctx.service.noticeHours} hours notice is required`);
+  if (startAt.getTime() < facts.now.getTime() + ctx.service.noticeHours * 3600_000) return result(`At least ${ctx.service.noticeHours} hours notice is required`);
   const local = DateTime.fromJSDate(startAt, { zone: ctx.business.timezone });
   if (ctx.exceptions.some(e => e.date === local.toISODate())) return result('Coach is unavailable on this date');
   if (!fitsWorkingHours(startAt, endAt, ctx.business.timezone, ctx.blocks, buffer)) return result('Outside working hours at this location');
-  const coachUserId = ctx.instructor.membership?.userId;
-  const nearby = await tx.booking.findMany({
-    where: {
-      ...(coachUserId
-        ? { instructor: { membership: { is: { userId: coachUserId } } } }
-        : { businessId: ctx.business.id, instructorId: ctx.instructor.id }),
-      status: { not: 'CANCELLED' },
-      id: excludeBookingId ? { not: excludeBookingId } : undefined,
-      startAt: { lt: new Date(endAt.getTime() + 86400_000) },
-      endAt: { gt: new Date(startAt.getTime() - 86400_000) },
-    },
-    include: { location: true, participants: { where: { cancelledAt: null } } },
-  });
+  const travelWindow = withTravelContext(slot);
+  const nearby = (await facts.coachBookings(ctx, travelWindow))
+    .filter(b => b.id !== excludeBookingId && overlaps(b, travelWindow));
   // Joining an existing group is the only same-time booking that is not a
   // coach conflict. It must remain local to the selected business and roster.
   const group = nearby.find(b => b.businessId === ctx.business.id
@@ -310,46 +350,162 @@ export async function evaluateSlot(
   if (group && (group.endAt.getTime() !== endAt.getTime() || group.status === 'COMPLETED')) return result('Existing group has a different duration or is completed');
   const conflict = nearby.find(b => b.id !== group?.id && hasTimeConflict({ startAt, endAt, location: ctx.location, bufferMinutes: buffer }, b));
   if (conflict) return result(conflict.locationId === ctx.location.id ? 'Coach already has a session or preparation buffer' : 'Coach is booked elsewhere or needs travel time');
-  const excludedBookingIds = [excludeBookingId, group?.id].filter((id): id is string => !!id);
-  if (studentUserIds.length && await tx.booking.findFirst({
-    where: {
-      status: { in: ['PENDING', 'CONFIRMED'] },
-      ...(excludedBookingIds.length ? { id: { notIn: excludedBookingIds } } : {}),
-      startAt: { lt: endAt },
-      endAt: { gt: startAt },
-      participants: {
-        some: { cancelledAt: null, student: { userId: { in: studentUserIds } } },
-      },
-    },
-    select: { id: true },
-  })) {
+  if (studentUserIds.length && (await facts.studentBookings(studentUserIds, slot)).some(b =>
+    b.id !== excludeBookingId && b.id !== group?.id && overlaps(b, slot)
+    && b.userIds.some(userId => studentUserIds.includes(userId)))) {
     return result('Student already has a session at this time');
   }
   // Courtly-authored events are omitted when the worker builds this cache, so
   // the candidate cannot collide with its own projection on a reschedule.
-  if (coachUserId && await hasCachedCalendarBusy(tx, {
-    userId: coachUserId, startAt, endAt,
-  })) {
-    return result('Coach has a conflict in their connected calendar');
-  }
-  for (const studentUserId of studentUserIds) {
-    if (await hasCachedCalendarBusy(tx, {
-      userId: studentUserId, startAt, endAt,
-    })) {
-      return result('Student has a conflict in their connected calendar');
-    }
-  }
+  const coachUserId = ctx.instructor.membership?.userId;
+  const calendarUserIds = [...new Set([...(coachUserId ? [coachUserId] : []), ...studentUserIds])];
+  const busy = config.googleCalendar.enabled && calendarUserIds.length
+    ? (await facts.calendarBusy(calendarUserIds, slot)).filter(interval => overlaps(interval, slot)) : [];
+  if (busy.some(interval => interval.userId === coachUserId)) return result('Coach has a conflict in their connected calendar');
+  if (busy.some(interval => studentUserIds.includes(interval.userId))) return result('Student has a conflict in their connected calendar');
   // A live waitlist offer holds its place until it expires, so a public
   // booking can never take a place promised to the next waiting student.
-  const heldOffers = group ? await countHeldWaitlistOffers(tx, group.id, options.waitlistEntryId) : 0;
-  const remaining = group ? group.capacity - group.participants.length - heldOffers : ctx.service.capacity;
+  const remaining = group ? group.capacity - group._count.participants - group._count.waitlistEntries : ctx.service.capacity;
   if (remaining <= 0) return result(GROUP_FULL_REASON);
-  if (group) return result('', remaining, group.id);
-  const venueUnit = await availableClassUnit(tx, ctx.location, startAt, endAt, excludeBookingId);
-  if (ctx.location.classUnitSchedulingEnabled && !venueUnit) {
-    return result('Every court or resource at this venue is already in use');
-  }
-  return { ...result('', remaining), venueUnit };
+  if (group) return { ...result('', remaining, group.id), groupPrice: group.price };
+  if (!ctx.location.classUnitSchedulingEnabled) return { ...result('', remaining), venueUnit: null };
+  const units = await facts.classUnits(ctx.location, slot);
+  if (!units.length) throw new HttpError(409, NO_CLASS_UNIT_MESSAGE);
+  const unit = units.find(candidate => !candidate.allocations.some(allocation => overlaps(allocation, slot)
+    && (!excludeBookingId || allocation.bookingId !== excludeBookingId)));
+  if (!unit) return result('Every court or resource at this venue is already in use');
+  return { ...result('', remaining), venueUnit: { id: unit.id, name: unit.name } };
+}
+
+async function loadStudentBookings(tx: Tx, userIds: string[], window: Interval): Promise<StudentBooking[]> {
+  const rows = await tx.booking.findMany({
+    where: {
+      status: { in: ['PENDING', 'CONFIRMED'] }, ...overlapWhere(window),
+      participants: { some: { cancelledAt: null, student: { userId: { in: userIds } } } },
+    },
+    select: {
+      id: true, startAt: true, endAt: true,
+      participants: {
+        where: { cancelledAt: null, student: { userId: { in: userIds } } }, select: { student: { select: { userId: true } } },
+      },
+    },
+  });
+  return rows.map(({ participants, ...booking }) => ({
+    ...booking, userIds: participants.flatMap(participant => participant.student.userId ?? []),
+  }));
+}
+
+async function loadCalendarBusy(tx: Tx, userIds: string[], window: Interval, now: Date): Promise<BusyInterval[]> {
+  const connections = await tx.calendarConnection.findMany({
+    where: { userId: { in: userIds }, status: 'ACTIVE', busyCheckEnabled: true },
+    select: {
+      userId: true,
+      busyIntervals: { where: { expiresAt: { gt: now }, ...overlapWhere(window) }, select: { startAt: true, endAt: true } },
+    },
+  });
+  return connections.flatMap(({ userId, busyIntervals }) => busyIntervals.map(interval => ({ ...interval, userId })));
+}
+
+/**
+ * Judge one slot against live rows inside the caller's transaction, taking the
+ * student and venue-unit locks that make the answer safe to book on. Every
+ * write path uses this; read-only availability uses availabilityEvaluator().
+ */
+export async function evaluateSlot(
+  tx: Tx,
+  ctx: SchedulingContext,
+  startAt: Date,
+  optionsOrBookingId: SlotEvaluationOptions | string = {},
+  legacySnapshot?: { duration: number; bufferMinutes: number },
+) {
+  // Accept the old positional form while callers migrate to the options bag.
+  const options: SlotEvaluationOptions = typeof optionsOrBookingId === 'string'
+    ? { excludeBookingId: optionsOrBookingId, snapshot: legacySnapshot }
+    : optionsOrBookingId;
+  const studentUserIds = [...new Set(options.studentUserIds?.filter((id): id is string => !!id) ?? [])];
+  await lockStudents(tx, studentUserIds);
+  const now = new Date();
+  return decideSlot(ctx, startAt, {
+    now,
+    coachBookings: ({ business, instructor }, window) => tx.booking.findMany({
+      where: {
+        ...(instructor.membership
+          ? { instructor: { membership: { is: { userId: instructor.membership.userId } } } }
+          : { businessId: business.id, instructorId: instructor.id }),
+        status: { not: 'CANCELLED' }, ...overlapWhere(window),
+      },
+      ...coachBookingQuery(now, options.waitlistEntryId),
+    }),
+    studentBookings: (userIds, window) => loadStudentBookings(tx, userIds, window),
+    calendarBusy: (userIds, window) => loadCalendarBusy(tx, userIds, window, now),
+    classUnits: (location, window) => loadClassUnits(tx, [location.id], window, { lock: true }),
+  }, { ...options, studentUserIds });
+}
+
+/**
+ * Read-only availability for many slots. Rows for the whole range are read at
+ * most once each, however many slots, coaches or venues are judged, and
+ * without locks. The answer is advisory: booking evaluates the slot again
+ * through evaluateSlot(). `starts` must cover every time it is asked about.
+ */
+export function availabilityEvaluator(
+  tx: Tx, contexts: SchedulingContext[], starts: Date[],
+  options: { studentUserIds?: string[] } = {},
+) {
+  const now = new Date();
+  const studentUserIds = [...new Set(options.studentUserIds ?? [])];
+  const times = starts.map(start => start.getTime());
+  const [first, last] = [Math.min(...times), Math.max(...times)];
+  const longest = Math.max(...contexts.map(ctx => ctx.assignment.duration));
+  const range = { startAt: new Date(first), endAt: new Date(last + longest * 60_000) };
+  const coachUserIds = [...new Set(contexts.flatMap(ctx => ctx.instructor.membership?.userId ?? []))];
+
+  const once = <T>(load: () => Promise<T>) => {
+    let pending: Promise<T> | undefined;
+    return () => pending ??= load();
+  };
+  // A coach is portable, so their schedule spans every roster row they hold.
+  // Those rows also say whose schedule each booking belongs to.
+  const coachSchedules = once(async () => {
+    const rosters = await tx.membership.findMany({
+      where: { userId: { in: coachUserIds }, instructorId: { not: null } }, select: { userId: true, instructorId: true },
+    });
+    const coachByInstructor = new Map([
+      ...contexts.map(({ instructor }) => [instructor.id, instructor.membership?.userId ?? instructor.id] as const),
+      ...rosters.map(roster => [roster.instructorId!, roster.userId] as const),
+    ]);
+    const rows = await tx.booking.findMany({
+      where: {
+        instructorId: { in: [...coachByInstructor.keys()] },
+        status: { not: 'CANCELLED' }, ...overlapWhere(withTravelContext(range)),
+      },
+      ...coachBookingQuery(now),
+    });
+    const schedules = new Map<string, CoachBooking[]>();
+    for (const row of rows) {
+      const key = coachByInstructor.get(row.instructorId)!;
+      const schedule = schedules.get(key);
+      if (schedule) schedule.push(row); else schedules.set(key, [row]);
+    }
+    return schedules;
+  });
+  const studentBookings = once(() => loadStudentBookings(tx, studentUserIds, range));
+  const calendarBusy = once(() => loadCalendarBusy(tx, [...new Set([...coachUserIds, ...studentUserIds])], range, now));
+  const classUnits = once(() => loadClassUnits(tx, [...new Set(contexts
+    .filter(ctx => ctx.location.classUnitSchedulingEnabled).map(ctx => ctx.location.id))], range));
+  const facts: SlotFacts = {
+    now,
+    coachBookings: async ({ instructor }) =>
+      (await coachSchedules()).get(instructor.membership?.userId ?? instructor.id) ?? [],
+    studentBookings, calendarBusy,
+    classUnits: async location => (await classUnits()).filter(unit => unit.locationId === location.id),
+  };
+  return async (ctx: SchedulingContext, startAt: Date) => {
+    // Outside the loaded range missing rows would read as free time.
+    const loaded = startAt.getTime() >= first && startAt.getTime() <= last && contexts.includes(ctx);
+    if (!loaded) throw new Error('Slot is outside the loaded availability');
+    return decideSlot(ctx, startAt, facts, { studentUserIds });
+  };
 }
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();

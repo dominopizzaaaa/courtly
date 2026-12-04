@@ -9,7 +9,7 @@ import { sharedRateLimit } from './rate-limit.js';
 import { prisma } from './db.js';
 import { asyncRoute, HttpError, requireAccountCapability, requireAccountReady, requireRecentAuth } from './http.js';
 import { bookingInclude, bookingJson, publicBookingBusiness, publicInstructor, publicLocation, serviceJson } from './serializers.js';
-import { assertWritableClubBooking, bookableInstructorWhere, createBookings, evaluateSlot, lockInstructors, publicBookingInput, refundParticipant, rescheduleBooking, schedulingContext } from './scheduling.js';
+import { assertWritableClubBooking, availabilityEvaluator, bookableInstructorWhere, createBookings, lockInstructors, publicBookingInput, refundParticipant, rescheduleBooking, schedulingContext } from './scheduling.js';
 import { releaseBookingUnit } from './venue-allocations.js';
 import { createBookingAccountAlerts } from './account-notifications.js';
 import { notifyWorkspace } from './notifications.js';
@@ -234,15 +234,14 @@ publicRouter.get('/public/:slug/slots', slotLimit, asyncRoute(async (req, res) =
   const day = DateTime.fromISO(query.date, { zone: business.timezone }).startOf('day');
   if (!day.isValid || day.toISODate() !== query.date) throw new HttpError(400, 'Invalid calendar date');
   if (day > DateTime.now().plus({ years: 1 })) throw new HttpError(400, 'Choose a date within the next year');
-  const slots = await prisma.$transaction(async tx => {
-    const ctx = await schedulingContext(tx, business.id, query.serviceId, query.instructorId, query.locationId);
-    const result = [];
-    for (const minute of slotGridMinutes(ctx.blocks, day.weekday % 7, ctx.assignment.duration)) {
-      const slot = await evaluateSlot(tx, ctx, day.plus({ minutes: minute }).toJSDate());
-      result.push({ startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(), available: slot.available, placesRemaining: slot.placesRemaining, ...(slot.reason ? { reason: slot.reason } : {}) });
-    }
-    return result;
-  }, { timeout: 15_000 });
+  const ctx = await schedulingContext(prisma, business.id, query.serviceId, query.instructorId, query.locationId);
+  const starts = slotGridMinutes(ctx.blocks, day.weekday % 7, ctx.assignment.duration).map(minute => day.plus({ minutes: minute }).toJSDate());
+  const evaluate = availabilityEvaluator(prisma, [ctx], starts);
+  const slots = [];
+  for (const startAt of starts) {
+    const slot = await evaluate(ctx, startAt);
+    slots.push({ startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(), available: slot.available, placesRemaining: slot.placesRemaining, ...(slot.reason ? { reason: slot.reason } : {}) });
+  }
   recordClubMetricSoon(business.id, 'AVAILABILITY_CHECK', { timezone: business.timezone });
   res.json({ slots });
 }));
@@ -258,37 +257,31 @@ const nextAvailableQuery = z.object({
 
 // Re-booking starts from a known Class, coach and venue, so the useful answer
 // is "when can I go next", not a day picker. The scan is bounded both in days
-// and in authoritative slot evaluations so a sparse calendar stays cheap.
+// and in slot evaluations so a sparse calendar stays cheap.
 publicRouter.get('/public/:slug/next-available', slotLimit, asyncRoute(async (req, res) => {
   const query = nextAvailableQuery.parse(req.query);
   const business = await businessForSlug(req.params.slug);
-  const slots = await prisma.$transaction(async tx => {
-    const ctx = await schedulingContext(tx, business.id, query.serviceId, query.instructorId, query.locationId);
-    // Starts inside the notice period can never be booked; skipping them here
-    // keeps the evaluation budget for times evaluateSlot might accept.
-    const earliest = Date.now() + ctx.service.noticeHours * 3600_000;
-    const today = DateTime.now().setZone(business.timezone).startOf('day');
-    const found: Array<{ startAt: string; endAt: string; available: boolean; placesRemaining: number }> = [];
-    let evaluations = 0;
-    scan: for (let offset = 0; offset < NEXT_AVAILABLE_DAYS; offset++) {
-      const day = today.plus({ days: offset });
-      if (ctx.exceptions.some(exception => exception.date === day.toISODate())) continue;
-      for (const minute of slotGridMinutes(ctx.blocks, day.weekday % 7, ctx.assignment.duration)) {
-        const startAt = day.plus({ minutes: minute }).toJSDate();
-        if (startAt.getTime() < earliest) continue;
-        if (evaluations >= NEXT_AVAILABLE_EVALUATIONS) break scan;
-        evaluations++;
-        const slot = await evaluateSlot(tx, ctx, startAt);
-        if (!slot.available) continue;
-        found.push({
-          startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(),
-          available: true, placesRemaining: slot.placesRemaining,
-        });
-        if (found.length >= query.limit) break scan;
-      }
-    }
-    return found;
-  }, { timeout: 15_000 });
+  const ctx = await schedulingContext(prisma, business.id, query.serviceId, query.instructorId, query.locationId);
+  // Starts inside the notice period can never be booked; skipping them here
+  // keeps the evaluation budget for times that might be accepted.
+  const earliest = Date.now() + ctx.service.noticeHours * 3600_000;
+  const today = DateTime.now().setZone(business.timezone).startOf('day');
+  const starts = Array.from({ length: NEXT_AVAILABLE_DAYS }, (_, offset) => today.plus({ days: offset }))
+    .filter(day => !ctx.exceptions.some(exception => exception.date === day.toISODate()))
+    .flatMap(day => slotGridMinutes(ctx.blocks, day.weekday % 7, ctx.assignment.duration).map(minute => day.plus({ minutes: minute }).toJSDate()))
+    .filter(startAt => startAt.getTime() >= earliest)
+    .slice(0, NEXT_AVAILABLE_EVALUATIONS);
+  const slots: Array<{ startAt: string; endAt: string; available: boolean; placesRemaining: number }> = [];
+  const evaluate = availabilityEvaluator(prisma, [ctx], starts);
+  for (const startAt of starts) {
+    const slot = await evaluate(ctx, startAt);
+    if (!slot.available) continue;
+    slots.push({
+      startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(),
+      available: true, placesRemaining: slot.placesRemaining,
+    });
+    if (slots.length >= query.limit) break;
+  }
   recordClubMetricSoon(business.id, 'AVAILABILITY_CHECK', { timezone: business.timezone });
   res.json({ slots });
 }));
