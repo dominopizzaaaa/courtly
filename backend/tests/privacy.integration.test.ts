@@ -1,15 +1,15 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { app } from '../src/app.js';
 import { config } from '../src/config.js';
 import { activeEmailVerificationToken, deriveEmailVerificationToken } from '../src/email-verification-token.js';
 import { CURRENT_LEGAL_POLICY_SET_HASH, CURRENT_PRIVACY_NOTICE_VERSION, CURRENT_TERMS_VERSION } from '../src/legal-policy.js';
-import { prisma, verifyTestDatabase } from './fixtures.js';
+import { prisma } from '../src/db.js';
+import { createPerson } from '../src/sample-club.js';
 import { currentSignupAcceptance } from './helpers/legal.js';
 
-beforeAll(verifyTestDatabase, 15_000);
 afterAll(async () => { await prisma.$disconnect(); });
 
 const ownedUserIds = new Set<string>();
@@ -28,16 +28,7 @@ async function sessionFor(userId: string) {
 }
 
 async function verifiedAccount() {
-  const suffix = randomUUID().replaceAll('-', '');
-  const user = await prisma.user.create({ data: {
-    name: 'Privacy Subject', legalName: 'Privacy Subject', username: `privacy_${suffix.slice(0, 18)}`,
-    email: `${suffix}@example.test`, emailVerifiedAt: new Date(), passwordHash: await bcrypt.hash('privacy-test-password', 4),
-    accountType: 'STUDENT', accountControl: 'SELF', accountStatus: 'ACTIVE',
-    profileVisibility: 'PRIVATE', dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
-    termsAcceptedVersion: CURRENT_TERMS_VERSION, termsAcceptedAt: new Date(),
-    privacyNoticeAcceptedVersion: CURRENT_PRIVACY_NOTICE_VERSION, privacyNoticeAcceptedAt: new Date(),
-    signupPolicySetHash: CURRENT_LEGAL_POLICY_SET_HASH,
-  } });
+  const user = await createPerson(prisma, 'Privacy Subject');
   ownedUserIds.add(user.id);
   return { user, cookie: await sessionFor(user.id) };
 }
@@ -67,17 +58,15 @@ describe.sequential('privacy operations', () => {
       legal: {
         terms: { version: CURRENT_TERMS_VERSION, path: '/legal/terms' },
         privacy: { version: CURRENT_PRIVACY_NOTICE_VERSION, path: '/legal/privacy' },
-        childPrivacy: { path: '/legal/child-privacy' },
       },
       privacyRequests: { authenticatedPath: '/api/privacy/requests', responseTrackingDays: 30 },
     });
   });
 
-  it('requires exact signup evidence, persists it, starts teens private, and queues verification', async () => {
+  it('requires exact signup evidence, persists it, and queues verification', async () => {
     config.email.enabled = true;
     const base = {
-      accountType: 'STUDENT', name: 'Private Teen', username: `teen_${randomUUID().slice(0, 8)}`,
-      email: `${randomUUID()}@example.test`, password: 'Courtly-private-teen-123', dateOfBirth: '2011-01-01',
+      name: 'Private Person', email: `${randomUUID()}@example.test`, phone: '+65 8123 4567', password: 'Courtly-private-123',
     };
     await request(app).post('/api/auth/register').send(base).expect(400);
     const stale = await request(app).post('/api/auth/register').send({
@@ -92,13 +81,10 @@ describe.sequential('privacy operations', () => {
     });
 
     const registered = await request(app).post('/api/auth/register').send({
-      ...base, username: `teen_${randomUUID().slice(0, 8)}`, ...currentSignupAcceptance,
+      ...base, ...currentSignupAcceptance,
     }).expect(201);
     ownedUserIds.add(registered.body.user.id);
-    expect(registered.body.user).toMatchObject({ profileVisibility: 'PRIVATE', emailVerified: false });
-    expect(registered.body.user.signupEvidence).toMatchObject({
-      termsVersion: CURRENT_TERMS_VERSION, privacyPolicyVersion: CURRENT_PRIVACY_NOTICE_VERSION,
-    });
+    expect(registered.body.user).toMatchObject({ emailVerified: false });
     const persisted = await prisma.user.findUniqueOrThrow({ where: { id: registered.body.user.id } });
     expect(persisted).toMatchObject({
       termsAcceptedVersion: CURRENT_TERMS_VERSION,
@@ -127,16 +113,8 @@ describe.sequential('privacy operations', () => {
 
   it('revokes an older claim when an authenticated account requests a new verification email', async () => {
     config.email.enabled = true;
-    const suffix = randomUUID().replaceAll('-', '');
-    const user = await prisma.user.create({ data: {
-      name: 'Unverified Account', legalName: 'Unverified Account', username: `unverified_${suffix.slice(0, 16)}`,
-      email: `${suffix}@example.test`, passwordHash: await bcrypt.hash('privacy-test-password', 4),
-      accountType: 'STUDENT', accountControl: 'SELF', accountStatus: 'ACTIVE',
-      profileVisibility: 'PRIVATE', dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
-      termsAcceptedVersion: CURRENT_TERMS_VERSION, termsAcceptedAt: new Date(),
-      privacyNoticeAcceptedVersion: CURRENT_PRIVACY_NOTICE_VERSION, privacyNoticeAcceptedAt: new Date(),
-      signupPolicySetHash: CURRENT_LEGAL_POLICY_SET_HASH,
-    } });
+    const created = await createPerson(prisma, 'Unverified Account');
+    const user = await prisma.user.update({ where: { id: created.id }, data: { emailVerifiedAt: null } });
     ownedUserIds.add(user.id);
     const firstId = randomUUID();
     const { keyId: firstTokenKeyId, token: firstToken } = activeEmailVerificationToken(firstId);
@@ -162,9 +140,9 @@ describe.sequential('privacy operations', () => {
     config.email.enabled = true;
     const suffix = randomUUID().replaceAll('-', '');
     const registered = await request(app).post('/api/auth/register').send({
-      accountType: 'STUDENT', name: 'Evidence Account', username: `evidence_${suffix.slice(0, 16)}`,
+      name: 'Evidence Account', phone: '+65 8123 4567',
       email: `${suffix}@example.test`, password: 'Courtly-evidence-test-123',
-      dateOfBirth: '1990-01-01', ...currentSignupAcceptance,
+      ...currentSignupAcceptance,
     }).expect(201);
     const userId = registered.body.user.id as string;
     ownedUserIds.add(userId);

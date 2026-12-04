@@ -1,11 +1,9 @@
 import { Prisma } from '@prisma/client';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { app } from '../src/app.js';
-import { isTransactionConflict, isTransactionTimeout, retryingTransaction, serializableTransaction } from '../src/db.js';
-import { prisma, verifyTestDatabase } from './fixtures.js';
+import { isTransactionConflict, isTransactionTimeout, prisma, retryingTransaction, serializableTransaction } from '../src/db.js';
 
-beforeAll(verifyTestDatabase, 15_000);
 afterAll(async () => { await prisma.$disconnect(); });
 
 const conflict = (code = 'P2034', meta: Record<string, unknown> = {}) =>
@@ -77,7 +75,7 @@ describe('transaction time limits', () => {
       vi.spyOn(prisma.business, 'findFirst').mockRejectedValue(timeout),
     ];
     try {
-      const response = await request(app).get('/api/public/any-club');
+      const response = await request(app).get('/api/public/clubs/any-club');
       expect(response.status).toBe(503);
       expect(response.headers['retry-after']).toBe('5');
       expect(response.body).toEqual({
