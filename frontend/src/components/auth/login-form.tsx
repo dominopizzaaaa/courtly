@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/form';
 import { Notice } from '@/components/ui/surface';
 import { isMfaRequired, loginAccount } from '@/lib/account-api';
-import { authDestination, safeLocalReturnPath, signInHref, storeMfaLoginChallenge } from '@/lib/account-security';
+import { authDestination, signInHref, signInReturnPath, storeMfaLoginChallenge } from '@/lib/account-security';
 import { errorMessage } from '@/lib/api';
 import { useSession } from '@/lib/session';
 
@@ -22,7 +22,7 @@ export function useLeaveWhenSignedIn(next: string | null, busy: boolean) {
 export function LoginForm() {
   const { setMe } = useSession();
   const router = useRouter();
-  const next = safeLocalReturnPath(useSearchParams().get('next'));
+  const next = signInReturnPath(useSearchParams().get('next'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,7 +45,7 @@ export function LoginForm() {
       {error && <Notice tone="danger">{error}</Notice>}
       <Button type="submit" size="lg" className="w-full" busy={busy}>Sign in</Button>
     </form>
-    <div className="mt-6 space-y-2 text-sm"><p><Link href="/forgot-password" className={textLink}>Forgot your password?</Link></p>
-      <p className="text-muted">New to Courtly? <Link href={next ? signInHref(next, '/signup') : '/signup'} className={`${textLink} text-ink`}>Create an account</Link></p></div>
+    <div className="mt-6 space-y-2 text-sm"><p><Link href={signInHref(next, '/forgot-password')} className={textLink}>Forgot your password?</Link></p>
+      <p className="text-muted">New to Courtly? <Link href={signInHref(next, '/signup')} className={`${textLink} text-ink`}>Create an account</Link></p></div>
   </AuthShell>;
 }

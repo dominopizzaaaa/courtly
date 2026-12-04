@@ -25,10 +25,10 @@ afterEach(async () => {
   config.adminPassword = original.adminPassword;
   config.adminSessionSecret = original.adminSessionSecret;
   config.adminSessionSecretConfigured = original.adminSessionSecretConfigured;
-  await prisma.rateLimitCounter.deleteMany({ where: { namespace: 'admin-login' } });
+  await prisma.rateLimitCounter.deleteMany({ where: { namespace: { startsWith: 'admin-' } } });
 });
 beforeEach(async () => {
-  await prisma.rateLimitCounter.deleteMany({ where: { namespace: 'admin-login' } });
+  await prisma.rateLimitCounter.deleteMany({ where: { namespace: { startsWith: 'admin-' } } });
 });
 
 describe.sequential('named admin operator authentication', () => {
@@ -43,8 +43,9 @@ describe.sequential('named admin operator authentication', () => {
     await agent.post('/api/admin/login').send({ password: 'legacy-must-not-win' }).expect(400);
     await agent.post('/api/admin/login').send({ email: operator.email, password: 'wrong-password' }).expect(401);
     await agent.post('/api/admin/login').send({ email: operator.email, password }).expect(401);
+    const code = generateTotpCode(totpSecret);
     const login = await agent.post('/api/admin/login').send({
-      email: operator.email.toUpperCase(), password, totpCode: generateTotpCode(totpSecret),
+      email: operator.email.toUpperCase(), password, totpCode: code,
     }).expect(200);
     expect(login.body).toEqual({
       ok: true, authMode: 'named', operator: { id: operator.id, name: operator.name, email: operator.email },
@@ -58,8 +59,11 @@ describe.sequential('named admin operator authentication', () => {
     expect((await agent.get('/api/admin/session').expect(200)).body.authenticated).toBe(false);
 
     config.adminOperators = [operator];
+    // A code seen over someone's shoulder is worth nothing once it was used.
+    const reused = await request(app).post('/api/admin/login').send({ email: operator.email, password, totpCode: code }).expect(401);
+    expect(reused.body.error).toBe('That code was already used. Wait for the next one.');
     await agent.post('/api/admin/login').send({
-      email: operator.email, password, totpCode: generateTotpCode(totpSecret),
+      email: operator.email, password, totpCode: generateTotpCode(totpSecret, Date.now() + 30_000),
     }).expect(200);
     config.adminOperators = [{ ...operator, passwordHash: await bcrypt.hash('rotated-password', 12) }];
     expect((await agent.get('/api/admin/session').expect(200)).body).toMatchObject({

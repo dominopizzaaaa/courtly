@@ -1,10 +1,12 @@
 import { isRecentAuthRequired } from './account-security';
 import { requestRecentAuthentication } from './recent-auth-coordinator';
+import { askToSignIn } from './sign-in-coordinator';
 
 /**
  * The only way the browser talks to the API. It sends the session, limits how
  * long a request may hang, asks for the password again when a sensitive action
- * needs it, and turns every failure into a sentence a person can act on.
+ * needs it, asks to sign in again when the session has ended, and turns every
+ * failure into a sentence a person can act on.
  */
 
 export class ApiError extends Error {
@@ -66,13 +68,25 @@ async function sendOnce<T>(path: string, options: RequestInit, read: (response: 
   }
 }
 
-/** The time limit covers each attempt, never the wait for someone to confirm their identity. */
-async function apiFetch<T>(path: string, options: RequestInit, read: (response: Response) => Promise<T>, allowRecentAuthRetry = true): Promise<{ response: Response; body: T }> {
+/** A refused request did nothing, so after signing in again it can be sent as it
+ * was. Not when someone else signed in, and nothing is changed from a tab that
+ * merely noticed a sign-in elsewhere. The session check itself never asks. */
+async function maySendAgain(path: string, options: RequestInit, result: { response: Response; body: unknown }) {
+  if (result.response.status !== 401 || (path === '/auth/me' && isRead(options)) || (result.body as { code?: unknown } | undefined)?.code !== 'SIGNED_OUT') return false;
+  const how = await askToSignIn();
+  if (how === 'someone-else') throw new ApiError('You’re signed in as someone else now, so this was not sent.', 401);
+  if (how === 'elsewhere' && !isRead(options)) throw new ApiError('You’re signed in again. Press the button once more to go on.', 401);
+  return how !== null;
+}
+
+/** The time limit covers each attempt, never the wait for someone to sign in or confirm their identity. */
+async function apiFetch<T>(path: string, options: RequestInit, read: (response: Response) => Promise<T>, allowRecentAuthRetry = true, allowSignInRetry = true): Promise<{ response: Response; body: T }> {
   const result = await sendOnce(path, options, read);
+  if (allowSignInRetry && await maySendAgain(path, options, result)) return apiFetch(path, options, read, allowRecentAuthRetry, false);
   if (allowRecentAuthRetry && path !== '/account/security/recent-auth' && result.response.status === 428
     && isRecentAuthRequired({ status: 428, details: result.body })
     && await requestRecentAuthentication()) {
-    return apiFetch(path, options, read, false);
+    return apiFetch(path, options, read, false, allowSignInRetry);
   }
   return result;
 }

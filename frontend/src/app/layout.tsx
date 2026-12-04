@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from 'next';
 import { Toaster } from '@/components/ui/toaster';
 import { RecentAuthProvider } from '@/components/account-security/recent-auth-provider';
+import { SignInAgain } from '@/components/account-security/sign-in-again';
 import { StartAtTop } from '@/components/shell/start-at-top';
 import { UnsavedGuard } from '@/components/shell/unsaved-guard';
-import { SessionProvider } from '@/lib/session';
+import { PerPerson, SessionProvider } from '@/lib/session';
 import { SITE_DESCRIPTION, siteOrigin } from '@/lib/site';
 import '@fontsource-variable/dm-sans';
 import './globals.css';
@@ -24,5 +25,6 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: '#214e3e' };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body><StartAtTop /><SessionProvider><RecentAuthProvider><UnsavedGuard>{children}</UnsavedGuard></RecentAuthProvider></SessionProvider><Toaster /></body></html>;
+  // UnsavedGuard is outside PerPerson: it has to hear Back before the router does, so it must not start again.
+  return <html lang="en"><body><StartAtTop /><SessionProvider><UnsavedGuard><PerPerson><RecentAuthProvider>{children}</RecentAuthProvider></PerPerson></UnsavedGuard><SignInAgain /></SessionProvider><Toaster /></body></html>;
 }

@@ -106,7 +106,7 @@ describe.sequential('account security', () => {
   it('enforces idle expiry and completes MFA login with a replay-resistant TOTP', async () => {
     const user = await createUser();
     const stale = await sessionFor(user.id, true, new Date(Date.now() - config.sessionIdleMinutes * 60_000 - 1));
-    await request(app).get('/api/account/security').set('Cookie', stale.cookie).expect(401);
+    expect((await request(app).get('/api/account/security').set('Cookie', stale.cookie).expect(401)).body.code).toBe('SIGNED_OUT');
 
     const secret = generateTotpSecret();
     await prisma.accountMfaCredential.create({ data: {
@@ -153,12 +153,25 @@ describe.sequential('account security', () => {
       ok: true, enabledAt: expect.any(String), recoveryCodes: expect.any(Array),
     });
     expect(enabled.body.recoveryCodes).toHaveLength(10);
+    const notices = async () => (await prisma.outboundDelivery.findMany({ where: { recipientUserId: user.id, eventType: 'ACCOUNT_SECURITY_NOTICE' }, orderBy: { createdAt: 'asc' } })).map(row => (row.payload as { title: string }).title);
+    expect(await notices()).toEqual(['Two-step sign-in is on']);
     const storedCodes = await prisma.accountMfaRecoveryCode.findMany({ where: { userId: user.id } });
     expect(storedCodes).toHaveLength(10);
     expect(JSON.stringify(storedCodes)).not.toContain(enabled.body.recoveryCodes[0]);
     expect(await prisma.accountMfaEnrollment.findUniqueOrThrow({
       where: { id: enrollment.body.enrollmentId }, select: { consumedAt: true },
     })).toEqual({ consumedAt: expect.any(Date) });
+
+    // A recovery code works once, and the answer talks about recovery codes.
+    const useCode = async (code: string) => {
+      const { challengeId } = (await request(app).post('/api/auth/login').send({ email: user.email, password: 'Courtly-security-test-123' }).expect(202)).body;
+      return request(app).post('/api/auth/mfa/challenge').send({ challengeId, method: 'RECOVERY_CODE', code });
+    };
+    const signedIn = await useCode(enabled.body.recoveryCodes[0]);
+    expect(signedIn.status).toBe(200);
+    expect((await useCode(enabled.body.recoveryCodes[0])).body).toEqual({ error: 'That recovery code isn’t right or was already used.', code: 'MFA_CODE_INVALID' });
+    for (let turn = 0; turn < 2; turn += 1) await request(app).delete('/api/account/security/mfa').set('Cookie', signedIn.headers['set-cookie']![0]!.split(';')[0]!).send({}).expect(200);
+    expect(await notices()).toEqual(['Two-step sign-in is on', 'A recovery code was used', 'Two-step sign-in is off']);
   });
 
   it('confirms an email change without a session, notifies the old address, and revokes all sessions', async () => {

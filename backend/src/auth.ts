@@ -7,7 +7,7 @@ import { prisma, serializableTransaction } from './db.js';
 import { config, production, skipRateLimits } from './config.js';
 import type { Me } from './contract.js';
 import { accountKey, personRateLimit, sharedRateLimit } from './rate-limit.js';
-import { asyncRoute, HttpError, type AuthRequest } from './http.js';
+import { asyncRoute, HttpError, signedOut, type AuthRequest } from './http.js';
 import { effectivePermissions } from './access.js';
 import { clubImageUrl } from './images.js';
 import { CURRENT_LEGAL_POLICY_SET_HASH, CURRENT_PRIVACY_NOTICE_VERSION, CURRENT_TERMS_VERSION } from './legal-policy.js';
@@ -63,7 +63,7 @@ async function readSession(req: AuthRequest) {
 export const requireAuth: RequestHandler = asyncRoute(async (req, _res, next) => {
   if (!req.auth) {
     const auth = await readSession(req);
-    if (!auth) throw new HttpError(401, 'Please sign in to continue');
+    if (!auth) throw signedOut();
     req.auth = auth;
   }
   next();

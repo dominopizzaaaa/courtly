@@ -55,10 +55,15 @@ export function RecentAuthProvider({ children }: { children: ReactNode }) {
     pending.current = { resolve, reject };
     setOpen(true); setLoading(true); setMfaEnabled(null); setError(''); setPassword(''); setCode('');
     void loadAccountSecurity()
-      .then(security => { if (mounted.current && generation.current === currentGeneration) setMfaEnabled(security.mfa.enabled); })
+      .then(security => {
+        if (!mounted.current || generation.current !== currentGeneration) return;
+        // Signing in again while this opened has already proved who it is.
+        if (Date.parse(security.recentAuth.expiresAt ?? '') > Date.now()) { pending.current = null; clear(); resolve(); return; }
+        setMfaEnabled(security.mfa.enabled);
+      })
       .catch(cause => { if (mounted.current && generation.current === currentGeneration) setError(message(cause, 'Unable to load your security settings.')); })
       .finally(() => { if (mounted.current && generation.current === currentGeneration) setLoading(false); });
-  }), []);
+  }), [clear]);
 
   useEffect(() => {
     mounted.current = true;

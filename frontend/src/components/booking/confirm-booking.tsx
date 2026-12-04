@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AlreadyThen, BuyCredits, describe, methodKey, MethodRow, SignInFirst, Summary, usable, type Method } from './confirm-parts';
+import { SessionLoading } from '@/components/shell/require-sign-in';
 import { Button } from '@/components/ui/button';
 import { CheckRow, Field } from '@/components/ui/form';
 import { EmptyState, Loading, LoadError, Notice } from '@/components/ui/surface';
@@ -160,7 +161,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
       <p>{stopped.message}</p><div className="mt-4 flex flex-wrap gap-2">{stopped.placeId && <Button asChild><Link href={`/bookings/${stopped.placeId}`}>See your booking</Link></Button>}
         <Button asChild variant={stopped.placeId || stopped.retry ? 'outline' : 'default'}><Link href={again}>{target.kind === 'CLASS' ? 'See other dates' : 'Pick another time'}</Link></Button>{stopped.retry && <Button onClick={() => void loadQuote()}>Try again</Button>}</div>
     </Notice></div>
-      : me === undefined ? <Loading /> : me === null ? <SignInFirst club={club} kind={target.kind} here={here} startAt={known.startAt} />
+      : me === undefined ? <SessionLoading /> : me === null ? <SignInFirst club={club} kind={target.kind} here={here} startAt={known.startAt} />
         : !quote ? <Loading label="Checking the price…" />
           : overlap ? <AlreadyThen overlap={overlap} kind={target.kind} timezone={club.timezone} again={again} onCarryOn={() => { setCarriedOn(true); requestAnimationFrame(() => form.current?.focus()); }} />
             : <form onSubmit={event => void submit(event)} noValidate className="space-y-7">

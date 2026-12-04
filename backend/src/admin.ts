@@ -5,7 +5,7 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from './db.js';
 import { config, production, skipRateLimits } from './config.js';
-import { sharedRateLimit } from './rate-limit.js';
+import { accountKey, PostgresRateLimitStore, sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError } from './http.js';
 import type { AdminClub, AdminOverview } from './contract.js';
 import { recordAudit } from './audit.js';
@@ -25,6 +25,14 @@ const adminLimit = sharedRateLimit({
   skip: skipRateLimits,
   message: { error: 'Too many attempts. Please try again later.' },
 });
+/** The limit above is per network address. This one belongs to the operator. */
+const operatorLimit = sharedRateLimit({
+  name: 'admin-login-operator', windowMs: 60 * 60_000, limit: 20, skipSuccessfulRequests: true, keyGenerator: accountKey,
+  message: { error: 'Too many wrong sign-ins for this operator. Please try again in an hour.' },
+});
+/** A code works once, like the codes of every other account. It stays valid for
+ * at most 90 seconds, so remembering it for five minutes is enough. */
+const usedCodes = new PostgresRateLimitStore('admin-code-used', prisma, 5 * 60_000);
 
 function safeEqual(a: string, b: string) {
   const left = Buffer.from(a);
@@ -131,16 +139,18 @@ adminRouter.get('/admin/session', asyncRoute(async (req, res) => {
     operator: session?.operator ?? null, sensitiveAccess: session?.mode === 'named',
   });
 }));
-adminRouter.post('/admin/login', adminLimit, asyncRoute(async (req, res) => {
+adminRouter.post('/admin/login', adminLimit, operatorLimit, asyncRoute(async (req, res) => {
   const mode = adminAuthMode();
   if (mode === 'disabled') throw new HttpError(503, 'Admin console is not configured');
   if (mode === 'named') {
     const { email, password, totpCode } = namedLoginBody.parse(req.body);
     const configured = config.adminOperators.find(operator => operator.email === email);
     const matches = await bcrypt.compare(password, configured?.passwordHash ?? DUMMY_BCRYPT_HASH);
-    const mfaMatches = !configured?.totpSecret
-      || (typeof totpCode === 'string' && verifyTotp(configured.totpSecret, totpCode) !== null);
-    if (!configured || !matches || !mfaMatches) throw new HttpError(401, 'Incorrect admin credentials');
+    const step = configured?.totpSecret && totpCode ? verifyTotp(configured.totpSecret, totpCode) : null;
+    if (!configured || !matches || (configured.totpSecret && step === null)) throw new HttpError(401, 'Incorrect admin credentials');
+    if (step !== null && (await usedCodes.increment(`${configured.id}:${step}`)).totalHits > 1) {
+      throw new HttpError(401, 'That code was already used. Wait for the next one.');
+    }
     const operator = { id: configured.id, name: configured.name, email: configured.email };
     issueAdminSession(res, { mode: 'named', operator });
     res.json({ ok: true, authMode: 'named', operator });
