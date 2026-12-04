@@ -13,7 +13,7 @@ import { endPlace, giveBack, lockBooking, placeIn, releaseExpiredHolds, reload }
 import { bookingInclude, canMove, comesBack, type FullBooking, type FullPlace } from './json.js';
 import { tellCoachPlayerLeft, tellConfirmed, tellDeskPlayerLeft, tellMoved, tellMoveRequested, tellRequested } from './news.js';
 import { takesCards } from './online-payment.js';
-import { answerBy, assertBookableTime, cancelHoursNow, coachedType, decide, freeCoachingTable, listPrice, named, type Decision } from './target.js';
+import { answerBy, assertBookableTime, cancelHoursNow, closedThen, coachedType, decide, freeCoachingTable, listPrice, named, type Decision } from './target.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -173,7 +173,7 @@ async function moveTable(tx: Tx, booking: FullBooking, place: FullPlace, startAt
   assertBookableTime(club, startAt, now);
   const times = await loadOutletTimes(tx, club, booking.outletId, { startAt, endAt }, { now, ignoreBookingIds: [booking.id] });
   if (!times) throw new HttpError(409, 'This outlet is no longer open for bookings. Please contact the club.');
-  if (!times.isOpen(startAt, minutes)) throw slotTaken('The club is closed then. Please pick another time.');
+  if (!times.isOpen(startAt, minutes)) throw closedThen();
   const current = booking.tables[0]!.table;
   const table = input.tableId
     ? times.freeTables({ startAt, endAt }).find(candidate => candidate.id === input.tableId)

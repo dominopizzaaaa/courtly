@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { ArrowRight, Clock, Globe, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
+import { ArrowRight, Clock, MapPin } from 'lucide-react';
 import { CoachPhoto } from '@/components/booking/coaching-chooser';
+import { canContact, ContactButtons } from '@/components/club/contact-buttons';
 import { FloorPreview } from '@/components/club/floor-preview';
 import { ClassRates, TableRates } from '@/components/club/rates';
 import { Button } from '@/components/ui/button';
-import { clubOffers, clubStructuredData, directionsUrl, openingLines, safeWebsite, scriptJson, whatsappUrl } from '@/lib/club-page';
+import { clubOffers, clubStructuredData, directionsUrl, openingLines, scriptJson } from '@/lib/club-page';
 import { loadClubSite } from '@/lib/club-site';
 import { siteOrigin } from '@/lib/site';
 
@@ -18,8 +19,6 @@ export default async function ClubHome({ params }: Props) {
   const base = `/c/${club.slug}`;
   const offers = clubOffers(club);
   const firstFloor = club.outlets.flatMap(outlet => outlet.floors).find(floor => floor.tables.length);
-  const whatsapp = whatsappUrl(club.whatsapp);
-  const website = safeWebsite(club.websiteUrl);
   return <>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: scriptJson(clubStructuredData(club, siteOrigin())) }} />
     <section className="grid items-center gap-8 md:grid-cols-2 md:gap-12">
@@ -54,13 +53,7 @@ export default async function ClubHome({ params }: Props) {
         <Button asChild variant="outline" className="justify-self-start"><a href={directionsUrl(outlet)} target="_blank" rel="noopener noreferrer">Get directions</a></Button>
       </li>)}</ul></Part>}
 
-    {(whatsapp || club.publicPhone || club.publicEmail || website) && <Part id="ask-the-club" title="Ask the club">
-      <div className="flex flex-wrap gap-2.5">
-        {whatsapp && <Button asChild size="lg"><a href={whatsapp} target="_blank" rel="noopener noreferrer"><MessageCircle size={18} aria-hidden />WhatsApp</a></Button>}
-        {club.publicPhone && <Button asChild size="lg" variant="outline"><a href={`tel:${club.publicPhone.replace(/[^+\d]/gu, '')}`}><Phone size={18} aria-hidden />{club.publicPhone}</a></Button>}
-        {club.publicEmail && <Button asChild size="lg" variant="outline"><a href={`mailto:${club.publicEmail}`}><Mail size={18} aria-hidden /><span className="break-all">{club.publicEmail}</span></a></Button>}
-        {website && <Button asChild size="lg" variant="outline"><a href={website} target="_blank" rel="noopener noreferrer"><Globe size={18} aria-hidden />Website</a></Button>}
-      </div></Part>}
+    {canContact(club) && <Part id="ask-the-club" title="Ask the club"><ContactButtons club={club} size="lg" first="default" /></Part>}
   </>;
 }
 

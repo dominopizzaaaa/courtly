@@ -16,6 +16,6 @@ export default async function Page({ params }: Props) {
   const club = await loadClubSite((await params).slug);
   return <>
     <PageHeader title="Book a table" description="Pick a time, then pick your table." />
-    <Bookable club={club} offered={clubOffers(club).tables}><BookTable club={club} today={dateKey(new Date(), club.timezone)} /></Bookable>
+    <Bookable club={club} offered={clubOffers(club).tables} use="TABLE"><BookTable club={club} today={dateKey(new Date(), club.timezone)} /></Bookable>
   </>;
 }

@@ -1,5 +1,5 @@
 import { BuyButton } from './buy-button';
-import { Card, Notice } from '@/components/ui/surface';
+import { Card } from '@/components/ui/surface';
 import type { ClubSite, OrderItem } from '@/lib/contract';
 import { creditUseLabel } from '@/lib/credit-use';
 import { windowText } from '@/lib/money-text';
@@ -28,7 +28,6 @@ export function PricingList({ club }: { club: Pick<ClubSite, 'slug' | 'currency'
   ];
   if (!offers.length) return null;
   return <div className="space-y-10">
-    {!club.onlinePayment && <Notice>You can’t pay online here yet. To buy one of these, ask the club.</Notice>}
     {[...new Set(offers.map(offer => offer.heading))].map(heading => <section key={heading}>
       <h2 className="mb-4 text-xl font-semibold tracking-tight">{heading}</h2>
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{offers.filter(offer => offer.heading === heading).map(offer => <li key={offer.id}><Card className="flex h-full flex-col">

@@ -129,8 +129,14 @@ test('table: move it, and see the price difference first', async ({ page }) => {
   await page.getByRole('button', { name: /^Book for/u }).click();
   await page.getByRole('link', { name: 'Move', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Move booking' })).toBeVisible();
+  // Another time keeps the table it has.
+  await page.getByText('2:30 pm', { exact: true }).click();
+  await expect(page.getByRole('radio', { name: /^Keep Normal Table 1\b/u })).toBeChecked();
+  await expect(page.getByRole('heading', { name: /^New time: .*, 2:30 pm, Normal Table 1$/u })).toBeVisible();
+  await expect(page.getByText(/^Your table changes/u)).toHaveCount(0);
   await page.getByText(/^Premium (?:from )?S\$/u).first().click();
   await page.getByText('3:00 pm', { exact: true }).click();
+  await expect(page.getByText(/^Your table changes from Normal Table 1 to Premium Table \d+\.$/u)).toBeVisible();
   await expect(page.getByText('The new time costs 2 credits more, taken from your credits.')).toBeVisible();
   await expectGoodPage(page, 'move a table');
   await page.getByRole('button', { name: 'Move booking' }).click();
@@ -157,6 +163,87 @@ test('table: going back from payment says it is yours, not that someone took it'
   await page.getByRole('button', { name: 'Cancel booking' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
   await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+});
+
+test('table: a lost answer, then a reload, does not book and charge twice', async ({ page }) => {
+  await signIn(page, `${home}/tables?date=${day}`);
+  await page.getByText('5:00 pm', { exact: true }).click();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  const book = page.getByRole('button', { name: /^Book for/u });
+  await expect(book).toBeVisible();
+  if (fake) fake.nextBooking = 'lost';
+  else await page.route('**/api/clubs/*/bookings', async route => { await route.fetch(); await route.abort(); }, { times: 1 });
+  await book.click();
+  // Next to the button, where someone on a phone is looking.
+  const unsure = page.getByText(/we don’t know if that went through/u);
+  await expect(unsure).toBeInViewport();
+  await expect(unsure.getByRole('link', { name: 'My bookings' })).toHaveAttribute('href', '/bookings');
+  await page.reload();
+  await expect(page.getByText('You already have a booking at this time')).toBeVisible();
+  await expect(book).toHaveCount(0);
+  await expectGoodPage(page, 'already booked then');
+  // Two tables for friends are fine, on purpose.
+  await page.getByRole('button', { name: 'Book another table too' }).click();
+  await expect(book).toBeVisible();
+  await page.reload();
+  await page.getByRole('link', { name: 'See that booking' }).click();
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText('12 credits came back to your balance.')).toBeInViewport();
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+});
+
+test('a child’s name is still there after leaving to buy credits, and gone after signing out', async ({ page }) => {
+  await signIn(page, `${home}/classes`);
+  await page.getByRole('link', { name: /^Book Beginner class/u }).last().click();
+  await page.getByLabel(/This is for someone else/u).check();
+  await page.getByLabel('Their name').fill('Little One');
+  await page.getByLabel('Their age').fill('8');
+  const here = page.url();
+  expect(here).not.toContain('Little');
+  await page.goto('/wallet');
+  await page.goto(here);
+  await expect(page.getByLabel(/This is for someone else/u)).toBeChecked();
+  await expect(page.getByLabel('Their name')).toHaveValue('Little One');
+  await expect(page.getByLabel('Their age')).toHaveValue('8');
+  await page.goto('/account');
+  await page.getByRole('button', { name: 'Sign out' }).first().click();
+  await page.waitForURL(url => url.pathname === '/');
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain('Little');
+});
+
+test('a page opens at its top, and Back returns to where someone was', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 727 });
+  const scrolled = () => page.evaluate(() => Math.round(window.scrollY));
+  await page.goto(home);
+  await page.getByRole('link', { name: 'See dates' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Classes' })).toBeVisible();
+  const link = page.getByRole('link', { name: /^Book Beginner class/u }).last();
+  await link.click();
+  // On the first screen of a phone: what it is, and what to do next.
+  await expect(page.getByRole('heading', { level: 1, name: 'Beginner class' })).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'Sign in to book' })).toBeInViewport();
+  expect(await scrolled()).toBe(0);
+  await page.goBack();
+  await expect(link).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('link', { name: 'See dates' })).toBeInViewport();
+  expect(await scrolled()).toBeGreaterThan(100);
+});
+
+test('a club without online payment says how to pay before asking for an account', async ({ page }) => {
+  test.skip(usesFixtures || Boolean(process.env.E2E_CARDS), 'the seeded club takes no cards');
+  const how = page.getByText(/doesn’t take payment online$/u);
+  await page.goto(`${home}/tables?date=${day}`);
+  await expect(how).toBeVisible();
+  await expect(page.getByRole('main').getByRole('link', { name: 'WhatsApp' })).toBeVisible();
+  await page.getByText('9:00 am', { exact: true }).click();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await expect(how).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Create an account' })).toBeVisible();
+  await signIn(page, `${home}/tables?date=${day}`); // who has credits
+  await expect(times(page).first()).toBeEnabled();
+  await expect(how).toHaveCount(0);
 });
 
 test('class: book a date from the timetable', async ({ page }) => {

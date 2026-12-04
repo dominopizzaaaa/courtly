@@ -73,7 +73,7 @@ test('staff sell a package, add limited credits and refund; the player sees all 
   await expect(wallet.getByText('Taken back after a refund: 10 + 2 hours, Normal table').first()).toBeVisible();
   await expectReadable(page);
   await page.getByRole('link', { name: /10 \+ 2 hours/ }).first().click();
-  await expect(page.getByRole('heading', { name: 'Your money is coming back' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'This was refunded' })).toBeVisible();
 });
 
 test('a coach sees their own pay and the owner sees every coach', async ({ page }) => {
@@ -96,7 +96,7 @@ test('a buyer checks, accepts and pays, and every other outcome is explained', a
   await signIn(page, 'player');
   const order: OrderDetail = {
     id: 'ord_1', kind: 'PLACE', status: 'PENDING', method: 'CARD', description: 'Normal Table 4', amount: 1200, refundedAmount: 0, refundPending: 0, currency: 'SGD',
-    club: { slug: CLUB, name: 'Bukit Merah Table Tennis' }, paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: 'place_1', payBefore: new Date(Date.now() + 25 * 60_000).toISOString(),
+    club: { slug: CLUB, name: 'Bukit Merah Table Tennis' }, paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: 'place_1', place: { kind: 'TABLE', status: 'AWAITING_PAYMENT', cancelledBy: null, lateCancel: false, creditsReturned: 0 }, payBefore: new Date(Date.now() + 25 * 60_000).toISOString(),
   };
   const review: CheckoutReview = {
     reviewHash: 'a'.repeat(64), amount: 1200, currency: 'SGD', termsVersion: '2026-12-04', packageTermsVersion: null,
@@ -143,11 +143,47 @@ test('a buyer checks, accepts and pays, and every other outcome is explained', a
   await page.route('**/api/me/orders/ord_1/checkout/refresh', route => route.fulfill({ json: current }));
   await page.reload();
   await expect(page.getByText('The time to pay ran out')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Book again' })).toHaveAttribute('href', `/c/${CLUB}/tables`);
+  // Paid, and cancelled since: the page must not tell anyone to turn up.
+  current = { ...order, status: 'PAID', payBefore: null, place: { ...order.place!, status: 'CANCELLED', cancelledBy: 'PLAYER', creditsReturned: 1200 } };
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'This booking was cancelled' })).toBeVisible();
+  await expect(page.getByText('12 credits came back to your balance.')).toBeVisible();
+  await expect(page.getByText('You’re booked')).toHaveCount(0);
   // Only paths inside Courtly are ever offered as the way back.
   current = { ...order, status: 'PAID', payBefore: null };
   await page.goto('/orders/ord_1?next=//elsewhere.test');
   await expect(page.getByRole('link', { name: 'See your booking' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Continue booking' })).toHaveCount(0);
+});
+
+test('a tab that pays what another tab has paid already shows that it is booked', async ({ page }) => {
+  await signIn(page, 'player');
+  // Stripe's script, as small as the form needs, with a payment that is refused.
+  await page.route('https://js.stripe.com/**', route => route.fulfill({ contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*', 'cross-origin-resource-policy': 'cross-origin' }, body: `
+    window.Stripe = () => { const part = () => { const on = {}; const it = { on: (name, run) => { on[name] = run; return it; }, off: () => it, mount: () => setTimeout(() => on.ready?.(it), 20), destroy() {}, unmount() {}, update() {} }; return it; };
+      return { elements: () => { const made = part(); return { create: () => made, getElement: () => made, submit: async () => ({}), update() {}, on() {}, fetchUpdates: async () => ({}) }; },
+        createToken() {}, createPaymentMethod() {}, confirmCardPayment() {}, _registerWrapper() {}, registerAppInfo() {}, confirmPayment: async () => ({ error: { message: 'This payment has already succeeded.' } }) }; };
+    window.Stripe.version = 'dahlia';` }));
+  const order: OrderDetail = {
+    id: 'ord_2', kind: 'PLACE', status: 'PENDING', method: 'CARD', description: 'Normal Table 4', amount: 1200, refundedAmount: 0, refundPending: 0, currency: 'SGD', club: { slug: CLUB, name: 'Bukit Merah Table Tennis' },
+    paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: 'place_2', payBefore: new Date(Date.now() + 10 * 60_000).toISOString(), place: { kind: 'TABLE', status: 'AWAITING_PAYMENT', cancelledBy: null, lateCancel: false, creditsReturned: 0 },
+  };
+  let paid = false;
+  await page.route('**/api/me/orders/ord_2', route => route.fulfill({ json: order }));
+  await page.route('**/api/me/orders/ord_2/checkout', route => route.fulfill({ json: route.request().method() === 'GET' ? {
+    reviewHash: 'b'.repeat(64), amount: 1200, currency: 'SGD', termsVersion: '2026-12-04', packageTermsVersion: null, item: { name: 'Normal Table 4', details: [] }, cancellation: { summary: 'x', version: '2026-12-04' },
+    merchant: { name: 'Bukit Merah', legalName: 'Bukit Merah', registrationNumber: null, supportEmail: 'hello@sample.test', supportAddress: '1 Sample Road', gstRegistrationNumber: null, pricesIncludeGst: false },
+  } satisfies CheckoutReview : { intentId: 'in_2', status: 'REQUIRES_PAYMENT', clientSecret: 'pi_2_secret_2', publishableKey: 'pk_test_e2e', stripeAccountId: 'acct_2' } }));
+  await page.route('**/api/me/orders/ord_2/checkout/refresh', route => route.fulfill({ json: paid ? { ...order, status: 'PAID', paidAt: new Date().toISOString(), payBefore: null, place: { ...order.place!, status: 'CONFIRMED' } } : order }));
+  await page.goto('/orders/ord_2');
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Continue to payment' }).click();
+  await page.getByRole('button', { name: 'Pay S$12' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'already succeeded' })).toBeVisible();
+  paid = true;
+  await page.getByRole('button', { name: 'Pay S$12' }).click();
+  await expect(page.getByRole('heading', { name: 'You’re booked' })).toBeVisible();
 });
 
 test('the owner connects Stripe, sees what is missing and switches payments', async ({ page }) => {

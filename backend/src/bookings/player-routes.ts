@@ -6,7 +6,7 @@ import { prisma } from '../db.js';
 import { asyncRoute } from '../http.js';
 import { pageOf, pageQuery } from '../paging.js';
 import { personRateLimit } from '../rate-limit.js';
-import { placeValue } from './ending.js';
+import { placeReturned, placeValue } from './ending.js';
 import { bookForPlayer, cancelMyPlace, moveMyPlace, myPlace } from './engine.js';
 import { cents, guest, id, instant, minutes, nothing } from './input.js';
 import { bookingInclude, myBookingJson } from './json.js';
@@ -28,7 +28,7 @@ const move = z.object({ startAt: instant, tableId: id.nullable().optional(), exp
 
 const mine = async (userId: string, placeId: string): Promise<MyBooking> => {
   const { booking, place } = await myPlace(userId, placeId);
-  return myBookingJson(booking, place, await placeValue(prisma, place), new Date());
+  return myBookingJson(booking, place, await placeValue(prisma, place), await placeReturned(prisma, place), new Date());
 };
 
 /** Unpaid holds and requests cost nothing and write to a coach or the desk, so
@@ -54,8 +54,8 @@ bookingsAccountRouter.get('/me/bookings', asyncRoute(async (req, res) => {
     orderBy: [{ booking: { startAt: upcoming ? 'asc' : 'desc' } }, { id: 'asc' }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
   });
   // Nothing in the past can be cancelled, so only what is ahead is worth asking about.
-  const worth = new Map(await Promise.all(rows.slice(0, take).map(async row => [row.id, upcoming ? await placeValue(prisma, row) : 0] as const)));
-  res.json(pageOf(rows, take, row => myBookingJson(row.booking, row.booking.places.find(place => place.id === row.id)!, worth.get(row.id)!, now)));
+  const money = new Map(await Promise.all(rows.slice(0, take).map(async row => [row.id, { worth: upcoming ? await placeValue(prisma, row) : 0, returned: await placeReturned(prisma, row) }] as const)));
+  res.json(pageOf(rows, take, row => { const { worth, returned } = money.get(row.id)!; return myBookingJson(row.booking, row.booking.places.find(place => place.id === row.id)!, worth, returned, now); }));
 }));
 bookingsAccountRouter.get('/me/bookings/:placeId', asyncRoute(async (req, res) => { res.json(await mine(req.auth.user.id, String(req.params.placeId))); }));
 bookingsAccountRouter.post('/me/bookings/:placeId/cancel', asyncRoute(async (req, res) => {

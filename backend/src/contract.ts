@@ -18,6 +18,8 @@ export type ApiErrorCode =
   | 'RECENT_AUTH_REQUIRED' | 'EMAIL_VERIFICATION_REQUIRED' | 'LEGAL_DOCUMENTS_CHANGED'
   /** Someone else took the table, or the coach is busy. Reload and pick again. */
   | 'SLOT_TAKEN'
+  /** Nobody took it: the club is closed then, or it is too soon, too late or too far ahead. */
+  | 'TIME_NOT_BOOKABLE'
   /** The person has this very booking already. */
   | 'ALREADY_YOURS'
   | 'NOT_ENOUGH_CREDITS'
@@ -176,7 +178,11 @@ export type ClassSession = {
 
 /** GET /api/public/clubs/:slug/coaching-slots?coachingTypeId=&memberId=&outletId=&date=&moving=
  *  Only times when the coach is free everywhere and a suitable table is free. */
-export type CoachingSlots = { date: string; minutes: number; price: number; slots: Array<{ startAt: string }> };
+export type CoachingSlots = {
+  date: string; minutes: number; price: number; slots: Array<{ startAt: string }>;
+  /** When there are no slots: the next date with one, within four weeks. */
+  nextDate: string | null;
+};
 
 /* ------------------------------------------------------------------------- *
  * Player: booking
@@ -204,7 +210,17 @@ export type Quote = {
   needsApproval: 'COACH' | 'CLUB' | null;
   /** Last moment to cancel or move without losing anything. */
   freeCancelUntil: string;
+  /** Memberships this person has that don't pay for this table, and the first
+   *  rule each one breaks. Empty for a class and a 1-1. */
+  refusedPasses: Array<{ pass: PassSummary; reason: PassRefusal }>;
+  /** A table or 1-1 this person already has here at an overlapping time, so they
+   *  don't book twice by accident. Never the booking being moved. */
+  overlapping: (Pick<MyBooking, 'placeId' | 'kind' | 'title' | 'startAt' | 'endAt' | 'tables' | 'coachName' | 'guestName'> & { status: PlaceStatus }) | null;
 };
+/** TIER: another kind of table. DATES: before it starts or after it ends. TIME:
+ *  outside its hours. IN_USE: it holds another table then. DAY_LIMIT: that day's
+ *  bookings are used up. */
+export type PassRefusal = 'TIER' | 'DATES' | 'TIME' | 'IN_USE' | 'DAY_LIMIT';
 /** POST /api/clubs/:slug/bookings -> MyBooking. A CARD booking comes back
  *  AWAITING_PAYMENT with orderId, or REQUESTED when it needs approval first. */
 export type CreateBookingInput = {
@@ -221,7 +237,7 @@ export type CreateBookingInput = {
 /** GET /api/me/bookings?when=upcoming|past&cursor= -> Page<MyBooking>; GET /api/me/bookings/:placeId */
 export type MyBooking = {
   placeId: string; kind: 'TABLE' | 'CLASS' | 'COACHING'; status: PlaceStatus;
-  club: { slug: string; name: string; logoUrl: string | null; whatsapp: string; timezone: string };
+  club: { slug: string; name: string; logoUrl: string | null; whatsapp: string; timezone: string; /** False when the club is hidden, so nothing may link to its page. */ live: boolean };
   title: string;
   startAt: string; endAt: string;
   outlet: { id: string; name: string; address: string; mapsUrl: string };
@@ -232,12 +248,18 @@ export type MyBooking = {
   guestName: string;
   method: PaymentMethod; price: number;
   holdExpiresAt: string | null;
-  /** Pay this order to keep the place. */
+  /** Pay this order to keep the place. Null once the time to pay is over. */
   orderId: string | null;
   moveToStartAt: string | null;
   canCancel: boolean; canMove: boolean; freeCancelUntil: string;
   /** What cancelling now would give back, in credit cents. */
   creditsBackNow: number;
+  /** Credits that did come back when it was cancelled, whenever that was. */
+  creditsReturned: number;
+  /** Money of this booking's own payment the club gave back, or is giving back. */
+  moneyReturned: number;
+  /** Bookings a day the membership that paid allows. Null for no limit or no membership. */
+  passDailyLimit: number | null;
   cancelledBy: 'PLAYER' | 'CLUB' | 'SYSTEM' | null; cancelReason: string; lateCancel: boolean;
   attendance: Attendance;
 };
@@ -251,7 +273,8 @@ export type MoveBookingInput = { startAt: string; tableId?: string | null; expec
 
 /** GET /api/me/wallets -> Wallet[] (one per club), GET /api/clubs/:slug/wallet -> Wallet */
 export type Wallet = {
-  club: { slug: string; name: string; logoUrl: string | null };
+  /** `live` is false when the club is hidden: nothing can be bought or booked there. */
+  club: { slug: string; name: string; logoUrl: string | null; live: boolean };
   /** Everything, limited credits included. */
   balance: number;
   /** What can be spent on each kind. Limited credits make these differ. */
@@ -277,6 +300,8 @@ export type OrderDetail = {
   club: { slug: string; name: string };
   paidAt: string | null; createdAt: string; receiptId: string | null;
   placeId: string | null; payBefore: string | null;
+  /** What became of the booking this paid for. Null for a package or membership. */
+  place: Pick<MyBooking, 'kind' | 'status' | 'cancelledBy' | 'lateCancel' | 'creditsReturned'> | null;
   /** On its way back through Stripe, not yet in refundedAmount. */
   refundPending: number;
 };

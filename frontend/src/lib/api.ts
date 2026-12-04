@@ -24,13 +24,15 @@ export const writeTimeoutMs = 60_000;
 
 const isJson = (response: Response) => response.headers.get('content-type')?.includes('application/json') ?? false;
 const isRead = (options: RequestInit) => /^(GET|HEAD)$/iu.test(options.method ?? 'GET');
-// Signing in or out twice is harmless, so those never need a "was it saved?" check.
-const repeatableWrites = new Set(['/auth/login', '/auth/logout', '/account/security/recent-auth']);
-const isRepeatable = (path: string, options: RequestInit) => isRead(options) || repeatableWrites.has(path);
+// Signing in or out twice is harmless, and a quote or a preview saves nothing,
+// so those never need a "was it saved?" check.
+const repeatableWrites = /^\/(?:auth\/(?:login|logout)|account\/security\/recent-auth|clubs\/[^/]+\/(?:quote|manage\/bookings\/preview))$/u;
+const isRepeatable = (path: string, options: RequestInit) => isRead(options) || repeatableWrites.test(path);
+const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 // Status 502/504 rather than 0, because callers that keep a checkout key after
 // an unclear result decide that with `status >= 500`.
 const unansweredError = (path: string, options: RequestInit, timedOut: boolean) => new ApiError(
-  !isRepeatable(path, options) ? unknownWriteMessage : timedOut ? readTimeoutMessage : typeof navigator !== 'undefined' && navigator.onLine === false ? offlineMessage : serviceUnavailableMessage,
+  !isRepeatable(path, options) ? unknownWriteMessage : timedOut ? readTimeoutMessage : isOffline() ? offlineMessage : serviceUnavailableMessage,
   timedOut ? 504 : 502,
 );
 
@@ -40,6 +42,8 @@ const unansweredError = (path: string, options: RequestInit, timedOut: boolean) 
  * A caller's own abort is rethrown untouched, so cancelled loads stay silent.
  */
 async function sendOnce<T>(path: string, options: RequestInit, read: (response: Response) => Promise<T>): Promise<{ response: Response; body: T }> {
+  // Nothing was sent, so nothing can have been saved.
+  if (!isRepeatable(path, options) && isOffline()) throw new ApiError(offlineMessage, 502);
   const controller = new AbortController();
   const caller = options.signal;
   const forwardAbort = () => controller.abort(caller?.reason);

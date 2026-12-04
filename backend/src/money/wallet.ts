@@ -6,8 +6,8 @@ import { pageOf } from '../paging.js';
 import { tableName } from './format.js';
 
 type Tx = Prisma.TransactionClient;
-type WalletClub = Pick<Business, 'id' | 'slug' | 'name' | 'timezone'> & { images: Array<{ id: string }> };
-export const walletClubSelect = { id: true, slug: true, name: true, timezone: true, images: { where: { kind: 'LOGO' }, select: { id: true } } } satisfies Prisma.BusinessSelect;
+type WalletClub = Pick<Business, 'id' | 'slug' | 'name' | 'timezone' | 'status'> & { images: Array<{ id: string }> };
+export const walletClubSelect = { id: true, slug: true, name: true, timezone: true, status: true, images: { where: { kind: 'LOGO' }, select: { id: true } } } satisfies Prisma.BusinessSelect;
 
 export const passJson = (pass: Pass): PassSummary => ({
   id: pass.id, name: pass.name, startsAt: pass.startsAt.toISOString(), endsAt: pass.endsAt.toISOString(),
@@ -28,7 +28,7 @@ export async function walletJson(tx: Tx, club: WalletClub, userId: string, now =
     tx.pass.findMany({ where: { ...holder, cancelledAt: null, endsAt: { gt: now } }, orderBy: { startsAt: 'asc' } }),
   ]);
   return {
-    club: { slug: club.slug, name: club.name, logoUrl: clubImageUrl(club.images[0]?.id ?? null) },
+    club: { slug: club.slug, name: club.name, logoUrl: clubImageUrl(club.images[0]?.id ?? null), live: club.status === 'LIVE' },
     balance: total(lots), usable: { TABLE: total(lots, 'TABLE'), CLASS: total(lots, 'CLASS'), COACHING: total(lots, 'COACHING') },
     lots: lots.map(lot => ({ id: lot.id, label: lot.label, usableFor: lot.usableFor, remaining: lot.remaining, granted: lot.granted, expiresAt: lot.expiresAt?.toISOString() ?? null })),
     passes: passes.map(passJson),

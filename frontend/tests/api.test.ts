@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  ApiError, api, readTimeoutMessage, readTimeoutMs, serviceUnavailableMessage, unknownWriteMessage, writeTimeoutMs,
+  ApiError, api, readTimeoutMessage, readTimeoutMs, offlineMessage, serviceUnavailableMessage, unknownWriteMessage, writeTimeoutMs,
 } from '../src/lib/api';
 import { registerRecentAuthHandler } from '../src/lib/recent-auth-coordinator';
 
@@ -113,6 +113,18 @@ describe('api', () => {
     await expect(api('/workspace')).rejects.toMatchObject({ message: serviceUnavailableMessage, status: 502 });
     await expect(api('/bookings', { method: 'POST', body: '{}' })).rejects.toMatchObject({ message: unknownWriteMessage, status: 502 });
     await expect(api('/auth/login', { method: 'POST', body: '{}' })).rejects.toMatchObject({ message: serviceUnavailableMessage });
+  });
+
+  it('never asks “was it saved?” when nothing could have been', async () => {
+    const send = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    vi.stubGlobal('fetch', send);
+    // Working out a price saves nothing.
+    for (const path of ['/clubs/a-club/quote', '/clubs/a-club/manage/bookings/preview']) await expect(api(path, { method: 'POST', body: '{}' })).rejects.toMatchObject({ message: serviceUnavailableMessage });
+    await expect(api('/clubs/a-club/bookings', { method: 'POST', body: '{}' })).rejects.toMatchObject({ message: unknownWriteMessage });
+    vi.stubGlobal('navigator', { onLine: false });
+    send.mockClear();
+    await expect(api('/clubs/a-club/bookings', { method: 'POST', body: '{}' })).rejects.toMatchObject({ message: offlineMessage });
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('gives up on a slow read, and calls a slow write unknown rather than failed', async () => {

@@ -1,23 +1,29 @@
 import type { Prisma } from '@prisma/client';
 import { clubDate } from '../club-time.js';
-import type { ManageOrder, OrderDetail } from '../contract.js';
+import { placeReturned } from '../bookings/ending.js';
+import type { ManageOrder, MyBooking, OrderDetail } from '../contract.js';
 import { orderLots, refundPending } from './orders.js';
 
 type Tx = Prisma.TransactionClient;
 
 export const orderInclude = {
   business: { select: { slug: true, name: true, timezone: true } }, receipt: { select: { id: true } }, user: { select: { name: true } },
-  place: { select: { status: true, holdExpiresAt: true, guestName: true } },
+  place: { select: { id: true, userId: true, status: true, holdExpiresAt: true, guestName: true, price: true, lateCancel: true, cancelledBy: true, booking: { select: { kind: true } } } },
 } satisfies Prisma.OrderInclude;
 export type OrderRow = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
 
 export async function orderJson(tx: Tx, order: OrderRow): Promise<OrderDetail> {
+  const { place } = order;
   return {
     id: order.id, kind: order.kind, status: order.status, method: order.method as OrderDetail['method'],
     description: order.description, amount: order.amount, refundedAmount: order.refundedAmount, currency: order.currency,
     club: { slug: order.business.slug, name: order.business.name },
     paidAt: order.paidAt?.toISOString() ?? null, createdAt: order.createdAt.toISOString(), receiptId: order.receipt?.id ?? null,
     placeId: order.placeId, payBefore: order.status === 'PENDING' && order.place?.status === 'AWAITING_PAYMENT' ? order.place.holdExpiresAt!.toISOString() : null,
+    place: place && {
+      kind: place.booking.kind as MyBooking['kind'], status: place.status, cancelledBy: place.cancelledBy, lateCancel: place.lateCancel,
+      creditsReturned: place.status === 'CANCELLED' ? (await placeReturned(tx, place)).credits : 0,
+    },
     refundPending: order.status === 'PAID' && order.method === 'CARD' ? await refundPending(tx, order.id) : 0,
   };
 }
