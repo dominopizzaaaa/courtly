@@ -74,11 +74,11 @@ describe.sequential('named admin operator authentication', () => {
     const login = await agent.post('/api/admin/login').send({ password: config.adminPassword }).expect(200);
     expect(login.body).toEqual({ ok: true, authMode: 'legacy', operator: null });
     await agent.get('/api/admin/overview').expect(200);
-    for (const path of ['/api/admin/chats', '/api/admin/privacy-requests', '/api/admin/safeguarding/reports']) {
-      const response = await agent.get(path).set('X-Courtly-Privacy-Operator', '1').expect(403);
+    const privacy = await agent.get('/api/admin/privacy-requests').set('X-Courtly-Privacy-Operator', '1').expect(403);
+    expect(privacy.body).toMatchObject({ code: 'NAMED_ADMIN_REQUIRED' });
+    for (const decision of ['approve', 'send-back', 'suspend']) {
+      const response = await agent.post(`/api/admin/clubs/any-club/${decision}`).send({ note: 'No name, no decision' }).expect(403);
       expect(response.body).toMatchObject({ code: 'NAMED_ADMIN_REQUIRED' });
     }
-    const purge = await agent.post('/api/admin/purge-demos').send({}).expect(403);
-    expect(purge.body).toMatchObject({ code: 'NAMED_ADMIN_REQUIRED' });
   });
 });
