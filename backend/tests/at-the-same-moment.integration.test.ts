@@ -13,7 +13,6 @@ import { signIn } from './helpers/session.js';
 type Agent = Awaited<ReturnType<typeof signIn>>;
 let sample: SampleClub;
 beforeAll(async () => {
-  config.e2eRateLimitBypass = true;
   useFakeStripe();
   sample = await prisma.$transaction(tx => createSampleClub(tx));
   await acceptCards(sample);

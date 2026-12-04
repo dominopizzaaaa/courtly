@@ -13,7 +13,6 @@ import { signIn } from './helpers/session.js';
 let sample: SampleClub;
 const PLACES = 7000;
 beforeAll(async () => {
-  config.e2eRateLimitBypass = true;
   sample = await prisma.$transaction(tx => createSampleClub(tx), { timeout: 30_000 });
   const businessId = sample.club.id;
   // Two-hour bookings on every table, one after another, from yesterday on.

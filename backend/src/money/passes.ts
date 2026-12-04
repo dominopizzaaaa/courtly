@@ -33,7 +33,8 @@ export async function usablePasses(
   const used = await tx.place.groupBy({
     by: ['passId'], _count: true,
     where: {
-      passId: { in: covering.map(pass => pass.id) }, status: { not: 'CANCELLED' }, ...(ignorePlaceId ? { id: { not: ignorePlaceId } } : {}),
+      // Cancelling too late gives nothing back, so it still counts for the day.
+      passId: { in: covering.map(pass => pass.id) }, OR: [{ status: { not: 'CANCELLED' } }, { lateCancel: true }], ...(ignorePlaceId ? { id: { not: ignorePlaceId } } : {}),
       booking: { startAt: { gte: atClubMinute(club, day, 0), lt: atClubMinute(club, day, 1440) } },
     },
   });

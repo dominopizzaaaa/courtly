@@ -12,7 +12,7 @@ import { signIn } from './helpers/session.js';
 /** Limits belong to the account being attacked or the person pressing, so more
  * addresses to call from do not buy more tries. */
 let sample: SampleClub;
-beforeAll(async () => { sample = await prisma.$transaction(tx => createSampleClub(tx)); });
+beforeAll(async () => { config.e2eRateLimitBypass = false; sample = await prisma.$transaction(tx => createSampleClub(tx)); });
 beforeEach(() => prisma.rateLimitCounter.deleteMany());
 afterAll(async () => { await prisma.rateLimitCounter.deleteMany(); app.set('trust proxy', false); await prisma.$disconnect(); });
 
@@ -67,5 +67,4 @@ it('one person can only start so many bookings, payments, pictures and Stripe li
     if (status !== 429) open.push(path);
   }
   expect(open).toEqual([]);
-  expect(config.e2eRateLimitBypass).toBe(false);
 }, 60_000);

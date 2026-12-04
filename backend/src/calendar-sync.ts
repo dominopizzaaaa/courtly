@@ -1008,27 +1008,27 @@ export async function processOrphanCalendarProjections(until = Infinity) {
   return candidates.length;
 }
 
-export async function disconnectCalendarConnection(userId: string) {
-  return prisma.$transaction(async tx => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`calendar-user:${userId}`}, 0))`;
-    await tx.calendarOAuthAttempt.deleteMany({ where: { userId } });
-    const connection = await tx.calendarConnection.findUnique({ where: { userId } });
-    if (!connection) return null;
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`calendar-connection:${connection.id}`}, 0))`;
-    const current = await tx.calendarConnection.findUniqueOrThrow({ where: { id: connection.id } });
-    const updated = await tx.calendarConnection.update({
-      where: { id: current.id },
-      data: {
-        status: 'DISCONNECTING', syncEnabled: false, busyCheckEnabled: false,
-        disconnectRequestedAt: current.disconnectRequestedAt ?? new Date(),
-        busyRefreshAfter: new Date(),
-        busyRefreshFailures: 0, lastErrorCode: null,
-      },
-    });
-    await tx.calendarBusyInterval.deleteMany({ where: { connectionId: current.id } });
-    await queueCalendarBookingsForUserInTransaction(tx, userId);
-    return updated;
-  }, { timeout: 30_000 });
+export const disconnectCalendarConnection = (userId: string) => prisma.$transaction(tx => disconnectCalendarInTransaction(tx, userId), { timeout: 30_000 });
+
+export async function disconnectCalendarInTransaction(tx: DbTransaction, userId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`calendar-user:${userId}`}, 0))`;
+  await tx.calendarOAuthAttempt.deleteMany({ where: { userId } });
+  const connection = await tx.calendarConnection.findUnique({ where: { userId } });
+  if (!connection) return null;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`calendar-connection:${connection.id}`}, 0))`;
+  const current = await tx.calendarConnection.findUniqueOrThrow({ where: { id: connection.id } });
+  const updated = await tx.calendarConnection.update({
+    where: { id: current.id },
+    data: {
+      status: 'DISCONNECTING', syncEnabled: false, busyCheckEnabled: false,
+      disconnectRequestedAt: current.disconnectRequestedAt ?? new Date(),
+      busyRefreshAfter: new Date(),
+      busyRefreshFailures: 0, lastErrorCode: null,
+    },
+  });
+  await tx.calendarBusyInterval.deleteMany({ where: { connectionId: current.id } });
+  await queueCalendarBookingsForUserInTransaction(tx, userId);
+  return updated;
 }
 
 /** Whatever is claimed but not reached by `until` waits for its lease to end. */

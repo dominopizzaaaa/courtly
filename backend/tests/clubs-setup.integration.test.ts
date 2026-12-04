@@ -124,8 +124,10 @@ describe('pictures', () => {
     expect(second.body).toMatchObject({ kind: 'LOGO', alt: 'Our logo' });
     expect((await request(app).get(first.body.url)).status).toBe(404);
     const served = await request(app).get(second.body.url);
-    expect(served.headers).toMatchObject({ 'content-type': 'image/webp', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+    expect(served.headers).toMatchObject({ 'content-type': 'image/webp', 'cache-control': 'public, max-age=31536000, s-maxage=31536000, immutable', 'x-content-type-options': 'nosniff' });
     expect(served.body.equals(webp)).toBe(true);
+    // Another address for the same bytes would get past that cache every time.
+    expect((await request(app).get(`${second.body.url}?again=1`)).status).toBe(400);
     expect((await request(app).get(`/api/public/clubs/${sample.club.slug}`)).body.logoUrl).toBe(second.body.url);
 
     expect((await upload(owner, 'kind=GALLERY', Buffer.from('<svg onload="alert(1)"></svg>'), 'image/png')).status).toBe(415);

@@ -25,10 +25,12 @@ export function imageType(bytes: Buffer): 'image/webp' | 'image/png' | 'image/jp
 
 export const publicImagesRouter = Router();
 publicImagesRouter.get('/images/:id', asyncRoute(async (req, res) => {
+  z.object({}).strict('Image not found').parse(req.query);
   const image = await prisma.clubImage.findUnique({ where: { id: String(req.params.id) }, select: { bytes: true, contentType: true } });
   if (!image) throw new HttpError(404, 'Image not found');
   // A replaced picture gets a new id, so this address always shows the same bytes.
-  res.set({ 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Type': image.contentType, 'Content-Disposition': 'inline' }).send(Buffer.from(image.bytes));
+  // `s-maxage` lets the host's own cache answer, not the small database.
+  res.set({ 'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable', 'Content-Type': image.contentType, 'Content-Disposition': 'inline' }).send(Buffer.from(image.bytes));
 }));
 
 /** app.ts lets exactly this route through its JSON-only rule. */

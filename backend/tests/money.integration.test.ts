@@ -340,6 +340,8 @@ describe('who may do what', () => {
       [`/orders/${order.id}/refund`, { amount: 1, reason: 'x' }], [`/players/${sample.player.id}/credits`, { amount: 100, note: 'x' }],
       [`/players/${sample.player.id}/sales`, {}], [`/coach-pay/${sample.coachMember.id}/payouts`, {}], ['/payouts/x/reverse', {}], ['/stripe/switch', { on: false }],
     ] as const) expect((await stale.post(manage(path)).send(body)).body.code).toBe('RECENT_AUTH_REQUIRED');
+    // Ending credits tomorrow takes them away just as surely.
+    expect((await stale.patch(manage(`/credit-lots/${(await lotOf(order.id)).id}`)).send({ expiresAt: new Date(Date.now() + 60_000).toISOString() })).body.code).toBe('RECENT_AUTH_REQUIRED');
   });
 
   it('keeps wallets per club and lists only the person’s own', async () => {

@@ -1,6 +1,11 @@
 import request from 'supertest';
 import { app } from '../../src/app.js';
+import { config } from '../../src/config.js';
 import { SAMPLE_PASSWORD } from '../../src/sample-club.js';
+
+// Every test calls from one address, and together they make more requests in a
+// minute than one address may. Tests about the limits switch them back on.
+config.e2eRateLimitBypass = true;
 
 /** A signed-in browser for anyone made by createPerson() or createSampleClub(). */
 export async function signIn(person: { email: string }) {

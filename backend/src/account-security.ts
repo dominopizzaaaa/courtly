@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
 import { config, skipRateLimits } from './config.js';
+import { disconnectCalendarInTransaction } from './calendar-sync.js';
 import { accountKey, sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from './http.js';
 import { lockAccountEmailClaim, normalizedAccountEmail } from './account-email-claim.js';
@@ -227,7 +228,14 @@ accountSecurityPublicRouter.post('/password-reset/confirm', passwordResetConfirm
       throw new HttpError(410, 'This password reset link is invalid or expired', { code: 'PASSWORD_RESET_EXPIRED' });
     }
     const now = new Date();
-    await tx.user.update({ where: { id: claim.userId }, data: { passwordHash } });
+    await tx.user.update({ where: { id: claim.userId }, data: { passwordHash, emailVerifiedAt: claim.user.emailVerifiedAt ?? now } });
+    // Anyone can sign up with an address that isn't theirs. Its real owner has
+    // now proved it, so nothing the other person attached may stay.
+    if (!claim.user.emailVerifiedAt) {
+      await tx.accountMfaCredential.deleteMany({ where: { userId: claim.userId } });
+      await tx.accountMfaRecoveryCode.deleteMany({ where: { userId: claim.userId } });
+      await disconnectCalendarInTransaction(tx, claim.userId);
+    }
     await tx.passwordResetClaim.update({ where: { id: claim.id }, data: { consumedAt: now } });
     await Promise.all([
       tx.passwordResetClaim.updateMany({ where: { userId: claim.userId, consumedAt: null, revokedAt: null }, data: { revokedAt: now } }),

@@ -99,6 +99,14 @@ describe('booking a table', () => {
     const move = (hour: number) => agent.post(`/api/me/bookings/${placed.placeId}/move`).send({ startAt: clubHour(sample, day, hour).at, expectedPrice: 0 });
     expect((await move(14)).status).toBe(409);
     expect((await move(10)).body).toMatchObject({ startAt: clubHour(sample, day, 10).at, price: 0 });
+    // In time, cancelling frees the day's booking. Too late, nothing comes back.
+    const again = () => book(agent, { target: tableTarget(sample, clubHour(sample, day, 8).at), expectedPrice: 1200, method: 'PASS' });
+    await cancel(agent, placed.placeId);
+    const second = await again(); expect(second.status).toBe(201);
+    await prisma.business.update({ where: { id: sample.club.id }, data: { tableCancelHours: 720 } });
+    expect((await cancel(agent, second.body.placeId)).body).toMatchObject({ lateCancel: true });
+    await prisma.business.update({ where: { id: sample.club.id }, data: { tableCancelHours: 72 } });
+    expect((await again()).status).toBe(409);
   });
 });
 

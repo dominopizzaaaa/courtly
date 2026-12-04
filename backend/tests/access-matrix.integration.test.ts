@@ -70,8 +70,6 @@ const isOperator = (route: string) => route.includes(' /api/admin/') && !open.in
 
 let sample: SampleClub; let other: SampleClub; let ids: Record<string, string>;
 beforeAll(async () => {
-  // Hundreds of calls in a few seconds is what the request limits are there to stop.
-  config.e2eRateLimitBypass = true;
   [sample, other] = [await prisma.$transaction(tx => createSampleClub(tx)), await prisma.$transaction(tx => createSampleClub(tx))];
   ids = { slug: sample.club.slug, id: 'missing', userId: sample.player.id, memberId: sample.coachMember.id, token: 'missing', placeId: 'missing', orderId: 'missing', outletId: sample.outlet.id, sessionId: 'missing-session-id' };
 });

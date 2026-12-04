@@ -11,7 +11,6 @@ type Agent = Awaited<ReturnType<typeof signIn>>;
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 let sample: SampleClub; let owner: Agent; let player: Agent; let coach: Agent;
 beforeAll(async () => {
-  config.e2eRateLimitBypass = true;
   sample = await prisma.$transaction(tx => createSampleClub(tx));
   [owner, player, coach] = await Promise.all([signIn(sample.owner), signIn(sample.player), signIn(sample.coach)]);
 });

@@ -12,7 +12,6 @@ import { signIn } from './helpers/session.js';
 type Agent = Awaited<ReturnType<typeof signIn>>;
 let sample: SampleClub; let stripe: FakeStripe; let account: string; let owner: Agent; let coach: Agent; let day = 4;
 beforeAll(async () => {
-  config.e2eRateLimitBypass = true;
   sample = await prisma.$transaction(tx => createSampleClub(tx));
   account = (await acceptCards(sample)).providerAccountId;
   [owner, coach] = await Promise.all([signIn(sample.owner), signIn(sample.coach)]);

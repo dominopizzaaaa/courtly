@@ -142,7 +142,7 @@ moneyTeamRouter.post('/players/:userId/credits', players, requireRecentAuth, asy
   await adjustCredits(req.club, req.params.userId!, input, req.auth.user);
   res.json(await playerDetail(req.club, req.params.userId!));
 }));
-moneyTeamRouter.patch('/credit-lots/:id', players, asyncRoute<TeamRequest>(async (req, res) => {
+moneyTeamRouter.patch('/credit-lots/:id', players, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
   const { expiresAt } = z.object({ expiresAt: futureDate }).strict().parse(req.body);
   res.json(await playerDetail(req.club, await setLotExpiry(req.club, req.params.id!, expiresAt ? new Date(expiresAt) : null, req.auth.user)));
 }));
