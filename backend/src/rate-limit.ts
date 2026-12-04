@@ -29,12 +29,12 @@ const RATE_LIMIT_NAME = /^[a-z0-9][a-z0-9:_-]{0,95}$/;
 export class PostgresRateLimitStore implements Store {
   readonly localKeys = false;
   readonly prefix: string;
-  private windowMs = 60_000;
   private operationsUntilCleanup = 256;
 
   constructor(
     readonly name: string,
     private readonly database: RateLimitDatabase = prisma,
+    private windowMs = 60_000,
   ) {
     if (!RATE_LIMIT_NAME.test(name)) {
       throw new TypeError('Rate-limit names must use 1-96 lowercase letters, numbers, colons, underscores, or hyphens');

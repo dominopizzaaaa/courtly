@@ -15,6 +15,8 @@
 export type Page<T> = { items: T[]; nextCursor: string | null };
 export type ApiError = { error: string; code?: ApiErrorCode; /** Only with ALREADY_YOURS. */ placeId?: string };
 export type ApiErrorCode =
+  /** The session is over. The browser asks the person to sign in again. */
+  | 'SIGNED_OUT'
   | 'RECENT_AUTH_REQUIRED' | 'EMAIL_VERIFICATION_REQUIRED' | 'LEGAL_DOCUMENTS_CHANGED'
   /** Someone else took the table, or the coach is busy. Reload and pick again. */
   | 'SLOT_TAKEN'

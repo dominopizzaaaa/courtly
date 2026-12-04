@@ -37,6 +37,21 @@ it('one mailbox gets only so many reset emails, whether or not it has an account
   }
 });
 
+it('one operator takes only so many wrong passwords, from however many addresses', async () => {
+  app.set('trust proxy', 1);
+  const before = config.adminOperators;
+  config.adminOperators = [{ id: 'ops_tries', name: 'Tries', email: 'tries@example.test', passwordHash: '$2b$04$abcdefghijklmnopqrstuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu', totpSecret: 'JBSWY3DPEHPK3PXP' }];
+  try {
+    const answers: number[] = [];
+    for (let turn = 0; turn < 21; turn += 1) answers.push((await request(app).post('/api/admin/login').set('X-Forwarded-For', address()).send({ email: 'tries@example.test', password: `wrong-${turn}` })).status);
+    expect([answers[0], answers[19], answers[20]]).toEqual([401, 401, 429]);
+  } finally { config.adminOperators = before; }
+}, 60_000);
+
+it('people behind one network address do not use up each other’s reset emails', async () => {
+  for (let turn = 0; turn < 12; turn += 1) await request(app).post('/api/auth/password-reset/request').send({ email: `shared-${turn}@example.test` }).expect(202);
+});
+
 it('one account takes only so many wrong codes after the right password', async () => {
   const person = await newPerson('Two Step'); const agent = await signIn(person);
   const { enrollmentId, secret } = (await agent.post('/api/account/security/mfa/enrollment').send({}).expect(201)).body;

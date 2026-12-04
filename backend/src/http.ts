@@ -13,10 +13,13 @@ export class HttpError extends Error {
 /** Someone else got there first. The browser reloads the free times. */
 export const slotTaken = (message = 'That time was just taken. Please pick another.') => new HttpError(409, message, { code: 'SLOT_TAKEN' });
 
+/** The one answer for a request without a live session. */
+export const signedOut = () => new HttpError(401, 'Please sign in to continue', { code: 'SIGNED_OUT' });
+
 /** Step-up guard for actions that move money, change credentials or hand out access. */
 export const requireRecentAuth: RequestHandler = (req, _res, next) => {
   const auth = (req as AuthRequest).auth;
-  if (!auth) return next(new HttpError(401, 'Please sign in to continue'));
+  if (!auth) return next(signedOut());
   const at = auth.session.recentAuthAt;
   if (!at || Date.now() - at.getTime() > config.recentAuthMinutes * 60_000) {
     return next(new HttpError(428, 'Confirm your identity to continue', { code: 'RECENT_AUTH_REQUIRED' }));
