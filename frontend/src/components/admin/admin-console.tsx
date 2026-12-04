@@ -5,6 +5,7 @@ import { LogOut } from 'lucide-react';
 import { CourtlyLogo } from '@/components/courtly-logo';
 import { PrivacyOperatorQueue } from '@/components/privacy/privacy-operator-queue';
 import { useSave } from '@/components/setup/use-save';
+import { SkipLink } from '@/components/shell/skip-link';
 import { Button } from '@/components/ui/button';
 import { Field, Segmented } from '@/components/ui/form';
 import { Card, EmptyState, LoadError, Loading, Notice } from '@/components/ui/surface';
@@ -55,9 +56,9 @@ function Console({ session, reload }: { session: AdminSession; reload: () => Pro
     ['Waiting for you', overview.data.clubs.PENDING], ['Live clubs', overview.data.clubs.LIVE], ['Being set up', overview.data.clubs.DRAFT], ['Hidden', overview.data.clubs.SUSPENDED],
     ['People', overview.data.people], ['Bookings, last 7 days', overview.data.bookingsThisWeek], ['Paid orders, last 30 days', overview.data.paidOrdersThisMonth],
   ] as const;
-  return <><header className="border-b border-line bg-surface"><div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6"><CourtlyLogo /><p className="ml-auto truncate text-sm text-muted">{session.operator?.name ?? 'Shared local access'}</p>
-    <Button size="sm" variant="outline" busy={save.busy} onClick={() => void save.run(async () => { await apiPost('/admin/logout'); await reload(); })}><LogOut size={16} aria-hidden />Sign out</Button></div></header>
-    <main className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6"><h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Courtly operator</h1>
+  return <><SkipLink to="operator-content" /><header className="border-b border-line bg-surface"><div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6"><CourtlyLogo /><p className="ml-auto truncate text-sm text-muted">{session.operator?.name ?? 'Shared local access'}</p>
+    <Button size="sm" variant="outline" className="shrink-0" busy={save.busy} onClick={() => void save.run(async () => { await apiPost('/admin/logout'); await reload(); })}><LogOut size={16} aria-hidden />Sign out</Button></div></header>
+    <main id="operator-content" tabIndex={-1} className="mx-auto max-w-6xl space-y-8 px-4 py-8 outline-none sm:px-6"><h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Courtly operator</h1>
       {!session.sensitiveAccess && <Notice tone="warning" title="You can look, but not decide">This shared sign-in doesn’t say who you are. Sign in as a named operator to approve clubs or open privacy requests.</Notice>}
       {overview.error && !overview.data ? <LoadError message={overview.error} retry={overview.reload} /> : !figures ? <Loading /> : <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">{figures.map(([label, value]) => <Card key={label} className="p-4"><dt className="text-xs text-muted">{label}</dt><dd className="mt-1 text-2xl font-semibold tabular-nums">{value.toLocaleString('en-SG')}</dd></Card>)}</dl>}
       {session.sensitiveAccess && <Segmented label="Part of the console" value={part} onChange={setPart} options={[{ value: 'clubs', label: 'Clubs' }, { value: 'privacy', label: 'Privacy requests' }]} />}

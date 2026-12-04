@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { signInHref } from '@/lib/account-security';
 import { useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
+import { SkipLink } from './skip-link';
 
 const playerLinks = [
   { href: '/clubs', label: 'Clubs', icon: Search },
@@ -26,7 +27,7 @@ export function SiteHeader() {
   const { me } = useSession();
   const links = me ? playerLinks : playerLinks.slice(0, 1);
   return <>
-    <a href="#content" className="sr-only fixed left-3 top-3 z-50 rounded-lg bg-surface px-4 py-3 font-semibold shadow-lg focus:not-sr-only focus:fixed focus:px-4 focus:py-3">Skip to content</a>
+    <SkipLink to="content" />
     <header className={cn('sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur', scrollsAway)}>
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:px-6">
         <Link href="/" aria-label="Courtly home" className="mr-auto shrink-0"><CourtlyLogo /></Link>

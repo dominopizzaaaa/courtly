@@ -8,6 +8,7 @@ import { Field } from '@/components/ui/form';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Badge, Card, Loading, LoadError, Notice, PageHeader } from '@/components/ui/surface';
 import { checkedCode } from './second-step';
+import { SetupKey } from './setup-key';
 import {
   confirmTotpEnrollment, disableAccountMfa, loadAccountSecurity, regenerateMfaRecoveryCodes, requestAccountEmailChange, revokeAccountSecuritySession, revokeOtherAccountSecuritySessions, startTotpEnrollment,
 } from '@/lib/account-api';
@@ -103,8 +104,7 @@ export function SecurityCenter() {
         <p className="text-muted">{security.mfa.enabled ? `After your password, you type a code from your authenticator app. ${security.mfa.recoveryCodesRemaining} recovery ${security.mfa.recoveryCodesRemaining === 1 ? 'code' : 'codes'} left.` : 'Ask for a code from an authenticator app after your password. It keeps others out even if they know it.'}</p>
         {!security.mfa.enabled && !enrollment && <Button className="mt-4" busy={busy === 'enroll'} onClick={() => void run('enroll', async () => { setEnrollment(await startTotpEnrollment()); setCode(''); setCodeError(null); return null; })}>Set it up</Button>}
         {enrollment && <div className="mt-4 rounded-xl bg-sunken p-4">
-          <ol className="list-decimal space-y-3 pl-5"><li>On this phone, <a href={enrollment.otpauthUri} className="font-semibold underline underline-offset-4">open your authenticator app</a>. On another device, add an account and type this key:
-            <span className="mt-2 flex items-center gap-2 rounded-lg bg-surface px-3 py-1"><code className="min-w-0 flex-1 break-all">{enrollment.secret}</code><Button variant="ghost" size="icon" aria-label="Copy key" onClick={() => void copy(enrollment.secret)}><Copy size={17} aria-hidden /></Button></span></li><li>Type the 6 digits it shows.</li></ol>
+          <ol className="list-decimal space-y-3 pl-5"><li><SetupKey enrollment={enrollment} onCopy={key => void copy(key)} /></li><li>Type the 6 digits it shows.</li></ol>
           <form className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end" onSubmit={confirmEnrollment} noValidate><Field label="6-digit code" error={codeError}><input value={code} onChange={event => { setCode(event.target.value); setCodeError(null); }} inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Field>
             <Button type="submit" busy={busy === 'confirm'}>Turn on</Button><Button variant="ghost" onClick={() => setEnrollment(null)}>Not now</Button></form></div>}
         {security.mfa.enabled && <div className="mt-4 flex flex-wrap gap-2">
