@@ -316,7 +316,7 @@ rethrown untouched.
 | Change provider UI | `frontend/src/components/workspace/` |
 | Change club tools or their grouping | `toolGroups` and `canAccessExploreView()` in `workspace/shell-views.tsx`, `canAccessWorkspaceView()` in `workspace/app.tsx`, then the product tour |
 | Change the landing page, page titles, sitemap or share image | `frontend/src/components/landing-page.tsx`, `frontend/src/lib/site.ts`, and the metadata files in `frontend/src/app/` |
-| Change slot / conflict rules | `backend/src/scheduling.ts` |
+| Change slot / conflict rules | `decideSlot()` in `backend/src/scheduling.ts`, both of its fact loaders, and `backend/tests/availability.integration.test.ts` |
 | Change finite booking series | `backend/src/booking-series.ts`, then the booking dialog/types |
 | Change Class/rental court allocation | `backend/src/venue-allocations.ts`, then `scheduling.ts` and `rentals.ts` |
 | Change booking search, export, or operations inbox | `backend/src/booking-query.ts`, `operations.ts`, then the workspace booking UI |
@@ -858,6 +858,10 @@ price and payment route whenever `hidesFinancials()` applies. The
 workspace bootstrap contains a bounded 12-week-past/548-day-future operational
 window (at most 2,000 past plus 2,000 future records); `GET /api/bookings/:id`
 loads an exact tenant-scoped record selected from paginated results or alerts.
+Bootstrap payments, packages and students are still unbounded. The Payments view
+shows all-time totals, searches the whole ledger and is the only place to reverse
+an old payment, and student and booking details filter the same list. Bounding it
+first needs server-side totals and a paginated payments endpoint.
 The operations inbox is a derived view of current coach acceptance, venue approval,
 attendance, reschedule, unpaid-participant, and rental work; it is not persisted
 assignment state. The workspace Home screen renders it with permission-aware
@@ -895,6 +899,24 @@ cancellation releases the row and rescheduling replaces it while preserving
 history. The feature is opt-in, auto-selects rather than accepting a unit ID,
 and does not backfill Classes created before it was enabled. Third-party and
 approval-required locations remain externally managed.
+
+### Slot evaluation has one decision and two loaders
+
+`decideSlot()` in `scheduling.ts` is the only definition of whether a time can be
+booked. It never queries; it asks a fact source for rows.
+
+- `evaluateSlot()` reads one slot inside the caller's transaction and takes the
+  student and venue-unit locks. Booking, series, rescheduling, proposals and
+  waitlist acceptance must use it.
+- `availabilityEvaluator()` reads each kind of row at most once for a whole range
+  of starts and many coach/venue/Class contexts, without locks. Day slots,
+  next-available, session search and the chat suggestion use it. Its answer is
+  advisory, because booking judges the slot again.
+
+A new rule belongs in `decideSlot()`, with any new fact added to both loaders.
+Never loop `evaluateSlot()` over a day: each call is several round trips.
+`availability.integration.test.ts` compares both loaders over every rule and caps
+the statements each availability route may issue.
 
 ### Booking lifecycle
 
@@ -1202,8 +1224,8 @@ re-validates everything as before.
   courts and phone numbers are ignored; slash dates are day/month.
 - Venues match only the pair's server-authored scheduling options. Only a
   `STUDENT` or `COACH` participant who can propose receives a suggestion, and
-  it carries no price. Availability is an advisory, unlocked `evaluateSlot`
-  without student locks. The suggestion is hidden when a live (`OPEN` or
+  it carries no price. Availability is an advisory, unlocked
+  `availabilityEvaluator()` check. The suggestion is hidden when a live (`OPEN` or
   `ACCEPTED`) proposal or the session's own booking already has that start.
 - `ChatScheduleDismissal` keeps one row per thread and person holding the
   dismissed suggestion key (a digest of the source message and draft). A

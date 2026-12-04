@@ -1,5 +1,4 @@
 import { Prisma } from '@prisma/client';
-import { HttpError } from './http.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -18,31 +17,35 @@ export async function lockVenueUnits(tx: Tx, unitIds: string[]) {
   }
 }
 
-export async function availableClassUnit(
-  tx: Tx,
-  location: { id: string; businessId: string; classUnitSchedulingEnabled: boolean },
-  startAt: Date,
-  endAt: Date,
-  excludeBookingId?: string,
-) {
-  if (!location.classUnitSchedulingEnabled) return null;
+export const NO_CLASS_UNIT_MESSAGE = 'This venue has no active court or resource available for classes';
+export type ClassUnit = {
+  id: string; name: string; locationId: string;
+  allocations: Array<{ bookingId: string | null; startAt: Date; endAt: Date }>;
+};
+
+/**
+ * Active units with the live allocations that overlap the window, in the order
+ * Classes are assigned to them. With `lock`, allocations are read only after
+ * every unit is locked, so the chosen unit stays free until the caller commits.
+ */
+export async function loadClassUnits(
+  tx: Tx, locationIds: string[], window: { startAt: Date; endAt: Date }, { lock = false } = {},
+): Promise<ClassUnit[]> {
   const units = await tx.venueUnit.findMany({
-    where: { businessId: location.businessId, locationId: location.id, active: true },
-    select: { id: true, name: true },
+    where: { locationId: { in: locationIds }, active: true },
+    select: { id: true, name: true, locationId: true },
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
   });
-  if (!units.length) throw new HttpError(409, 'This venue has no active court or resource available for classes');
-  await lockVenueUnits(tx, units.map(unit => unit.id));
-  const occupied = await tx.venueUnitAllocation.findMany({
+  if (!units.length) return [];
+  if (lock) await lockVenueUnits(tx, units.map(unit => unit.id));
+  const allocations = await tx.venueUnitAllocation.findMany({
     where: {
-      businessId: location.businessId, unitId: { in: units.map(unit => unit.id) }, status: 'ACTIVE',
-      startAt: { lt: endAt }, endAt: { gt: startAt },
-      ...(excludeBookingId ? { OR: [{ bookingId: null }, { bookingId: { not: excludeBookingId } }] } : {}),
+      unitId: { in: units.map(unit => unit.id) }, status: 'ACTIVE',
+      startAt: { lt: window.endAt }, endAt: { gt: window.startAt },
     },
-    select: { unitId: true },
+    select: { unitId: true, bookingId: true, startAt: true, endAt: true },
   });
-  const occupiedIds = new Set(occupied.map(allocation => allocation.unitId));
-  return units.find(unit => !occupiedIds.has(unit.id)) ?? undefined;
+  return units.map(unit => ({ ...unit, allocations: allocations.filter(allocation => allocation.unitId === unit.id) }));
 }
 
 export async function reserveBookingUnit(tx: Tx, target: AllocationTarget & { bookingId: string }) {
