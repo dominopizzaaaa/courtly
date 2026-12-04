@@ -29,7 +29,7 @@ export const during = (window: Interval) => ({ startAt: { lt: window.endAt, gt: 
 export const expiredHold = (now: Date) => ({ status: { in: ['REQUESTED', 'AWAITING_PAYMENT'] }, holdExpiresAt: { lte: now } }) satisfies Prisma.PlaceWhereInput;
 export const livePlace = (now: Date) => ({ status: { not: 'CANCELLED' }, NOT: expiredHold(now) }) satisfies Prisma.PlaceWhereInput;
 /** A class and a block hold their tables whoever is in them. */
-const holdsItsTime = (now: Date) => ({ status: 'ACTIVE', OR: [{ kind: { in: ['CLASS', 'BLOCK'] } }, { places: { none: expiredHold(now) } }] }) satisfies Prisma.BookingWhereInput;
+export const holdsItsTime = (now: Date) => ({ status: 'ACTIVE', OR: [{ kind: { in: ['CLASS', 'BLOCK'] } }, { places: { none: expiredHold(now) } }] }) satisfies Prisma.BookingWhereInput;
 
 /* Tables ------------------------------------------------------------------ */
 
