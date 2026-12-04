@@ -117,9 +117,9 @@ player always gets everything back.
 
 ## 9. Engineering rules
 
-- One owner per fact: `pricing.ts` (price), `availability.ts` (what is free),
-  `booking-engine.ts` (create/move/cancel), `credits.ts` (balances), `orders.ts`
-  (purchases), `notify.ts` (alert + email), `access.ts` (who may do what).
+- One owner per fact: `pricing.ts` (price), `bookings/availability.ts` (what is free),
+  `bookings/engine.ts` (create/move/cancel), `money/credits.ts` (balances),
+  `money/passes.ts` (what a membership covers), `money/orders.ts` (purchases), `notify.ts` (alert + email), `access.ts` (who may do what).
   Routes parse, authorise, call one of these and serialise.
 - `backend/src/contract.ts` is the only definition of API shapes. It has types
   only, and the frontend re-exports it. Change it first, then both sides.
@@ -130,5 +130,6 @@ player always gets everything back.
   from the URL; there is no "selected workspace" in the session.
 - Times are stored in UTC. People see the club's time zone. Weekday 0 is Sunday.
 - Transactions that read then write a schedule or a balance take the advisory
-  locks in `locks.ts`, in this order: outlet, coach, player credits.
+  locks in `locks.ts`, in this order:
+  order, outlet, coach, player credits.
 - Provider calls (Stripe, Google, Resend) never run inside a transaction.

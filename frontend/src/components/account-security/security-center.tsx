@@ -7,13 +7,12 @@ import { Check, Copy, KeyRound, Laptop, Loader2, LockKeyhole, LogOut, MailCheck,
 import { CourtlyLogo } from '@/components/courtly-logo';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { ApiError } from '@/lib/api';
 import {
-  ApiError, confirmTotpEnrollment, disableAccountMfa, loadAccountSecurity, reauthenticateAccount,
-  regenerateMfaRecoveryCodes, requestAccountEmailChange, revokeAccountSecuritySession,
-  revokeOtherAccountSecuritySessions, startTotpEnrollment,
-} from '@/lib/api';
+  confirmTotpEnrollment, disableAccountMfa, loadAccountSecurity, reauthenticateAccount, regenerateMfaRecoveryCodes, requestAccountEmailChange, revokeAccountSecuritySession, revokeOtherAccountSecuritySessions, startTotpEnrollment,
+} from '@/lib/account-api';
 import { isRecentAuthRequired } from '@/lib/account-security';
-import type { AccountSecurity, AccountSecuritySession, MfaMethod, TotpEnrollment } from '@/lib/types';
+import type { AccountSecurity, AccountSecuritySession, MfaMethod, TotpEnrollment } from '@/lib/account-types';
 
 const inputClass = '!min-h-12 !rounded-xl !border-[#dfe5dd] !px-3.5 !text-base';
 type PendingAction = { label: string; run: () => Promise<void> };

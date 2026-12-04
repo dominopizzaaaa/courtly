@@ -3,7 +3,9 @@
 import { useEffect, useState } from 'react';
 import { Loader2, MailCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { isAccountEmailAvailable, resendAccountEmailVerification } from '@/lib/api';
+import {
+  isAccountEmailAvailable, resendAccountEmailVerification,
+} from '@/lib/account-api';
 
 export function EmailVerificationNotice({ email }: { email: string | null }) {
   const [busy, setBusy] = useState(false);

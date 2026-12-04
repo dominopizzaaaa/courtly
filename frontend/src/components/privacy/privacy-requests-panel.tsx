@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, FileKey2, Loader2, RefreshCw, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { cancelPrivacyRequest, createPrivacyRequest, loadPrivacyRequests } from '@/lib/api';
-import type { PrivacyRequest, PrivacyRequestType } from '@/lib/types';
+import {
+  cancelPrivacyRequest, createPrivacyRequest, loadPrivacyRequests,
+} from '@/lib/account-api';
+import type { PrivacyRequest, PrivacyRequestType } from '@/lib/account-types';
 import { cn } from '@/lib/utils';
 
 const activeStatuses = new Set(['RECEIVED', 'IDENTITY_VERIFICATION', 'IN_REVIEW', 'WAITING_FOR_SUBJECT']);

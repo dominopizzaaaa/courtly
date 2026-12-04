@@ -4,9 +4,12 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { Check, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { ApiError, loadAccountSecurity, reauthenticateAccount } from '@/lib/api';
+import { ApiError } from '@/lib/api';
+import {
+  loadAccountSecurity, reauthenticateAccount,
+} from '@/lib/account-api';
 import { registerRecentAuthHandler } from '@/lib/recent-auth-coordinator';
-import type { MfaMethod } from '@/lib/types';
+import type { MfaMethod } from '@/lib/account-types';
 
 const inputClass = '!min-h-12 !rounded-xl !border-[#dfe5dd] !px-3.5 !text-base';
 type PendingPrompt = { resolve: () => void; reject: (reason: Error) => void };

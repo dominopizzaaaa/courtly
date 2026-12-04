@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import robots from '../src/app/robots';
 import sitemap from '../src/app/sitemap';
-import { homeDestination, PUBLIC_PAGE_PATHS, siteOrigin } from '../src/lib/site';
+import { PUBLIC_PAGE_PATHS, siteOrigin } from '../src/lib/site';
 
 const src = join(process.cwd(), 'src');
 const sources = (readdirSync(src, { recursive: true }) as string[]).filter(path => /\.tsx?$/u.test(path));
@@ -17,22 +17,6 @@ describe('public site address', () => {
   it('falls back instead of failing the build', () => {
     expect(siteOrigin({}).href).toBe('http://localhost:3000/');
     expect(siteOrigin({ PUBLIC_APP_ORIGIN: 'https://', VERCEL_PROJECT_PRODUCTION_URL: 'courtly.vercel.app' }).href).toBe('https://courtly.vercel.app/');
-  });
-});
-
-describe('what the home address shows', () => {
-  const cookies = (...names: string[]) => (name: string) => names.includes(name);
-  it('shows the landing page only to a visitor with no session and no deep link', () => {
-    expect(homeDestination(cookies(), {})).toBe('landing');
-    expect(homeDestination(cookies('other'), {})).toBe('landing');
-    expect(homeDestination(cookies('courtly_session'), {})).toBe('app');
-    expect(homeDestination(cookies('__Host-courtly_session'), {})).toBe('app');
-    expect(homeDestination(cookies(), { tab: 'alerts' })).toBe('app');
-  });
-
-  it('uses the cookie names the API sets', () => {
-    const config = readFileSync(join(process.cwd(), '../backend/src/config.ts'), 'utf8');
-    expect(config).toContain(`sessionCookie: production ? '__Host-courtly_session' : 'courtly_session'`);
   });
 });
 

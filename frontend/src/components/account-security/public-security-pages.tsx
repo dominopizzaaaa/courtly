@@ -6,15 +6,16 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { ArrowRight, Check, KeyRound, Loader2, LockKeyhole, MailCheck, ShieldCheck } from 'lucide-react';
 import { CourtlyLogo } from '@/components/courtly-logo';
 import { Button } from '@/components/ui/button';
+import { ApiError } from '@/lib/api';
 import {
-  ApiError, completeMfaLogin, confirmAccountEmailChange, isAccountEmailAvailable, requestPasswordReset, resetAccountPassword,
-} from '@/lib/api';
+  completeMfaLogin, confirmAccountEmailChange, isAccountEmailAvailable, requestPasswordReset, resetAccountPassword,
+} from '@/lib/account-api';
 import {
   authDestination, clearMfaLoginChallenge, consumeWindowFragmentToken, readMfaLoginChallenge,
   releaseWindowFragmentToken,
 } from '@/lib/account-security';
 import { COURTLY_CONTACT_EMAIL } from '@/lib/policies';
-import type { MfaMethod } from '@/lib/types';
+import type { MfaMethod } from '@/lib/account-types';
 
 const field = '!min-h-12 !rounded-xl !border-[#dfe5df] !px-3.5 !text-base';
 
@@ -112,9 +113,9 @@ export function MfaChallengePage() {
     if (method === 'RECOVERY_CODE' && answer.length < 6) { setError('Enter one of your unused recovery codes.'); return; }
     setBusy(true); setError('');
     try {
-      const session = await completeMfaLogin(challenge.challengeId, method, answer);
+      await completeMfaLogin(challenge.challengeId, method, answer);
       clearMfaLoginChallenge();
-      router.replace(authDestination(session, challenge.returnTo)); router.refresh();
+      router.replace(authDestination(challenge.returnTo)); router.refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'That code could not be verified.'); }
     finally { setBusy(false); }
   }

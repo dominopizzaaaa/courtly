@@ -5,22 +5,11 @@ import { AlertTriangle, CalendarDays, Check, Loader2, RefreshCw, Unplug } from '
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { Disclosure } from '@/components/ui/progressive-disclosure';
 import {
-  beginGoogleCalendarConnection,
-  disconnectGoogleCalendar,
-  loadCalendarConnection,
-  syncGoogleCalendar,
-  updateCalendarConnection,
-} from '@/lib/api';
-import type { AccountType, CalendarConnectionStatus, CalendarReturnTo } from '@/lib/types';
+  beginGoogleCalendarConnection, disconnectGoogleCalendar, loadCalendarConnection, syncGoogleCalendar, updateCalendarConnection,
+} from '@/lib/account-api';
+import type { CalendarConnectionStatus } from '@/lib/account-types';
 import { cn } from '@/lib/utils';
-
-type CalendarConnectionCardProps = {
-  accountType: AccountType;
-  returnTo: CalendarReturnTo;
-  className?: string;
-};
 
 type PendingAction = 'connect' | 'sync' | 'syncEnabled' | 'busyCheckEnabled' | 'disconnect' | null;
 
@@ -57,7 +46,7 @@ function statusCopy(status: CalendarConnectionStatus) {
   }
   switch (status.state) {
     case 'ACTIVE':
-      return { label: 'Connected', description: 'Courtly can keep confirmed lessons visible in Google Calendar.' };
+      return { label: 'Connected', description: 'Courtly can keep confirmed bookings visible in Google Calendar.' };
     case 'REAUTH_REQUIRED':
       return { label: 'Reconnect required', description: 'Google needs your permission again before Courtly can continue syncing.' };
     case 'ERROR':
@@ -65,7 +54,7 @@ function statusCopy(status: CalendarConnectionStatus) {
     case 'DISCONNECTING':
       return { label: 'Disconnecting', description: 'Courtly is finishing the disconnect. Your bookings remain unchanged.' };
     default:
-      return { label: 'Not connected', description: 'Keep confirmed Courtly lessons alongside your other commitments.' };
+      return { label: 'Not connected', description: 'Keep confirmed Courtly bookings alongside your other commitments.' };
   }
 }
 
@@ -111,13 +100,13 @@ function PreferenceSwitch({
   </div>;
 }
 
-/** Account-wide Google Calendar controls shared by student and coach profiles. */
-export function CalendarConnectionCard({ accountType, returnTo, className }: CalendarConnectionCardProps) {
+/** Account-wide Google Calendar controls for one person. */
+export function CalendarConnectionCard({ className }: { className?: string }) {
   const headingId = useId();
   const syncLabelId = useId();
   const busyLabelId = useId();
   const [status, setStatus] = useState<CalendarConnectionStatus | null>(null);
-  const [loading, setLoading] = useState(accountType !== 'CLUB');
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const [announcement, setAnnouncement] = useState('');
@@ -125,7 +114,6 @@ export function CalendarConnectionCard({ accountType, returnTo, className }: Cal
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
 
   async function load() {
-    if (accountType === 'CLUB') return;
     setLoading(true);
     setLoadError('');
     try {
@@ -139,10 +127,6 @@ export function CalendarConnectionCard({ accountType, returnTo, className }: Cal
 
   useEffect(() => {
     let active = true;
-    if (accountType === 'CLUB') {
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     setLoadError('');
     loadCalendarConnection()
@@ -152,7 +136,7 @@ export function CalendarConnectionCard({ accountType, returnTo, className }: Cal
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [accountType]);
+  }, []);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -166,15 +150,15 @@ export function CalendarConnectionCard({ accountType, returnTo, className }: Cal
     else toast.error(message);
     url.searchParams.delete('calendar');
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-    if (result === 'connected' && accountType !== 'CLUB') void load();
-  }, [accountType]);
+    if (result === 'connected') void load();
+  }, []);
 
   async function connect() {
     if (pending) return;
     setPending('connect');
     setActionError('');
     try {
-      const { authorizationUrl } = await beginGoogleCalendarConnection(returnTo);
+      const { authorizationUrl } = await beginGoogleCalendarConnection();
       window.location.assign(authorizationUrl);
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : 'Google Calendar could not be opened.');
@@ -237,19 +221,6 @@ export function CalendarConnectionCard({ accountType, returnTo, className }: Cal
 
   const baseClass = 'min-w-0 rounded-2xl border border-[#e2e7dd] bg-white p-5 shadow-sm sm:p-6';
 
-  if (accountType === 'CLUB') {
-    return <section className={cn(baseClass, className)} aria-labelledby={headingId}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#edf2e7] text-[#66805a]" aria-hidden="true"><CalendarDays size={18} /></span>
-          <div><h2 id={headingId} className="text-sm font-semibold text-[#294735]">Google Calendar</h2><p className="mt-1 text-[11px] leading-relaxed text-stone-500">Personal calendar connection</p></div>
-        </div>
-        <span className="badge bg-stone-100! text-stone-600!">Individual accounts only</span>
-      </div>
-      <p className="mt-5 text-xs leading-relaxed text-stone-600">A club account represents the club, not a person, so it cannot connect a personal Google Calendar. Each coach connects their own calendar from their Courtly profile.</p>
-    </section>;
-  }
-
   return <section className={cn(baseClass, className)} aria-labelledby={headingId} aria-busy={loading || !!pending}>
     <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -297,16 +268,11 @@ export function CalendarConnectionCard({ accountType, returnTo, className }: Cal
               {status.state !== 'DISCONNECTED' && status.state !== 'DISCONNECTING' && <Button type="button" variant="ghost" className="w-full text-[#8b4d3c] sm:w-auto" disabled={!!pending} onClick={() => { setActionError(''); setConfirmDisconnect(true); }}><Unplug size={14} />Disconnect</Button>}
             </div>
 
-            {status.state !== 'DISCONNECTED' && status.state !== 'DISCONNECTING' && <Disclosure
-              title="Sync preferences"
-              summary={`${status.syncEnabled ? 'Lesson sync on' : 'Lesson sync off'} · ${status.busyCheckEnabled ? 'Busy-time checks on' : 'Busy-time checks off'}`}
-              className="mt-5"
-              contentClassName="space-y-3"
-            >
-              <PreferenceSwitch id={syncLabelId} checked={status.syncEnabled} disabled={!!pending} label="Sync Courtly lessons" description="Add and update confirmed Courtly lessons in this Google Calendar." onChange={checked => void updatePreference('syncEnabled', checked)} />
+            {status.state !== 'DISCONNECTED' && status.state !== 'DISCONNECTING' && <div className="mt-5 space-y-3">
+              <PreferenceSwitch id={syncLabelId} checked={status.syncEnabled} disabled={!!pending} label="Add Courtly bookings" description="Add and update confirmed Courtly bookings in this Google Calendar." onChange={checked => void updatePreference('syncEnabled', checked)} />
               <PreferenceSwitch id={busyLabelId} checked={status.busyCheckEnabled} disabled={!!pending} label="Check Google busy times" description="Use cached busy times from Google when Courtly checks your availability. Event details stay private." onChange={checked => void updatePreference('busyCheckEnabled', checked)} />
               {(dateTime(status.lastSyncedAt) || dateTime(status.lastBusyAt)) && <p className="text-[10px] leading-relaxed text-stone-500">{dateTime(status.lastSyncedAt) && `Last synced ${dateTime(status.lastSyncedAt)}.`}{dateTime(status.lastSyncedAt) && dateTime(status.lastBusyAt) ? ' ' : ''}{dateTime(status.lastBusyAt) && `Busy times last checked ${dateTime(status.lastBusyAt)}.`}</p>}
-            </Disclosure>}
+            </div>}
           </>}
       </div> : null}
 
@@ -316,7 +282,7 @@ export function CalendarConnectionCard({ accountType, returnTo, className }: Cal
     <Dialog open={confirmDisconnect} onOpenChange={open => { if (pending !== 'disconnect') { setConfirmDisconnect(open); if (!open) setActionError(''); } }}>
       <DialogContent onEscapeKeyDown={event => { if (pending === 'disconnect') event.preventDefault(); }} onPointerDownOutside={event => { if (pending === 'disconnect') event.preventDefault(); }}>
         <DialogTitle className="text-lg font-semibold text-[#294735]">Disconnect Google Calendar?</DialogTitle>
-        <DialogDescription className="mt-3 text-xs leading-relaxed text-stone-500">Courtly will stop syncing lessons and checking Google busy times. Your Courtly bookings will not change, and existing Google events may remain in your calendar.</DialogDescription>
+        <DialogDescription className="mt-3 text-xs leading-relaxed text-stone-500">Courtly will stop syncing bookings and checking Google busy times. Your Courtly bookings will not change, and existing Google events may remain in your calendar.</DialogDescription>
         {actionError && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-xs text-red-700">{actionError}</p>}
         <div className="mt-6 flex flex-col-reverse gap-2 border-t border-[#edf0e8] pt-5 sm:flex-row sm:justify-end">
           <Button type="button" variant="outline" disabled={pending === 'disconnect'} onClick={() => { setActionError(''); setConfirmDisconnect(false); }}>Keep connected</Button>

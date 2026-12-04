@@ -1,7 +1,7 @@
-import type { AccountType, AuthSession, MfaLoginChallenge } from './types';
+import type { MfaRequired } from './contract';
 
 export type BrowserLocation = { hash: string; pathname: string; search: string };
-export type StoredMfaChallenge = MfaLoginChallenge & { returnTo: string | null };
+export type StoredMfaChallenge = MfaRequired & { returnTo: string | null };
 
 const mfaChallengeKey = 'courtly:mfa-login-challenge';
 const pendingFragmentTokens = new Map<string, string>();
@@ -22,42 +22,10 @@ export function safeLocalReturnPath(value: string | null | undefined) {
   }
 }
 
-export type InvitationKind = 'coach' | 'staff';
-
-/** Which club invitation, if any, a return path carries back to the account page. */
-export function invitationKind(path: string | null | undefined): InvitationKind | null {
-  const safe = safeLocalReturnPath(path);
-  if (!safe) return null;
-  const url = new URL(safe, 'https://courtly.local');
-  if (url.pathname !== '/account') return null;
-  return url.searchParams.get('staffInvite') ? 'staff' : url.searchParams.get('invite') ? 'coach' : null;
-}
-
-/** Sign in without losing an invitation that is still waiting in the address bar. */
-export function accountLoginHref(search: string) {
-  const path = `/account${search}`;
-  return invitationKind(path) ? `/login?${new URLSearchParams({ next: path })}` : '/login';
-}
-
-/** The account type sign-up should start on, from the link that opened it. */
-export function suggestedAccountType(search: string, destination: string | null): AccountType | null {
-  if (invitationKind(destination) === 'coach') return 'COACH';
-  if (destination?.startsWith('/book/') || destination?.startsWith('/manage')) return 'STUDENT';
-  const requested = new URLSearchParams(search).get('as');
-  return requested === 'club' ? 'CLUB' : requested === 'coach' ? 'COACH' : requested === 'player' ? 'STUDENT' : null;
-}
-
-export function authDestination(session: AuthSession, requested?: string | null) {
-  if (session.user.requiredAction) return '/account/action-required';
-  const safeRequested = safeLocalReturnPath(requested);
-  // Invitations must reach the account page before any existing workspace or
-  // the student's app takes over. It also explains a wrong account type.
-  if (invitationKind(safeRequested)) return safeRequested!;
-  if (safeRequested === '/account/security' || safeRequested?.startsWith('/account/security?')) return safeRequested;
-  if (session.user.accountType === 'STUDENT') return safeRequested ?? '/manage';
-  if (session.business?.kind === 'CLUB' && !session.business.legacyReadOnly && session.accessMode !== 'NONE') return '/';
-  return '/account';
-}
+/** Where to go after signing in: what they were doing, or their bookings. */
+export const authDestination = (requested?: string | null) => safeLocalReturnPath(requested) ?? '/bookings';
+/** A link to sign in (or up) that comes back here afterwards. */
+export const signInHref = (returnTo: string, page: '/login' | '/signup' = '/login') => `${page}?${new URLSearchParams({ next: returnTo })}`;
 
 export function consumeFragmentToken(
   location: BrowserLocation,
@@ -84,7 +52,7 @@ export function releaseWindowFragmentToken(token: string) {
   for (const [key, value] of pendingFragmentTokens) if (value === token) pendingFragmentTokens.delete(key);
 }
 
-export function storeMfaLoginChallenge(challenge: MfaLoginChallenge, returnTo?: string | null) {
+export function storeMfaLoginChallenge(challenge: MfaRequired, returnTo?: string | null) {
   if (typeof window === 'undefined') return;
   const value: StoredMfaChallenge = { ...challenge, returnTo: safeLocalReturnPath(returnTo) };
   try { window.sessionStorage.setItem(mfaChallengeKey, JSON.stringify(value)); } catch { /* Storage can be unavailable. */ }
