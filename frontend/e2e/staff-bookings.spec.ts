@@ -119,6 +119,40 @@ test('ending a weekly class says who is booked later, and gives them the reason'
   for (const booking of bookings) expect((await (await page.request.get(`${manage}/bookings/${booking.id}`)).json() as CalendarBooking).cancelled).toBe(true);
 });
 
+test('the club can take one person out of a class in its own name', async ({ page, browser }) => {
+  await signIn(page, 'owner');
+  const options = await (await page.request.get(`${manage}/booking-options`)).json() as BookingOptions;
+  const date = someDay(80, 200);
+  const { bookings: [session] } = await (await page.request.post(`${manage}/bookings`, { data: {
+    kind: 'CLASS', outletId: options.outlets[0].id, startAt: at(date, 9), tableIds: [options.outlets[0].floors[0].tables[4].id], classTypeId: options.classTypes[0].id, memberId: null, weeks: 1, notes: '',
+  } })).json() as { bookings: CalendarBooking[] };
+  await page.goto(`/manage/${club}/calendar?date=${date}&booking=${session.id}`);
+  const drawer = page.getByRole('dialog', { name: options.classTypes[0].name });
+  await drawer.getByRole('button', { name: 'Add someone' }).click();
+  await choosePlayer(page);
+  await drawer.getByLabel(/^Someone else is playing/).check();
+  await drawer.getByLabel('Their name').fill('Ann');
+  await expect(drawer.getByLabel('Age')).toHaveCount(0);
+  await drawer.getByRole('button', { name: 'Add', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Take out of the class' }).click();
+  await drawer.getByText('The club decided', { exact: true }).click();
+  await expect(drawer.getByText(/^They are told that the club cancelled their place\./)).toBeVisible();
+  await expect(drawer.getByText(/back, whatever the cancellation limit\.$/)).toBeVisible();
+  await accessible(page); await noSideScroll(page);
+  await drawer.getByLabel('Reason').fill('Wrong level');
+  await drawer.getByRole('button', { name: 'Cancel their place' }).click();
+  await expect(drawer.getByText('Cancelled (1)')).toBeVisible();
+
+  const after = await (await page.request.get(`${manage}/bookings/${session.id}`)).json() as CalendarBooking;
+  expect(after.cancelled ?? false).toBe(false);
+  const playerPage = await browser.newPage();
+  await signIn(playerPage, 'player');
+  await playerPage.goto(`/bookings/${after.places[0].id}`);
+  await expect(playerPage.getByText(/Cancelled by the club\. Reason: Wrong level\./)).toBeVisible();
+  await playerPage.close();
+  expect((await page.request.post(`${manage}/bookings/${session.id}/cancel`, { data: { reason: '', series: false } })).ok()).toBe(true);
+});
+
 test('a date can be typed into the calendar, which fits a narrow screen', async ({ page }) => {
   await signIn(page, 'owner');
   await page.goto(`/manage/${club}/calendar?date=2027-03-31`);

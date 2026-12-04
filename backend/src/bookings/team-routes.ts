@@ -120,7 +120,7 @@ const create = z.discriminatedUnion('kind', [
 const move = z.object({ startAt: instant, minutes: longMinutes.optional(), tableIds, memberId: id.nullable().optional(), series: z.boolean(), was: z.object({ startAt: instant, endAt: instant, tableIds, memberId: id.nullable() }).strict().optional() }).strict() satisfies z.ZodType<StaffMoveInput, z.ZodTypeDef, unknown>;
 const cancel = z.object({ reason, series: z.boolean() }).strict() satisfies z.ZodType<StaffCancelInput, z.ZodTypeDef, unknown>;
 const placeInput = z.object({ for: bookFor, method: staffMethod, price: cents.optional() }).strict() satisfies z.ZodType<AddPlaceInput, z.ZodTypeDef, unknown>;
-const cancelPlace = z.object({ reason, giveBack: z.boolean() }).strict() satisfies z.ZodType<StaffCancelPlaceInput, z.ZodTypeDef, unknown>;
+const cancelPlace = z.object({ reason, giveBack: z.boolean(), byClub: z.boolean().optional() }).strict() satisfies z.ZodType<StaffCancelPlaceInput, z.ZodTypeDef, unknown>;
 
 // The engine decides what a coach without BOOKINGS may do with their own 1-1s.
 bookingsTeamRouter.post('/bookings', asyncRoute<TeamRequest>(async (req, res) => {

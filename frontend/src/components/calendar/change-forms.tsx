@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { useClubRole } from '@/components/shell/manage-shell';
 import { Button } from '@/components/ui/button';
-import { CheckRow, Field } from '@/components/ui/form';
+import { CheckRow, Field, Segmented } from '@/components/ui/form';
 import { LoadError, Loading, Notice } from '@/components/ui/surface';
 import { apiPost, errorMessage, query } from '@/lib/api';
 import type { BookingOptions, CalendarBooking, CalendarRange, CancelEffect, ManagePlace, StaffCancelPreview } from '@/lib/contract';
@@ -120,7 +120,7 @@ export function AddPlaceForm({ booking, options, onDone, onFailed, onBack }: Pro
   const price = options.classTypes.find(type => type.id === booking.classTypeId)?.price;
   return <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (!('missing' in input)) void send(`/clubs/${role.slug}/manage/bookings/${booking.id}/places`, input, 'Added to the class'); }}>
     <h3 className="text-lg font-semibold">Add someone to this class</h3>
-    <WhoFields slug={role.slug} desk value={who} onChange={setWho} each={false} />
+    <WhoFields slug={role.slug} desk value={who} onChange={setWho} each={false} age={false} />
     {price !== undefined && who.method !== 'FREE' && <p className="text-sm text-muted">A place costs {who.method === 'CREDITS' ? credits(price) : money(price, options.currency)}.</p>}
     {failure && <Notice tone="danger">{failure}</Notice>}
     <Buttons busy={busy} label="Add" disabled={'missing' in input} onBack={onBack} />
@@ -131,14 +131,19 @@ export function CancelPlaceForm({ booking, options, place, onDone, onFailed, onB
   const role = useClubRole();
   const [reason, setReason] = useState('');
   const [giveBack, setGiveBack] = useState(false);
+  // Anywhere else, one person is the whole booking, which the club can cancel itself.
+  const mayTakeOut = booking.kind === 'CLASS';
+  const [byClub, setByClub] = useState(false);
   const { busy, failure, send } = useWrite({ onDone, onFailed });
-  const late = place.status === 'CONFIRMED' && place.freeCancelUntil !== null && Date.now() > Date.parse(place.freeCancelUntil);
+  const late = !byClub && place.status === 'CONFIRMED' && place.freeCancelUntil !== null && Date.now() > Date.parse(place.freeCancelUntil);
   const worth = place.method === 'CREDITS' || place.method === 'CARD' || (place.method === 'COUNTER' && Boolean(place.userId));
-  return <form className="space-y-4" onSubmit={event => { event.preventDefault(); void send(`/clubs/${role.slug}/manage/places/${place.id}/cancel`, { reason, giveBack }, `${personName(place)} is cancelled`); }}>
-    <h3 className="text-lg font-semibold">Cancel for {personName(place)}?</h3>
-    <p className="text-sm text-muted">Use this when they ask to cancel. If it is the club that cancels, go back and cancel the {booking.kind === 'CLASS' ? 'class' : 'booking'}: everyone then gets everything back.</p>
+  return <form className="space-y-4" onSubmit={event => { event.preventDefault(); void send(`/clubs/${role.slug}/manage/places/${place.id}/cancel`, byClub ? { reason, giveBack: true, byClub } : { reason, giveBack }, byClub ? `${personName(place)} is out of the class` : `${personName(place)} is cancelled`); }}>
+    <h3 className="text-lg font-semibold">{mayTakeOut ? `Take ${personName(place)} out of the class?` : `Cancel for ${personName(place)}?`}</h3>
+    {mayTakeOut ? <><Segmented label="Who decided this?" value={byClub ? 'CLUB' : 'PLAYER'} onChange={by => setByClub(by === 'CLUB')} options={[{ value: 'PLAYER', label: 'They asked to cancel' }, { value: 'CLUB', label: 'The club decided' }]} />
+      <p className="text-sm text-muted">{byClub ? `${place.userId ? 'They are told that the club cancelled their place. ' : ''}The class goes on for everyone else.` : 'The usual cancellation limit counts.'}</p></>
+      : <p className="text-sm text-muted">Use this when they ask to cancel. If it is the club that cancels, go back and cancel the booking: they then get everything back.</p>}
     {worth && place.price > 0 && (late ? <><p>Free cancelling ended {moment(place.freeCancelUntil!, options.timezone)}, so nothing comes back unless you choose to.</p><CheckRow label={`Give back ${credits(place.price)} anyway`} checked={giveBack} onChange={event => setGiveBack(event.target.checked)} /></>
-      : <p>They get {credits(place.price)} back.</p>)}
+      : <p>They get {credits(place.price)} back{byClub && ', whatever the cancellation limit'}.</p>)}
     <WalkInCash walkIns={place.userId ? [] : [place]} currency={options.currency} />
     <Field label="Reason" hint={place.userId ? 'The player sees this.' : 'Only your team sees this.'} optional><input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} /></Field>
     {failure && <Notice tone="danger">{failure}</Notice>}

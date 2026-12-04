@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { AlreadyThen, BuyCredits, describe, methodKey, MethodRow, SignInFirst, Summary, usable, type Method } from './confirm-parts';
 import { SessionLoading } from '@/components/shell/require-sign-in';
 import { Button } from '@/components/ui/button';
-import { CheckRow, Field } from '@/components/ui/form';
+import { Field, Segmented } from '@/components/ui/form';
 import { EmptyState, Loading, LoadError, Notice } from '@/components/ui/surface';
 import { ApiError, apiPost, errorCode, errorMessage, query, unknownWriteMessage } from '@/lib/api';
 import { chooseAgainHref, readConfirmTarget } from '@/lib/booking/choices';
@@ -62,6 +62,8 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
   // Someone who has a place already can only be here for another person.
   const hasPlace = Boolean(session?.myPlaceStatus);
   const userId = me?.user.id;
+  // Clubs decide who a class suits, so a class only asks for a name.
+  const asksAge = target.kind !== 'CLASS';
   const [guest, changeGuest] = useGuest(userId, `${club.slug}:${target.kind}`, hasPlace);
   const [guestError, setGuestError] = useState<{ name?: string; age?: string }>({});
   const [carriedOn, setCarriedOn] = useState(false);
@@ -116,7 +118,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
     if (!quote || !method || busy) return;
     const { forOther } = guest;
     const name = guest.name.trim();
-    const age = guest.age.trim() ? Number(guest.age) : null;
+    const age = asksAge && guest.age.trim() ? Number(guest.age) : null;
     const errors = forOther ? {
       ...(name.length < 2 && { name: 'Type their name.' }),
       ...(age !== null && !(Number.isInteger(age) && age >= 1 && age <= 120) && { age: 'Type their age in years, or leave it empty.' }),
@@ -167,11 +169,11 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
             : <form onSubmit={event => void submit(event)} noValidate className="space-y-7">
               <section aria-labelledby="who"><h2 id="who" ref={form} tabIndex={-1} className="mb-3 text-lg font-semibold tracking-tight outline-none">Who is it for</h2>
                 {hasPlace ? <p className="text-muted">You have a place in this class yourself. This one is for someone else, for example your child. You pay and get the messages.</p>
-                  : <CheckRow label="This is for someone else" hint="For example your child. You still pay and get the messages." checked={guest.forOther} onChange={event => changeGuest({ forOther: event.target.checked })} />}
-                {guest.forOther && <div className="mt-4 space-y-3 rounded-2xl border border-line bg-surface p-4"><div className="grid gap-4 sm:grid-cols-[1fr_10rem]">
+                  : <Segmented label="Who is it for" value={guest.forOther ? 'OTHER' : 'ME'} onChange={who => changeGuest({ forOther: who === 'OTHER' })} options={[{ value: 'ME', label: 'Me' }, { value: 'OTHER', label: 'Someone else, such as my child' }]} />}
+                {guest.forOther && <div className="mt-4 space-y-3 rounded-2xl border border-line bg-surface p-4"><div className={asksAge ? 'grid gap-4 sm:grid-cols-[1fr_10rem]' : undefined}>
                   <Field label="Their name" error={guestError.name}><input name="guest-name" value={guest.name} onChange={event => { changeGuest({ name: event.target.value }); setGuestError(current => ({ ...current, name: undefined })); }} maxLength={120} autoComplete="off" /></Field>
-                  <Field label="Their age, if a child" error={guestError.age}><input name="guest-age" value={guest.age} onChange={event => { changeGuest({ age: event.target.value }); setGuestError(current => ({ ...current, age: undefined })); }} inputMode="numeric" maxLength={3} autoComplete="off" /></Field>
-                </div><p className="text-sm text-muted">The club and coach see this. By booking, you confirm that you may share it and, for a child, that you are their parent or guardian or have that person’s permission.</p></div>}
+                  {asksAge && <Field label="Their age, if a child" error={guestError.age}><input name="guest-age" value={guest.age} onChange={event => { changeGuest({ age: event.target.value }); setGuestError(current => ({ ...current, age: undefined })); }} inputMode="numeric" maxLength={3} autoComplete="off" /></Field>}
+                </div><p className="text-sm text-muted">{!hasPlace && 'You still pay and get the messages. '}The club and coach see this. By booking, you confirm that you may share it and, for a child, that you are their parent or guardian or have that person’s permission.</p></div>}
               </section>
               <fieldset><legend className="mb-3 text-lg font-semibold tracking-tight">How to pay</legend><div className="space-y-2">
                 {methods.map(item => <MethodRow key={methodKey(item)} method={item} club={club} price={quote.price} kind={target.kind} total={wallet.data?.balance ?? null} needsApproval={quote.needsApproval !== null} checked={item === method} onPick={() => setPicked(methodKey(item))} />)}

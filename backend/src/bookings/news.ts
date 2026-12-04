@@ -99,6 +99,11 @@ export async function tellUnpaid(tx: Tx, booking: FullBooking, place: FullPlace)
 export const tellCancelledByClub = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, returned: number, moreDates = 0) => toPlayer(tx, booking, place, {
   type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, body: `The club cancelled ${where(booking)}${andLater(moreDates, 'later date')}.${because(reason)}${backText(returned)}`, email: { key: `cancelled:${place.id}` },
 });
+/** Only their own place: the class itself goes on. */
+export const tellTakenOut = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, returned: number) => toPlayer(tx, booking, place, {
+  type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, email: { key: `cancelled:${place.id}` },
+  body: `The club cancelled ${place.guestName ? `the place for ${place.guestName}` : 'your place'}: ${where(booking)}.${because(reason)}${backText(returned)}`,
+});
 /** They asked staff to cancel. Says what their booking page says. */
 export const tellCancelledAsAsked = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, { returned, late }: { returned: number; late: boolean }) => toPlayer(tx, booking, place, {
   type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, email: { key: `cancelled:${place.id}` },
