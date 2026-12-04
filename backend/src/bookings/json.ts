@@ -59,7 +59,7 @@ export function myBookingJson(booking: FullBooking, place: FullPlace, now: Date)
     moveToStartAt: iso(place.moveToStartAt), canCancel, canMove: canMove(booking, place, now),
     freeCancelUntil: freeCancelUntil(club, booking.kind, booking.startAt).toISOString(),
     creditsBackNow: canCancel && comesBack(booking, place, now) ? placeValue(place) : 0,
-    cancelReason: place.cancelReason, lateCancel: place.lateCancel, attendance: place.attendance,
+    cancelledBy: place.cancelledBy, cancelReason: place.cancelReason, lateCancel: place.lateCancel, attendance: place.attendance,
   };
 }
 
@@ -96,11 +96,12 @@ export const classSessionInclude = {
 /** Load `places` filtered by livePlace(), so expired holds are free again. */
 export function classSessionJson(session: Prisma.BookingGetPayload<{ include: typeof classSessionInclude }>, viewerId: string | undefined): ClassSession {
   const type = session.classType!;
+  const mine = viewerId ? session.places.filter(place => place.userId === viewerId) : [];
   return {
     bookingId: session.id, classTypeId: type.id, startAt: session.startAt.toISOString(), endAt: session.endAt.toISOString(),
     outletId: session.outletId, outletName: session.outlet.name, tableNumbers: session.tables.map(({ table }) => table.number).sort((a, b) => a - b),
     coach: session.coachMember ? { memberId: session.coachMember.id, name: session.coachMember.user.name } : null,
     price: type.price, capacity: session.capacity!, placesLeft: Math.max(0, session.capacity! - session.places.length), requiresApproval: type.requiresApproval,
-    myPlaceStatus: (viewerId && session.places.find(place => place.userId === viewerId)?.status) || null,
+    myPlaceStatus: mine.find(place => !place.guestName)?.status ?? null, myGuests: mine.flatMap(place => place.guestName || []),
   };
 }

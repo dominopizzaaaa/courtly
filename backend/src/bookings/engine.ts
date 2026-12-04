@@ -5,6 +5,7 @@ import { prisma, retryingTransaction } from '../db.js';
 import { HttpError, slotTaken } from '../http.js';
 import { lockCoaches, lockOutlets, lockWallet } from '../locks.js';
 import { creditBalance, spendCredits } from '../money/credits.js';
+import { formatCredits, tableName } from '../money/format.js';
 import { openPlaceOrder } from '../money/orders.js';
 import { usablePasses } from '../money/passes.js';
 import { DAY, livePlace, loadOutletTimes, MINUTE, plus } from './availability.js';
@@ -111,7 +112,7 @@ async function takePlace(tx: Tx, club: Business, user: User, bookingId: string, 
   if (status === 'AWAITING_PAYMENT') await openPlaceOrder(tx, place, named(club, describe(decision), decision.startAt));
   return place;
 }
-const describe = (decision: Decision) => decision.kind === 'TABLE' ? `Table ${decision.table.number}` : decision.kind === 'CLASS' ? decision.classType.name : `${decision.coachingType.name} with ${decision.coach.name}`;
+const describe = (decision: Decision) => decision.kind === 'TABLE' ? tableName(decision.table) : decision.kind === 'CLASS' ? decision.classType.name : `${decision.coachingType.name} with ${decision.coach.name}`;
 
 async function announce(tx: Tx, bookingId: string, placeId: string) {
   const booking = await reload(tx, bookingId);
@@ -190,7 +191,7 @@ async function moveTable(tx: Tx, booking: FullBooking, place: FullPlace, startAt
   const holder = { businessId: club.id, userId: place.userId! };
   if (price > place.price) {
     const extra = price - place.price;
-    if (await creditBalance(tx, holder, 'TABLE', now) < extra) throw new HttpError(409, `This time costs ${extra / 100} credits more than yours, and you don’t have enough that work for tables.`, { code: 'NOT_ENOUGH_CREDITS' });
+    if (await creditBalance(tx, holder, 'TABLE', now) < extra) throw new HttpError(409, `This time costs ${formatCredits(extra)} more than yours, and you don’t have enough that work for tables.`, { code: 'NOT_ENOUGH_CREDITS' });
     await spendCredits(tx, holder, 'TABLE', extra, place.id, null, now);
   } else if (price < place.price) await giveBack(tx, booking, place, null, now, place.price - price);
 

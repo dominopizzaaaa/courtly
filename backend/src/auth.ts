@@ -16,6 +16,7 @@ import {
   activeEmailVerificationToken, configuredEmailVerificationKeyring, deriveEmailVerificationToken, emailVerificationTokenDigest,
 } from './email-verification-token.js';
 import { enqueueEmailVerificationSecurityEmail } from './outbound-events.js';
+import { newPassword } from './password.js';
 import { createMfaLoginChallenge, consumeMfaLoginChallenge } from './account-security.js';
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -134,8 +135,7 @@ const registration = z.object({
   name: personName,
   email: z.string().trim().max(254).email().transform(value => value.toLowerCase()),
   phone: phoneNumber,
-  password: z.string().min(8, 'Use a password with at least 8 characters').max(72)
-    .refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'That password is too long'),
+  password: newPassword,
   accepted: z.literal(true, { errorMap: () => ({ message: 'Tick the box to confirm your age and agree to the Terms' }) }),
   termsVersion: z.string().trim().min(1).max(120),
   privacyPolicyVersion: z.string().trim().min(1).max(120),

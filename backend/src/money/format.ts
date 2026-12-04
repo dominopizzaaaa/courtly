@@ -21,6 +21,12 @@ export function formatCreditUse(usableFor: readonly CreditUse[]) {
   return named.length === 1 ? `For ${named[0]} only` : `For ${named.join(' and ')}`;
 }
 
+/** "Normal Table 4", the same as frontend/src/lib/booking/words.ts. */
+export const tableName = (table: { number: number; tier: { name: string } }) => {
+  const tier = table.tier.name.trim();
+  return !tier ? `Table ${table.number}` : /\btable$/iu.test(tier) ? `${tier} ${table.number}` : `${tier} Table ${table.number}`;
+};
+
 const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const clock = (minute: number) => {
   const hour = Math.floor(minute / 60) % 24;

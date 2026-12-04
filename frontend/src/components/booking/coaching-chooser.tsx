@@ -20,8 +20,8 @@ export function CoachPhoto({ coach, className }: { coach: Pick<CoachCard, 'name'
 
 /** Which session, which coach, where, which day, what time. Moving a 1-1 fixes
  * everything except the day and the time. */
-export function CoachingChooser({ club, today, choices, onChange, fixed = false, children }: {
-  club: ClubSite; today: string; choices: CoachingChoices; fixed?: boolean;
+export function CoachingChooser({ club, today, choices, onChange, moving, children }: {
+  club: ClubSite; today: string; choices: CoachingChoices; /** The place being moved. */ moving?: string;
   onChange: (changes: Partial<Record<'session' | 'coach' | 'outlet' | 'date' | 'start', string | null>>) => void;
   children: (choice: { startAt: string; price: number } | null) => ReactNode;
 }) {
@@ -30,28 +30,28 @@ export function CoachingChooser({ club, today, choices, onChange, fixed = false,
   const coach = club.coaches.find(item => item.memberId === choices.memberId);
   const [week, setWeek] = useWeek(today, choices.date);
   const slots = useApi<CoachingSlots>(type && choices.memberId && choices.outletId
-    ? `/public/clubs/${club.slug}/coaching-slots${query({ coachingTypeId: type.id, memberId: choices.memberId, outletId: choices.outletId, date: choices.date })}` : null, { refreshMs: 60_000 });
+    ? `/public/clubs/${club.slug}/coaching-slots${query({ coachingTypeId: type.id, memberId: choices.memberId, outletId: choices.outletId, date: choices.date, moving })}` : null, { refreshMs: 60_000 });
   if (!type) return <EmptyState title="1-1 coaching can’t be booked online yet">Ask the club about coaching.</EmptyState>;
   const chosen = slots.data?.slots.find(slot => slot.startAt === choices.startAt);
   return <div>
-    {!fixed && club.coachingTypes.length > 1 && <Step title="Which session"><Segmented label="Which session" value={type.id} onChange={session => onChange({ session, start: null })}
-      options={club.coachingTypes.map(item => ({ value: item.id, label: `${item.name}, ${duration(item.minutes)}` }))} />{type.description && <p className="mt-3 max-w-2xl text-sm text-muted">{type.description}</p>}</Step>}
-    {!fixed && <Step title="Which coach" hint={club.coachingTypes.length === 1 ? [duration(type.minutes), type.description].filter(Boolean).join('. ') : undefined}>
+    {!moving && club.coachingTypes.length > 1 && <Step title="Which session"><Segmented label="Which session" value={type.id} onChange={session => onChange({ session, start: null })}
+      options={club.coachingTypes.map(item => ({ value: item.id, label: `${item.name}, ${duration(item.minutes)}` }))} />{type.description && <p className="mt-3 max-w-2xl whitespace-pre-line text-sm text-muted">{type.description}</p>}</Step>}
+    {!moving && <Step title="Which coach" hint={club.coachingTypes.length === 1 ? [duration(type.minutes), type.description].filter(Boolean).join('. ') : undefined}>
       <fieldset><legend className="sr-only">Coach</legend><div className="grid gap-3 md:grid-cols-2">{club.coaches.map(item => <label key={item.memberId}
         className={cn('relative flex items-start gap-4 rounded-2xl border p-4 font-normal transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand', item.memberId === choices.memberId ? 'border-brand bg-brand-soft' : 'border-line bg-surface hover:bg-sunken')}>
         <input type="radio" name="coach" className="sr-only" checked={item.memberId === choices.memberId} onChange={() => onChange({ coach: item.memberId, start: null })} />
         <CoachPhoto coach={item} className={cn('h-14 w-14 text-base', item.memberId === choices.memberId && 'bg-surface')} />
         <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><span className="text-base font-semibold">{item.name}</span><span className="font-semibold">{money(coachingPrice(type, item.memberId), club.currency)}</span></span>
-          {item.title && <span className="block text-muted">{item.title}</span>}{item.bio && <span className="mt-1.5 block leading-relaxed">{item.bio}</span>}</span>
+          {item.title && <span className="block text-muted">{item.title}</span>}{item.bio && <span className="mt-1.5 block whitespace-pre-line leading-relaxed">{item.bio}</span>}</span>
       </label>)}</div></fieldset>
     </Step>}
-    {!fixed && outlets.length > 1 && <Step title="Where"><Segmented label="Where" value={choices.outletId} options={outlets.map(item => ({ value: item.id, label: item.name }))} onChange={outlet => onChange({ outlet, start: null })} /></Step>}
+    {!moving && outlets.length > 1 && <Step title="Where"><Segmented label="Where" value={choices.outletId} options={outlets.map(item => ({ value: item.id, label: item.name }))} onChange={outlet => onChange({ outlet, start: null })} /></Step>}
     {choices.memberId ? <div className="border-t border-line pt-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-14">
       <Step className="lg:border-t-0 lg:pt-0" title="Which day"><DayPicker value={choices.date} min={today} max={lastDate(club, today)} week={week} onWeek={setWeek} onChange={date => onChange({ date, start: null })} /></Step>
       <Step className="lg:border-t-0 lg:pt-0" title="What time" hint={`${shortDateKey(choices.date)}, ${duration(type.minutes)}${coach ? ` with ${coach.name}` : ''}`}>
         {slots.loading ? <Loading label="Looking for free times…" /> : slots.error && !slots.data ? <LoadError message={slots.error} retry={() => void slots.reload()} />
           : slots.data?.slots.length ? <TimePicker timezone={club.timezone} value={chosen?.startAt ?? null} onChange={start => onChange({ start })} options={slots.data.slots.map(slot => ({ startAt: slot.startAt, available: true }))} />
-            : <EmptyState title="No free times on this day">Try another day{club.coaches.length > 1 && !fixed ? ' or another coach' : ''}.</EmptyState>}
+            : <EmptyState title="No free times on this day">Try another day{club.coaches.length > 1 && !moving ? ' or another coach' : ''}.</EmptyState>}
         {choices.startAt && !chosen && slots.data && <Notice tone="warning" className="mt-4">That time isn’t free any more. Pick another one.</Notice>}
       </Step>
     </div> : <p className="border-t border-line py-6 text-muted">Choose a coach to see free times.</p>}

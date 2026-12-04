@@ -5,8 +5,10 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
 import { config, skipRateLimits } from './config.js';
+import { newPassword } from './password.js';
 import { sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from './http.js';
+import { DATA_PROTECTION_OFFICER } from './legal-policy.js';
 import { lockAccountEmailClaim, normalizedAccountEmail } from './account-email-claim.js';
 import {
   activeSecurityClaimToken, decryptMfaSecret, deriveSecurityClaimToken, encryptMfaSecret,
@@ -18,10 +20,9 @@ import {
 
 const RESET_LIFETIME_MS = 30 * 60_000;
 const EMAIL_CHANGE_LIFETIME_MS = 30 * 60_000;
+const NOT_YOU = `If this wasn’t you, write to ${DATA_PROTECTION_OFFICER.email} right away.`;
 const MFA_CHALLENGE_LIFETIME_MS = 5 * 60_000;
 const tokenSchema = z.string().trim().min(32).max(200).regex(/^[A-Za-z0-9_-]+$/);
-const passwordSchema = z.string().min(12, 'Use a password with at least 12 characters').max(72)
-  .refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Password must fit within 72 UTF-8 bytes');
 const otpSchema = z.string().trim().min(6).max(32);
 const passwordResetRequestLimit = sharedRateLimit({
   name: 'password-reset-request',
@@ -145,7 +146,7 @@ export async function consumeMfaLoginChallenge(
     const challenge = await tx.mfaLoginChallenge.findUnique({ where: { tokenHash } });
     const now = new Date();
     if (!challenge || challenge.consumedAt || challenge.revokedAt || challenge.expiresAt <= now || challenge.attempts >= 5) {
-      throw new HttpError(401, 'MFA challenge is invalid or expired', { code: 'MFA_CHALLENGE_INVALID' });
+      throw new HttpError(401, 'This step has expired. Please sign in again.', { code: 'MFA_CHALLENGE_INVALID' });
     }
     const valid = await verifySecondFactor(tx, challenge.userId, code, now, method);
     if (!valid) {
@@ -158,7 +159,7 @@ export async function consumeMfaLoginChallenge(
     await tx.mfaLoginChallenge.update({ where: { id: challenge.id }, data: { consumedAt: now } });
     return { valid: true as const, userId: challenge.userId, authenticatedAt: now };
   });
-  if (!result.valid) throw new HttpError(401, 'MFA code is incorrect', { code: 'MFA_CODE_INVALID' });
+  if (!result.valid) throw new HttpError(401, 'That code isn’t right. Type the newest one.', { code: 'MFA_CODE_INVALID' });
   return result;
 }
 
@@ -205,7 +206,7 @@ accountSecurityPublicRouter.post('/password-reset/request', passwordResetRequest
 
 accountSecurityPublicRouter.post('/password-reset/confirm', passwordResetConfirmLimit, asyncRoute(async (req, res) => {
   assertSecurityAvailable();
-  const { token, password } = z.object({ token: tokenSchema, password: passwordSchema }).strict().parse(req.body);
+  const { token, password } = z.object({ token: tokenSchema, password: newPassword }).strict().parse(req.body);
   const tokenHash = securityTokenDigest(token);
   const passwordHash = await bcrypt.hash(password, 12);
   await serializableTransaction(async tx => {
@@ -232,7 +233,7 @@ accountSecurityPublicRouter.post('/password-reset/confirm', passwordResetConfirm
       dedupeKey: `password-reset:${claim.id}:completed`,
       recipientEmail: claim.email, recipientName: claim.user.name, recipientUserId: claim.userId,
       title: 'Your Courtly password was reset',
-      message: 'Your Courtly password was changed and all signed-in devices were signed out. If you did not make this change, contact support immediately.',
+      message: `Your Courtly password was changed and every device was signed out. ${NOT_YOU}`,
     });
   });
   res.json({ ok: true });
@@ -269,14 +270,14 @@ accountSecurityPublicRouter.post('/email-change/confirm', emailChangeConfirmLimi
       dedupeKey: `email-change:${claim.id}:old-address-notice`,
       recipientEmail: claim.oldEmail, recipientName: claim.user.name, recipientUserId: claim.userId,
       title: 'Your Courtly email address changed',
-      message: `Your Courtly sign-in email was changed to ${claim.newEmail}. If you did not make this change, contact support immediately.`,
+      message: `Your Courtly sign-in email was changed to ${claim.newEmail}. ${NOT_YOU}`,
     });
     await queueOutboundEmail(tx, {
       eventType: 'ACCOUNT_SECURITY_NOTICE', category: 'SECURITY',
       dedupeKey: `email-change:${claim.id}:new-address-notice`,
       recipientEmail: claim.newEmail, recipientName: claim.user.name, recipientUserId: claim.userId,
       title: 'Your new Courtly email address is active',
-      message: 'This address is now your verified Courtly sign-in email. All earlier sessions were signed out.',
+      message: 'You now sign in to Courtly with this address. Every device was signed out, so sign in again.',
     });
     return claim.newEmail;
   });
@@ -323,12 +324,12 @@ accountSecurityRouter.post('/recent-auth', recentAuthAttemptLimit, asyncRoute(as
   }).strict().parse(req.body);
   const hash = req.auth.user.passwordHash;
   const passwordValid = await bcrypt.compare(password, hash || dummyPasswordHash);
-  if (!hash || !passwordValid) throw new HttpError(401, 'Password or MFA code is incorrect');
+  if (!hash || !passwordValid) throw new HttpError(401, 'That password or code isn’t right.');
   const enabled = await prisma.accountMfaCredential.findUnique({
     where: { userId: req.auth.user.id }, select: { enabledAt: true },
   });
   if (enabled?.enabledAt) {
-    if (!code) throw new HttpError(401, 'MFA code is required', { code: 'MFA_CODE_REQUIRED' });
+    if (!code) throw new HttpError(401, 'Type the code from your authenticator app.', { code: 'MFA_CODE_REQUIRED' });
     const valid = await prisma.$transaction(async tx => {
       const recentAuthAt = new Date();
       const accepted = await verifySecondFactor(tx, req.auth.user.id, code, new Date(), method);
@@ -343,7 +344,7 @@ accountSecurityRouter.post('/recent-auth', recentAuthAttemptLimit, asyncRoute(as
       }
       return accepted;
     });
-    if (!valid) throw new HttpError(401, 'Password or MFA code is incorrect');
+    if (!valid) throw new HttpError(401, 'That password or code isn’t right.');
   } else {
     await prisma.$transaction(async tx => {
       await tx.authSession.update({ where: { id: req.auth.session.id }, data: { recentAuthAt: new Date() } });
@@ -408,7 +409,7 @@ accountSecurityRouter.post('/mfa/enrollment', requireRecentAuth, asyncRoute(asyn
   await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:mfa-enrollment:${req.auth.user.id}`}, 0))`;
     const existing = await tx.accountMfaCredential.findUnique({ where: { userId: req.auth.user.id } });
-    if (existing?.enabledAt) throw new HttpError(409, 'MFA is already enabled');
+    if (existing?.enabledAt) throw new HttpError(409, 'Two-step sign-in is already on.');
     await tx.accountMfaEnrollment.updateMany({
       where: { userId: req.auth.user.id, consumedAt: null, revokedAt: null }, data: { revokedAt: new Date() },
     });
@@ -433,7 +434,7 @@ accountSecurityRouter.post('/mfa/enable', requireRecentAuth, asyncRoute(async (r
     await tx.$queryRaw`SELECT "id" FROM "AccountMfaEnrollment" WHERE "id" = ${enrollmentId} FOR UPDATE`;
     const enrollment = await tx.accountMfaEnrollment.findFirst({ where: { id: enrollmentId, userId: req.auth.user.id } });
     if (!enrollment || enrollment.consumedAt || enrollment.revokedAt || enrollment.expiresAt <= enabledAt || enrollment.attempts >= 5) {
-      throw new HttpError(409, 'No pending MFA enrollment is available');
+      throw new HttpError(409, 'This took too long. Please start setting it up again.');
     }
     const step = verifyTotp(decryptMfaSecret(enrollment.secretCiphertext, req.auth.user.id), code, { now: enabledAt.getTime() });
     if (step === null) {
@@ -461,7 +462,7 @@ accountSecurityRouter.post('/mfa/enable', requireRecentAuth, asyncRoute(async (r
     await recordSecurityEvent(tx, req.auth.user.id, 'MFA_ENABLED', { sessionPublicId: req.auth.session.publicId });
     return true;
   });
-  if (!enabled) throw new HttpError(400, 'MFA code is incorrect', { code: 'MFA_CODE_INVALID' });
+  if (!enabled) throw new HttpError(400, 'That code isn’t right. Type the newest one.', { code: 'MFA_CODE_INVALID' });
   res.json({ ok: true, enabledAt: enabledAt.toISOString(), recoveryCodes });
 }));
 
@@ -469,7 +470,7 @@ accountSecurityRouter.post('/mfa/recovery-codes', requireRecentAuth, asyncRoute(
   z.object({}).strict().parse(req.body ?? {});
   assertSecurityAvailable();
   const credential = await prisma.accountMfaCredential.findUnique({ where: { userId: req.auth.user.id } });
-  if (!credential?.enabledAt) throw new HttpError(409, 'MFA is not enabled');
+  if (!credential?.enabledAt) throw new HttpError(409, 'Two-step sign-in is off.');
   const recoveryCodes = generateRecoveryCodes();
   const keyId = config.accountSecurityKeys.activeKeyId;
   await prisma.$transaction(async tx => {

@@ -36,6 +36,7 @@ export function SecurityCenter() {
   const [busy, setBusy] = useState<string | null>(null);
   const [enrollment, setEnrollment] = useState<TotpEnrollment | null>(null);
   const [code, setCode] = useState('');
+  const [codeError, setCodeError] = useState<string | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [question, setQuestion] = useState<Question | null>(null);
   const load = useCallback(async () => {
@@ -63,9 +64,16 @@ export function SecurityCenter() {
   function confirmEnrollment(event: FormEvent) {
     event.preventDefault();
     const answer = checkedCode('TOTP', code);
-    if (!enrollment || answer.error) { setMessage({ tone: 'danger', text: answer.error ?? '' }); return; }
+    setCodeError(answer.error);
+    if (!enrollment || answer.error) return;
     void run('confirm', async () => {
-      const result = await confirmTotpEnrollment(enrollment.enrollmentId, answer.code);
+      const result = await confirmTotpEnrollment(enrollment.enrollmentId, answer.code).catch(cause => {
+        // Said at the field: the message at the top can be off the screen.
+        if (errorCode(cause) !== 'MFA_CODE_INVALID') throw cause;
+        setCodeError(errorMessage(cause));
+        return null;
+      });
+      if (!result) return null;
       setRecoveryCodes(result.recoveryCodes); setEnrollment(null); setCode('');
       patchMfa({ enabled: true, verifiedAt: new Date().toISOString(), recoveryCodesRemaining: result.recoveryCodes.length });
       return 'Two-step sign-in is on. Save your recovery codes before you leave this page.';
@@ -91,11 +99,11 @@ export function SecurityCenter() {
       <Section title="Password"><p className="text-muted">We email you a link to set a new one. Every device is signed out when you do.</p><Button asChild variant="outline" className="mt-4"><Link href="/forgot-password">Change password</Link></Button></Section>
       <Section title="Two-step sign-in" aside={<Badge tone={security.mfa.enabled ? 'success' : 'neutral'}>{security.mfa.enabled ? 'On' : 'Off'}</Badge>}>
         <p className="text-muted">{security.mfa.enabled ? `After your password, you type a code from your authenticator app. ${security.mfa.recoveryCodesRemaining} recovery ${security.mfa.recoveryCodesRemaining === 1 ? 'code' : 'codes'} left.` : 'Ask for a code from an authenticator app after your password. It keeps others out even if they know it.'}</p>
-        {!security.mfa.enabled && !enrollment && <Button className="mt-4" busy={busy === 'enroll'} onClick={() => void run('enroll', async () => { setEnrollment(await startTotpEnrollment()); setCode(''); return null; })}>Set it up</Button>}
+        {!security.mfa.enabled && !enrollment && <Button className="mt-4" busy={busy === 'enroll'} onClick={() => void run('enroll', async () => { setEnrollment(await startTotpEnrollment()); setCode(''); setCodeError(null); return null; })}>Set it up</Button>}
         {enrollment && <div className="mt-4 rounded-xl bg-sunken p-4">
           <ol className="list-decimal space-y-3 pl-5"><li>On this phone, <a href={enrollment.otpauthUri} className="font-semibold underline underline-offset-4">open your authenticator app</a>. On another device, add an account and type this key:
             <span className="mt-2 flex items-center gap-2 rounded-lg bg-surface px-3 py-1"><code className="min-w-0 flex-1 break-all">{enrollment.secret}</code><Button variant="ghost" size="icon" aria-label="Copy key" onClick={() => void copy(enrollment.secret)}><Copy size={17} aria-hidden /></Button></span></li><li>Type the 6 digits it shows.</li></ol>
-          <form className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end" onSubmit={confirmEnrollment} noValidate><Field label="6-digit code"><input value={code} onChange={event => setCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Field>
+          <form className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end" onSubmit={confirmEnrollment} noValidate><Field label="6-digit code" error={codeError}><input value={code} onChange={event => { setCode(event.target.value); setCodeError(null); }} inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Field>
             <Button type="submit" busy={busy === 'confirm'}>Turn on</Button><Button variant="ghost" onClick={() => setEnrollment(null)}>Not now</Button></form></div>}
         {security.mfa.enabled && <div className="mt-4 flex flex-wrap gap-2">
           <Button variant="outline" busy={busy === 'codes'} onClick={() => ask('codes', 'Get new recovery codes?', 'Your old codes stop working at once.', 'Get new codes', async () => { const result = await regenerateMfaRecoveryCodes(); setRecoveryCodes(result.recoveryCodes); patchMfa({ recoveryCodesRemaining: result.recoveryCodes.length }); return 'Here are your new codes. The old ones no longer work.'; })}>New recovery codes</Button>

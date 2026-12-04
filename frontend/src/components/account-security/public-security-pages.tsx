@@ -57,6 +57,7 @@ function resetError(cause: unknown) {
 }
 
 export function ResetPasswordPage() {
+  const { setMe } = useSession();
   const [token] = useState(consumeWindowFragmentToken);
   const released = useRef(false);
   const [password, setPassword] = useState('');
@@ -69,10 +70,10 @@ export function ResetPasswordPage() {
   useEffect(() => { setReady(true); if (!released.current) { released.current = true; releaseWindowFragmentToken(token); } }, [token]);
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (password.length < 12) { setErrors({ password: 'Use at least 12 characters.' }); return; }
+    if (password.length < 8) { setErrors({ password: 'Use at least 8 characters.' }); return; }
     if (password !== confirmation) { setErrors({ confirmation: 'The two passwords are different.' }); return; }
     setBusy(true); setErrors({});
-    try { await resetAccountPassword(token, password); setComplete(true); setPassword(''); setConfirmation(''); }
+    try { await resetAccountPassword(token, password); setMe(null); setComplete(true); setPassword(''); setConfirmation(''); }
     catch (cause) { setErrors({ form: resetError(cause) }); }
     finally { setBusy(false); }
   }
@@ -82,7 +83,7 @@ export function ResetPasswordPage() {
   return <AuthShell title="Set a new password" home="/login" description="Use one you don’t use anywhere else.">
     {ready && !token ? <><Notice tone="danger">This link is incomplete. Open it again from the email, or ask for a new one.</Notice><Button asChild size="lg" className="mt-5 w-full"><Link href="/forgot-password">Ask for a new link</Link></Button></>
       : <form className="space-y-5" onSubmit={event => void submit(event)} noValidate>
-        <Field label="New password" hint="At least 12 characters" error={errors.password}><input type="password" autoComplete="new-password" maxLength={72} value={password} onChange={event => { setPassword(event.target.value); setErrors({}); }} /></Field>
+        <Field label="New password" hint="At least 8 characters" error={errors.password}><input type="password" autoComplete="new-password" maxLength={72} value={password} onChange={event => { setPassword(event.target.value); setErrors({}); }} /></Field>
         <Field label="Type it again" error={errors.confirmation}><input type="password" autoComplete="new-password" maxLength={72} value={confirmation} onChange={event => { setConfirmation(event.target.value); setErrors({}); }} /></Field>
         {errors.form && <Notice tone="danger">{errors.form} <Link href="/forgot-password" className={textLink}>Ask for a new link</Link></Notice>}
         <Button type="submit" size="lg" className="w-full" busy={busy}>Save password</Button>
@@ -126,6 +127,7 @@ export function MfaChallengePage() {
 }
 
 export function ConfirmEmailChangePage() {
+  const { setMe } = useSession();
   const [token] = useState(consumeWindowFragmentToken);
   const attempted = useRef(false);
   const [email, setEmail] = useState<string | null>(null);
@@ -134,8 +136,8 @@ export function ConfirmEmailChangePage() {
     if (attempted.current) return;
     attempted.current = true; releaseWindowFragmentToken(token);
     if (!token) { setError('This link is incomplete. Open it again from the email.'); return; }
-    confirmAccountEmailChange(token).then(result => setEmail(result.email), cause => setError(errorMessage(cause)));
-  }, [token]);
+    confirmAccountEmailChange(token).then(result => { setMe(null); setEmail(result.email); }, cause => setError(errorMessage(cause)));
+  }, [token, setMe]);
   if (email) return <AuthShell title="Your email is changed" description={<>You now sign in with <span className="break-all font-semibold text-ink">{email}</span>.</>}><Button asChild size="lg" className="w-full"><Link href="/login">Sign in</Link></Button></AuthShell>;
   return <AuthShell title={error ? 'That didn’t work' : 'Changing your email'}>
     {error ? <><Notice tone="danger">{error}</Notice><Button asChild variant="outline" size="lg" className="mt-5 w-full"><Link href="/account/security">Go to Security</Link></Button></> : <Loading label="One moment…" />}

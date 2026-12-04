@@ -8,7 +8,8 @@ export function money(value: number, currency = 'SGD') {
   return currency === 'SGD' ? text.replace('$', () => 'S$') : text;
 }
 export const dateKey = (value: Date | string = new Date(), timezone = 'Asia/Singapore') => formatInTimeZone(value, timezone, 'yyyy-MM-dd');
-export const time = (value: Date | string, timezone = 'Asia/Singapore') => formatInTimeZone(value, timezone, 'h:mm a');
+/** "7:30 pm", as in opening hours, prices and emails. */
+export const time = (value: Date | string, timezone = 'Asia/Singapore') => formatInTimeZone(value, timezone, 'h:mm aaa');
 export const shortDate = (value: Date | string, timezone = 'Asia/Singapore') => formatInTimeZone(value, timezone, 'EEE, d MMM');
 export function shortDateKey(key: string) {
   const [year, month, day] = key.split('-').map(Number);
@@ -53,5 +54,5 @@ export const addDaysKey = (key: string, days: number) => new Date(Date.parse(`${
 /** The instant when the club's clock shows this date and minute. */
 export const atClubMinute = (key: string, minute: number, timezone: string) =>
   fromZonedTime(`${key}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}:00`, timezone);
-/** "7:30 – 8:30 pm" */
+/** "7:30 pm – 8:30 pm" */
 export const timeRange = (startAt: string, endAt: string, timezone: string) => `${time(startAt, timezone)} – ${time(endAt, timezone)}`;

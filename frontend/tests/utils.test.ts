@@ -16,9 +16,9 @@ describe('club time', () => {
   const zone = 'Asia/Singapore';
   it('reads instants on the club’s clock', () => {
     expect(dateKey('2026-12-04T17:00:00Z', zone)).toBe('2026-12-05');
-    expect(time('2026-12-04T11:30:00Z', zone)).toBe('7:30 PM');
+    expect(time('2026-12-04T11:30:00Z', zone)).toBe('7:30 pm');
     expect(shortDate('2026-12-04T17:00:00Z', zone)).toBe('Sat, 5 Dec');
-    expect(timeRange('2026-12-04T11:30:00Z', '2026-12-04T12:30:00Z', zone)).toBe('7:30 PM – 8:30 PM');
+    expect(timeRange('2026-12-04T11:30:00Z', '2026-12-04T12:30:00Z', zone)).toBe('7:30 pm – 8:30 pm');
   });
   it('turns a date and minute back into the same instant', () => {
     expect(atClubMinute('2026-12-04', 19 * 60 + 30, zone).toISOString()).toBe('2026-12-04T11:30:00.000Z');

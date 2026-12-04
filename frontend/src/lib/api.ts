@@ -12,6 +12,7 @@ export class ApiError extends Error {
 }
 
 export const serviceUnavailableMessage = 'Courtly is temporarily unavailable. Please try again in a few minutes.';
+export const offlineMessage = 'You’re offline. Check your connection and try again.';
 export const readTimeoutMessage = 'Courtly is taking too long to respond. Check your connection and try again.';
 export const unknownWriteMessage = 'Courtly is temporarily unavailable, so we don’t know if that went through. Check whether it was saved before you try again.';
 
@@ -29,7 +30,7 @@ const isRepeatable = (path: string, options: RequestInit) => isRead(options) || 
 // Status 502/504 rather than 0, because callers that keep a checkout key after
 // an unclear result decide that with `status >= 500`.
 const unansweredError = (path: string, options: RequestInit, timedOut: boolean) => new ApiError(
-  !isRepeatable(path, options) ? unknownWriteMessage : timedOut ? readTimeoutMessage : serviceUnavailableMessage,
+  !isRepeatable(path, options) ? unknownWriteMessage : timedOut ? readTimeoutMessage : typeof navigator !== 'undefined' && navigator.onLine === false ? offlineMessage : serviceUnavailableMessage,
   timedOut ? 504 : 502,
 );
 

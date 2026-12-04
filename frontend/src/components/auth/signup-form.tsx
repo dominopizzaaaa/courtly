@@ -71,7 +71,7 @@ export function SignupForm() {
         <input name="accepted" type="checkbox" className="mt-0.5" checked={accepted} aria-invalid={errors.accepted ? true : undefined} aria-describedby={errors.accepted ? 'accepted-error' : undefined} onChange={event => { setAccepted(event.target.checked); setErrors(current => ({ ...current, accepted: undefined })); }} />
         <span>I’m 13 or older and I agree to the <Link href={POLICY_PATHS.terms} target="_blank" className={textLink}>Terms</Link> and <Link href={POLICY_PATHS.privacy} target="_blank" className={textLink}>Privacy Notice</Link></span></label>
         {errors.accepted && <p id="accepted-error" role="alert" className="mt-1.5 text-sm text-danger">{errors.accepted}</p>}</div>
-      {failure && <Notice tone="danger">{failure.message}{failure.exists && <> <Link href={signIn} className={textLink}>Sign in</Link></>}</Notice>}
+      {failure && <Notice tone="danger">{failure.exists ? <>An account with this email already exists. <Link href={signIn} className={textLink}>Sign in</Link></> : failure.message}</Notice>}
       <Button type="submit" size="lg" className="w-full" busy={busy}>Create account</Button>
     </form>
     <p className="mt-6 text-sm text-muted">Already have an account? <Link href={signIn} className={`${textLink} text-ink`}>Sign in</Link></p>

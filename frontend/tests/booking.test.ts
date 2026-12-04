@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { club, sampleBooking } from '../e2e/fixtures/club';
 import { bookingCalendarFile } from '../src/lib/booking/calendar-file';
 import { bookingLengths, chooseAgainHref, confirmHref, groupTimes, readCoachingChoices, readConfirmTarget, readTableChoices } from '../src/lib/booking/choices';
-import { approvalText, bookingStatus, cancelOutcome, freeCancelText, moveDifference, packagesFor, paidText, tableName, tableText, timeLeft } from '../src/lib/booking/words';
+import { approvalText, bookingStatus, cancelOutcome, freeCancelText, moveDifference, moveProblem, packagesFor, paidText, passNotCovering, tableName, tableText, timeLeft } from '../src/lib/booking/words';
 import type { BookingTarget } from '../src/lib/contract';
 
 const today = '2026-12-04';
@@ -52,29 +52,39 @@ describe('what a booking says', () => {
   });
   it('puts every status in plain words', () => {
     expect(bookingStatus(sampleBooking(), now)).toEqual({ label: 'Booked', tone: 'success', detail: null });
-    expect(bookingStatus(sampleBooking({ kind: 'COACHING', status: 'REQUESTED', coachName: 'Chen Coach', holdExpiresAt: '2026-12-06T00:00:00Z' }), now)).toMatchObject({ label: 'Waiting for the coach', detail: 'Chen Coach has to say yes by Sun, 6 Dec, 8:00 AM. If not, you get everything back.' });
+    expect(bookingStatus(sampleBooking({ kind: 'COACHING', status: 'REQUESTED', coachName: 'Chen Coach', holdExpiresAt: '2026-12-06T00:00:00Z' }), now)).toMatchObject({ label: 'Waiting for the coach', detail: 'Chen Coach has to say yes by Sun, 6 Dec, 8:00 am. If not, you get everything back.' });
     expect(bookingStatus(sampleBooking({ kind: 'CLASS', status: 'REQUESTED', method: 'CARD' }), now).detail).toBe('The club has to say yes. You pay after that.');
     expect(bookingStatus(sampleBooking({ status: 'AWAITING_PAYMENT', holdExpiresAt: '2026-12-05T00:10:00Z' }), now).detail).toContain('Pay by');
     expect(bookingStatus(sampleBooking({ moveToStartAt: '2026-12-12T11:30:00Z', coachName: 'Chen Coach' }), now).label).toBe('Move requested');
     expect(bookingStatus(sampleBooking(), Date.parse('2026-12-12T00:00:00Z')).label).toBe('Finished');
     expect(bookingStatus(sampleBooking({ attendance: 'ABSENT' }), Date.parse('2026-12-12T00:00:00Z')).label).toBe('Missed');
-    expect(bookingStatus(sampleBooking({ status: 'CANCELLED', cancelReason: 'Hall closed' }), now).detail).toBe('Hall closed');
+    const cancelled = (changes: Parameters<typeof sampleBooking>[0]) => bookingStatus(sampleBooking({ status: 'CANCELLED', ...changes }), now).detail;
+    expect(cancelled({ cancelledBy: 'CLUB', cancelReason: 'Hall closed' })).toBe('Cancelled by the club. Reason: Hall closed. 12 credits came back to your balance.');
+    expect(cancelled({ cancelledBy: 'PLAYER' })).toBe('You cancelled this. 12 credits came back to your balance.');
+    expect(cancelled({ cancelledBy: 'PLAYER', lateCancel: true })).toBe('You cancelled this. It was after the free cancellation time, so nothing came back.');
+    expect(cancelled({ cancelledBy: 'SYSTEM', cancelReason: 'Not paid in time', method: 'CARD' })).toBe('Not paid in time, so it was released.');
   });
   it('says exactly what cancelling gives back', () => {
     expect(cancelOutcome(sampleBooking(), now)).toEqual({ losesMoney: false, text: 'You get 12 credits back at Bukit Merah Table Tennis.' });
     expect(cancelOutcome(sampleBooking({ method: 'CARD' }), now).text).toContain('which don’t expire. The money does not go back to your card.');
-    expect(cancelOutcome(sampleBooking({ creditsBackNow: 0 }), Date.parse('2026-12-10T00:00:00Z'))).toEqual({ losesMoney: true, text: 'Free cancellation ended Tue, 8 Dec, 7:30 PM. You get nothing back: the 12 credits you paid are not returned.' });
+    expect(cancelOutcome(sampleBooking({ creditsBackNow: 0 }), Date.parse('2026-12-10T00:00:00Z'))).toEqual({ losesMoney: true, text: 'Free cancellation ended Tue, 8 Dec, 7:30 pm. You get nothing back: the 12 credits you paid are not returned.' });
     expect(cancelOutcome(sampleBooking({ method: 'PASS', price: 0, creditsBackNow: 0 }), now).losesMoney).toBe(false);
     expect(cancelOutcome(sampleBooking({ status: 'AWAITING_PAYMENT', method: 'CARD', creditsBackNow: 0 }), now).text).toContain('You haven’t paid');
   });
   it('explains limits, approval, moving and payment', () => {
-    expect(freeCancelText('2026-12-08T11:30:00Z', club.timezone, now)).toBe('Free to cancel until Tue, 8 Dec, 7:30 PM. After that you get nothing back.');
+    expect(freeCancelText('2026-12-08T11:30:00Z', club.timezone, now)).toBe('Free to cancel until Tue, 8 Dec, 7:30 pm. After that you get nothing back.');
     expect(freeCancelText('2026-12-01T11:30:00Z', club.timezone, now)).toContain('too close to the start');
     expect(approvalText('COACH', 'Chen Coach', 'CARD')).toMatch(/^Chen Coach has to say yes first\..*You pay only after a yes\.$/u);
     expect(approvalText('CLUB', null, 'CREDITS')).toBe('The club has to say yes first. Your place is held while you wait. If the answer is no, you get everything back.');
     expect(moveDifference(sampleBooking(), 1800)).toBe('The new time costs 6 credits more, taken from your credits.');
     expect(moveDifference(sampleBooking(), 1100)).toBe('The new time costs less. You get 1 credit back.');
-    expect(moveDifference(sampleBooking({ method: 'PASS', price: 0 }), 1800)).toBe('Moving costs nothing, as long as your membership covers the new time.');
+    expect(moveDifference(sampleBooking({ method: 'PASS', price: 0 }), 1800)).toBe('Moving costs nothing.');
+    expect(moveProblem(sampleBooking({ method: 'PASS', price: 0 }), { price: 1200, methods: [{ method: 'CREDITS', balance: 0, enough: false }] })).toContain('doesn’t cover that time or table');
+    expect(moveProblem(sampleBooking({ method: 'PASS', price: 0 }), { price: 1200, methods: [{ method: 'PASS', passId: 'p', name: 'Off-peak' }] })).toBeNull();
+    expect(moveProblem(sampleBooking(), { price: 1800, methods: [{ method: 'CREDITS', balance: 500, enough: false }] })).toBe('The new time costs 6 credits more, and you have 5 credits for tables. Buy more, or pick a time that costs less.');
+    expect(moveProblem(sampleBooking(), { price: 1800, methods: [{ method: 'CREDITS', balance: 600, enough: false }] })).toBeNull();
+    expect(passNotCovering({ id: 'p', name: 'Off-peak membership', startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-31T00:00:00Z', windows: club.passPlans[0]!.windows, tierIds: ['tier-normal'], maxBookingsPerDay: 2 }, club.tiers))
+      .toBe('Your Off-peak membership doesn’t cover this booking. It works for Normal tables, Mon to Fri, 8 am to 12 pm, up to 2 a day.');
     expect(paidText(sampleBooking({ method: 'CARD' }))).toBe('S$12, paid online');
     expect([45_000, 600_000, 3_600_000 + 300_000, 5 * 3_600_000].map(ms => timeLeft(new Date(now + ms).toISOString(), now))).toEqual(['45 seconds left', '10:00 left', '1 hour 5 min left', '5 hours left']);
   });

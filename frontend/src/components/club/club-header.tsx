@@ -12,7 +12,7 @@ export function ClubHeader({ club, links, whatsapp }: {
 }) {
   const pathname = usePathname();
   const base = `/c/${club.slug}`;
-  return <header className="relative overflow-hidden bg-brand text-brand-ink">
+  return <section aria-label={club.name} className="relative overflow-hidden bg-brand text-brand-ink">
     <TableLines />
     <div className="relative mx-auto max-w-6xl px-4 pt-5 sm:px-6 sm:pt-7">
       <div className="flex items-center gap-4">
@@ -30,7 +30,7 @@ export function ClubHeader({ club, links, whatsapp }: {
           <span className="sm:hidden">{link.short}</span><span className="hidden sm:inline">{link.label}</span></Link></li>;
       })}</ul></nav>
     </div>
-  </header>;
+  </section>;
 }
 
 /** The white lines and net of a table, seen from above, behind the club's name. */

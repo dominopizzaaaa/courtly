@@ -20,6 +20,12 @@ describe('transactional email templates', () => {
     expect(result.text).toContain('2 Oct 2026');
     expect(result.html).toContain('Hi Rowan &amp; Casey,');
     expect(result.html).toContain('invite/one&amp;two');
-    expect(result.html).not.toContain('This is a transactional message');
+    expect(result.html).not.toContain('because you have a Courtly account');
+  });
+
+  it('says in plain words, on the clock people here use, how long a link works', () => {
+    const result = renderTransactionalEmail({ eventType: 'PASSWORD_RESET', recipientName: 'Pat', resetUrl: 'https://courtly.test/account/reset-password#token=x', expiresAt: '2026-12-04T10:11:00.000Z' });
+    expect(result.text).toMatch(/until 4 Dec 2026, 6:11\spm \(Singapore time\)/u);
+    expect(result.text).not.toContain('UTC');
   });
 });

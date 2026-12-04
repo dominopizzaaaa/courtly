@@ -95,7 +95,7 @@ export class FakeApi {
       const mine = this.bookings.find(booking => booking.kind === 'CLASS' && booking.startAt === startAt && booking.status !== 'CANCELLED');
       return {
         bookingId: `session-${date}`, classTypeId: 'class-beginner', startAt, endAt: new Date(Date.parse(startAt) + 2 * HOUR).toISOString(), outletId: 'outlet-bm', outletName: 'Bukit Merah', tableNumbers: [1, 2],
-        coach: { memberId: 'coach-chen', name: 'Chen Coach' }, price: 7000, capacity: 4, placesLeft: new Date(`${date}T00:00:00Z`).getUTCDay() === 3 ? 0 : 3 - Number(Boolean(mine)), requiresApproval: false, myPlaceStatus: mine?.status ?? null,
+        coach: { memberId: 'coach-chen', name: 'Chen Coach' }, price: 7000, capacity: 4, placesLeft: new Date(`${date}T00:00:00Z`).getUTCDay() === 3 ? 0 : 3 - Number(Boolean(mine)), requiresApproval: false, myPlaceStatus: mine?.status ?? null, myGuests: [],
       };
     });
   }
@@ -115,7 +115,10 @@ export class FakeApi {
     if (target.kind === 'TABLE') {
       const free = tables.filter(item => this.freeAt(target.startAt).includes(item.id) && (!target.tierId || item.tierId === target.tierId));
       const found = target.tableId ? free.find(item => item.id === target.tableId) : free[0];
-      if (!found) return taken();
+      if (!found) {
+        const own = this.bookings.find(item => item.status !== 'CANCELLED' && item.startAt === target.startAt && item.tables[0]?.id === target.tableId);
+        return own ? fail(409, { error: 'It is held for you until you pay.', code: 'ALREADY_YOURS', placeId: own.placeId }) : taken();
+      }
       ({ startAt, minutes } = target); cancelHours = club.rules.tableCancelHours;
       table = { id: found.id, number: found.number, tierId: found.tierId };
       price = previewTablePrice(club.tiers.find(tier => tier.id === found.tierId)!, startAt, minutes, zone);

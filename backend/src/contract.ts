@@ -13,11 +13,13 @@
  */
 
 export type Page<T> = { items: T[]; nextCursor: string | null };
-export type ApiError = { error: string; code?: ApiErrorCode };
+export type ApiError = { error: string; code?: ApiErrorCode; /** Only with ALREADY_YOURS. */ placeId?: string };
 export type ApiErrorCode =
   | 'RECENT_AUTH_REQUIRED' | 'EMAIL_VERIFICATION_REQUIRED' | 'LEGAL_DOCUMENTS_CHANGED'
   /** Someone else took the table, or the coach is busy. Reload and pick again. */
   | 'SLOT_TAKEN'
+  /** The person has this very booking already. */
+  | 'ALREADY_YOURS'
   | 'NOT_ENOUGH_CREDITS'
   /** The price or terms moved between showing and confirming. */
   | 'QUOTE_CHANGED'
@@ -151,13 +153,13 @@ export type PassPlan = {
   maxBookingsPerDay: number | null; windows: TimeWindow[]; tierIds: string[];
 };
 
-/** GET /api/public/clubs/:slug/outlets/:outletId/table-slots?date=&minutes=&tierId=
+/** GET /api/public/clubs/:slug/outlets/:outletId/table-slots?date=&minutes=&tierId=&moving=
  *  Start times a player may choose that day, every half hour while open. */
 export type TableSlots = {
   date: string; minutes: number;
   slots: Array<{ startAt: string; freeTableIds: string[] }>;
 };
-/** GET /api/public/clubs/:slug/open-dates?outletId=&minutes=&tierId=&from=&days= (days up to 42) */
+/** GET /api/public/clubs/:slug/open-dates?outletId=&minutes=&tierId=&from=&days=&moving= (days up to 42) */
 export type OpenDates = { dates: Array<{ date: string; open: boolean }> };
 
 /** GET /api/public/clubs/:slug/classes?from=&days= (days up to 42) */
@@ -166,11 +168,13 @@ export type ClassSession = {
   outletId: string; outletName: string; tableNumbers: number[];
   coach: { memberId: string; name: string } | null;
   price: number; capacity: number; placesLeft: number; requiresApproval: boolean;
-  /** Set when the signed-in person already has a place. */
+  /** Set when the signed-in person already has a place themselves. */
   myPlaceStatus: PlaceStatus | null;
+  /** Names the signed-in person booked places for. */
+  myGuests: string[];
 };
 
-/** GET /api/public/clubs/:slug/coaching-slots?coachingTypeId=&memberId=&outletId=&date=
+/** GET /api/public/clubs/:slug/coaching-slots?coachingTypeId=&memberId=&outletId=&date=&moving=
  *  Only times when the coach is free everywhere and a suitable table is free. */
 export type CoachingSlots = { date: string; minutes: number; price: number; slots: Array<{ startAt: string }> };
 
@@ -184,7 +188,8 @@ export type BookingTarget =
   | { kind: 'CLASS'; bookingId: string }
   | { kind: 'COACHING'; coachingTypeId: string; memberId: string; outletId: string; startAt: string };
 
-/** POST /api/clubs/:slug/quote { target } -> Quote */
+/** POST /api/clubs/:slug/quote { target, moving? } -> Quote. `moving` is the place
+ *  being moved: here and in the slot lists, its own time then counts as free. */
 export type Quote = {
   price: number;
   startAt: string; endAt: string;
@@ -233,7 +238,7 @@ export type MyBooking = {
   canCancel: boolean; canMove: boolean; freeCancelUntil: string;
   /** What cancelling now would give back, in credit cents. */
   creditsBackNow: number;
-  cancelReason: string; lateCancel: boolean;
+  cancelledBy: 'PLAYER' | 'CLUB' | 'SYSTEM' | null; cancelReason: string; lateCancel: boolean;
   attendance: Attendance;
 };
 /** POST /api/me/bookings/:placeId/cancel {} -> MyBooking */
