@@ -242,8 +242,7 @@ function calendarConfiguration() {
 
 function paymentConfiguration() {
   const requested = (process.env.PAYMENTS_MODE || 'disabled').trim().toLowerCase();
-  if (!['disabled', 'stripe', 'simulated'].includes(requested)) throw new Error('PAYMENTS_MODE must be disabled, stripe, or simulated');
-  if (production && requested === 'simulated') throw new Error('Simulated payments cannot run in production');
+  if (!['disabled', 'stripe'].includes(requested)) throw new Error('PAYMENTS_MODE must be disabled or stripe');
   const secretKey = (process.env.STRIPE_SECRET_KEY || '').trim();
   const publishableKey = (process.env.STRIPE_PUBLISHABLE_KEY || '').trim();
   const webhookSecret = (process.env.STRIPE_WEBHOOK_SECRET || '').trim();
@@ -255,7 +254,7 @@ function paymentConfiguration() {
     const publishableLive = publishableKey.startsWith('pk_live_');
     if (secretLive !== publishableLive) throw new Error('Stripe secret and publishable keys must use the same test or live mode');
   }
-  return { mode: requested as 'disabled' | 'stripe' | 'simulated', enabled: requested !== 'disabled', secretKey, publishableKey, webhookSecret, connectWebhookSecret };
+  return { mode: requested as 'disabled' | 'stripe', enabled: requested !== 'disabled', secretKey, publishableKey, webhookSecret, connectWebhookSecret };
 }
 
 function emailConfiguration() {

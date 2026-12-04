@@ -1,0 +1,195 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import type { CheckoutReview, OrderDetail, StripeStatus, Wallet } from '../src/lib/contract';
+
+// The seeded sample club. Its logins are printed by `npm run db:seed`.
+const CLUB = 'sample-club';
+const signIn = async (page: Page, who: 'owner' | 'coach' | 'player') =>
+  expect((await page.request.post('/api/auth/login', { data: { email: `${who}@sample.test`, password: 'courtly-sample' } })).ok()).toBeTruthy();
+
+async function expectReadable(page: Page) {
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(found => `${found.id}: ${found.nodes.map(node => node.target).join(', ')}`)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+}
+
+test('staff sell a package, add limited credits and refund; the player sees all of it', async ({ page }, info) => {
+  const tag = `${info.project.name} ${Date.now()}`;
+  await signIn(page, 'owner');
+  const balance = async () => ((await (await page.request.get(`/api/clubs/${CLUB}/manage/players?search=player@sample.test`)).json()) as { items: Array<{ balance: number }> }).items[0]!.balance / 100;
+  const before = await balance();
+  const shown = (amount: number) => `${new Intl.NumberFormat('en-SG', { maximumFractionDigits: 2 }).format(amount)} credits`;
+
+  await page.goto(`/manage/${CLUB}/players`);
+  await page.getByLabel('Search by name, email or phone').fill('nobody at all');
+  await expect(page.getByText('No player matches')).toBeVisible();
+  await page.getByLabel('Search by name, email or phone').fill('player@sample');
+  await page.getByRole('link', { name: /Pat Player/ }).click();
+  await expect(page.getByRole('heading', { name: 'Pat Player', level: 1 })).toBeVisible();
+  await expectReadable(page);
+
+  await page.getByRole('button', { name: 'Sell a package or membership' }).press('Enter');
+  const sale = page.getByRole('dialog');
+  await sale.getByLabel('What').selectOption({ label: '10 + 2 hours, Normal table, $120' });
+  await expect(sale.getByLabel('Amount you were paid')).toHaveValue('120');
+  await sale.getByLabel('Amount you were paid').fill('99.50');
+  await sale.getByLabel('Note').fill(tag);
+  await expectReadable(page);
+  await sale.getByRole('button', { name: 'Record $99.50 paid' }).click();
+  await expect(sale).toBeHidden();
+  await expect(page.getByText(shown(before + 144), { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Add or take credits' }).click();
+  const credits = page.getByRole('dialog');
+  await credits.getByLabel('How many credits').fill('7.5');
+  await credits.getByLabel('Reason').fill(`Prize ${tag}`);
+  await credits.getByLabel('Tables').uncheck();
+  await credits.getByRole('button', { name: 'Add 7.5 credits' }).click();
+  await expect(credits).toBeHidden();
+  await expect(page.getByText(`Prize ${tag}. For classes and 1-1. Doesn’t expire`)).toBeVisible();
+
+  await page.goto(`/manage/${CLUB}/orders`);
+  await page.getByLabel('Search by player, item or receipt number').fill(tag);
+  await expect(page.getByRole('listitem').filter({ hasText: tag })).toHaveCount(1);
+  await expectReadable(page);
+  await page.getByRole('button', { name: /^Refund 10 \+ 2 hours/ }).click();
+  const refund = page.getByRole('dialog');
+  await expect(refund).toContainText('Give the money back yourself');
+  await expect(refund).toContainText('144 credits they haven’t used are taken back');
+  await refund.getByLabel('How much').fill('100');
+  await expect(refund.getByText('That is more than is left.')).toBeVisible();
+  await refund.getByLabel('How much').fill('99.50');
+  await refund.getByLabel('Reason').fill('Changed their mind');
+  await refund.getByRole('button', { name: 'Refund $99.50' }).click();
+  await expect(refund).toBeHidden();
+  await page.getByText('Refunded', { exact: true }).first().click();
+  await expect(page.getByRole('listitem').filter({ hasText: tag })).toContainText('Refunded');
+
+  await signIn(page, 'player');
+  await page.goto('/wallet');
+  const wallet = page.getByRole('region', { name: 'Bukit Merah Table Tennis' });
+  await expect(wallet.getByText(shown(before + 7.5), { exact: true })).toBeVisible();
+  await expect(wallet).toContainText(/can be spent on tables, [\d.,]+ on classes and 1-1\./);
+  await wallet.getByRole('button', { name: /^History/ }).click();
+  await expect(wallet.getByText('Taken back after a refund: 10 + 2 hours, Normal table').first()).toBeVisible();
+  await expectReadable(page);
+  await page.getByRole('link', { name: /10 \+ 2 hours/ }).first().click();
+  await expect(page.getByRole('heading', { name: 'Your money is coming back' })).toBeVisible();
+});
+
+test('a coach sees their own pay and the owner sees every coach', async ({ page }) => {
+  await signIn(page, 'coach');
+  await page.goto(`/manage/${CLUB}/my-pay`);
+  await expect(page.getByRole('heading', { name: 'My pay' })).toBeVisible();
+  await expect(page.getByText('Not paid yet')).toBeVisible();
+  await expectReadable(page);
+  await page.goto(`/manage/${CLUB}/orders`);
+  await expect(page.getByRole('alert').filter({ hasText: 'Your role at this club' })).toBeVisible();
+  await signIn(page, 'owner');
+  await page.goto(`/manage/${CLUB}/coach-pay`);
+  await page.getByRole('link', { name: /Chen Coach/ }).click();
+  await expect(page.getByRole('heading', { name: 'Chen Coach' })).toBeVisible();
+  await expectReadable(page);
+});
+
+// Stripe is never called: the API's answers are supplied here.
+test('a buyer checks, accepts and pays, and every other outcome is explained', async ({ page }) => {
+  await signIn(page, 'player');
+  const order: OrderDetail = {
+    id: 'ord_1', kind: 'PLACE', status: 'PENDING', method: 'CARD', description: 'Normal Table 4', amount: 1200, refundedAmount: 0, refundPending: 0, currency: 'SGD',
+    club: { slug: CLUB, name: 'Bukit Merah Table Tennis' }, paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: 'place_1', payBefore: new Date(Date.now() + 25 * 60_000).toISOString(),
+  };
+  const review: CheckoutReview = {
+    reviewHash: 'a'.repeat(64), amount: 1200, currency: 'SGD', termsVersion: '2026-12-04', packageTermsVersion: null,
+    merchant: { name: 'Bukit Merah Table Tennis', legalName: 'Bukit Merah Table Tennis Pte. Ltd.', registrationNumber: '202600001A', supportEmail: 'hello@sample.test', supportAddress: '1 Sample Road', gstRegistrationNumber: null, pricesIncludeGst: false },
+    item: { name: 'Normal Table 4', details: ['Fri 4 Dec, 7:30 pm to 8:30 pm'] }, cancellation: { summary: 'Cancel by Tue 1 Dec and your $12 becomes credits.', version: '2026-12-04' },
+  };
+  let current = order;
+  const sent: unknown[] = [];
+  const answers: Array<() => { status?: number; json: unknown }> = [
+    () => ({ status: 409, json: { error: 'Something about this purchase changed. Please check it again before you pay.', code: 'CHECKOUT_REVIEW_CHANGED' } }),
+    () => ({ status: 409, json: { error: 'Your payment is still being processed.', code: 'PAYMENT_PROCESSING' } }),
+  ];
+  await page.route('**/api/me/orders/ord_1', route => route.fulfill({ json: current }));
+  await page.route('**/api/me/orders/ord_1/checkout', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: review });
+    sent.push(route.request().postDataJSON());
+    return route.fulfill(answers.shift()!());
+  });
+  await page.route('**/api/me/orders/ord_1/checkout/refresh', route => { current = { ...order, status: 'PAID', paidAt: new Date().toISOString(), payBefore: null }; return route.fulfill({ json: current }); });
+
+  await page.goto('/orders/ord_1?next=/wallet');
+  await expect(page.getByText('Bukit Merah Table Tennis Pte. Ltd.')).toBeVisible();
+  await expect(page.getByRole('timer')).toContainText('left');
+  const go = page.getByRole('button', { name: 'Continue to payment' });
+  await expect(go).toBeDisabled();
+  await expectReadable(page);
+  await page.getByRole('checkbox').check();
+  await go.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'changed' })).toBeVisible();
+  await expect(page.getByRole('checkbox')).not.toBeChecked();
+  await page.getByRole('checkbox').check();
+  await go.click();
+  await expect(page.getByRole('heading', { name: 'You’re booked' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Continue booking' })).toHaveAttribute('href', '/wallet');
+  await expectReadable(page);
+  // Both tries name the same attempt, so a retry can never charge twice.
+  expect(new Set(sent.map(body => (body as { idempotencyKey: string }).idempotencyKey)).size).toBe(1);
+
+  current = { ...order, status: 'PAID', refundPending: 1200, payBefore: null };
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Your money is coming back' })).toBeVisible();
+  current = { ...order, payBefore: new Date(Date.now() - 1000).toISOString() };
+  await page.unroute('**/api/me/orders/ord_1/checkout/refresh');
+  await page.route('**/api/me/orders/ord_1/checkout/refresh', route => route.fulfill({ json: current }));
+  await page.reload();
+  await expect(page.getByText('The time to pay ran out')).toBeVisible();
+  // Only paths inside Courtly are ever offered as the way back.
+  current = { ...order, status: 'PAID', payBefore: null };
+  await page.goto('/orders/ord_1?next=//elsewhere.test');
+  await expect(page.getByRole('link', { name: 'See your booking' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Continue booking' })).toHaveCount(0);
+});
+
+test('the owner connects Stripe, sees what is missing and switches payments', async ({ page }) => {
+  await signIn(page, 'owner');
+  let status: StripeStatus = { platformReady: true, state: 'NOT_CONNECTED', switchedOff: false, acceptingPayments: false, requirementsDue: [], canStartOver: false, missingBusinessDetails: ['support email'], testMode: true };
+  const calls: unknown[] = [];
+  await page.route(`**/api/clubs/${CLUB}/manage/stripe**`, route => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.has('refresh')) status = { ...status, state: 'PENDING', canStartOver: true, requirementsDue: ['A bank account for payouts'] };
+    if (route.request().method() === 'POST') calls.push([url.pathname.split('/').at(-1), route.request().postDataJSON()]);
+    if (url.pathname.endsWith('/connect')) return route.fulfill({ status: 502, json: { error: 'Stripe isn’t answering right now. Please try again in a minute.' } });
+    if (url.pathname.endsWith('/switch')) { const { on } = route.request().postDataJSON() as { on: boolean }; status = { ...status, switchedOff: !on, acceptingPayments: on }; }
+    return route.fulfill({ json: status });
+  });
+  await page.goto(`/manage/${CLUB}/payments`);
+  await expect(page.getByText('Support email')).toBeVisible();
+  await expectReadable(page);
+  await page.getByRole('button', { name: 'Connect with Stripe' }).press('Enter');
+  await page.getByRole('dialog').getByRole('button', { name: 'Go to Stripe' }).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('isn’t answering');
+
+  await page.goto(`/manage/${CLUB}/payments?stripe=return`);
+  await expect(page.getByRole('heading', { name: 'Finish setting up Stripe' })).toBeVisible();
+  await expect(page.getByText('A bank account for payouts')).toBeVisible();
+  await expect(page).not.toHaveURL(/stripe=/);
+  await expect(page.getByRole('button', { name: 'Start over with another email' })).toBeVisible();
+
+  status = { ...status, state: 'ACTIVE', acceptingPayments: true, canStartOver: false, requirementsDue: [], missingBusinessDetails: [] };
+  await page.reload();
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click();
+  await expect(page.getByRole('heading', { name: 'Online payment is turned off' })).toBeVisible();
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByRole('heading', { name: 'Players can pay online' })).toBeVisible();
+  expect(calls).toEqual([['connect', { email: 'owner@sample.test' }], ['switch', { on: false }], ['switch', { on: true }]]);
+});
+
+test('a signed-out visitor signs in first and the wallet says when there is nothing', async ({ page }) => {
+  await page.goto('/wallet');
+  await expect(page).toHaveURL(/\/login\?next=%2Fwallet/);
+  await signIn(page, 'player');
+  await page.route('**/api/me/wallets', route => route.fulfill({ json: [] satisfies Wallet[] }));
+  await page.goto('/wallet');
+  await expect(page.getByText('No credits yet')).toBeVisible();
+});

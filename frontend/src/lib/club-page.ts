@@ -1,4 +1,4 @@
-import type { ClubSite, OpeningHour, OutletSite, TimeWindow } from './contract';
+import type { ClubSite, OpeningHour, OutletSite } from './contract';
 import { clockTime, weekdayNames } from './utils';
 
 /** What a club page offers, so the menu never links to an empty page. */
@@ -35,7 +35,6 @@ export function weekdayRange(weekdays: number[]) {
   return runs.map(run => run.length > 2 ? `${short(run[0]!)} – ${short(run.at(-1)!)}` : run.map(short).join(', ')).join(', ');
 }
 export const minuteRange = (window: { startMinute: number; endMinute: number }) => `${clockTime(window.startMinute)} – ${clockTime(window.endMinute)}`;
-export const windowText = (window: TimeWindow) => `${weekdayRange(window.weekdays)}, ${window.startMinute === 0 && window.endMinute === 1440 ? 'all day' : minuteRange(window)}`;
 
 /** Opening hours with equal days joined, Monday first. Closed days are listed too. */
 export function openingLines(hours: OpeningHour[]) {

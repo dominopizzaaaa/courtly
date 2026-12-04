@@ -9,7 +9,7 @@ const REQUIRED = {
   triggers: [
     'BookingTable_fill', 'Booking_sync_tables', 'CreditLot_history_matches', 'CreditEntry_matches_lot', 'CreditEntry_append_only',
     'PaymentIntent_evidence_immutable', 'PaymentReceipt_immutable', 'AccountSecurityEvent_immutable', 'BusinessAuditEvent_history_update_guard',
-    'PrivacyRequestEvent_append_only', 'SignupAcceptanceEvidence_append_only',
+    'PrivacyRequestEvent_append_only', 'SignupAcceptanceEvidence_append_only', 'User_acceptance_immutable',
   ],
   indexes: ['Order_one_live_per_place', 'PaymentIntent_one_open_per_order', 'PlayTable_number_per_outlet', 'ClubMember_one_owner', 'PasswordResetClaim_one_live_per_user'],
 };

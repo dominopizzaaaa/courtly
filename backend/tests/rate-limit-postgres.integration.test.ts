@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { PostgresRateLimitStore } from '../src/rate-limit.js';
-import { prisma, verifyTestDatabase } from './fixtures.js';
+import { prisma } from '../src/db.js';
 
-beforeAll(verifyTestDatabase, 15_000);
 afterAll(async () => { await prisma.$disconnect(); });
 
 describe('PostgresRateLimitStore integration', () => {

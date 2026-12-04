@@ -91,6 +91,8 @@ export type CreateConnectedAccountInput = {
   displayName: string;
   country: string;
   currency: string;
+  /** Fills in Stripe's first question, so it cannot be mistyped there. */
+  contactEmail: string | null;
   /** Public booking page; omitted when the deployment has no public address. */
   businessUrl: string | null;
   idempotencyKey: string;

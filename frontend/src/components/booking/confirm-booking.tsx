@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { BadgeCheck, Coins, CreditCard } from 'lucide-react';
 import { coachingPrice } from './coaching-chooser';
+import { BuyButton } from '@/components/money/buy-button';
 import { Button } from '@/components/ui/button';
 import { CheckRow, Field } from '@/components/ui/form';
 import { Card, EmptyState, Loading, LoadError, Notice } from '@/components/ui/surface';
@@ -13,7 +14,7 @@ import { apiPost, errorCode, errorMessage, query } from '@/lib/api';
 import { chooseAgainHref, readConfirmTarget } from '@/lib/booking/choices';
 import { previewTablePrice } from '@/lib/booking/price-preview';
 import { approvalText, creditUseWords, freeCancelText, packagesFor, tableName } from '@/lib/booking/words';
-import type { BookingTarget, ClassSession, ClubSite, CreateBookingInput, MyBooking, OrderDetail, OrderItem, Quote, Wallet } from '@/lib/contract';
+import type { BookingTarget, ClassSession, ClubSite, CreateBookingInput, MyBooking, Quote, Wallet } from '@/lib/contract';
 import { creditUseLabel } from '@/lib/credit-use';
 import { useSession } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
@@ -197,25 +198,14 @@ function submitLabel(quote: Quote, method: Method | null, currency: string) {
 
 /** Packages that would pay for this, when credits run short. */
 function BuyCredits({ club, kind, short, here }: { club: ClubSite; kind: BookingTarget['kind']; short: number; here: string }) {
-  const router = useRouter();
-  const [buying, setBuying] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const packages = club.onlinePayment ? packagesFor(club.packages, kind).sort((a, b) => Number(b.credits >= short) - Number(a.credits >= short) || a.price - b.price).slice(0, 3) : [];
-  async function buy(packageId: string) {
-    setBuying(packageId); setError(null);
-    try {
-      const order = await apiPost<OrderDetail>(`/clubs/${club.slug}/orders`, { item: { kind: 'PACKAGE', packageId } satisfies OrderItem });
-      router.push(`/orders/${order.id}?${new URLSearchParams({ next: here })}`);
-    } catch (cause) { setError(errorMessage(cause)); setBuying(null); }
-  }
   if (!packages.length) return <p className="mt-3 text-sm text-muted">You need {credits(short)} more to use credits for this. Ask {club.name} how to get them.</p>;
   return <section aria-labelledby="buy-credits" className="mt-4 rounded-2xl border border-line bg-surface p-4">
     <h3 id="buy-credits" className="font-semibold">Buy credits for {creditUseWords[kind]}</h3><p className="text-sm text-muted">You need {credits(short)} more.</p>
     <ul className="mt-2 divide-y divide-line">{packages.map(item => <li key={item.id} className="flex items-center justify-between gap-4 py-3">
       <div className="min-w-0 text-sm"><p className="font-semibold">{item.name}</p><p className="text-muted">{[credits(item.credits), creditUseLabel(item.usableFor)].filter(Boolean).join('. ')}</p></div>
-      <Button variant="outline" className="shrink-0" busy={buying === item.id} disabled={buying !== null} aria-label={`Buy ${item.name} for ${money(item.price, club.currency)}`} onClick={() => void buy(item.id)}>Buy, {money(item.price, club.currency)}</Button>
+      <BuyButton slug={club.slug} item={{ kind: 'PACKAGE', packageId: item.id }} next={here} variant="outline" className="shrink-0" aria-label={`Buy ${item.name} for ${money(item.price, club.currency)}`}>Buy, {money(item.price, club.currency)}</BuyButton>
     </li>)}</ul>
-    {error && <Notice tone="danger">{error}</Notice>}
   </section>;
 }
 

@@ -1,6 +1,6 @@
 import { TierDot } from '@/components/booking/tier-dot';
 import type { ClubSite } from '@/lib/contract';
-import { windowText } from '@/lib/club-page';
+import { windowText } from '@/lib/money-text';
 import { duration, money } from '@/lib/utils';
 
 /** What each kind of table costs an hour, peak times included. */

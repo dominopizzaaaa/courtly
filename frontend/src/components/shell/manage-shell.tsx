@@ -76,8 +76,8 @@ function Shell({ slug, children }: { slug: string; children: ReactNode }) {
   return <RoleContext.Provider value={role}><div className="lg:grid lg:min-h-dvh lg:grid-cols-[17rem_1fr]">
     <aside className="sticky top-0 hidden h-dvh overflow-y-auto border-r border-line bg-surface p-4 lg:block"><Link href="/" aria-label="Courtly home" className="mb-1 block px-3 py-2"><CourtlyLogo /></Link><p className="mb-6 px-3 font-semibold">{role.name}</p>{nav}</aside>
     <div className="min-w-0">
-      <div className="sticky top-0 z-40 flex h-14 items-center gap-3 border-b border-line bg-surface px-4 lg:hidden"><p className="mr-auto truncate font-semibold">{role.name}</p>
-        <button type="button" aria-expanded={open} aria-controls="club-menu" onClick={() => setOpen(!open)} className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold hover:bg-sunken">{open ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}Menu</button></div>
+      <header className="sticky top-0 z-40 flex h-14 items-center gap-3 border-b border-line bg-surface px-4 lg:hidden"><p className="mr-auto truncate font-semibold">{role.name}</p>
+        <button type="button" aria-expanded={open} aria-controls="club-menu" onClick={() => setOpen(!open)} className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold hover:bg-sunken">{open ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}Menu</button></header>
       <div id="club-menu" hidden={!open} className="border-b border-line bg-surface p-4 lg:hidden">{nav}</div>
       {role.status !== 'LIVE' && <div className="px-4 pt-4 sm:px-8"><Notice tone="warning" title={role.status === 'PENDING' ? 'Waiting for Courtly to approve your club' : role.status === 'SUSPENDED' ? 'Your club is hidden from players' : 'Your club isn’t public yet'}>
         {role.status === 'DRAFT' ? <>Finish <Link href={`${base}/settings`} className="font-semibold underline">setting up</Link>, then submit it for approval.</> : 'Your team can still use every tool here.'}</Notice></div>}

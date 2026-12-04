@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { club } from '../e2e/fixtures/club';
 import { brandStyle } from '../src/lib/brand';
-import { clubOffers, clubStructuredData, directionsUrl, openingLines, safeWebsite, scriptJson, weekdayRange, whatsappUrl, windowText } from '../src/lib/club-page';
+import { windowText } from '../src/lib/money-text';
+import { clubOffers, clubStructuredData, directionsUrl, openingLines, safeWebsite, scriptJson, weekdayRange, whatsappUrl } from '../src/lib/club-page';
 
 describe('club page facts', () => {
   it('joins days that are the same', () => {

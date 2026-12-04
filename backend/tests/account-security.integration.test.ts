@@ -1,24 +1,20 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { app } from '../src/app.js';
 import { config } from '../src/config.js';
 import { deriveSecurityClaimToken, generateTotpCode, generateTotpSecret, encryptMfaSecret } from '../src/account-security-crypto.js';
-import { prisma, verifyTestDatabase } from './fixtures.js';
+import { prisma } from '../src/db.js';
+import { createPerson } from '../src/sample-club.js';
 
 const ownedUsers = new Set<string>();
 const originalEmail = { ...config.email };
 
 async function createUser(password = 'Courtly-security-test-123') {
-  const id = randomUUID();
-  ownedUsers.add(id);
-  await prisma.$executeRaw`INSERT INTO "User"
-    ("id", "name", "legalName", "username", "email", "emailVerifiedAt", "passwordHash", "accountType", "dateOfBirth")
-    VALUES (${id}, 'Security Test', 'Security Test', ${`security_${id.replaceAll('-', '').slice(0, 16)}`},
-      ${`${id}@example.test`}, CURRENT_TIMESTAMP, ${await bcrypt.hash(password, 4)}, 'STUDENT', DATE '1990-01-01')`;
-  return prisma.$queryRaw<{ id: string; email: string }[]>`SELECT "id", "email" FROM "User" WHERE "id" = ${id}`
-    .then(rows => rows[0]!);
+  const user = await createPerson(prisma, 'Security Test');
+  ownedUsers.add(user.id);
+  return prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(password, 4) } });
 }
 
 async function sessionFor(userId: string, recent = true, lastSeenAt = new Date()) {
@@ -31,7 +27,6 @@ async function sessionFor(userId: string, recent = true, lastSeenAt = new Date()
   return { session, cookie: `${config.sessionCookie}=${token}` };
 }
 
-beforeAll(verifyTestDatabase, 15_000);
 beforeEach(async () => {
   config.email.enabled = true; config.email.mode = 'capture';
   await prisma.rateLimitCounter.deleteMany({
