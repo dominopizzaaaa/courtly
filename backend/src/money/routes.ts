@@ -16,7 +16,7 @@ import { refundOrder } from '../payments/refunds.js';
 import { paymentRuntime, providerHttpError } from '../payments/runtime.js';
 import { personRateLimit } from '../rate-limit.js';
 import { coachPayDetail, coachPaySummary, recordPayout, reversePayout } from './coach-pay.js';
-import { manageOrderJson, orderInclude, orderJson, ordersCsv } from './order-json.js';
+import { manageOrderJson, orderInclude, orderJson, ordersCsv, type OrderRow } from './order-json.js';
 import { openOrder, recordCounterSale, sellable } from './orders.js';
 import { addPlayer, adjustCredits, listPlayers, playerDetail, setLotExpiry, setPlayerNotes } from './players.js';
 import { creditHistory, walletClubSelect, walletJson, walletsFor } from './wallet.js';
@@ -180,8 +180,14 @@ moneyTeamRouter.get('/orders', money, asyncRoute<TeamRequest>(async (req, res) =
 moneyTeamRouter.get('/orders.csv', money, asyncRoute<TeamRequest>(async (req, res) => {
   const query = ordersQuery.parse(req.query);
   const MOST_ROWS = 10_000;
-  const rows = await prisma.order.findMany({ where: ordersWhere(req, query), include: orderInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: MOST_ROWS + 1 });
-  if (rows.length > MOST_ROWS) throw new HttpError(400, 'That is too many sales for one file. Choose shorter dates.');
+  const where = ordersWhere(req, query);
+  if (await prisma.order.count({ where }) > MOST_ROWS) throw new HttpError(400, 'That is too many sales for one file. Choose shorter dates.');
+  // In parts: PostgreSQL refuses the lookup of several thousand bookings at once.
+  const rows: OrderRow[] = [];
+  for (let part: OrderRow[] = []; part.length || !rows.length; rows.push(...part)) {
+    part = await prisma.order.findMany({ where, include: orderInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1000, ...(rows.length ? { cursor: { id: rows.at(-1)!.id }, skip: 1 } : {}) });
+    if (!part.length) break;
+  }
   res.attachment(`${req.club.slug}-sales-${clubDate(req.club, new Date())}.csv`).type('text/csv; charset=utf-8').send(ordersCsv(rows));
 }));
 moneyTeamRouter.post('/orders/:id/refund', money, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {

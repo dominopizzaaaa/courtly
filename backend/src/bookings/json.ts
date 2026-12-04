@@ -17,12 +17,20 @@ export const bookingInclude = {
     include: { user: { select: { id: true, name: true, phone: true } }, orders: { where: { status: { in: ['PENDING', 'PAID'] } }, include: { creditLot: { select: { id: true } } } } },
   },
 } satisfies Prisma.BookingInclude;
+/** The part of it a calendar shows. A week at a large club is over a thousand
+ * bookings, so lists of them load no more than this. */
+export const calendarInclude = {
+  tables: { include: { table: { select: { id: true, number: true } } }, orderBy: { table: { number: 'asc' } } },
+  classType: { select: { name: true } }, coachingType: { select: { name: true } }, coachMember: { select: { id: true, user: { select: { name: true } } } },
+  places: { orderBy: { createdAt: 'asc' }, include: { user: { select: { name: true, phone: true } } } },
+} satisfies Prisma.BookingInclude;
+type CalendarRow = Prisma.BookingGetPayload<{ include: typeof calendarInclude }>;
 export type FullBooking = Prisma.BookingGetPayload<{ include: typeof bookingInclude }>;
 export type FullPlace = FullBooking['places'][number];
 
 const iso = (at: Date | null) => at?.toISOString() ?? null;
 export const isWaiting = (place: Pick<Place, 'status' | 'moveToStartAt'>) => place.status === 'REQUESTED' || place.moveToStartAt !== null;
-export const kindName = (booking: FullBooking) =>
+export const kindName = (booking: Pick<CalendarRow, 'kind' | 'title' | 'classType' | 'coachingType'>) =>
   booking.kind === 'CLASS' ? booking.classType!.name : booking.kind === 'COACHING' ? booking.coachingType!.name
     : booking.title || (booking.kind === 'BLOCK' ? 'Blocked' : 'Table booking');
 
@@ -55,7 +63,7 @@ export function myBookingJson(booking: FullBooking, place: FullPlace, worth: num
   };
 }
 
-const managePlaceJson = (place: FullPlace): ManagePlace => ({
+const managePlaceJson = (place: CalendarRow['places'][number]): ManagePlace => ({
   id: place.id, userId: place.userId, name: place.user?.name ?? place.guestName, guestName: place.user ? place.guestName : '', guestAge: place.guestAge,
   phone: place.user?.phone ?? '', status: place.status, method: place.method, price: place.price, attendance: place.attendance,
   holdExpiresAt: iso(place.holdExpiresAt), moveToStartAt: iso(place.moveToStartAt), ...(place.lateCancel ? { lateCancel: true } : {}),
@@ -64,7 +72,7 @@ const managePlaceJson = (place: FullPlace): ManagePlace => ({
 /** Who may see who is in a booking: BOOKINGS staff, and the coach teaching it. */
 export const seesDetails = (viewer: ClubMember, booking: Pick<Booking, 'coachMemberId'>) => can(viewer, 'BOOKINGS') || booking.coachMemberId === viewer.id;
 
-export function calendarBookingJson(booking: FullBooking, viewer: ClubMember, options: { cancelledPlaces?: boolean } = {}): CalendarBooking {
+export function calendarBookingJson(booking: CalendarRow, viewer: ClubMember, options: { cancelledPlaces?: boolean } = {}): CalendarBooking {
   const shared = {
     id: booking.id, startAt: booking.startAt.toISOString(), endAt: booking.endAt.toISOString(), outletId: booking.outletId,
     tables: booking.tables.map(({ table }) => ({ id: table.id, number: table.number })), ...(booking.status === 'CANCELLED' ? { cancelled: true } : {}),

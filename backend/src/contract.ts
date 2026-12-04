@@ -375,7 +375,7 @@ export type Invite = InviteInput & { id: string; expiresAt: string; link?: strin
 export type InvitePreview = { clubName: string; email: string; isCoach: boolean; permissions: ClubPermission[]; expiresAt: string };
 
 /** GET /manage/calendar?from=&to=&outletId=&memberId= -> { bookings: CalendarBooking[] }.
- *  Both dates are included, at most 42 days. BOOKINGS sees everything; a coach
+ *  Both dates are included, at most 14 days. BOOKINGS sees everything; a coach
  *  gets full details of their own sessions, and other bookings as busy only. */
 export type CalendarBooking = {
   id: string; kind: BookingKind; startAt: string; endAt: string; outletId: string;

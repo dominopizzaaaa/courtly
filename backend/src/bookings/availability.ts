@@ -41,6 +41,8 @@ type LoadedOutlet = Prisma.OutletGetPayload<{ include: typeof outletInclude }>;
 export type PricedTable = LoadedOutlet['tables'][number];
 
 export class OutletTimes {
+  /** Clock conversions are the slow part, and neighbouring starts share theirs. */
+  private readonly hoursAt = new Map<number, boolean>();
   constructor(
     private readonly club: ClubClock, readonly outlet: LoadedOutlet,
     private readonly closures: Interval[], private readonly taken: Map<string, Interval[]>,
@@ -51,13 +53,19 @@ export class OutletTimes {
   isOpen(startAt: Date, minutes: number) {
     const endAt = plus(startAt, minutes);
     if (this.closures.some(closure => overlaps(closure, { startAt, endAt }))) return false;
-    for (let at = startAt; at < endAt; at = plus(at, SLOT_MINUTES)) {
-      const local = localTime(this.club, at);
-      const weekday = weekdayOf(local); const minute = minuteOfDay(local);
-      if (!this.outlet.openingHours.some(hours => hours.weekday === weekday && hours.startMinute <= minute && minute < hours.endMinute)) return false;
-    }
+    for (let at = startAt; at < endAt; at = plus(at, SLOT_MINUTES)) if (!this.isWithinHours(at)) return false;
     return true;
   }
+  private isWithinHours(at: Date) {
+    const known = this.hoursAt.get(at.getTime());
+    if (known !== undefined) return known;
+    const local = localTime(this.club, at);
+    const weekday = weekdayOf(local); const minute = minuteOfDay(local);
+    const within = this.outlet.openingHours.some(hours => hours.weekday === weekday && hours.startMinute <= minute && minute < hours.endMinute);
+    this.hoursAt.set(at.getTime(), within);
+    return within;
+  }
+  hasFreeTable(slot: Interval, tierId: string | null = null) { return this.tables.some(table => (!tierId || table.tierId === tierId) && this.isTableFree(table.id, slot)); }
   isTableFree(tableId: string, slot: Interval) { return !overlapsOrdered(this.taken.get(tableId) ?? [], slot); }
   /** Free tables by number. A tier narrows them; null means any. */
   freeTables(slot: Interval, tierId: string | null = null) {
@@ -89,7 +97,7 @@ export async function loadOutletTimes(db: Db, club: Business, outletId: string, 
     }),
   ]);
   const taken = new Map<string, Interval[]>();
-  for (const row of rows) taken.set(row.tableId, [...(taken.get(row.tableId) ?? []), row]);
+  for (const row of rows) { const held = taken.get(row.tableId); if (held) held.push(row); else taken.set(row.tableId, [row]); }
   return new OutletTimes(club, outlet, closures, taken);
 }
 
@@ -137,6 +145,9 @@ export const isOnGrid = (club: ClubClock, at: Date) => minuteOfDay(localTime(clu
 /** Every half hour of a day on the club's clock. A clock change can make two of
  * them the same instant, so they are told apart by time. */
 export function halfHoursOf(club: ClubClock, date: string) {
+  const { startAt, endAt } = dayWindow(club, date);
+  // An ordinary day needs one look at the clock instead of 48.
+  if (endAt.getTime() - startAt.getTime() === DAY) return Array.from({ length: DAY / MINUTE / SLOT_MINUTES }, (_, index) => plus(startAt, index * SLOT_MINUTES));
   const times = new Map<number, Date>();
   for (let minute = 0; minute < 1440; minute += SLOT_MINUTES) { const at = atClubMinute(club, date, minute); times.set(at.getTime(), at); }
   return [...times.values()];
@@ -151,17 +162,26 @@ export const lastDate = (club: Business, now: Date) => addDays(clubDate(club, no
 export const isBookableTime = (club: Business, startAt: Date, now: Date, needsAnswer = false) =>
   isOnGrid(club, startAt) && startAt >= earliestStart(club, now, needsAnswer) && clubDate(club, startAt) <= lastDate(club, now);
 
-/** Start times a player may choose on a date, with the tables free for each. */
-export function tableStarts(club: Business, times: OutletTimes, date: string, minutes: number, tierId: string | null, now: Date) {
-  return halfHoursOf(club, date)
-    .filter(startAt => isBookableTime(club, startAt, now) && times.isOpen(startAt, minutes))
-    .map(startAt => ({ startAt, free: times.freeTables({ startAt, endAt: plus(startAt, minutes) }, tierId) }));
+/** Whether a player could book anything at all on this date. */
+export const isBookableDate = (club: Business, date: string, now: Date) => date >= clubDate(club, now) && date <= lastDate(club, now);
+/** Half hours of a date that a player may start at while the outlet is open.
+ * They are on the grid by themselves, so only the two ends are checked. */
+function openStarts(club: Business, times: OutletTimes, date: string, minutes: number, now: Date, needsAnswer = false) {
+  if (!isBookableDate(club, date, now)) return [];
+  const earliest = earliestStart(club, now, needsAnswer);
+  return halfHoursOf(club, date).filter(startAt => startAt >= earliest && times.isOpen(startAt, minutes));
 }
+
+/** Start times a player may choose on a date, with the tables free for each. */
+export const tableStarts = (club: Business, times: OutletTimes, date: string, minutes: number, tierId: string | null, now: Date) =>
+  openStarts(club, times, date, minutes, now).map(startAt => ({ startAt, free: times.freeTables({ startAt, endAt: plus(startAt, minutes) }, tierId) }));
+/** The same answer as "some start has a table", without working out the rest. */
+export const hasTableStart = (club: Business, times: OutletTimes, date: string, minutes: number, tierId: string | null, now: Date) =>
+  openStarts(club, times, date, minutes, now).some(startAt => times.hasFreeTable({ startAt, endAt: plus(startAt, minutes) }, tierId));
 /** Start times when this coach could take a 1-1 with a suitable table. */
 export function coachingStarts(club: Business, times: OutletTimes, commitments: Commitment[], date: string, type: { minutes: number; tierId: string | null }, now: Date) {
-  return halfHoursOf(club, date).filter(startAt => {
+  return openStarts(club, times, date, type.minutes, now, true).filter(startAt => {
     const slot = { startAt, endAt: plus(startAt, type.minutes) };
-    return isBookableTime(club, startAt, now, true) && times.isOpen(startAt, type.minutes)
-      && !commitments.some(busy => overlaps(busy, slot)) && times.freeTables(slot, type.tierId).length > 0;
+    return !commitments.some(busy => overlaps(busy, slot)) && times.hasFreeTable(slot, type.tierId);
   });
 }
