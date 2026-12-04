@@ -28,8 +28,9 @@ export default async function handler(req, res) {
     }
   }
   // Writes may queue email or calendar work in their own transaction. Deliver
-  // it after the response; the scheduled sweep retries anything missed.
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method || 'GET')) {
+  // it after the response; the scheduled sweep retries anything missed. Coming
+  // back from Google is a GET that connects a calendar, so it counts as one.
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method || 'GET') || path === '/api/calendar/google/callback') {
     waitUntil(new Promise(resolve => {
       res.once('close', () => {
         if (res.statusCode >= 400) resolve();

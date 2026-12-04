@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.2.0** · Last updated 2026-12-04
+**Version 5.2.1** · Last updated 2026-12-04
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -267,6 +267,20 @@ to a different product, RallyOne.
 - Live keys need the owner's explicit request and the existing legal and
   commercial gates.
 
+**Google Calendar.** Google Cloud project `courtly-516711`, owned by
+courtly.sg@gmail.com, free and without billing. It is published but not verified
+by Google, so people see a warning when they connect and only 100 people ever
+can. Never put it back to "Testing": Google then ends every connection after 7
+days. Asking for verification needs a domain Courtly owns, so it waits for one.
+A new site address needs its callback added to the project's web client.
+
+**Operators.** `ADMIN_OPERATORS_JSON` and `ADMIN_SESSION_SECRET` on `courtly-api`
+hold the owner's `/admin` login. The readable copy is on the owner's Mac in
+`~/.config/courtly-operator`, never in the repository.
+
+**Old data.** The database still holds the test data from before version 5 in the
+schema `legacy_20261204`. Nothing reads it.
+
 
 ## 6. Legal and payment gates
 
@@ -288,6 +302,10 @@ to a different product, RallyOne.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.2.1 — 2026-12-04
+
+Version 5 is live. Connecting Google Calendar copies existing bookings at once.
 
 ### 5.2.0 — 2026-12-04
 
