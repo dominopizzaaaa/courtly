@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { config, production } from './config.js';
 import { prisma } from './db.js';
@@ -35,7 +35,11 @@ export function adminAuthMode(): 'named' | 'legacy' | 'disabled' {
   if (!production && config.adminPassword) return 'legacy';
   return 'disabled';
 }
-const credentialVersion = (value: string) => createHash('sha256').update(value).digest('base64url');
+/** Changes when the operator's password or code key does, which ends the sessions from before. */
+const namedVersion = (operator: { passwordHash: string; totpSecret?: string } | undefined) => createHash('sha256').update(`${operator?.passwordHash ?? ''}:${operator?.totpSecret ?? ''}`).digest('base64url');
+// The cookie shows this to whoever holds it, and here it comes from the password
+// itself, so guessing that has to be slow. Only outside production.
+const legacyVersion = () => scryptSync(config.adminPassword, config.adminSessionSecret, 32).toString('base64url');
 const sign = (value: string) => createHmac('sha256', config.adminSessionSecret).update(value).digest('base64url');
 const idHash = (sessionId: string) => createHash('sha256').update(sessionId).digest('hex');
 
@@ -54,10 +58,10 @@ function personOf(payload: Payload): AdminSessionContext | null {
   if (payload.mode === 'named') {
     const configured = config.adminOperators.find(operator => operator.id === payload.operatorId);
     if (!configured || payload.operatorName !== configured.name || payload.operatorEmail !== configured.email
-      || !safeEqual(payload.credentialVersion, credentialVersion(`${configured.passwordHash}:${configured.totpSecret ?? ''}`))) return null;
+      || !safeEqual(payload.credentialVersion, namedVersion(configured))) return null;
     return { mode: 'named', operator: { id: configured.id, name: configured.name, email: configured.email } };
   }
-  return safeEqual(payload.credentialVersion, credentialVersion(config.adminPassword)) ? { mode: 'legacy', operator: null } : null;
+  return safeEqual(payload.credentialVersion, legacyVersion()) ? { mode: 'legacy', operator: null } : null;
 }
 
 export async function readAdminSession(req: Request): Promise<AdminSessionContext | null> {
@@ -82,7 +86,7 @@ export async function issueAdminSession(req: Request, res: Response, context: Ad
   const sessionId = randomBytes(32).toString('base64url');
   const payload: Payload = {
     v: 2, sessionId, mode: context.mode, expiresAt,
-    credentialVersion: credentialVersion(context.mode === 'named' ? `${configured?.passwordHash ?? ''}:${configured?.totpSecret ?? ''}` : config.adminPassword),
+    credentialVersion: context.mode === 'named' ? namedVersion(configured) : legacyVersion(),
     ...(context.mode === 'named' ? {
       operatorId: context.operator.id, operatorName: context.operator.name, operatorEmail: context.operator.email,
     } : {}),
