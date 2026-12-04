@@ -57,7 +57,8 @@ export function reviewForOrder(order: CheckoutOrder, now = new Date()): Accepted
       [booking.outlet.name, booking.outlet.address].filter(Boolean).join(', '),
       ...(booking.coachMember ? [`Coach: ${booking.coachMember.user.name}`] : []),
       ...(place.guestName ? [`For ${place.guestName}`] : []),
-    ] },
+      // The booking's own name already says some of this.
+    ].filter(line => !order.description.includes(line)) },
     cancellationSummary: `${freeUntil > now
       ? `Cancel by ${clubWhen(business, freeUntil)} and your ${formatMoney(order.amount, order.currency)} becomes credits at ${business.name} that don’t expire. After that nothing is returned.`
       : 'It’s too late to cancel this for free, so nothing is returned if you change your mind.'} If the club cancels, you get everything back. ${LEGAL_RIGHTS}`,

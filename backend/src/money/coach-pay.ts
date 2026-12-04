@@ -8,39 +8,38 @@ import { notify } from '../notify.js';
 import { formatMoney } from './format.js';
 
 type Tx = Prisma.TransactionClient;
-type PayClub = Pick<Business, 'id' | 'payCoachForLateCancel'>;
 
 /**
  * What the club owes its coaches. Clubs pay coaches outside Courtly and record
  * it here, so this is bookkeeping: no money moves.
  *
- * `payable` is the one definition of a session that earns pay. A class pays
- * because it ran. A 1-1 pays when someone had the place; if the player did not
- * come, or cancelled too late, the club's own setting decides.
+ * `ended` is the one definition of a session that can earn pay: a class that
+ * ran, or a 1-1 whose place was confirmed or cancelled too late. Whether it
+ * does is `coachPayDue`. The booking slice clears that when the club's own rule
+ * (payCoachForLateCancel) says a late cancellation or no-show pays nothing, and
+ * staff can set it either way for one session.
  */
-export function payable(club: PayClub, now = new Date()): Prisma.BookingWhereInput {
-  return {
-    businessId: club.id, coachMemberId: { not: null }, coachPay: { gt: 0 }, endAt: { lte: now },
-    OR: [
-      { kind: 'CLASS', status: 'ACTIVE' },
-      { kind: 'COACHING', status: 'ACTIVE', places: { some: { status: 'CONFIRMED', ...(club.payCoachForLateCancel ? {} : { attendance: { not: 'ABSENT' } }) } } },
-      // The only place was cancelled too late, which also ended the booking.
-      ...(club.payCoachForLateCancel ? [{ kind: 'COACHING' as const, places: { some: { status: 'CANCELLED' as const, lateCancel: true }, none: { status: { not: 'CANCELLED' as const } } } }] : []),
-    ],
-  };
-}
-/** Earned, not switched off by the club, and in no payout that still stands. */
-export const owed = (club: PayClub, now = new Date()): Prisma.BookingWhereInput => ({ ...payable(club, now), coachPayDue: true, coachPayoutId: null });
+const ended = (businessId: string, now: Date): Prisma.BookingWhereInput => ({
+  businessId, coachMemberId: { not: null }, coachPay: { gt: 0 }, endAt: { lte: now },
+  OR: [
+    { kind: 'CLASS', status: 'ACTIVE' },
+    { kind: 'COACHING', status: 'ACTIVE', places: { some: { status: 'CONFIRMED' } } },
+    // The only place was cancelled too late, which also ended the booking.
+    { kind: 'COACHING', status: 'CANCELLED', places: { some: { lateCancel: true }, none: { status: { not: 'CANCELLED' } } } },
+  ],
+});
+/** Earned and in no payout that still stands. */
+export const owed = (businessId: string, now = new Date()): Prisma.BookingWhereInput => ({ ...ended(businessId, now), coachPayDue: true, coachPayoutId: null });
 
-export async function owedToCoaches(club: PayClub) {
-  const total = await prisma.booking.aggregate({ where: owed(club), _sum: { coachPay: true } });
+export async function owedToCoaches(businessId: string) {
+  const total = await prisma.booking.aggregate({ where: owed(businessId), _sum: { coachPay: true } });
   return total._sum.coachPay ?? 0;
 }
 
 export async function coachPaySummary(club: Business): Promise<CoachPaySummary[]> {
   const yearStart = localTime(club, new Date()).startOf('year').toJSDate();
   const [due, paid] = await Promise.all([
-    prisma.booking.groupBy({ by: ['coachMemberId'], where: owed(club), _sum: { coachPay: true }, _count: true }),
+    prisma.booking.groupBy({ by: ['coachMemberId'], where: owed(club.id), _sum: { coachPay: true }, _count: true }),
     prisma.coachPayout.groupBy({ by: ['memberId'], where: { businessId: club.id, reversedAt: null, paidAt: { gte: yearStart } }, _sum: { amount: true } }),
   ]);
   const dueBy = new Map(due.map(row => [row.coachMemberId, row]));
@@ -68,7 +67,7 @@ export async function coachPayDetail(club: Business, memberId: string): Promise<
   const recently = new Date(now.getTime() - NOT_DUE_SHOWN_DAYS * 86_400_000);
   const [sessions, payouts] = await Promise.all([
     prisma.booking.findMany({
-      where: { ...payable(club, now), coachMemberId: memberId, coachPayoutId: null, AND: { OR: [{ coachPayDue: true }, { startAt: { gte: recently } }] } },
+      where: { ...ended(club.id, now), coachMemberId: memberId, coachPayoutId: null, AND: { OR: [{ coachPayDue: true }, { startAt: { gte: recently } }] } },
       include: { classType: { select: { name: true } }, coachingType: { select: { name: true } }, places: { select: { guestName: true, lateCancel: true, attendance: true, user: { select: { name: true } } } } },
       orderBy: { startAt: 'asc' },
     }),
@@ -98,7 +97,7 @@ export async function recordPayout(club: Business, memberId: string, input: { bo
   await retryingTransaction(async tx => {
     const member = await memberOf(tx, club, memberId);
     await lockPay(tx, memberId);
-    const where = { ...owed(club), coachMemberId: memberId, id: { in: bookingIds } };
+    const where = { ...owed(club.id), coachMemberId: memberId, id: { in: bookingIds } };
     const total = await tx.booking.aggregate({ where, _sum: { coachPay: true }, _count: true });
     const changed = () => new HttpError(409, 'Some of these sessions were just paid or changed. Check the list and try again.');
     if (total._count !== bookingIds.length) throw changed();

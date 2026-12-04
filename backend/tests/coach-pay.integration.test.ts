@@ -36,10 +36,9 @@ const manage = (path: string) => `/api/clubs/${sample.club.slug}/manage${path}`;
 const detail = async (agent: Agent = owner) => (await agent.get(manage(`/coach-pay/${sample.coachMember.id}`)).expect(200)).body as CoachPayDetail;
 const summary = async () => ((await owner.get(manage('/coach-pay')).expect(200)).body as CoachPaySummary[])[0]!;
 const payOut = (bookingIds: string[], paidAt = new Date().toISOString()) => owner.post(manage(`/coach-pay/${sample.coachMember.id}/payouts`)).send({ bookingIds, paidAt, note: 'Bank transfer' });
-const lateRule = (payCoachForLateCancel: boolean) => prisma.business.update({ where: { id: sample.club.id }, data: { payCoachForLateCancel } });
 
 describe('what a club owes a coach', () => {
-  it('counts ended sessions and follows the club’s rule for late cancellations and no-shows', async () => {
+  it('counts ended sessions, with late cancellations and no-shows unless they were set to pay nothing', async () => {
     const earns = [await session('CLASS'), await session('CLASS', 'EMPTY'), await session('COACHING')];
     const depends = [await session('COACHING', 'LATE'), await session('COACHING', 'ABSENT')];
     const off = await session('COACHING', 'CAME', { due: false });
@@ -53,13 +52,15 @@ describe('what a club owes a coach', () => {
     expect(all.unpaid.map(row => row.title)).toEqual(expect.arrayContaining(['1-1 coaching, Pat Player (cancelled late)', '1-1 coaching, Pat Player (did not come)', 'Beginner class']));
     expect(all.owed).toBe(2 * 8000 + 3 * 5000);
     expect(await summary()).toMatchObject({ owed: all.owed, sessionCount: 5, paidThisYear: 0 });
-    expect(await owedToCoaches(sample.club)).toBe(all.owed);
+    expect(await owedToCoaches(sample.club.id)).toBe(all.owed);
 
-    await lateRule(false);
-    expect(new Set((await detail()).unpaid.filter(row => row.due).map(row => row.bookingId))).toEqual(new Set(earns.map(row => row.id)));
-    expect((await summary()).owed).toBe(2 * 8000 + 5000);
+    // What the booking slice does when the club does not pay for these.
+    await prisma.booking.updateMany({ where: { id: { in: depends.map(row => row.id) } }, data: { coachPayDue: false } });
+    const strict = await detail();
+    expect(strict.owed).toBe(2 * 8000 + 5000);
+    expect(strict.unpaid.filter(row => !row.due)).toHaveLength(3);
     expect((await payOut([depends[0]!.id])).status).toBe(409);
-    await lateRule(true);
+    await prisma.booking.updateMany({ where: { id: { in: depends.map(row => row.id) } }, data: { coachPayDue: true } });
   });
 
   it('pays every session once when two admins press at the same time, and can undo it', async () => {

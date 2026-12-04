@@ -189,6 +189,10 @@ jobs:
         working-directory: backend
         run: npm run db:migrate
 
+      - name: Add the sample club the journeys use
+        working-directory: backend
+        run: npm run seed
+
       - name: Build production bundles
         run: |
           npm run build --prefix backend

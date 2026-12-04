@@ -46,7 +46,7 @@ async function payableOrder(db: Prisma.TransactionClient, userId: string, orderI
   const held = order.kind !== 'PLACE' || (order.place?.status === 'AWAITING_PAYMENT' && order.place.booking.status === 'ACTIVE'
     && order.place.price === order.amount && order.place.holdExpiresAt !== null && order.place.holdExpiresAt > now);
   if (order.status !== 'PENDING' || !held) {
-    throw new HttpError(409, order.kind === 'PLACE' ? 'The time to pay ran out and this place was released. You have not been charged. Please book again.' : 'This purchase was closed. Please start again from the club’s pricing page.');
+    throw new HttpError(409, order.kind === 'PLACE' ? 'The time to pay ran out, so this place was released. Please book again. If you had already paid, all of it is returned automatically.' : 'This purchase was closed. Please start again from the club’s pricing page.');
   }
   if (order.business.status !== 'LIVE') throw new HttpError(409, 'This club isn’t taking payments right now.', { code: 'CLUB_NOT_LIVE' });
   if (order.amount < SMALLEST_CARD_PAYMENT) {

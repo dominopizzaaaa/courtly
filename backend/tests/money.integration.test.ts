@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { app } from '../src/app.js';
 import { prisma } from '../src/db.js';
 import { config } from '../src/config.js';
 import type { CheckoutSession, ManageOrder, OrderDetail, PlayerDetail, Wallet } from '../src/contract.js';
 import { grantCredits, spendCredits } from '../src/money/credits.js';
-import { cardMoneyHeldForPlace, recordCounterPlaceOrder } from '../src/money/orders.js';
+import { moneyHeldForPlace, recordCounterPlaceOrder } from '../src/money/orders.js';
 import { PaymentProviderError } from '../src/payments/provider.js';
 import { createPerson, createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { acceptCards, acceptance, deliver, heldPlace, releasePlace, succeededEvent, useFakeStripe, type FakeStripe } from './helpers/payments.js';
@@ -109,7 +112,7 @@ describe('buying online', () => {
     const kept = await heldPlace(sample);
     expect((await player.get(`/api/me/orders/${kept.order.id}`)).body.payBefore).toBe(kept.place.holdExpiresAt!.toISOString());
     const one = await checkout(kept.order.id);
-    expect(one.review.item.details).toEqual(expect.arrayContaining(['Normal Table 1', 'Bukit Merah, 1 Sample Road, Singapore 150001']));
+    expect(one.review.item).toEqual({ name: 'Normal Table 1', details: [expect.stringMatching(/^\w{3} \d+ Jan, .* to .*m$/u), 'Bukit Merah, 1 Sample Road, Singapore 150001'] });
     stripe.pay(one.remote);
     await deliver('payment_intent.succeeded', account, succeededEvent(stripe.intents.get(one.remote)!, one.session.intentId)).expect(200);
     expect(await prisma.place.findUniqueOrThrow({ where: { id: kept.place.id } })).toMatchObject({ status: 'CONFIRMED' });
@@ -131,6 +134,9 @@ describe('buying online', () => {
     // Another club's account cannot claim this payment.
     await deliver('payment_intent.succeeded', 'acct_someone_else', event).expect(200);
     expect((await player.get(`/api/me/orders/${order.id}`)).body.status).toBe('PENDING');
+    const compressed = request(app).post('/api/payments/webhooks/stripe').set('Content-Type', 'application/json').set('Content-Encoding', 'gzip');
+    compressed.write(gzipSync('{}'));
+    expect((await compressed).status).toBe(415);
     const id = `evt_${randomUUID()}`;
     await deliver('charge.updated', account, { id: 'ch_1' }, { id }).expect(200);
     await deliver('charge.updated', account, { id: 'ch_2' }, { id }).expect(409);
@@ -212,15 +218,25 @@ describe('refunds', () => {
     const { session, remote } = await checkout(held.order.id);
     stripe.pay(remote);
     await deliver('payment_intent.succeeded', account, succeededEvent(stripe.intents.get(remote)!, session.intentId)).expect(200);
-    expect(await cardMoneyHeldForPlace(prisma, held.place.id)).toBe(1200);
+    expect(await moneyHeldForPlace(prisma, held.place.id)).toBe(1200);
     const lot = await prisma.$transaction(async tx => {
       await tx.place.update({ where: { id: held.place.id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: 'PLAYER' } });
       return grantCredits(tx, { businessId: sample.club.id, userId: sample.player.id }, { amount: 1200, source: 'REFUND', label: 'Cancelled booking', usableFor: [], expiresAt: null, placeId: held.place.id });
     });
     await refund(held.order.id, 1200).expect(200);
     expect((await prisma.creditLot.findUniqueOrThrow({ where: { id: lot.id } })).remaining).toBe(0);
-    expect(await cardMoneyHeldForPlace(prisma, held.place.id)).toBe(0);
+    expect(await moneyHeldForPlace(prisma, held.place.id)).toBe(0);
   });
+});
+
+it('tells the club once when a bank disputes one of its payments', async () => {
+  const { remote } = await paidPackage();
+  const dispute = { id: `dp_${randomUUID()}`, status: 'needs_response', reason: 'fraudulent', amount: 12000, currency: 'sgd', payment_intent: remote, charge: `ch_${remote}` };
+  const before = await prisma.notification.count({ where: { userId: sample.owner.id, type: 'STRIPE_ATTENTION' } });
+  await deliver('charge.dispute.created', account, dispute).expect(200);
+  await deliver('charge.dispute.updated', account, { ...dispute, status: 'under_review' }).expect(200);
+  expect(await prisma.paymentRiskCase.findFirstOrThrow({ where: { providerCaseId: dispute.id } })).toMatchObject({ businessId: sample.club.id, kind: 'DISPUTE', status: 'UNDER_REVIEW', amount: 12000 });
+  expect(await prisma.notification.count({ where: { userId: sample.owner.id, type: 'STRIPE_ATTENTION' } })).toBe(before + 1);
 });
 
 describe('at the counter', () => {

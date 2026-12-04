@@ -433,6 +433,8 @@ export type PlayerDetail = ClubPlayer & {
 /** POST /manage/players/:userId/credits (PLAYERS). Positive adds a lot; negative takes away. */
 export type AdjustCreditsInput = { amount: number; note: string; expiresAt?: string | null; /** Adding only. Omitted works for everything. */ usableFor?: CreditUse[] };
 /** PATCH /manage/credit-lots/:id { expiresAt } (PLAYERS) */
+/** GET /manage/sellable (PLAYERS): what staff can sell at the counter, whatever the club's status. */
+export type Sellable = { packages: PackageOffer[]; passPlans: PassPlan[] };
 /** POST /manage/players/:userId/sales (PLAYERS). Paid at the counter, so it is PAID at once. */
 export type CounterSaleInput = { item: OrderItem; amount: number; note: string };
 

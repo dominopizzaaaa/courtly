@@ -16,7 +16,7 @@ import { paymentRuntime, providerHttpError } from '../payments/runtime.js';
 import { sharedRateLimit } from '../rate-limit.js';
 import { coachPayDetail, coachPaySummary, recordPayout, reversePayout } from './coach-pay.js';
 import { manageOrderJson, orderInclude, orderJson, ordersCsv } from './order-json.js';
-import { openOrder, recordCounterSale } from './orders.js';
+import { openOrder, recordCounterSale, sellable } from './orders.js';
 import { addPlayer, adjustCredits, listPlayers, playerDetail, setLotExpiry, setPlayerNotes } from './players.js';
 import { creditHistory, walletClubSelect, walletJson, walletsFor } from './wallet.js';
 
@@ -146,6 +146,7 @@ moneyTeamRouter.patch('/credit-lots/:id', players, asyncRoute<TeamRequest>(async
   const { expiresAt } = z.object({ expiresAt: futureDate }).strict().parse(req.body);
   res.json(await playerDetail(req.club, await setLotExpiry(req.club, req.params.id!, expiresAt ? new Date(expiresAt) : null, req.auth.user)));
 }));
+moneyTeamRouter.get('/sellable', players, asyncRoute<TeamRequest>(async (req, res) => { res.json(await sellable(prisma, req.club.id)); }));
 moneyTeamRouter.post('/players/:userId/sales', players, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
   const input = z.object({ item: orderItem, amount: z.number().int().min(0).max(MOST_CENTS), note }).strict().parse(req.body);
   await recordCounterSale(req.club, req.params.userId!, input, req.auth.user);

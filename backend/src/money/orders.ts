@@ -3,7 +3,7 @@ import type { Business, Order, Place, Prisma, User } from '@prisma/client';
 import { recordAudit } from '../audit.js';
 import { confirmPaidPlace } from '../bookings/places.js';
 import { clubWhen } from '../club-time.js';
-import type { CounterSaleInput, CreditUse, OrderItem, TimeWindow } from '../contract.js';
+import type { CounterSaleInput, CreditUse, OrderItem, Sellable, TimeWindow } from '../contract.js';
 import { retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockWallet } from '../locks.js';
@@ -60,10 +60,10 @@ export async function cancelUnpaidPlaceOrder(tx: Tx, placeId: string): Promise<v
   await tx.order.updateMany({ where: { placeId, status: 'PENDING' }, data: { status: 'CANCELLED' } });
 }
 
-/** Card money still held for a place: paid, and not refunded or on its way
- * back. This is the most that cancelling may turn into credits. */
-export async function cardMoneyHeldForPlace(tx: Tx, placeId: string) {
-  const order = await tx.order.findFirst({ where: { placeId, status: 'PAID', method: 'CARD' } });
+/** Money still held for a place: paid online or at the counter, and neither
+ * refunded nor on its way back. Cancelling may turn at most this into credits. */
+export async function moneyHeldForPlace(tx: Tx, placeId: string) {
+  const order = await tx.order.findFirst({ where: { placeId, status: 'PAID' } });
   return order ? order.amount - order.refundedAmount - await refundPending(tx, order.id) : 0;
 }
 
@@ -83,6 +83,17 @@ async function saleTerms(tx: Tx, businessId: string, item: OrderItem) {
     windows: plan.windows as unknown as TimeWindow[], tierIds: plan.tiers.map(row => row.tierId), tierNames: plan.tiers.map(row => row.tier.name),
   };
   return { kind: item.kind, passPlanId: plan.id, description: plan.name, price: plan.price, snapshot };
+}
+
+export async function sellable(tx: Tx, businessId: string): Promise<Sellable> {
+  const onSale = { where: { businessId, active: true }, orderBy: [{ sortOrder: 'asc' as const }, { name: 'asc' as const }] };
+  const [packages, plans] = await Promise.all([tx.package.findMany(onSale), tx.passPlan.findMany({ ...onSale, include: { tiers: { select: { tierId: true } } } })]);
+  return {
+    packages: packages.map(({ id, name, description, category, price, credits, validityDays, usableFor }) => ({ id, name, description, category, price, credits, validityDays, usableFor })),
+    passPlans: plans.map(({ id, name, description, price, durationDays, maxBookingsPerDay, windows, tiers }) => ({
+      id, name, description, price, durationDays, maxBookingsPerDay, windows: windows as unknown as TimeWindow[], tierIds: tiers.map(tier => tier.tierId),
+    })),
+  };
 }
 
 /** A player wants to buy online. Asking again on the same terms answers the
