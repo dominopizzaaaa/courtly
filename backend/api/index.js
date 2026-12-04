@@ -2,9 +2,13 @@
 // hosts that keep a process alive and run the workers on timers.
 import { waitUntil } from '@vercel/functions';
 import { app } from '../dist/app.js';
-import { runPostRequestJobs } from '../dist/background-jobs.js';
+import { jobsFollowingRequests } from '../dist/background-jobs.js';
 import { prisma } from '../dist/db.js';
 import { assertSchemaReady } from '../dist/schema-health.js';
+
+const jobsAfter = jobsFollowingRequests();
+// Monitoring must not wake the database, and the scheduled pass is a full one already.
+const unattended = new Set(['/api/live', '/api/health', '/api/internal/background-jobs']);
 
 // Checked once per instance. A failure is not cached, so a brief database
 // outage during a cold start does not poison the instance.
@@ -28,13 +32,15 @@ export default async function handler(req, res) {
     }
   }
   // Writes may queue email or calendar work in their own transaction. Deliver
-  // it after the response; the scheduled sweep retries anything missed. Coming
+  // it after the response; a later full pass retries anything missed. Coming
   // back from Google is a GET that connects a calendar, so it counts as one.
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method || 'GET') || path === '/api/calendar/google/callback') {
+  const writes = !['GET', 'HEAD', 'OPTIONS'].includes(req.method || 'GET') || path === '/api/calendar/google/callback';
+  if (!unattended.has(path)) {
     waitUntil(new Promise(resolve => {
       res.once('close', () => {
-        if (res.statusCode >= 400) resolve();
-        else void runPostRequestJobs().finally(resolve);
+        const run = jobsAfter({ wrote: writes && res.statusCode < 400 });
+        if (run) void run().finally(resolve);
+        else resolve();
       });
     }));
   }
