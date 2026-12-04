@@ -93,7 +93,7 @@ test('table: choose signed out, sign in without losing it, book for a child, the
 
   await expect(page.getByRole('heading', { level: 1, name: 'Normal Table 4' })).toBeVisible();
   if (usesFixtures) await expect(page.getByText('You have 232 credits you can use for tables. 214 credits left after this.').or(page.getByText('You have 232 credits. 214 credits left after this.'))).toBeVisible();
-  await page.getByLabel(/This is for someone else/u).check();
+  await page.getByText(/^Someone else/u).click();
   await page.getByRole('button', { name: /^Book for/u }).click();
   await expect(page.getByText('Type their name.')).toBeVisible();
   await page.getByLabel('Their name').fill('Ann Tan');
@@ -196,16 +196,15 @@ test('table: a lost answer, then a reload, does not book and charge twice', asyn
 test('a child’s name is still there after leaving to buy credits, and gone after signing out', async ({ page }) => {
   await signIn(page, `${home}/classes`);
   await page.getByRole('link', { name: /^Book Beginner class/u }).last().click();
-  await page.getByLabel(/This is for someone else/u).check();
+  await page.getByText(/^Someone else/u).click();
   await page.getByLabel('Their name').fill('Little One');
-  await page.getByLabel('Their age').fill('8');
+  await expect(page.getByLabel('Their age')).toHaveCount(0); // a class only asks for a name
   const here = page.url();
   expect(here).not.toContain('Little');
   await page.goto('/wallet');
   await page.goto(here);
-  await expect(page.getByLabel(/This is for someone else/u)).toBeChecked();
+  await expect(page.getByLabel(/^Someone else/u)).toBeChecked();
   await expect(page.getByLabel('Their name')).toHaveValue('Little One');
-  await expect(page.getByLabel('Their age')).toHaveValue('8');
   await page.goto('/account');
   await page.getByRole('button', { name: 'Sign out' }).first().click();
   await page.waitForURL(url => url.pathname === '/');

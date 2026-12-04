@@ -294,6 +294,27 @@ describe('changing bookings', () => {
     await owner.post(url(`/bookings/${closed.id}/cancel`)).send({ reason: '', series: false }).expect(200);
     expect(await told(closed)).toEqual({ body: expect.stringMatching(/^The club cancelled .* \d+ credits are back in your balance\.$/), cancelledBy: 'CLUB', lateCancel: false });
   });
+  it('takes one person out of a class in the club’s name, always for everything back', async () => {
+    await topUp(sample.player.id, 10_000);
+    // Tomorrow, so the player’s own cancelling would be too late.
+    const [session] = await created(owner, { kind: 'CLASS', startAt: clubHour(sample, 1, 15).at, classTypeId: sample.classType.id, memberId: sample.coachMember.id, tableIds: tables(6) });
+    const add = async (who: object, method: string) => (await owner.post(url(`/bookings/${session!.id}/places`)).send({ for: who, method }).expect(201)).body as CalendarBooking;
+    await add({ walkIn: 'Wendy' }, 'FREE');
+    const before = await balanceOf(sample, sample.player.id);
+    const place = (await add({ userId: sample.player.id, guest: { name: 'Ann', age: null } }, 'CREDITS')).places.find(row => row.userId)!;
+    const takeOut = (agent: Agent, id = place.id) => agent.post(url(`/places/${id}/cancel`)).send({ reason: 'Wrong level', giveBack: false, byClub: true });
+    expect((await takeOut(coach)).status).toBe(403);
+    const after = (await takeOut(owner).expect(200)).body as CalendarBooking;
+    expect([after.cancelled ?? false, after.places.map(row => row.status).sort()]).toEqual([false, ['CANCELLED', 'CONFIRMED']]);
+    expect(await balanceOf(sample, sample.player.id)).toBe(before);
+    expect((await takeOut(owner)).status).toBe(409);
+    expect(await balanceOf(sample, sample.player.id)).toBe(before);
+    expect((await player.get(`/api/me/bookings/${place.id}`)).body).toMatchObject({ cancelledBy: 'CLUB', lateCancel: false, cancelReason: 'Wrong level', creditsReturned: place.price });
+    expect((await noticesTo(sample.player.id)).at(-1)).toMatchObject({ type: 'BOOKING_CANCELLED', body: expect.stringMatching(/^The club cancelled the place for Ann: .*Reason: Wrong level\. \d+ credits are back in your balance\.$/) });
+    // One person is the whole of a table booking, so that has its own cancelling.
+    const [table] = await created(owner, walkIn(clubHour(sample, day, 16).at));
+    expect((await takeOut(owner, table!.places[0]!.id)).status).toBe(409);
+  });
   it('does not undo what someone else changed meanwhile', async () => {
     const [booking] = await created(owner, walkIn(clubHour(sample, day, 10).at, { notes: 'Before' }));
     const path = url(`/bookings/${booking!.id}`);
