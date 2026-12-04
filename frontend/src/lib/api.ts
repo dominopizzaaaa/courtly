@@ -646,8 +646,10 @@ export const loadPaymentAccount = (businessId: string) =>
   api<ClubPaymentAccount>(`/payments/account-status?${new URLSearchParams({ businessId })}`);
 // The club is named in every call, so returning from Stripe after switching
 // workspace cannot act on the wrong one.
-export const startStripeOnboarding = (businessId: string) =>
-  api<{ url: string }>('/payments/account/onboarding', { method: 'POST', body: JSON.stringify({ businessId }) });
+export const startStripeOnboarding = (businessId: string, startOver = false) =>
+  api<{ url: string }>('/payments/account/onboarding', {
+    method: 'POST', body: JSON.stringify({ businessId, ...(startOver ? { startOver } : {}) }),
+  });
 export const syncPaymentAccount = (businessId: string) =>
   api<ClubPaymentAccount>('/payments/account/sync', { method: 'POST', body: JSON.stringify({ businessId }) });
 export const setOnlinePayments = (businessId: string, enabled: boolean) =>

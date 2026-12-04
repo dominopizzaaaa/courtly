@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 4.14.0** · Last updated 2026-12-04
+**Version 4.15.0** · Last updated 2026-12-04
 
 Orientation for coding agents working on this repository. Read this before
 exploring; it exists so you do not start cold. **Update it in the same commit
@@ -1683,7 +1683,9 @@ to a different product, RallyOne.
 - Courtly has its own Stripe login and live account, `acct_1UioyDE37JOsQjtV`
   (Singapore, not yet activated), although RallyOne Pte. Ltd. runs both
   products. Testing uses its sandbox, `acct_1UinyaE96vs7QYvC` (SGD).
-- `PAYMENTS_MODE` stays `disabled` in production until the owner turns it on.
+- Production runs `PAYMENTS_MODE=stripe` with the sandbox's test keys, approved
+  by the owner on 2026-12-04. No real money can move. Before live keys: GST and
+  the paid-hosting decision are still **OPEN**, and the owner must ask for it.
   Clubs can connect their own accounts; README "Stripe configuration" lists the
   Dashboard, webhook and environment settings.
 - The CLI login holds no API key. It can make API calls and forward webhooks,
@@ -1882,6 +1884,16 @@ quickest way to tell which mode a deployment is in.
 ---
 
 ## Changelog
+
+### 4.15.0 — 2026-12-04
+
+Opened sign-up, transactional email and Stripe test mode in production. Read-only
+availability judges many slots from one read. Clubs connect their own Stripe
+account, can start again if they mistyped the email before finishing, and
+checkout resumes after a reload. Clubs and coaches get booking, acceptance,
+reschedule, reminder and invitation emails, one per event per person. Cancelled
+paid places become a refund-due item until refunded or kept with a reason.
+Matching a coach by email now needs that email to be verified.
 
 ### 4.14.0 — 2026-12-04
 

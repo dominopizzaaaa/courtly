@@ -28,6 +28,7 @@ const checkoutInput = z.object({
 const checkoutReviewQuery = checkoutInput.pick({ kind: true, targetId: true });
 
 const accountQuery = z.object({ businessId: z.string().trim().min(1).max(200) }).strict();
+const onboardingInput = accountQuery.extend({ startOver: z.boolean().optional() }).strict();
 const accountSwitchInput = accountQuery.extend({ enabled: z.boolean() }).strict();
 const firstQueryValue = (value: unknown) => Array.isArray(value) ? value[0] : value;
 const riskCasesQuery = z.object({
@@ -112,12 +113,12 @@ export function createPaymentsRouter(runtime: PaymentRuntime = configuredPayment
   // Stripe's page asks the club for identity and bank details. Courtly only
   // hands over a single-use link and never sees the answers.
   router.post('/payments/account/onboarding', requireAuth, requireRecentAuth, asyncRoute(async (req, res) => {
-    const { businessId } = accountQuery.parse(req.body);
+    const { businessId, startOver } = onboardingInput.parse(req.body);
     assertManagesPaymentAccount(req.auth, businessId);
     const provider = requireConnect();
     try {
       res.status(201).json(await startConnectOnboarding({
-        provider, auth: req.auth, businessId, appOrigin: config.publicAppOrigin,
+        provider, auth: req.auth, businessId, appOrigin: config.publicAppOrigin, startOver,
       }));
     } catch (error) { providerHttpError(error); }
   }));
