@@ -1,8 +1,8 @@
 name: Background jobs
 
-# Vercel's free plan runs cron jobs once a day. This keeps reminders, expired
-# holds, credit alerts and email retries moving between those runs. Every 30
-# minutes leaves the free Neon database time to sleep.
+# An extra pass between the hourly ones in backend/vercel.json. Nothing may
+# depend on it: GitHub delays scheduled runs and sometimes drops them for hours.
+# Running it by hand is also the quickest way to make a pass happen now.
 on:
   schedule:
     - cron: '7,37 * * * *'

@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FormDialog } from '@/components/money/form-dialog';
 import { CheckRow, Field, MoneyInput, Segmented } from '@/components/ui/form';
 import { LoadError, Loading, Notice } from '@/components/ui/surface';
-import { apiPatch, apiPost } from '@/lib/api';
+import { api, ApiError, apiPatch, apiPost } from '@/lib/api';
 import type { AdjustCreditsInput, CounterSaleInput, CreditUse, PlayerDetail, Sellable, Wallet } from '@/lib/contract';
 import { creditUseLabel } from '@/lib/credit-use';
 import { useApi } from '@/lib/use-api';
@@ -15,8 +15,28 @@ type Props = { slug: string; player: PlayerDetail; open: boolean; onClose: () =>
 const endOfDay = (key: string) => atClubMinute(key, 1439, 'Asia/Singapore').toISOString();
 const today = () => dateKey();
 
+/** Pressing again after a lost answer must not sell or give twice, so one
+ * change keeps its key until the form says something else or is opened again.
+ * The player is also read again, so the dialog shows what did go through. */
+function useStaffWrite({ slug, player, open, onChange }: Props) {
+  const attempt = useRef<{ body: string; key: string } | null>(null);
+  useEffect(() => { if (open) attempt.current = null; }, [open]);
+  const path = `/clubs/${slug}/manage/players/${player.userId}`;
+  return async (what: 'sales' | 'credits', input: CounterSaleInput | AdjustCreditsInput) => {
+    const body = JSON.stringify(input);
+    if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() };
+    try { onChange(await apiPost<PlayerDetail>(`${path}/${what}`, { ...input, idempotencyKey: attempt.current.key })); }
+    catch (cause) {
+      if (cause instanceof ApiError && cause.status >= 500) await api<PlayerDetail>(path).then(onChange, () => undefined);
+      throw cause;
+    }
+  };
+}
+
 /** Sell or give a package or membership after the player paid in person. */
-export function SaleDialog({ slug, player, open, onClose, onChange }: Props) {
+export function SaleDialog(props: Props) {
+  const { slug, player, open, onClose } = props;
+  const write = useStaffWrite(props);
   const catalogue = useApi<Sellable>(open ? `/clubs/${slug}/manage/sellable` : null);
   const [picked, setPicked] = useState('');
   const [amount, setAmount] = useState<number | null>(null);
@@ -29,7 +49,7 @@ export function SaleDialog({ slug, player, open, onClose, onChange }: Props) {
   const choice = choices.find(row => row.id === picked);
   return <FormDialog open={open} onClose={onClose} title={`Sell to ${player.name}`} submitLabel={!choice || amount === null ? 'Record sale' : amount ? `Record ${money(amount)} paid` : 'Give it for free'} disabled={!choice || amount === null}
     description="For cash or a transfer you have already received. The player gets it at once."
-    onSubmit={async () => onChange(await apiPost<PlayerDetail>(`/clubs/${slug}/manage/players/${player.userId}/sales`, { item: choice!.item, amount: amount!, note } satisfies CounterSaleInput))}>
+    onSubmit={() => write('sales', { item: choice!.item, amount: amount!, note })}>
     {catalogue.error ? <LoadError message={catalogue.error} retry={catalogue.reload} /> : !catalogue.data ? <Loading /> : !choices.length ? <Notice>There is nothing on sale yet. Add a package or membership first.</Notice> : <>
       <Field label="What"><select required value={picked} onChange={event => { setPicked(event.target.value); setAmount(choices.find(row => row.id === event.target.value)?.price ?? null); }}>
         <option value="" disabled>Choose…</option>{choices.map(row => <option key={row.id} value={row.id}>{row.name}, {money(row.price)}</option>)}</select></Field>
@@ -41,7 +61,9 @@ export function SaleDialog({ slug, player, open, onClose, onChange }: Props) {
 }
 
 const uses: Array<{ use: CreditUse; label: string }> = [{ use: 'TABLE', label: 'Tables' }, { use: 'CLASS', label: 'Classes' }, { use: 'COACHING', label: '1-1 coaching' }];
-export function CreditsDialog({ slug, player, open, onClose, onChange }: Props) {
+export function CreditsDialog(props: Props) {
+  const { player, open, onClose } = props;
+  const write = useStaffWrite(props);
   const [way, setWay] = useState<'ADD' | 'TAKE'>('ADD');
   const [amount, setAmount] = useState<number | null>(null);
   const [note, setNote] = useState('');
@@ -53,7 +75,7 @@ export function CreditsDialog({ slug, player, open, onClose, onChange }: Props) 
   };
   return <FormDialog open={open} onClose={onClose} title="Add or take credits" submitLabel={`${way === 'ADD' ? 'Add' : 'Take'} ${amount ? credits(amount) : 'credits'}`} danger={way === 'TAKE'} disabled={!amount || !note.trim() || (way === 'ADD' && !usableFor.length)}
     description={<>{player.name} has {credits(player.balance)}. One credit is worth S$1.</>}
-    onSubmit={async () => onChange(await apiPost<PlayerDetail>(`/clubs/${slug}/manage/players/${player.userId}/credits`, input))}>
+    onSubmit={() => write('credits', input)}>
     <Segmented label="Add or take" value={way} onChange={setWay} options={[{ value: 'ADD', label: 'Add' }, { value: 'TAKE', label: 'Take away' }]} />
     <Field label="How many credits"><MoneyInput prefix="" required value={amount} onChange={setAmount} /></Field>
     <Field label="Reason" hint={`${player.name} sees this.`}><input required maxLength={300} value={note} onChange={event => setNote(event.target.value)} /></Field>

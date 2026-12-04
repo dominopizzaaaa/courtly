@@ -1322,6 +1322,16 @@ model Order {
   @@index([placeId])
 }
 
+/// A sale or credit change staff already made, by the key their browser sent,
+/// so pressing the button again after a lost answer does not repeat it.
+model StaffWrite {
+  businessId     String
+  idempotencyKey String
+  createdAt      DateTime @default(now())
+
+  @@id([businessId, idempotencyKey])
+}
+
 /// Money the club paid a coach outside Courtly. Its bookings say what for.
 model CoachPayout {
   id           String     @id @default(cuid())

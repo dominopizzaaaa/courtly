@@ -45,7 +45,7 @@ export async function warnExpiringCredits({ now = new Date(), businessId }: Scop
       await notify(tx, [lot.userId], {
         type: 'CREDITS_EXPIRING', businessId: lot.businessId, title: `${formatCredits(remaining)} expire soon`,
         body: `Your “${lot.label}” credits at ${lot.business.name} expire on ${clubWhen(lot.business, lot.expiresAt!)}. Book before then to use them.`,
-        href: `/c/${lot.business.slug}`, email: { key: `credits-expiring:${lot.id}:${lot.expiresAt!.toISOString()}`, category: 'REMINDER', actionLabel: 'Book now' },
+        href: `/c/${lot.business.slug}`, email: { key: `credits-expiring:${lot.id}:${lot.expiresAt!.toISOString()}`, category: 'REMINDER', essential: true, actionLabel: 'Book now' },
       });
     });
   }
@@ -64,7 +64,7 @@ export async function warnEndingPasses({ now = new Date(), businessId }: Scope =
       await notify(tx, [pass.userId], {
         type: 'CREDITS_EXPIRING', businessId: pass.businessId, title: `Your ${pass.name} ends soon`,
         body: `Your membership at ${pass.business.name} ends on ${clubWhen(pass.business, pass.endsAt)}. It doesn’t renew by itself, so buy it again if you want to keep it.`,
-        href: `/c/${pass.business.slug}/pricing`, email: { key: `pass-ending:${pass.id}`, category: 'REMINDER', actionLabel: 'See memberships' },
+        href: `/c/${pass.business.slug}/pricing`, email: { key: `pass-ending:${pass.id}`, category: 'REMINDER', essential: true, actionLabel: 'See memberships' },
       });
     });
   }

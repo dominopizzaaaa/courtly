@@ -271,6 +271,20 @@ describe('at the counter', () => {
     await refund(order.id, 1500).expect(200);
   });
 
+  it('records a sale or a credit change once, however often its button is pressed', async () => {
+    const buyer = await prisma.$transaction(tx => createSampleClub(tx)); const boss = await signIn(buyer.owner);
+    const path = (what: string) => `/api/clubs/${buyer.club.slug}/manage/players/${buyer.player.id}/${what}`;
+    const sell = (idempotencyKey: string) => boss.post(path('sales')).send({ idempotencyKey, item: { kind: 'PACKAGE', packageId: buyer.package.id }, amount: 12000, note: '' });
+    const change = (idempotencyKey: string, amount: number) => boss.post(path('credits')).send({ idempotencyKey, amount, note: 'Goodwill' });
+    const tries = await Promise.all([sell('sale-key-1'), sell('sale-key-1')]);
+    expect([...tries, await sell('sale-key-1')].map(answer => answer.status)).toEqual([201, 201, 201]);
+    expect(await prisma.order.count({ where: { businessId: buyer.club.id } })).toBe(1);
+    await change('give-key-1', 5000); await change('give-key-1', 5000);
+    await change('take-key-1', -1000);
+    // 200 to start with, 144 bought, 50 given and 10 taken.
+    expect((await change('take-key-1', -1000)).body.balance).toBe(20000 + 14400 + 5000 - 1000);
+    expect((await sell('sale-key-2')).body.balance).toBe(20000 + 2 * 14400 + 4000);
+  });
   it('adds sales up by the day they were paid, the same as Today', async () => {
     const fresh = await prisma.$transaction(tx => createSampleClub(tx));
     const boss = await signIn(fresh.owner);

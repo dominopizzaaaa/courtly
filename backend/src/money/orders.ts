@@ -127,6 +127,7 @@ export function openOrder(club: Business, userId: string, item: OrderItem) {
 export function recordCounterSale(club: Business, userId: string, sale: CounterSaleInput, actor: User) {
   return retryingTransaction(async tx => {
     await assertPlayer(tx, club.id, userId);
+    if (await alreadyDone(tx, club.id, sale.idempotencyKey)) return;
     const { price: _price, snapshot, ...terms } = await saleTerms(tx, club.id, sale.item);
     const paidAt = new Date();
     const order = await tx.order.create({ data: {
@@ -139,8 +140,14 @@ export function recordCounterSale(club: Business, userId: string, sale: CounterS
       businessId: club.id, action: 'COUNTER_SALE', resourceType: 'Order', resourceId: order.id,
       summary: `Sold ${order.description} to ${player.name} at the counter for ${formatMoney(order.amount, order.currency)}`,
     });
-    return order;
   });
+}
+
+/** Claims a staff write's key in the same transaction as the change. A second
+ * try waits for the first to finish and then finds its key taken. */
+export async function alreadyDone(tx: Tx, businessId: string, idempotencyKey: string | undefined) {
+  if (!idempotencyKey) return false;
+  return (await tx.staffWrite.createMany({ data: [{ businessId, idempotencyKey }], skipDuplicates: true })).count === 0;
 }
 
 export async function assertPlayer(tx: Tx, businessId: string, userId: string) {

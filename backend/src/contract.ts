@@ -491,12 +491,12 @@ export type PlayerDetail = ClubPlayer & {
 };
 /** PATCH /manage/players/:userId { notes } */
 /** POST /manage/players/:userId/credits (PLAYERS). Positive adds a lot; negative takes away. */
-export type AdjustCreditsInput = { amount: number; note: string; expiresAt?: string | null; /** Adding only. Omitted works for everything. */ usableFor?: CreditUse[] };
+export type AdjustCreditsInput = { /** The same for every try of one change, which then happens once. */ idempotencyKey?: string; amount: number; note: string; expiresAt?: string | null; /** Adding only. Omitted works for everything. */ usableFor?: CreditUse[] };
 /** PATCH /manage/credit-lots/:id { expiresAt } (PLAYERS) */
 /** GET /manage/sellable (PLAYERS): what staff can sell at the counter, whatever the club's status. */
 export type Sellable = { packages: PackageOffer[]; passPlans: PassPlan[] };
 /** POST /manage/players/:userId/sales (PLAYERS). Paid at the counter, so it is PAID at once. */
-export type CounterSaleInput = { item: OrderItem; amount: number; note: string };
+export type CounterSaleInput = { /** As in AdjustCreditsInput. */ idempotencyKey?: string; item: OrderItem; amount: number; note: string };
 
 /* Money (MONEY) */
 /** GET /manage/orders?status=&search=&from=&to=&cursor= -> ManageOrders; GET /manage/orders.csv.

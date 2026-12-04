@@ -11,7 +11,7 @@ import { pageOf } from '../paging.js';
 import { changeCreditExpiry, grantCredits, removeCredits } from './credits.js';
 import { formatCredits, formatCreditUse } from './format.js';
 import { orderInclude, orderJson } from './order-json.js';
-import { assertPlayer } from './orders.js';
+import { alreadyDone, assertPlayer } from './orders.js';
 import { creditHistory, walletClubSelect, walletJson } from './wallet.js';
 
 /** The club's own players: who they are, what they hold, and changes by staff. */
@@ -93,6 +93,7 @@ export function adjustCredits(club: Business, userId: string, input: AdjustCredi
     const holder = { businessId: club.id, userId };
     await lockWallet(tx, club.id, userId);
     await assertPlayer(tx, club.id, userId);
+    if (await alreadyDone(tx, club.id, input.idempotencyKey)) return;
     const player = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true } });
     const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
     const amount = formatCredits(Math.abs(input.amount));
