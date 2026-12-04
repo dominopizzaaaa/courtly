@@ -1,12 +1,69 @@
 # AGENTS.md — Courtly
 
-**Version 5.1.0** · Last updated 2026-12-04
+**Version 5.2.0** · Last updated 2026-12-04
 
-A booking site for table tennis clubs. **Read `docs/CLUB_PLATFORM.md` first: it
-is the product contract agreed with the owner.** This file says where things are
-and how to work on them. Update both in the same commit as a change they
-describe, and raise this version (patch: correction, minor: new behaviour,
-major: reshaped model).
+Read this page before exploring; it should save you most of the exploring.
+
+**What it is.** A booking site for table tennis clubs in Singapore. Many clubs,
+one login. Players book tables, classes and 1-1 coaching with credits, a
+membership or a card. Clubs draw a map of their tables, run a calendar, sell
+packages and see what they owe coaches. The owner, Dominic, is not an engineer:
+write to them plainly.
+
+**How to start a task**
+
+1. Find your row in "Where to go" below and open those files first.
+2. Read the section of `docs/CLUB_PLATFORM.md` named there. It is the behaviour
+   the owner agreed to. Do not change that behaviour without asking them.
+3. Read §2 if you touch the API, §3 if you touch a screen.
+4. Change `backend/src/contract.ts` first when an API shape changes; TypeScript
+   then shows you every place to update on both sides.
+5. Update this file and the spec in the same commit, and raise the version
+   (patch: correction, minor: new behaviour, major: reshaped model).
+
+## Where to go
+
+Backend paths start at `backend/src/`, screens at `frontend/src/components/`.
+Pages in `frontend/src/app` are thin and only place a component.
+
+| Task | API | Screens | Spec | Tests |
+| --- | --- | --- | --- | --- |
+| What times or tables are free | `bookings/availability.ts` | `booking/time-picker.tsx`, `table-chooser.tsx` | 4, 6 | `bookings-availability` |
+| Price of a table or session | `pricing.ts` only | `lib/booking/price-preview.ts` | 4 | `pricing`, `price-preview` |
+| A player books, moves, cancels | `bookings/target.ts`, `engine.ts`, `ending.ts` | `booking/` | 4–8 | `bookings-player`, `card-booking` |
+| Staff or coach calendar, live tables | `bookings/staff.ts`, `places.ts`, `today.ts` | `calendar/` | 4–6 | `bookings-staff` |
+| Credits and memberships | `money/credits.ts`, `passes.ts` | `money/` | 3 | `database-rules`, `money` |
+| Buying, refunds, receipts, Stripe | `money/orders.ts`, `payments/` | `money/order-page.tsx`, `manage-money/` | 3 | `money`, `payment-*` |
+| Coach pay | `money/coach-pay.ts` | `manage-money/coach-pay-*` | 7 | `coach-pay` |
+| Table map and its editor | `clubs/map.ts` | `map/floor-map.tsx`, `setup/map/` | 4 | `clubs-map` |
+| Prices, classes, packages, outlets | `clubs/catalogue.ts`, `outlets.ts` | `setup/` | 3–6 | `clubs-setup` |
+| Club page and public club list | `clubs/site.ts`, `settings.ts` | `club/`, `home/` | 1 | `clubs-setup` |
+| Coaches, staff, invitations, roles | `access.ts`, `clubs/team*.ts`, `invites.ts` | `setup/team/` | 2 | `clubs-team` |
+| Sign-up, sign-in, security | `auth.ts`, `account-security.ts` | `auth/`, `account-security/` | 2 | `register`, `account-security` |
+| Approving clubs | `admin.ts` | `admin/` | 2 | `admin-*` |
+| Alerts and emails | `notify.ts`, then the sender (`bookings/news.ts`, `money/`) | `account/notifications.tsx` | | `outbound-*` |
+| Repeated work | the area's `jobs.ts` | | | `*-jobs` |
+| Menus | | `shell/site-header.tsx`, `manage-shell.tsx` | | |
+
+## Words
+
+Screens and code use different words for a few things.
+
+| People see | Code | Meaning |
+| --- | --- | --- |
+| Club | `Business` | One seller. `slug` is its address |
+| Membership | `PassPlan` on sale, `Pass` bought | Covers tables for a period |
+| Package | `Package` on sale, `CreditLot` bought | Credits with one expiry |
+| Credits | integer cents | 1 credit is S$1, so 1200 is 12 credits |
+| Booking | `Booking` | A stretch of time holding tables and perhaps a coach |
+| My booking | `Place` | One person in a booking, with their payment state |
+| Purchase or sale | `Order` | `PaymentIntent` is one attempt to pay it |
+| Coach, staff, owner | `ClubMember` | One person's role at one club. Not the Stripe or pass kind of member |
+| Player | `ClubPlayer` | A person this club knows |
+| 1-1 | `COACHING` | |
+
+A request waiting for a coach is an `ACTIVE` booking whose only place is
+`REQUESTED`. It already holds the table and the coach.
 
 ## 1. Map
 
@@ -116,6 +173,13 @@ frontend/               Next.js App Router, Tailwind
   access gets an integration test against PostgreSQL; a pure helper gets a unit
   test; something a person does on a page gets a Playwright journey in
   `frontend/e2e`. CI runs everything.
+- The live database is PostgreSQL 18, so back it up with a `pg_dump` of that
+  version. An older one fails and leaves an empty file.
+- The site imports only *types* from `backend`. Vercel installs just the site's
+  packages, so a real import from `backend/src` breaks its build. Tests may
+  import it; `tsconfig.build.json` keeps them out.
+- Strange type errors from `frontend/.next` after changing branches are old
+  generated files. Delete that folder.
 - Schema changes are new migrations. Never edit one that has been released.
 - Commits use `domksj23@gmail.com` as author and committer. The repository is
   public: no secrets, and no real people's details.
@@ -137,18 +201,23 @@ credentials into it, its issues, its pull requests, or its CI logs.
 | Background jobs | `.github/workflows/background-jobs.yml` every 30 minutes, plus a daily Vercel cron |
 | Payments | Courtly's own Stripe sandbox; see below |
 
-- Pushing `main` deploys the website to production. Merge only with the
-  owner's approval.
+- Pushing `main` deploys the website to production. The API is **not** connected
+  to GitHub and is deployed by hand. The owner has approved releasing Courtly
+  work once checks pass; not live Stripe keys, spending, or deleting data.
+- **Release order:** merge the branch onto a clean checkout of `origin/main`, run
+  `vercel deploy --prod` in `backend` (its build migrates the database), check
+  that `/api/health` says `"schema":"ready"`, then merge the pull request and try
+  the live site. The Vercel CLI is at
+  `~/.local/share/vercel-cli/node_modules/.bin/vercel` on the owner's Mac.
 - The original Railway project was deleted on 2026-10-29 with its database; no
-  backup was found. `backend/railway.toml` and the README steps remain for
+  backup was found. `backend/railway.toml` remains for
   hosts that keep a process alive. Do not recreate Railway services: they cost
   money, and the Railway account holds other products.
 - `backend/api/index.js` is the Vercel entry point and `src/index.ts` the
-  long-running one. Vercel freezes a process between requests, so the timer
-  workers never run there. `background-jobs.ts` runs one pass of each worker
-  behind `CRON_SECRET`, and a successful write also delivers its queued email
-  and Calendar work after responding. **Add every new worker to both
-  `index.ts` and `background-jobs.ts`.**
+  long-running one. Vercel freezes a process between requests, so
+  timers never run there. `background-jobs.ts` runs one pass of every job behind
+  `CRON_SECRET`, and a successful write also runs the jobs marked `afterWrites`.
+  **Add repeated work to an area's `jobs.ts`; nothing else needs wiring.**
 - `CRON_SECRET` must match in the `courtly-api` environment and the GitHub
   Actions secret. GitHub disables scheduled workflows after 60 days without
   repository activity; re-enable this one if reminders stop.
@@ -208,6 +277,11 @@ to a different product, RallyOne.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.2.0 — 2026-12-04
+
+Added a start here guide, where to go for each task, the words that differ
+between screens and code, and the release order.
 
 ### 5.1.0 — 2026-12-04
 
