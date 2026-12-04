@@ -103,6 +103,14 @@ function observabilityTokenConfiguration() {
   return token;
 }
 
+function cronSecretConfiguration() {
+  const secret = (process.env.CRON_SECRET || '').trim();
+  if (secret && (secret.length < 32 || secret.length > 256 || /[^\x21-\x7e]/.test(secret))) {
+    throw new Error('CRON_SECRET must be 32-256 printable ASCII characters without spaces');
+  }
+  return secret;
+}
+
 function familyHandoverTokenConfiguration() {
   const activeKeyId = (process.env.FAMILY_HANDOVER_TOKEN_ACTIVE_KEY_ID || '').trim();
   const encodedKeys = (process.env.FAMILY_HANDOVER_TOKEN_KEYS || '').trim();
@@ -376,6 +384,8 @@ export const config = {
     // Metrics remain undiscoverable unless a bearer token is configured.
     metricsToken: observabilityTokenConfiguration(),
   },
+  // Lets a scheduler run background jobs on hosts without a lasting process.
+  cronSecret: cronSecretConfiguration(),
   // Marketing remains hard-disabled until consent evidence, unsubscribe, DNC,
   // campaign approval, and suppression controls are implemented end to end.
   marketingEnabled: false,

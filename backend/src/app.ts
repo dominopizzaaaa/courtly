@@ -42,6 +42,7 @@ import { trainingGroupsRouter } from './training-groups.js';
 import { insightsRouter } from './insights.js';
 import { logUnexpectedRequestError, metricsHandler, requestObservability } from './observability.js';
 import { sharedRateLimit } from './rate-limit.js';
+import { backgroundJobsHandler } from './background-jobs.js';
 export const app = express();
 app.disable('x-powered-by');
 if (production) app.set('trust proxy', 1);
@@ -79,6 +80,8 @@ app.use('/api', (req, res, next) => {
   next();
 });
 app.get('/api/metrics', metricsHandler(config.observability.metricsToken));
+// Serverless hosts call this on a schedule; see background-jobs.ts.
+app.get('/api/internal/background-jobs', backgroundJobsHandler(config.cronSecret));
 app.get('/api/health', async (_req, res) => {
   try {
     const schema = await inspectSchema(prisma);

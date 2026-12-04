@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 4.11.1** · Last updated 2026-10-13
+**Version 4.12.0** · Last updated 2026-12-04
 
 Orientation for coding agents working on this repository. Read this before
 exploring; it exists so you do not start cold. **Update it in the same commit
@@ -101,7 +101,7 @@ it, the club is told. See §5.
 backend/           Express + Prisma API (TypeScript, ESM)
   prisma/
     schema.prisma  Single source of truth for the data model
-    migrations/    Committed SQL; Railway runs `prisma migrate deploy`
+    migrations/    Committed SQL; production builds run `prisma migrate deploy`
     seed.ts        Demo workspace generator
   src/
     app.ts         Express wiring, middleware order, /api/health capabilities
@@ -1401,20 +1401,73 @@ minutes per viewport; every failing journey waits out its 60-second timeout,
 so the job's 40-minute budget leaves room to report a broken run. A cancelled
 browser job is never a pass: read it as failures that outlasted the budget.
 
-Railway probes `/api/live` for process liveness; that route must stay
+Use `/api/live` for process liveness; that route must stay
 independent of PostgreSQL and worker state. `/api/health` is the stricter
 release-readiness gate and may return 503 when the database or required schema
 contract is unavailable.
 
-The API and PostgreSQL must share a region and connect over the private
-network (`${{Postgres.DATABASE_URL}}`, not the public proxy URL). Requests make
-dozens of sequential queries, so per-query latency multiplies. On 2026-10-02,
-production took about 210 ms longer than `/api/live` for each query a request
-made: one query added about 0.2 s, and two added about 0.4–0.7 s. That is
-cross-region latency, and it put Chat over ten seconds. Fixing the placement is
-an **OPEN** operator action. To check a deployment, compare the time to first
-byte of `/api/live` with `/api/public/<missing-slug>`, which runs the
-rate-limit query plus one lookup.
+The API and PostgreSQL must share a region. Requests make dozens of sequential
+queries, so per-query latency multiplies: the retired Railway deployment lost
+about 210 ms per query to cross-region traffic, which put Chat over ten
+seconds. Both now run in Singapore. To check a deployment, compare the time to
+first byte of `/api/live` with `/api/public/<missing-slug>`, which runs the
+rate-limit query plus one lookup; the gap should be tens of milliseconds.
+
+### Hosting and external accounts
+
+Courtly must cost nothing to host (owner decision, 2026-12-04). The GitHub
+repository `dominopizzaaaa/courtly` is public, so never commit or paste
+credentials into it, its issues, its pull requests, or its CI logs.
+
+| Part | Where |
+| --- | --- |
+| Website | Vercel project `booking-website`, root `frontend`, `https://booking-website-xi.vercel.app` |
+| API | Vercel project `courtly-api`, root `backend`, region `sin1`, `https://courtly-api.vercel.app` |
+| Database | Neon `courtly-db`, free plan, Singapore, provisioned through the Vercel Marketplace and connected only to `courtly-api` production |
+| Background jobs | `.github/workflows/background-jobs.yml` every 30 minutes, plus a daily Vercel cron |
+| Payments | Courtly's own Stripe sandbox; see below |
+
+- Pushing `main` deploys the website to production. Merge only with the
+  owner's approval.
+- The original Railway project was deleted on 2026-10-29 with its database; no
+  backup was found. `backend/railway.toml` and the README steps remain for
+  hosts that keep a process alive. Do not recreate Railway services: they cost
+  money, and the Railway account holds other products.
+- `backend/api/index.js` is the Vercel entry point and `src/index.ts` the
+  long-running one. Vercel freezes a process between requests, so the timer
+  workers never run there. `background-jobs.ts` runs one pass of each worker
+  behind `CRON_SECRET`, and a successful write also delivers its queued email
+  and Calendar work after responding. **Add every new worker to both
+  `index.ts` and `background-jobs.ts`.**
+- `CRON_SECRET` must match in the `courtly-api` environment and the GitHub
+  Actions secret. GitHub disables scheduled workflows after 60 days without
+  repository activity; re-enable this one if reminders stop.
+- Production builds of `courtly-api` migrate over `DATABASE_URL_UNPOOLED`.
+  Runtime uses the pooled `DATABASE_URL`, so use only transaction-scoped
+  advisory locks (`pg_advisory_xact_lock`), never session-scoped ones.
+- Neon's free plan allows a limited number of compute hours a month and sleeps
+  when idle. Do not poll the database on a short schedule.
+- Vercel's free plan is for non-commercial use. Taking real payments needs a
+  paid plan or another host first: **OPEN**, owner decision.
+
+**Stripe: never mix Courtly with the owner's other product.** The default
+Stripe CLI profile on the owner's Mac (`~/.config/stripe/config.toml`) belongs
+to a different product, RallyOne.
+
+- Never run bare `stripe` for Courtly. Use `scripts/courtly-stripe.sh <args>`.
+  It uses `~/.config/stripe-courtly/config.toml` and stops unless the key
+  belongs to Courtly's account.
+- Never run `stripe login` without `--config` and `--project-name courtly`,
+  never choose a RallyOne account, sandbox, or "Test mode" for Courtly, and
+  never copy keys, webhook secrets, customers, or connected accounts between
+  the two products.
+- Courtly's sandbox is `acct_1UinyaE96vs7QYvC` (test data only). It was created
+  unclaimed and **expires on 2026-12-11 unless the owner claims it**. Until
+  then its key is limited and `PAYMENTS_MODE` stays `disabled` in production.
+  Claim it into a new Courtly account, not into RallyOne's. If the account ID
+  changes, update the wrapper and this line together.
+- Live keys need the owner's explicit request and the existing legal and
+  commercial gates.
 
 Backend Vitest must remain file-serial: `npm test` invokes
 `--no-file-parallelism` because integration and configuration tests share
@@ -1519,7 +1572,7 @@ with real data, since only the second exercises repair and historical audits.
 
 | Variable | Where | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | backend | PostgreSQL connection (Railway provides it) |
+| `DATABASE_URL` | backend | PostgreSQL connection (pooled; Neon provides it in production) |
 | `APP_ORIGIN` | backend | Comma-separated allowed browser origins |
 | `PUBLIC_APP_ORIGIN` | backend | Canonical frontend origin for transactional-email links; production email requires an explicit non-loopback HTTPS origin |
 | `DEMO_ENABLED` | backend | `false` in production to stop demo workspaces |
@@ -1539,6 +1592,8 @@ with real data, since only the second exercises repair and historical audits.
 | `ACCOUNT_SECURITY_KEYS`, `ACCOUNT_SECURITY_ACTIVE_KEY_ID` | backend | Separate versioned 32-byte keyring for recovery claims, TOTP-secret encryption, and recovery-code digests |
 | `RATE_LIMIT_HASH_KEY` | backend | Deployment-wide 32-byte HMAC key for privacy-preserving shared rate-limit identifiers |
 | `OBSERVABILITY_TOKEN` | backend | Optional bearer for the otherwise hidden `/api/metrics` endpoint |
+| `CRON_SECRET` | backend, GitHub Actions | Bearer that lets a scheduler run background jobs on serverless hosting; the endpoint is hidden without it |
+| `DATABASE_URL_UNPOOLED` | backend build | Direct connection used only by production migrations on Vercel |
 | `HTTP_LOGGING` | backend | Enables the redacted bounded-route request log; defaults on in production |
 | `FAMILY_FEATURE_ENABLED` | backend | Production-default-off rollout gate for all Family routes and capabilities |
 | `FAMILY_HANDOVER_TOKEN_KEYS` | backend | Dedicated versioned `keyId:base64` HMAC keys for deriving one-use handover tokens without persisting them |
@@ -1605,6 +1660,15 @@ quickest way to tell which mode a deployment is in.
 ---
 
 ## Changelog
+
+### 4.12.0 — 2026-12-04
+
+Moved production to free hosting after finding that the Railway project and its
+database had been deleted. The API now runs on Vercel beside the website, with
+a free Neon database in the same Singapore region, and `background-jobs.ts`
+runs the workers on a schedule and after writes. Added §8 **Hosting and
+external accounts**, including the rule and wrapper script that keep Courtly's
+Stripe sandbox separate from the owner's other product.
 
 ### 4.11.1 — 2026-10-13
 
