@@ -47,6 +47,7 @@ describe.sequential('A lesson seen from every seat', () => {
   it('walks a club-assigned lesson from roster to payout, agreeing at every step', async () => {
     // 1. The club adds a coach who already holds their own portable account.
     const coachAccount = await newCoachAccount();
+    await prisma.user.update({ where: { id: coachAccount.id }, data: { emailVerifiedAt: new Date() } });
     const hired = await asClub('post', '/staff').send({ email: coachAccount.email });
     expect(hired.status).toBe(201);
     expect(hired.body).toMatchObject({ accountType: 'COACH', active: true, email: coachAccount.email });
@@ -329,6 +330,7 @@ describe.sequential('A lesson seen from every seat', () => {
   // schedule, none of the club's roster, students, money or safeguard.
   it('keeps a club coach in their own lane across every workspace surface', async () => {
     const otherCoachAccount = await newCoachAccount('Other Coach');
+    await prisma.user.update({ where: { id: otherCoachAccount.id }, data: { emailVerifiedAt: new Date() } });
     const hired = await asClub('post', '/staff').send({ email: otherCoachAccount.email });
     expect(hired.status).toBe(201);
 

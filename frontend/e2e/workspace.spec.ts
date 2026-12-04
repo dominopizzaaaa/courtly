@@ -102,7 +102,7 @@ test('Home prioritizes urgent follow-ups and progressively reveals the rest', as
       item('urgent-1', 'urgent', 'First urgent follow-up', '2026-10-01T10:00:00.000Z'),
     ],
     nextCursor: null,
-    counts: { all: 4, coach: 0, venue: 0, attendance: 0, reschedule: 0, payment: 4, rental: 0 },
+    counts: { all: 4, coach: 0, venue: 0, attendance: 0, reschedule: 0, payment: 4, refund: 0, rental: 0 },
   } }));
 
   await page.goto('/?tab=home');

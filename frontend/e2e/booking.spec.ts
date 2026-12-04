@@ -537,7 +537,7 @@ test('self-registered coach is linked to a club by its club account', async ({ p
   await expect(coachAccessDialog.getByRole('heading', { name: 'Add coach access', exact: true })).toBeVisible();
   await coachAccessDialog
     .getByRole('searchbox', { name: 'Courtly coach account', exact: true })
-    .fill(coachEmail);
+    .fill(`bco_${coachEmail.split('@')[0].replace(/-/g, '_').slice(-26)}`);
   await coachAccessDialog.getByRole('spinbutton', { name: 'Reschedule notice (hours)', exact: true }).fill('24');
   const addCoachResponse = page.waitForResponse(response =>
     response.request().method() === 'POST'

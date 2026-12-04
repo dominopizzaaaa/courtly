@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { requireAuth, requireStudent } from './auth.js';
-import { skipRateLimits } from './config.js';
+import { config, skipRateLimits } from './config.js';
 import { sharedRateLimit } from './rate-limit.js';
 import { prisma } from './db.js';
 import { asyncRoute, HttpError, requireAccountCapability, requireAccountReady, requireRecentAuth } from './http.js';
@@ -12,7 +12,7 @@ import { bookingInclude, bookingJson, publicBookingBusiness, publicInstructor, p
 import { assertWritableClubBooking, bookableInstructorWhere, createBookings, evaluateSlot, lockInstructors, publicBookingInput, refundParticipant, rescheduleBooking, schedulingContext } from './scheduling.js';
 import { releaseBookingUnit } from './venue-allocations.js';
 import { createBookingAccountAlerts } from './account-notifications.js';
-import { notifyWorkspace } from './notifications.js';
+import { notifyCancellation } from './refund-review.js';
 import { enqueueCalendarSync } from './calendar-sync.js';
 import { noteStudentLeft } from './chat-events.js';
 import { loadAccountPolicy } from './account-policy.js';
@@ -397,7 +397,8 @@ function accountBookingJson(p: AccountParticipant) {
     management: {
       cancellationHours: p.booking.business.cancellationHours,
       rescheduleNoticeHours: rescheduleNoticeHours(p.booking.instructor, p.booking.business),
-      reminders: 'Queued in Courtly; external delivery is not configured',
+      reminders: config.email.enabled
+        ? 'In your Courtly chat, and by email if your address is verified' : 'In your Courtly chat',
       venueReserved: false,
     },
   };
@@ -588,9 +589,9 @@ publicRouter.post('/manage/:token/cancel', bookingLimit, asyncRoute(async (req, 
     await offerWaitlistPlaces(tx, participant.bookingId);
     await enqueueCalendarSync(tx, participant.bookingId);
     await noteStudentLeft(tx, participant.bookingId, participant.student);
-    await notifyWorkspace(tx, {
+    await notifyCancellation(tx, {
       businessId: participant.booking.businessId, instructorId: participant.booking.instructorId,
-      bookingId: participant.bookingId, type: 'CANCELLATION', actionNeeded: true,
+      bookingId: participant.bookingId, studentIds: [participant.studentId], actionNeeded: true,
       title: 'Student cancelled a booking',
       message: 'The student cancelled through an existing private booking link. Any consumed package credit was restored.',
     });
@@ -666,7 +667,12 @@ publicRouter.post('/account/bookings/:participantId/cancel', bookingLimit, requi
     await offerWaitlistPlaces(tx, participant.bookingId);
     await enqueueCalendarSync(tx, participant.bookingId);
     await noteStudentLeft(tx, participant.bookingId, participant.student);
-    await notifyWorkspace(tx, { businessId: participant.booking.businessId, instructorId: participant.booking.instructorId, bookingId: participant.bookingId, type: 'CANCELLATION', actionNeeded: true, title: 'Student cancelled a booking', message: 'The student cancelled through their account. Any consumed package credit was restored. Cancellation notice queued; no external message sent.' });
+    await notifyCancellation(tx, {
+      businessId: participant.booking.businessId, instructorId: participant.booking.instructorId,
+      bookingId: participant.bookingId, studentIds: [participant.studentId], actorUserId: req.auth.user.id,
+      actionNeeded: true, title: 'Student cancelled a booking',
+      message: 'The student cancelled through their account. Any consumed package credit was restored.',
+    });
     await createBookingAccountAlerts(tx, participant.bookingId, 'STUDENT_CANCELLED', [req.auth.user.id]);
   });
   res.json(accountBookingJson(await accountParticipant(req.params.participantId, req.auth.user.id)));

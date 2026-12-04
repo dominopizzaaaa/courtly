@@ -1289,47 +1289,53 @@ model Participant {
 }
 
 model Payment {
-  id               String          @id @default(cuid())
-  businessId       String
-  business         Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  id                 String          @id @default(cuid())
+  businessId         String
+  business           Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
   /// Present only when this is money received from a student. Coach payouts
   /// have no student party. Including businessId in the relation prevents a
   /// ledger row from naming a student owned by another tenant.
-  studentId        String?
-  student          Student?        @relation(fields: [studentId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
-  bookingId        String?
+  studentId          String?
+  student            Student?        @relation(fields: [studentId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  bookingId          String?
   /// A student receipt may target this booking only when the named student is
   /// one of its participants. A payment cannot target a booking and package.
-  booking          Booking?        @relation(fields: [bookingId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
-  packageId        String?
+  booking            Booking?        @relation(fields: [bookingId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  packageId          String?
   /// A package receipt must name the same student who owns the package.
-  package          LessonPackage?  @relation(fields: [packageId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  package            LessonPackage?  @relation(fields: [packageId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
   /// Which leg of the money path this record represents. Club lessons are
   /// STUDENT_TO_CLUB followed by CLUB_TO_COACH; a solo coach's own student
   /// pays STUDENT_TO_COACH.
-  kind             String          @default("STUDENT_TO_CLUB")
+  kind               String          @default("STUDENT_TO_CLUB")
   /// Set only for a CLUB_TO_COACH payout. Restrict deletion so an auditable
   /// payout can never silently lose the coach it names, and include businessId
   /// so the payee must be on this tenant's roster.
-  instructorId     String?
-  instructor       Instructor?     @relation(fields: [instructorId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  instructorId       String?
+  instructor         Instructor?     @relation(fields: [instructorId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
   /// Integer minor units (cents).
-  amount           Int
-  method           String          @default("BANK_TRANSFER")
-  note             String          @default("")
-  paidAt           DateTime        @default(now())
+  amount             Int
+  method             String          @default("BANK_TRANSFER")
+  note               String          @default("")
+  paidAt             DateTime        @default(now())
   /// A recorded payment is reversed rather than deleted so the correction
   /// stays auditable. Reversed rows are excluded from every balance.
-  reversedAt       DateTime?
-  reversedByUserId String?
-  recordedByUserId String?
-  reversedReason   String          @default("")
+  reversedAt         DateTime?
+  reversedByUserId   String?
+  recordedByUserId   String?
+  reversedReason     String          @default("")
+  /// The club's recorded decision to keep this money after the place it paid
+  /// for was cancelled. Cleared if the student rejoins and it pays for a place
+  /// again. See refund-review.ts for when a refund is due.
+  refundKeptAt       DateTime?
+  refundKeptByUserId String?
+  refundKeptReason   String          @default("")
   /// The successful simulated checkout that produced this ledger row. Offline
   /// payments remain null, and uniqueness keeps one ledger result per intent.
-  paymentIntentId  String?         @unique
-  paymentIntent    PaymentIntent?  @relation(fields: [paymentIntentId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
-  refunds          PaymentRefund[]
-  receipt          PaymentReceipt?
+  paymentIntentId    String?         @unique
+  paymentIntent      PaymentIntent?  @relation(fields: [paymentIntentId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  refunds            PaymentRefund[]
+  receipt            PaymentReceipt?
 
   @@unique([id, businessId])
   @@unique([paymentIntentId, businessId])

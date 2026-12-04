@@ -213,7 +213,7 @@ for (const entry of [{ key: 'avery' }, { key: 'maya' }, { key: 'daniel' }]) {
     throw new Error(`Existing ${entry.key} affiliation is not linked to an active coach profile`);
   }
   if (!existing) {
-    await club.post('/staff', { email: people[entry.key].email, instructorId: null });
+    await club.post('/staff', { query: people[entry.key].username, instructorId: null });
   }
 }
 staff = await club.get('/staff');

@@ -63,7 +63,7 @@ test('club settings and coach access persist through the responsive UI', async (
     user: { accountType: 'CLUB' },
   });
   const added = await responseJson<StaffAccess>(await page.request.post('/api/staff', {
-    data: { email: coachEmail },
+    data: { query: `stc_${coachEmail.split('@')[0].replace(/-/g, '_').slice(-26)}` },
   }));
   expect(added).toMatchObject({ name: coachName, email: coachEmail, accountType: 'COACH', active: true });
   expect(added.instructorId).toBeTruthy();
@@ -203,7 +203,7 @@ test('club settings and coach access persist through the responsive UI', async (
 
     await accessSection.getByRole('button', { name: 'Add account', exact: true }).click();
     dialog = page.getByRole('dialog', { name: 'Add coach access' });
-    await dialog.getByRole('searchbox', { name: 'Courtly coach account', exact: true }).fill(coachEmail);
+    await dialog.getByRole('searchbox', { name: 'Courtly coach account', exact: true }).fill(`stc_${coachEmail.split('@')[0].replace(/-/g, '_').slice(-26)}`);
     const restoredNoticeHours = 72;
     await dialog.getByRole('spinbutton', { name: 'Reschedule notice (hours)', exact: true })
       .fill(String(restoredNoticeHours));

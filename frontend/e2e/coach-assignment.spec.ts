@@ -58,7 +58,7 @@ test('a coach accepts a lesson assigned by the club from the booking dialog', as
   const clubWorkspace = await responseJson<ManagerWorkspace>(await page.request.get('/api/workspace'));
 
   const affiliation = await responseJson<{ instructorId: string | null }>(await page.request.post('/api/staff', {
-    data: { email: coachEmail },
+    data: { query: `ac_${coachEmail.split('@')[0].replace(/-/g, '_').slice(-27)}` },
   }));
   expect(affiliation.instructorId).toBeTruthy();
   const instructorId = affiliation.instructorId!;

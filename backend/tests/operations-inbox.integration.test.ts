@@ -44,7 +44,7 @@ describe.sequential('operations inbox', () => {
 
     const first = await fetchPage();
     expect(first.counts).toEqual({
-      all: 105, coach: 105, venue: 0, attendance: 0, reschedule: 0, payment: 0, rental: 0,
+      all: 105, coach: 105, venue: 0, attendance: 0, reschedule: 0, payment: 0, refund: 0, rental: 0,
     });
     expect(first.items.map(item => item.id)).toEqual(ids.slice(0, 40).map(id => `coach-acceptance:${id}`));
     expect(first.nextCursor).toEqual(expect.any(String));

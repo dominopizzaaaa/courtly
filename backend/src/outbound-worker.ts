@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from './db.js';
 import type { EmailProvider } from './email-provider.js';
 import { EmailProviderError } from './email-provider.js';
-import { renderTransactionalEmail, type TransactionalEmailEvent } from './email-templates.js';
+import { renderTransactionalEmail, type EmailTemplatePayload, type TransactionalEmailEvent } from './email-templates.js';
 import {
   FamilyHandoverTokenError,
   deriveFamilyHandoverToken,
@@ -15,12 +15,20 @@ import {
   emailVerificationTokenDigest,
   emailVerificationUrl,
 } from './email-verification-token.js';
+import { deriveClubInvitationToken, clubInvitationUrl, invitationTokenDigest } from './invitation-token.js';
+import { deliveryGuardFrom, suppressionFor, type GuardDb } from './outbound-guards.js';
 import {
   deriveSecurityClaimToken, emailChangeUrl, passwordResetUrl, securityTokenDigest,
 } from './account-security-crypto.js';
 
-export type ClaimedDelivery = { id: string; eventType: string; recipientEmail: string; recipientName: string; payload: unknown; attempts: number; leaseToken: string };
-export type DeliveryDb = {
+export type ClaimedDelivery = { id: string; eventType: string; recipientEmail: string; recipientName: string; payload: unknown; attempts: number; leaseToken: string; recipientUserId?: string | null; businessId?: string | null; bookingId?: string | null };
+type InvitationRow = {
+  email: string; tokenHash: string; expiresAt: Date; acceptedAt: Date | null; revokedAt: Date | null;
+  business: { name: string; kind: string; legacyReadOnly: boolean };
+} | null;
+export type DeliveryDb = GuardDb & {
+  coachInvitation?: { findUnique(args: unknown): Promise<InvitationRow> };
+  clubStaffInvitation?: { findUnique(args: unknown): Promise<InvitationRow> };
   $queryRaw<T>(query: unknown): Promise<T>;
   outboundDelivery: { updateMany(args: { where: Record<string, unknown>; data: Record<string, unknown> }): Promise<{ count: number }> };
   childAccountHandover: { findUnique(args: {
@@ -72,7 +80,7 @@ class SuppressDeliveryError extends Error {
   constructor(readonly code: string) { super(code); }
 }
 
-async function payloadOf(delivery: ClaimedDelivery, db: DeliveryDb, now: Date) {
+async function payloadOf(delivery: ClaimedDelivery, db: DeliveryDb, now: Date): Promise<EmailTemplatePayload> {
   const payload = delivery.payload && typeof delivery.payload === 'object' ? delivery.payload as Record<string, unknown> : {};
   if (delivery.eventType === 'FAMILY_HANDOVER_SECURITY') {
     if (typeof payload.handoverId !== 'string' || typeof payload.tokenKeyId !== 'string'
@@ -167,6 +175,39 @@ async function payloadOf(delivery: ClaimedDelivery, db: DeliveryDb, now: Date) {
     return passwordReset
       ? { eventType: 'PASSWORD_RESET' as const, recipientName: delivery.recipientName, resetUrl: passwordResetUrl(token), expiresAt }
       : { eventType: 'EMAIL_CHANGE_VERIFICATION' as const, recipientName: delivery.recipientName, confirmationUrl: emailChangeUrl(token), expiresAt };
+  }
+  if (delivery.eventType === 'CLUB_INVITATION') {
+    const { kind, invitationId, tokenKeyId } = payload;
+    if ((kind !== 'COACH' && kind !== 'STAFF') || typeof invitationId !== 'string' || typeof tokenKeyId !== 'string') {
+      throw new EmailProviderError('Club invitation delivery payload is invalid', 'INVITATION_DELIVERY_INVALID', false);
+    }
+    const query = {
+      where: { id: invitationId },
+      select: {
+        email: true, tokenHash: true, expiresAt: true, acceptedAt: true, revokedAt: true,
+        business: { select: { name: true, kind: true, legacyReadOnly: true } },
+      },
+    };
+    const invitation = kind === 'COACH'
+      ? await db.coachInvitation?.findUnique(query) : await db.clubStaffInvitation?.findUnique(query);
+    if (!invitation || invitation.acceptedAt || invitation.revokedAt || invitation.expiresAt <= now
+      || invitation.email !== delivery.recipientEmail
+      || invitation.business.kind !== 'CLUB' || invitation.business.legacyReadOnly) {
+      throw new SuppressDeliveryError('INVITATION_UNAVAILABLE');
+    }
+    let token: string;
+    try { token = deriveClubInvitationToken(kind, invitationId, tokenKeyId); }
+    catch { throw new EmailProviderError('Invitation token key is unavailable', 'INVITATION_TOKEN_KEY_UNAVAILABLE', true); }
+    if (invitationTokenDigest(token) !== invitation.tokenHash) throw new SuppressDeliveryError('INVITATION_TOKEN_MISMATCH');
+    return {
+      eventType: 'CLUB_INVITATION' as const, kind, recipientName: delivery.recipientName,
+      clubName: invitation.business.name, invitationUrl: clubInvitationUrl(kind, token), expiresAt: invitation.expiresAt,
+    };
+  }
+  const guard = deliveryGuardFrom(payload);
+  if (guard) {
+    const reason = await suppressionFor(db, delivery, guard, now);
+    if (reason) throw new SuppressDeliveryError(reason);
   }
   return { eventType: delivery.eventType as TransactionalEmailEvent, recipientName: delivery.recipientName,
     title: String(payload.title ?? 'Courtly update'), message: String(payload.message ?? ''),

@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
-import { assertInvitationEmailVerified, asyncRoute, HttpError, INVITATION_EMAIL_UNVERIFIED, initials, requireClubPermission, requireRecentAuth, type AuthRequest } from './http.js';
+import { assertCoachEmailVerified, assertInvitationEmailVerified, asyncRoute, HttpError, INVITATION_EMAIL_UNVERIFIED, initials, requireClubPermission, requireRecentAuth, type AuthRequest } from './http.js';
 import { resolveRegisteredAccountIdentity } from './account-directory.js';
+import { emailClubInvitation, invitationCreateLimit } from './invitation-mail.js';
+import { clubInvitationPath, invitationTokenDigest as inviteDigest, newClubInvitationToken } from './invitation-token.js';
 
 export const staffRouter = Router();
 export const coachInvitationRouter = Router();
@@ -41,7 +43,6 @@ const invitationAcceptSchema = z.union([
   z.object({ invitationId: idSchema }).strict(),
   z.object({ token: z.string().min(20).max(200) }).strict(),
 ]);
-const inviteDigest = (token: string) => createHash('sha256').update(token).digest('hex');
 const invitationLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 
 // Select identity fields explicitly so password hashes never enter a staff response.
@@ -280,11 +281,11 @@ staffRouter.get('/staff/invitations', requireClubPermission('ROSTER_VIEW'), asyn
   res.json({ invitations: invitations.map(invitationJson) });
 }));
 
-staffRouter.post('/staff/invitations', requireClubPermission('ROSTER_MANAGE'), requireRecentAuth, asyncRoute(async (req, res) => {
+staffRouter.post('/staff/invitations', requireClubPermission('ROSTER_MANAGE'), requireRecentAuth, invitationCreateLimit, asyncRoute(async (req, res) => {
   const input = createInvitationSchema.parse(req.body);
   const businessId = clubBusinessId(req);
-  const rawToken = randomBytes(32).toString('base64url');
-  const invitation = await serializableTransaction(async tx => {
+  const { id, token, tokenKeyId } = newClubInvitationToken('COACH');
+  const { invitation, emailQueued } = await serializableTransaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:coach-invite:${businessId}:${input.email}`}, 0))`;
     const activeMembership = await tx.membership.findFirst({
       where: { businessId, active: true, user: { email: input.email } }, select: { id: true },
@@ -293,19 +294,22 @@ staffRouter.post('/staff/invitations', requireClubPermission('ROSTER_MANAGE'), r
     await tx.coachInvitation.updateMany({
       where: { businessId, email: input.email, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() },
     });
-    return tx.coachInvitation.create({
+    const created = await tx.coachInvitation.create({
       data: {
-        businessId, email: input.email, tokenHash: inviteDigest(rawToken),
+        id, businessId, email: input.email, tokenHash: inviteDigest(token),
         rescheduleNoticeHours: input.rescheduleNoticeHours,
         expiresAt: new Date(Date.now() + invitationLifetimeMs),
       },
       include: { business: { select: { name: true, slug: true } } },
     });
+    return { invitation: created, emailQueued: await emailClubInvitation(tx, {
+      kind: 'COACH', invitationId: id, tokenKeyId, businessId, email: input.email, expiresAt: created.expiresAt,
+    }) };
   });
-  const destination = `/account?invite=${encodeURIComponent(rawToken)}`;
   res.status(201).json({
     invitation: invitationJson(invitation),
-    invitePath: `/signup?${new URLSearchParams({ next: destination }).toString()}`,
+    invitePath: clubInvitationPath('COACH', token),
+    emailQueued,
   });
 }));
 
@@ -323,13 +327,18 @@ staffRouter.post('/staff', requireClubPermission('ROSTER_MANAGE'), requireRecent
   const input = createStaffSchema.parse(req.body);
   const businessId = clubBusinessId(req);
   const staff = await serializableTransaction(async tx => {
-    const user = await resolveRegisteredAccountIdentity(tx, input.query);
+    const match = await resolveRegisteredAccountIdentity(tx, input.query);
+    // Usernames cannot contain "@", so this query names an address. A display
+    // name that merely looks like it proves nothing about who owns it.
+    const byEmail = input.query.indexOf('@') > 0;
+    const user = byEmail && match?.email?.toLowerCase() !== input.query.toLowerCase() ? null : match;
     if (!user) {
       throw new HttpError(404, 'No registered Courtly account was found for this name, username, or email. Ask this person to self-register first.');
     }
     if (user.accountType === 'STUDENT') {
       throw new HttpError(400, 'This account is registered as a student, not a coach');
     }
+    if (byEmail && user.accountType === 'COACH') assertCoachEmailVerified(user);
 
     const existing = await tx.membership.findUnique({
       where: { userId_businessId: { userId: user.id, businessId } },

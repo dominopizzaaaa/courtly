@@ -460,7 +460,7 @@ describe.sequential('named club staff access', () => {
 
     const inbox = await request(testApp).get('/api/operations/inbox').set('Cookie', staffSession.cookie).expect(200);
     expect(inbox.body.items).toEqual([expect.objectContaining({ category: 'rental' })]);
-    expect(inbox.body.counts).toEqual({ all: 1, coach: 0, venue: 0, attendance: 0, reschedule: 0, payment: 0, rental: 1 });
+    expect(inbox.body.counts).toEqual({ all: 1, coach: 0, venue: 0, attendance: 0, reschedule: 0, payment: 0, refund: 0, rental: 1 });
     await request(testApp).get('/api/operations/inbox').query({ category: 'rental' })
       .set('Cookie', staffSession.cookie).expect(200);
     await request(testApp).get('/api/operations/inbox').query({ category: 'venue' })
@@ -470,7 +470,7 @@ describe.sequential('named club staff access', () => {
 
     const paymentInbox = await request(testApp).get('/api/operations/inbox').set('Cookie', paymentSession.cookie).expect(200);
     expect(paymentInbox.body.items).toEqual([expect.objectContaining({ category: 'payment' })]);
-    expect(paymentInbox.body.counts).toEqual({ all: 1, coach: 0, venue: 0, attendance: 0, reschedule: 0, payment: 1, rental: 0 });
+    expect(paymentInbox.body.counts).toEqual({ all: 1, coach: 0, venue: 0, attendance: 0, reschedule: 0, payment: 1, refund: 0, rental: 0 });
     await request(testApp).get('/api/operations/inbox').query({ category: 'rental' })
       .set('Cookie', paymentSession.cookie).expect(403, { error: 'This workspace requires rentals view permission' });
   });

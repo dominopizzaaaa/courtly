@@ -13,11 +13,13 @@ const actionLabels: Record<string, string> = {
   STAFF_INVITATION_REVOKED: 'Staff invitation revoked',
   STAFF_ACCESS_UPDATED: 'Staff access updated',
   STAFF_ACCESS_REVOKED: 'Staff access revoked',
+  REFUND_DECLINED_BY_POLICY: 'Payment kept after a cancellation',
 };
 
 const resourceLabels: Record<string, string> = {
   ClubStaffAccess: 'Staff access',
   ClubStaffInvitation: 'Staff invitation',
+  Payment: 'Payment',
 };
 
 function readable(value: string) {

@@ -81,6 +81,16 @@ export function assertInvitationEmailVerified(user: Pick<User, 'emailVerifiedAt'
   throw new HttpError(403, INVITATION_EMAIL_UNVERIFIED, { code: 'EMAIL_VERIFICATION_REQUIRED' });
 }
 
+/** Adding a coach by email is the same claim made by the club: the address
+ * only identifies the person once the account has proved it owns it. Courtly
+ * allows unverified accounts, so the two other ways in must stay open. */
+export function assertCoachEmailVerified(user: Pick<User, 'emailVerifiedAt'>) {
+  if (user.emailVerifiedAt) return;
+  throw new HttpError(409, 'This coach has not verified that email address, so it cannot be used to add them. Use “Invite coach” and send them the invitation link, or add them by their exact username.', {
+    code: 'COACH_EMAIL_UNVERIFIED',
+  });
+}
+
 // Provider routers are installed after requireWorkspace. Express cannot carry
 // that middleware refinement through its RequestHandler generic, so callbacks
 // use the narrowed request while AuthRequest remains truthful for account-only

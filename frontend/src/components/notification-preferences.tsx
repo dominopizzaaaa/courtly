@@ -14,17 +14,17 @@ const choices: Array<{ key: PreferenceKey; label: string; description: string }>
   {
     key: 'emailTransactionalEnabled',
     label: 'Account and booking updates',
-    description: 'Essential confirmations and changes related to your Courtly account, bookings, payments, or invitations.',
+    description: 'New bookings, cancellations and changes, and club invitations.',
   },
   {
     key: 'emailReminderEnabled',
     label: 'Booking reminders',
-    description: 'Helpful reminders before an upcoming lesson or court booking.',
+    description: 'A reminder the day before a class you are taking or teaching.',
   },
   {
     key: 'emailActionNeededEnabled',
     label: 'Action-needed alerts',
-    description: 'Messages when Courtly needs you to respond, approve a change, or complete a task.',
+    description: 'When someone is waiting for you: a class to accept, a new time to answer, or a refund to review.',
   },
 ];
 
@@ -83,7 +83,7 @@ export function NotificationPreferencesCard({ className }: { className?: string 
       <div className="flex items-center gap-2"><Bell size={17} className="text-[#839677]" aria-hidden="true" /><h2 id={headingId} className="text-[#294735]">Email notifications</h2></div>
     </div>
     <div className="px-5 pb-5 sm:px-6 sm:pb-6">
-      <p className="text-xs leading-relaxed text-stone-500">These choices follow your account across every club.</p>
+      <p className="text-xs leading-relaxed text-stone-500">These choices follow your account across every club. Email goes only to an address you have verified.</p>
       {pending === 'loading' ? (
         <p role="status" className="mt-4 flex items-center gap-2 rounded-xl bg-[#f5f7f1] p-4 text-xs text-stone-500"><Loader2 size={15} className="animate-spin" aria-hidden="true" />Loading email preferences…</p>
       ) : error && !preferences ? (

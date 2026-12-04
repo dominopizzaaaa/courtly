@@ -55,7 +55,7 @@ test('standalone student signup requires an explicit account type and opens the 
   });
   expect(clubRegistration.ok(), await clubRegistration.text()).toBeTruthy();
   const clubAuth = await clubRegistration.json() as { business: { slug: string } };
-  const rosterResponse = await page.request.post('/api/staff', { data: { email: coachEmail } });
+  const rosterResponse = await page.request.post('/api/staff', { data: { query: `fbc_${run.replace(/-/g, '_').slice(-26)}` } });
   expect(rosterResponse.ok(), await rosterResponse.text()).toBeTruthy();
   const roster = await rosterResponse.json() as { instructorId: string };
   const locationResponse = await page.request.post('/api/locations', {

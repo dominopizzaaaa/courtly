@@ -10,6 +10,8 @@ import { assertWritableClubBooking, bookingInput, cancelBooking, createBookings,
 import { bookingInclude, bookingJson, paymentJson, withoutBookingFinancials } from './serializers.js';
 import { createBookingAccountAlerts } from './account-notifications.js';
 import { notifyWorkspace } from './notifications.js';
+import { recordBusinessAudit, workspaceAuditActor } from './audit.js';
+import { isRefundDue, syncPlaceAfterReversal } from './refund-review.js';
 import { enqueueCalendarSync } from './calendar-sync.js';
 import { bookingOrder, bookingWhere, encodeBookingCursor, localCalendarDate, parseBookingListQuery } from './booking-query.js';
 import { operationsRouter } from './operations.js';
@@ -207,7 +209,7 @@ bookingsRouter.patch('/bookings/:id', requireCoachOrClubPermission('BOOKINGS_MAN
         throw new HttpError(403, 'Only the club account can confirm a lesson that requires venue approval');
       }
     }
-    if (statusChanged && body.status === 'CANCELLED') await cancelBooking(tx, req.auth.business.id, current.id);
+    if (statusChanged && body.status === 'CANCELLED') await cancelBooking(tx, req.auth.business.id, current.id, { actorUserId: req.auth.user.id });
     else if (statusChanged && body.status) {
       await tx.booking.update({ where: { id: current.id }, data: { status: body.status } });
       const event = body.status === 'CONFIRMED' ? 'CONFIRMED'
@@ -351,11 +353,16 @@ bookingsRouter.post('/bookings/:id/decline', requireRecentAuth, asyncRoute(async
     await createBookingAccountAlerts(tx, current.id, 'COACH_DECLINED');
     // Declining releases the slot: credits return and the club is told it must
     // find another coach, rather than leaving a lesson nobody will teach.
-    await cancelBooking(tx, req.auth.business.id, current.id);
+    // The decline notices below and above are the email about this event.
+    const cancellation = await cancelBooking(tx, req.auth.business.id, current.id, {
+      actorUserId: req.auth.user.id, email: false,
+    });
+    const declined = `The assigned coach cannot take this lesson${body.message ? `: ${body.message}` : '.'} Reassign it to another coach.`;
     await notifyWorkspace(tx, {
-      businessId: req.auth.business.id, bookingId: current.id,
+      businessId: req.auth.business.id, bookingId: current.id, actorUserId: req.auth.user.id,
+      emails: [{ to: 'CLUB', eventType: 'COACH_DECLINED', message: [declined, cancellation?.refundNote].filter(Boolean).join(' ') }],
       type: 'PENDING_ACTION', actionNeeded: true, title: 'Coach declined an assigned lesson',
-      message: `The assigned coach cannot take this lesson${body.message ? `: ${body.message}` : '.'} Reassign it to another coach.`,
+      message: declined,
     });
     return tx.booking.findUniqueOrThrow({ where: { id: current.id }, include: bookingInclude });
   });
@@ -486,7 +493,7 @@ bookingsRouter.post('/bookings/:id/reschedule', requireCoachOrClubPermission('BO
     if (hasAccountParticipant) {
       throw new HttpError(409, 'Propose a new time instead. A session with a registered student moves only once they accept the change.');
     }
-    return rescheduleBooking(tx, req.auth.business.id, req.params.id, changes);
+    return rescheduleBooking(tx, req.auth.business.id, req.params.id, changes, req.auth.user.id);
   }, { timeout: 30_000 });
   res.json(hidesFinancials(req.auth) ? withoutBookingFinancials(result) : result);
 }));
@@ -536,7 +543,7 @@ bookingsRouter.post('/payments', requireClubPermission('PAYMENTS_RECORD'), requi
     });
     await notifyWorkspace(tx, {
       businessId: req.auth.business.id, bookingId: alertBookingId, type: 'PAYMENT', title: 'Payment recorded',
-      message: `${req.auth.business.currency} ${(input.amount / 100).toFixed(2)} recorded for ${student.name}${paymentKind === 'STUDENT_TO_CLUB' ? ' by the club' : ' by the coach'}. Receipt queued in Courtly; no external message has been sent.`,
+      message: `${req.auth.business.currency} ${(input.amount / 100).toFixed(2)} recorded for ${student.name}${paymentKind === 'STUDENT_TO_CLUB' ? ' by the club' : ' by the coach'}. The student can see it in Courtly.`,
     });
     if (alertBookingId) await createBookingAccountAlerts(tx, alertBookingId, 'PAYMENT_RECORDED', [student.userId]);
     return paymentJson(payment);
@@ -645,25 +652,7 @@ bookingsRouter.delete('/payments/:id', requireClubPermission('PAYMENTS_REVERSE')
     }
 
     if (!isPayout && studentId && payment.bookingId) {
-      const participant = await tx.participant.findFirst({
-        where: { bookingId: payment.bookingId, studentId, cancelledAt: null },
-      });
-      if (participant && !participant.packageId) {
-        const remaining = await tx.payment.aggregate({
-          where: {
-            bookingId: payment.bookingId, studentId,
-            kind: { not: 'CLUB_TO_COACH' }, reversedAt: null,
-          },
-          _sum: { amount: true },
-        });
-        const stillPaid = (remaining._sum.amount ?? 0) >= participant.price - 0.001;
-        if (participant.paid !== stillPaid) {
-          await tx.participant.update({ where: { id: participant.id }, data: { paid: stillPaid } });
-        }
-        if (!stillPaid) {
-          await createBookingAccountAlerts(tx, payment.bookingId, 'PAYMENT_REVERSED', [payment.student!.userId]);
-        }
-      }
+      await syncPlaceAfterReversal(tx, { bookingId: payment.bookingId, studentId, userId: payment.student!.userId });
     }
     if (!isPayout && payment.packageId) {
       const pkg = await tx.lessonPackage.findFirst({ where: { id: payment.packageId, businessId: req.auth.business.id } });
@@ -714,6 +703,43 @@ bookingsRouter.delete('/payments/:id', requireClubPermission('PAYMENTS_REVERSE')
       ...result.payment, reversedAt: result.payment.reversedAt?.toISOString() ?? null,
     },
   });
+}));
+
+// The other answer to a refund that is due: the club keeps the money under its
+// own cancellation policy. The payment stays in the ledger exactly as it was;
+// who decided, when and why are recorded beside it and in the audit log.
+bookingsRouter.post('/payments/:id/keep', requireClubPermission('PAYMENTS_REVERSE'), requireRecentAuth, asyncRoute(async (req, res) => {
+  const { reason } = z.object({
+    reason: z.string().trim().min(1, 'Say why the club is keeping this payment').max(500),
+  }).strict().parse(req.body ?? {});
+  const result = await prisma.$transaction(async tx => {
+    const initial = await tx.payment.findFirst({
+      where: { id: req.params.id, businessId: req.auth.business.id, kind: 'STUDENT_TO_CLUB' },
+      select: { id: true, studentId: true },
+    });
+    if (!initial) throw new HttpError(404, 'Payment not found');
+    // Reversal takes the same party lock, and rejoining the Class locks the
+    // row, so only one of the three outcomes can win.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`payment:${initial.studentId}`}, 0))`;
+    await tx.$queryRaw`SELECT "id" FROM "Payment" WHERE "id" = ${initial.id} FOR UPDATE`;
+    if (!await isRefundDue(tx, initial.id)) throw new HttpError(409, 'This payment no longer needs a refund decision');
+    if (await tx.paymentRefund.findFirst({ where: { paymentId: initial.id, status: 'PENDING' }, select: { id: true } })) {
+      throw new HttpError(409, 'A refund for this payment is already in progress');
+    }
+    const payment = await tx.payment.update({
+      where: { id: initial.id },
+      data: { refundKeptAt: new Date(), refundKeptByUserId: req.auth.user.id, refundKeptReason: reason },
+      include: { student: true, instructor: { select: { name: true } } },
+    });
+    await recordBusinessAudit(tx, {
+      businessId: req.auth.business.id, actor: workspaceAuditActor(req.auth), action: 'REFUND_DECLINED_BY_POLICY',
+      resourceType: 'Payment', resourceId: payment.id,
+      summary: 'Kept a payment after a cancellation under the club’s policy',
+      metadata: { bookingId: payment.bookingId },
+    });
+    return paymentJson(payment);
+  });
+  res.json(result);
 }));
 
 // The second leg of a club lesson: the club paying the coach for work already

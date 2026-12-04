@@ -5,6 +5,7 @@ import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { prisma } from './db.js';
 import { skipRateLimits } from './config.js';
+import { emailSessionReminder } from './session-reminder-mail.js';
 import { sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError, type AccountRequest, type AccountType } from './http.js';
 import { loadAccountPolicy } from './account-policy.js';
@@ -2017,6 +2018,7 @@ async function remindSession(tx: Tx, bookingId: string, now: Date) {
   await postChatSystemLine(tx, bookingId, {
     event: 'REMINDER', body: reminderText(booking, CHAT_TIME_ZONE, now),
   });
+  await emailSessionReminder(tx, bookingId, now);
   return true;
 }
 

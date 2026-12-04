@@ -539,13 +539,13 @@ export async function switchWorkspaceAccess(source: 'MEMBERSHIP' | 'STAFF', id: 
 }
 export const loadStaffInvitations = () => api<{ invitations: CoachInvitation[] }>('/staff/invitations');
 export const createStaffInvitation = (values: { email: string; rescheduleNoticeHours: number }) =>
-  api<{ invitation: CoachInvitation; invitePath: string }>('/staff/invitations', { method: 'POST', body: JSON.stringify(values) });
+  api<{ invitation: CoachInvitation; invitePath: string; emailQueued?: boolean }>('/staff/invitations', { method: 'POST', body: JSON.stringify(values) });
 export const revokeStaffInvitation = (invitationId: string) =>
   api<{ ok: true }>(`/staff/invitations/${encodeURIComponent(invitationId)}`, { method: 'DELETE', body: JSON.stringify({}) });
 export const loadClubStaffAccess = () => api<{ staff: ClubStaffAccess[] }>('/staff-access');
 export const loadClubStaffAccessInvitations = () => api<{ invitations: ClubStaffInvitation[] }>('/staff-access/invitations');
 export const createClubStaffAccessInvitation = (values: ClubStaffAccessInput & { email: string }) =>
-  api<{ invitation: ClubStaffInvitation; invitePath: string }>('/staff-access/invitations', { method: 'POST', body: JSON.stringify(values) });
+  api<{ invitation: ClubStaffInvitation; invitePath: string; emailQueued?: boolean }>('/staff-access/invitations', { method: 'POST', body: JSON.stringify(values) });
 export const updateClubStaffAccess = (accessId: string, values: ClubStaffAccessInput) =>
   api<ClubStaffAccess>(`/staff-access/${encodeURIComponent(accessId)}`, { method: 'PATCH', body: JSON.stringify(values) });
 export const revokeClubStaffAccess = (accessId: string) =>
@@ -589,6 +589,11 @@ export const respondToAssignment = (bookingId: string, action: 'accept' | 'decli
 export const reversePayment = (paymentId: string, reason = '') =>
   api<{ ok: true; payment: Payment }>(`/payments/${encodeURIComponent(paymentId)}`, {
     method: 'DELETE', body: JSON.stringify({ reason }),
+  });
+/** Record that the club keeps a payment after a cancellation, under its own policy. */
+export const keepPayment = (paymentId: string, reason: string) =>
+  api<Payment>(`/payments/${encodeURIComponent(paymentId)}/keep`, {
+    method: 'POST', body: JSON.stringify({ reason }),
   });
 export const recordCoachPayout = (values: { instructorId: string; amount: number; method: string; note?: string }) =>
   api<Payment>('/payouts', { method: 'POST', body: JSON.stringify(values) });

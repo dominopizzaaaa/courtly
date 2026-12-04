@@ -21,7 +21,7 @@ const directoryAccountSelect = {
 } satisfies Prisma.UserSelect;
 
 const registeredAccountSelect = {
-  id: true, name: true, username: true, email: true, accountType: true, sports: true, passwordHash: true,
+  id: true, name: true, username: true, email: true, emailVerifiedAt: true, accountType: true, sports: true, passwordHash: true,
   dateOfBirth: true, accountControl: true, accountStatus: true, profileVisibility: true,
 } satisfies Prisma.UserSelect;
 

@@ -6,7 +6,8 @@ import { prisma } from './db.js';
 import { HttpError, initials, type AccountType } from './http.js';
 import { bookingInclude, bookingJson } from './serializers.js';
 import { createAccountAlert, createBookingAccountAlerts } from './account-notifications.js';
-import { notifyWorkspace } from './notifications.js';
+import { emailDeliveryNote, notifyWorkspace, type WorkspaceEmail } from './notifications.js';
+import { notifyCancellation, reapplyPlacePayments } from './refund-review.js';
 import { flagPrivateSessionsAfterClub } from './integrity.js';
 import { enqueueCalendarSync } from './calendar-sync.js';
 import { ensureChatThread, noteSessionCancelled, noteSessionMoved, noteStudentJoined } from './chat-events.js';
@@ -541,7 +542,11 @@ export async function createBookingsInTransaction(tx: Tx, businessId: string, in
     }
     const existing = await tx.participant.findUnique({ where: { bookingId_studentId: { bookingId, studentId: student.id } } });
     const sessionSnapshot = await tx.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { price: true } });
-    const participantData = { managementTokenHash: null, managementTokenExpiresAt: null, managementTokenRevokedAt: null, notes: studentSideBooking ? input.notes : '', price: sessionSnapshot.price, packageId: pkg?.id ?? null, paid: pkg?.paid ?? false, creditConsumed: !!pkg, cancelledAt: null, attendance: 'UNMARKED' };
+    // Someone rejoining a group may already have paid for this exact place. The
+    // ledger, not a fresh `false`, says whether anything is still owed.
+    const alreadyPaid = existing && !pkg
+      ? await reapplyPlacePayments(tx, bookingId, student.id, sessionSnapshot.price) : false;
+    const participantData = { managementTokenHash: null, managementTokenExpiresAt: null, managementTokenRevokedAt: null, notes: studentSideBooking ? input.notes : '', price: sessionSnapshot.price, packageId: pkg?.id ?? null, paid: pkg?.paid ?? alreadyPaid, creditConsumed: !!pkg, cancelledAt: null, attendance: 'UNMARKED' };
     const place = existing
       ? await tx.participant.update({ where: { id: existing.id }, data: participantData })
       : await tx.participant.create({ data: { bookingId, studentId: student.id, ...participantData } });
@@ -584,10 +589,26 @@ export async function createBookingsInTransaction(tx: Tx, businessId: string, in
   // A place claimed from the waitlist is still one ordinary booking alert;
   // the copy says where it came from instead of sending a second notice.
   const fromWaitlist = 'studentUserId' in options && !!options.waitlistEntryId;
+  // A managed child's name stays inside Courtly; email only says it is a child.
+  const who = 'managedChildUserId' in options || !student.email ? 'a junior player' : student.name;
+  const count = booked.length;
+  const emails: WorkspaceEmail[] = awaitingCoach
+    ? [{
+        to: 'COACH', eventType: 'COACH_ASSIGNED', actionNeeded: true, state: 'AWAITING_COACH',
+        title: `Please accept or decline · ${who}`,
+        message: `${ctx.business.name} assigned you ${ctx.service.name} with ${who}. It is confirmed only once you accept it.${count > 1 ? ` This is the first of ${count} weekly sessions, and each one needs your answer.` : ''}`,
+      }]
+    : (['COACH', 'CLUB'] as const).map(to => ({
+        to, eventType: 'BOOKING_CREATED', state: 'LIVE',
+        title: `${count > 1 ? 'Recurring booking' : 'New booking'} · ${who}`,
+        message: `${who === student.name ? who : 'A junior player'} is booked for ${ctx.service.name}.${count > 1 ? ` This is the first of ${count} weekly sessions.` : ''}${confirmationPending ? ' The venue still needs to be confirmed.' : ''}`,
+      }));
   await notifyWorkspace(tx, {
     businessId,
     instructorId: input.instructorId,
     bookingId: summaryBooking?.id ?? null,
+    actorUserId: createdByUserId,
+    emails,
     type: awaitingCoach ? 'PENDING_ACTION' : 'BOOKING',
     actionNeeded: awaitingCoach,
     title: awaitingCoach
@@ -597,14 +618,15 @@ export async function createBookingsInTransaction(tx: Tx, businessId: string, in
         : `${booked.length > 1 ? 'Recurring booking' : 'New booking'} · ${student.name}`,
     message: awaitingCoach
       ? `${ctx.service.name} with ${student.name} was assigned to ${ctx.instructor.name}. It is confirmed once the coach accepts it.`
-      : `${ctx.service.name} with ${ctx.instructor.name}. ${fromWaitlist ? `${student.name} confirmed a place offered from the waitlist. ` : ''}${confirmationPending ? 'Venue approval is required; no external court has been reserved. ' : ''}Booking confirmation and 24-hour reminder queued in Courtly; external delivery is not configured.`,
+      : `${ctx.service.name} with ${ctx.instructor.name}. ${fromWaitlist ? `${student.name} confirmed a place offered from the waitlist. ` : ''}${confirmationPending ? 'Venue approval is required; no external court has been reserved. ' : ''}${emailDeliveryNote()}`,
   });
-  for (const booking of booked) {
+  for (const [index, booking] of booked.entries()) {
     await createBookingAccountAlerts(
       tx, booking.id,
       booking.coachAcceptance === 'PENDING' ? 'CLUB_ASSIGNED'
         : booking.status === 'PENDING' ? 'REQUESTED' : 'CREATED',
       [student.userId],
+      { series: { index, count } },
     );
     // Only a lesson that skips the club's books can bypass a club, so the
     // safeguard is evaluated exactly where that money path is decided.
@@ -692,7 +714,11 @@ export async function closeLiveWaitlistEntries(
   return entries.length;
 }
 
-export async function cancelBooking(tx: Tx, businessId: string, bookingId: string) {
+export async function cancelBooking(
+  tx: Tx, businessId: string, bookingId: string,
+  // `email: false` is for a caller that tells the same people itself.
+  options: { actorUserId?: string | null; email?: boolean } = {},
+): Promise<{ refundNote: string } | undefined> {
   const booking = await tx.booking.findFirst({ where: { id: bookingId, businessId } });
   if (!booking) throw new HttpError(404, 'Booking not found');
   await lockInstructors(tx, [booking.instructorId]);
@@ -707,13 +733,19 @@ export async function cancelBooking(tx: Tx, businessId: string, bookingId: strin
   await tx.booking.update({ where: { id: bookingId }, data: { status: 'CANCELLED' } });
   await releaseBookingUnit(tx, bookingId);
   await closeLiveWaitlistEntries(tx, bookingId, 'The Class was cancelled.');
-  await notifyWorkspace(tx, { businessId, instructorId: current.instructorId, bookingId, type: 'CANCELLATION', title: 'Session cancelled', message: 'Package credits were restored. Cancellation notification queued; no external message has been sent.' });
-  await createBookingAccountAlerts(tx, bookingId, 'PROVIDER_CANCELLED');
+  const cancellation = await notifyCancellation(tx, {
+    businessId, instructorId: current.instructorId, bookingId, title: 'Session cancelled',
+    message: 'The session was cancelled for everyone booked on it. Any package credits used were restored.',
+    studentIds: current.participants.filter(participant => !participant.cancelledAt).map(participant => participant.studentId),
+    actorUserId: options.actorUserId, email: options.email,
+  });
+  await createBookingAccountAlerts(tx, bookingId, 'PROVIDER_CANCELLED', undefined, { email: options.email });
   await enqueueCalendarSync(tx, bookingId);
   await noteSessionCancelled(tx, bookingId);
+  return cancellation;
 }
 
-export async function rescheduleBooking(tx: Tx, businessId: string, bookingId: string, changes: { startAt: string }) {
+export async function rescheduleBooking(tx: Tx, businessId: string, bookingId: string, changes: { startAt: string }, actorUserId: string | null = null) {
   const original = await tx.booking.findFirst({ where: { id: bookingId, businessId } });
   if (!original) throw new HttpError(404, 'Booking not found');
   await lockInstructors(tx, [original.instructorId]);
@@ -748,7 +780,10 @@ export async function rescheduleBooking(tx: Tx, businessId: string, bookingId: s
     bookingId: booking.id, startAt, endAt: slot.endAt,
   });
   else await releaseBookingUnit(tx, booking.id);
-  await notifyWorkspace(tx, { businessId, instructorId: updated.instructorId, bookingId: updated.id, type: 'RESCHEDULE', title: 'Session rescheduled', message: 'Schedule updated. Change notification and reminder queued in Courtly; external delivery is not configured.' });
+  await notifyWorkspace(tx, { businessId, instructorId: updated.instructorId, bookingId: updated.id, type: 'RESCHEDULE', title: 'Session rescheduled', message: `The session moved to its new time. ${emailDeliveryNote()}`, actorUserId,
+    emails: (['COACH', 'CLUB'] as const).map(to => ({
+      to, eventType: 'BOOKING_RESCHEDULED', state: 'LIVE', message: 'The session moved to its new time.',
+    })) });
   await createBookingAccountAlerts(tx, booking.id, 'RESCHEDULED');
   await enqueueCalendarSync(tx, booking.id);
   await noteSessionMoved(tx, booking.id);

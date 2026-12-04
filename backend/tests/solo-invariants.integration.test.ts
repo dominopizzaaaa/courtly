@@ -176,6 +176,7 @@ describe.sequential('Solo practice invariants', () => {
       name: 'Portable Coach', email: `${randomUUID()}@example.test`,
       accountType: 'COACH', passwordHash: 'not-used-by-this-test',
     });
+    await prisma.user.update({ where: { id: rosterCoach.id }, data: { emailVerifiedAt: new Date() } });
     const roster = await request(app).post('/api/instructors').set('Cookie', club.cookie)
       .send({ name: rosterCoach.name, email: rosterCoach.email, rescheduleNoticeHours: 48 }).expect(201);
     expect(roster.body).toMatchObject({ email: rosterCoach.email, rescheduleNoticeHours: 48 });

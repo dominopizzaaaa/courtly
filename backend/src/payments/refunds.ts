@@ -1,9 +1,9 @@
 import type { Prisma } from '@prisma/client';
-import { createBookingAccountAlerts } from '../account-notifications.js';
 import { config } from '../config.js';
 import { prisma } from '../db.js';
 import { HttpError } from '../http.js';
 import { notifyWorkspace } from '../notifications.js';
+import { syncPlaceAfterReversal } from '../refund-review.js';
 import { releaseRentalUnit } from '../venue-allocations.js';
 import {
   disabledPaymentProvider, PaymentProviderError, type PaymentProvider,
@@ -171,22 +171,9 @@ async function finalizeLedgerRefund(tx: Tx, refund: RefundWithRelations, now: Da
   }
 
   if (payment.bookingId) {
-    const participant = await tx.participant.findFirst({
-      where: { bookingId: payment.bookingId, studentId: payment.studentId, cancelledAt: null },
+    await syncPlaceAfterReversal(tx, {
+      bookingId: payment.bookingId, studentId: payment.studentId, userId: payment.student.userId,
     });
-    if (participant && !participant.packageId) {
-      const remaining = await tx.payment.aggregate({ where: {
-        bookingId: payment.bookingId, studentId: payment.studentId,
-        kind: { not: 'CLUB_TO_COACH' }, reversedAt: null,
-      }, _sum: { amount: true } });
-      const stillPaid = (remaining._sum.amount ?? 0) >= participant.price;
-      if (participant.paid !== stillPaid) {
-        await tx.participant.update({ where: { id: participant.id }, data: { paid: stillPaid } });
-      }
-      if (!stillPaid) {
-        await createBookingAccountAlerts(tx, payment.bookingId, 'PAYMENT_REVERSED', [payment.student.userId]);
-      }
-    }
   }
   if (payment.packageId) {
     const pkg = await tx.lessonPackage.findFirst({

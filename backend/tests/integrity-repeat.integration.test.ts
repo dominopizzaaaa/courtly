@@ -277,6 +277,7 @@ describe('Club safeguard identity and repeat detections', () => {
       flaggedServiceName: historical.service.name,
     })]));
 
+    await prisma.user.update({ where: { id: club.coachUser.id }, data: { emailVerifiedAt: new Date() } });
     const restored = await request(app).post('/api/staff')
       .set('Cookie', club.cookie)
       .send({ email: club.coachUser.email, instructorId: null })
