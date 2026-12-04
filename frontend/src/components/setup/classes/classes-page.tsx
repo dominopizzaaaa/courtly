@@ -11,7 +11,6 @@ import type { ClassTypeInput, ClubMember, CoachingTypeInput, ManageClassType, Ma
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { duration, money } from '@/lib/utils';
-import { NeedsAccess } from '../access';
 import { ArchiveButton, ArchivedList, ItemCard, Section } from '../catalogue-ui';
 import { FormDialog } from '../form-dialog';
 import { WholeNumber } from '../number-field';
@@ -22,9 +21,7 @@ import { CoachRatesDialog, rateLines } from './coach-rates';
 type Classes = ReturnType<typeof useCatalogue<ManageClassType, ClassTypeInput>>;
 type Coaching = ReturnType<typeof useCatalogue<ManageCoachingType, CoachingTypeInput>>;
 
-export function ClassesPage() { return <NeedsAccess to="CATALOGUE"><ClassesAndCoaching /></NeedsAccess>; }
-
-function ClassesAndCoaching() {
+export function ClassesPage() {
   const role = useClubRole(); const { slug } = role;
   const classes: Classes = useCatalogue(slug, 'classes');
   const coaching: Coaching = useCatalogue(slug, 'coaching');
@@ -89,7 +86,7 @@ function ClassDialog({ type, classes, onClose }: { type: ManageClassType | null;
     extra={type && <ArchiveButton name={type.name} archive={() => classes.archive(type.id)} onDone={onClose} explain="You can no longer schedule it. Past dates stay in your records, and you can bring it back later." />}>
     <Field label="Name"><input {...field('name')} maxLength={80} required placeholder="Beginner class" /></Field>
     <Field label="What players will do" optional><textarea rows={3} {...field('description')} maxLength={2000} /></Field>
-    <div className="grid gap-5 sm:grid-cols-2">
+    <div className="grid items-end gap-5 sm:grid-cols-2">
       <Field label="Level" optional><input {...field('level')} maxLength={60} placeholder="Beginner" /></Field>
       <Field label="Ages" optional><input {...field('ageGroup')} maxLength={60} placeholder="Under 16" /></Field>
       <Field label="Length"><LengthSelect value={value.minutes} onChange={minutes => setValue({ ...value, minutes })} /></Field>
@@ -114,7 +111,7 @@ function SessionDialog({ type, coaching, tiers, onClose }: { type: ManageCoachin
     extra={type && <ArchiveButton name={type.name} archive={() => coaching.archive(type.id)} onDone={onClose} explain="Players can no longer ask for it. Sessions already booked go ahead, and you can bring it back later." />}>
     <Field label="Name"><input value={value.name} onChange={event => setValue({ ...value, name: event.target.value })} maxLength={80} required /></Field>
     <Field label="Description" optional><textarea rows={3} value={value.description} onChange={event => setValue({ ...value, description: event.target.value })} maxLength={2000} /></Field>
-    <div className="grid gap-5 sm:grid-cols-2">
+    <div className="grid items-end gap-5 sm:grid-cols-2">
       <Field label="Length"><LengthSelect value={value.minutes} onChange={minutes => setValue({ ...value, minutes })} /></Field>
       <Field label="Table used"><select value={value.tierId ?? ''} onChange={event => setValue({ ...value, tierId: event.target.value || null })}><option value="">Any free table</option>{tiers.map(tier => <option key={tier.id} value={tier.id}>{tier.name} only</option>)}</select></Field>
       <Field label="Player pays" hint="Includes the table"><MoneyInput value={price} onChange={setPrice} required /></Field>

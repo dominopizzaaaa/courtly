@@ -11,7 +11,6 @@ import type { ClassTypeInput, ClubMember, CoachingTypeInput, ManageClassType, Ma
 import { useSession } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { initials } from '@/lib/utils';
-import { NeedsAccess } from '../access';
 import { ArchivedList, Section } from '../catalogue-ui';
 import { CoachRatesDialog } from '../classes/coach-rates';
 import { ConfirmDialog, FormDialog } from '../form-dialog';
@@ -21,11 +20,9 @@ import { useSave } from '../use-save';
 import { Invitations } from './invites';
 import { permissionLabel, RoleFields } from './permissions';
 
-export function TeamPage() { return <NeedsAccess to="TEAM"><Team /></NeedsAccess>; }
-
 type Editing = { member: ClubMember; part: 'role' | 'card' | 'rates' | 'remove' };
 
-function Team() {
+export function TeamPage() {
   const role = useClubRole(); const { slug } = role;
   const { refresh } = useSession();
   const members = useApi<ClubMember[]>(`/clubs/${slug}/manage/members`);

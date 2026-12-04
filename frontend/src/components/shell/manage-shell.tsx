@@ -3,16 +3,16 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { BadgeCheck, Banknote, CalendarDays, CreditCard, ExternalLink, GraduationCap, LayoutDashboard, Map, Menu, Package, Radio, ReceiptText, Settings, UserCog, Users, Wallet, X } from 'lucide-react';
+import { BadgeCheck, Banknote, Bell, CalendarDays, CreditCard, ExternalLink, GraduationCap, LayoutDashboard, Map, Menu, Package, Radio, ReceiptText, Settings, UserCog, Users, Wallet, X } from 'lucide-react';
 import { CourtlyLogo } from '@/components/courtly-logo';
-import { EmptyState, Loading, Notice } from '@/components/ui/surface';
+import { Badge, EmptyState, Loading, Notice } from '@/components/ui/surface';
 import { RequireSignIn } from './require-sign-in';
 import type { ClubPermission, MyClubRole } from '@/lib/contract';
-import { useSession } from '@/lib/session';
+import { may, useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
 type Item = { path: string; label: string; icon: typeof Map; needs?: ClubPermission[]; coach?: boolean };
-/** Every club tool, and who sees it. `needs` is any one of the permissions;
+/** Every club tool, and who sees it in the menu and may open its page. `needs` is any one of the permissions;
  * `coach` also shows it to coaches. No `needs` means everyone on the team. */
 const groups: Array<{ label: string; items: Item[] }> = [
   { label: 'Every day', items: [
@@ -58,17 +58,22 @@ function Shell({ slug, children }: { slug: string; children: ReactNode }) {
   if (!me) return <Loading />;
   if (!role) return <main className="mx-auto max-w-xl px-4 py-16"><EmptyState title="You’re not on this club’s team" action={<Link href="/clubs" className="font-semibold underline">See clubs</Link>}>Ask the club owner to invite {me.user.email}.</EmptyState></main>;
   const others = me.clubs.filter(club => club.slug !== slug);
+  const isOpen = (path: string) => (path ? pathname === base + path || pathname.startsWith(`${base}${path}/`) : pathname === base);
+  // Someone can type an address their menu does not show. The API refuses
+  // anyway; this says so in words before the page tries.
+  const here = groups.flatMap(group => group.items).find(item => isOpen(item.path));
+  const allowed = !here || visible(role, here);
   const nav = <nav aria-label="Club tools" className="space-y-6" onClick={() => setOpen(false)}>
     {groups.map(group => ({ ...group, items: group.items.filter(item => visible(role, item)) })).filter(group => group.items.length).map(group => <div key={group.label}>
       <p className="px-3 text-xs font-semibold text-muted">{group.label}</p>
       <ul className="mt-1.5 space-y-0.5">{group.items.map(({ path, label, icon: Icon }) => {
-        const href = base + path;
-        const active = path ? pathname.startsWith(href) : pathname === base;
-        return <li key={path}><Link href={href} aria-current={active ? 'page' : undefined} className={cn('flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium', active ? 'bg-brand text-brand-ink' : 'hover:bg-sunken')}><Icon size={18} aria-hidden />{label}</Link></li>;
+        const active = isOpen(path);
+        return <li key={path}><Link href={base + path} aria-current={active ? 'page' : undefined} className={cn('flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium', active ? 'bg-brand text-brand-ink' : 'hover:bg-sunken')}><Icon size={18} aria-hidden />{label}</Link></li>;
       })}</ul>
     </div>)}
     <div className="border-t border-line pt-4"><ul className="space-y-0.5 text-sm">
-      {role.status === 'LIVE' && <li><Link href={`/c/${slug}`} className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-muted hover:bg-sunken"><ExternalLink size={18} aria-hidden />See club page</Link></li>}
+      <li><Link href={`/c/${slug}`} className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-muted hover:bg-sunken"><ExternalLink size={18} aria-hidden />See club page</Link></li>
+      <li><Link href="/notifications" className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-muted hover:bg-sunken"><Bell size={18} aria-hidden />Notifications{me.unreadNotifications > 0 && <Badge tone="danger">{me.unreadNotifications} new</Badge>}</Link></li>
       {others.map(club => <li key={club.slug}><Link href={`/manage/${club.slug}`} className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-muted hover:bg-sunken"><BadgeCheck size={18} aria-hidden />{club.name}</Link></li>)}
       <li><Link href="/bookings" className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-muted hover:bg-sunken"><Users size={18} aria-hidden />My own bookings</Link></li>
     </ul></div>
@@ -80,8 +85,8 @@ function Shell({ slug, children }: { slug: string; children: ReactNode }) {
         <button type="button" aria-expanded={open} aria-controls="club-menu" onClick={() => setOpen(!open)} className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold hover:bg-sunken">{open ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}Menu</button></header>
       <div id="club-menu" hidden={!open} className="border-b border-line bg-surface p-4 lg:hidden">{nav}</div>
       {role.status !== 'LIVE' && <div className="px-4 pt-4 sm:px-8"><Notice tone="warning" title={role.status === 'PENDING' ? 'Waiting for Courtly to approve your club' : role.status === 'SUSPENDED' ? 'Your club is hidden from players' : 'Your club isn’t public yet'}>
-        {role.status === 'DRAFT' ? <>Finish <Link href={`${base}/settings`} className="font-semibold underline">setting up</Link>, then submit it for approval.</> : 'Your team can still use every tool here.'}</Notice></div>}
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-8">{children}</main>
+        {role.status !== 'DRAFT' ? 'Your team can still use every tool here.' : !may(role, 'SETTINGS') ? 'Its owner is still setting it up. You can already look around.' : <>Finish <Link href={`${base}/settings`} className="font-semibold underline">setting up</Link>, then submit it for approval.</>}</Notice></div>}
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-8">{allowed ? children : <EmptyState title="Your role at this club doesn’t include this page">Ask the club’s owner if you need it.</EmptyState>}</main>
     </div>
   </div></RoleContext.Provider>;
 }

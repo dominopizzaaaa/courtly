@@ -7,16 +7,13 @@ import { apiPatch } from '@/lib/api';
 import type { ClubSettings, UpdateClubSettingsInput } from '@/lib/contract';
 import { useSession } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
-import { NeedsAccess } from '../access';
 import { BusinessForm } from './business';
 import { ClubPageForm, PicturesCard, WebAddress } from './club-page';
 import { GoLive } from './go-live';
 import { History } from './history';
 import { CancellationForm, RulesForm } from './rules';
 
-export function SettingsPage() { return <NeedsAccess to="SETTINGS"><Settings /></NeedsAccess>; }
-
-function Settings() {
+export function SettingsPage() {
   const { slug } = useClubRole();
   const { refresh } = useSession();
   const loaded = useApi<ClubSettings>(`/clubs/${slug}/manage/settings`);

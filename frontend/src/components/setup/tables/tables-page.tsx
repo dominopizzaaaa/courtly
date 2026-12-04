@@ -9,7 +9,6 @@ import { EmptyState, LoadError, Loading, PageHeader } from '@/components/ui/surf
 import { apiDelete, apiPatch, apiPost } from '@/lib/api';
 import type { ClubSite, ManageOutlet, ManageTier, OutletInput, TierInput } from '@/lib/contract';
 import { useApi } from '@/lib/use-api';
-import { NeedsAccess } from '../access';
 import { ArchivedList, Section } from '../catalogue-ui';
 import { ConfirmDialog, FormDialog } from '../form-dialog';
 import { useCatalogue } from '../use-catalogue';
@@ -17,9 +16,7 @@ import { useSave } from '../use-save';
 import { OutletCard } from './outlet-card';
 import { TierSection } from './tiers';
 
-export function TablesPage() { return <NeedsAccess to="CATALOGUE"><Tables /></NeedsAccess>; }
-
-function Tables() {
+export function TablesPage() {
   const { slug } = useClubRole();
   const tiers = useCatalogue<ManageTier, TierInput>(slug, 'tiers');
   const outlets = useApi<ManageOutlet[]>(`/clubs/${slug}/manage/outlets`);
