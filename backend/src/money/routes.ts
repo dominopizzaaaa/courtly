@@ -1,6 +1,7 @@
 import { Router, type Request, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { can, requireLiveClub, requirePermission, type ClubRequest, type TeamRequest } from '../access.js';
+import { date, id } from '../bookings/input.js';
 import { atClubMinute, clubDate } from '../club-time.js';
 import { config, skipRateLimits } from '../config.js';
 import type { CheckoutSession, OrderDetail, Page } from '../contract.js';
@@ -29,8 +30,6 @@ export const moneyAccountRouter = Router();
 /** Under /api/clubs/:slug/manage, after requireTeam. Add requirePermission per route. */
 export const moneyTeamRouter = Router({ mergeParams: true });
 
-const id = z.string().min(1).max(64);
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, 'Use a date such as 2026-12-04');
 const orderItem = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('PACKAGE'), packageId: id }).strict(), z.object({ kind: z.literal('PASS'), passPlanId: id }).strict(),
 ]);

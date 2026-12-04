@@ -15,7 +15,7 @@ import { calendarRouter } from './calendar.js';
 import { isImageUpload } from './clubs/images.js';
 import { clubsAccountRouter, clubsPublicRouter, clubsTeamRouter } from './clubs/routes.js';
 import { isTransactionTimeout, prisma } from './db.js';
-import { HttpError } from './http.js';
+import { HttpError, refuseUnstorableText } from './http.js';
 import { moneyAccountRouter, moneyPublicRouter, moneyTeamRouter } from './money/routes.js';
 import { notificationsRouter } from './notifications-routes.js';
 import { logUnexpectedRequestError, metricsHandler, requestObservability } from './observability.js';
@@ -59,6 +59,7 @@ app.use('/api', (req, res, next) => {
   }
   next();
 });
+app.use('/api', refuseUnstorableText);
 app.get('/api/metrics', metricsHandler(config.observability.metricsToken));
 // Serverless hosts call this on a schedule; see background-jobs.ts.
 app.get('/api/internal/background-jobs', backgroundJobsHandler(config.cronSecret));
