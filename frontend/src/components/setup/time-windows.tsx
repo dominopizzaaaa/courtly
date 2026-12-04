@@ -9,16 +9,7 @@ import { clockTime, cn, weekdayNames } from '@/lib/utils';
 
 /** Weeks start on Monday here, while the API counts Sunday as 0. */
 export const weekOrder = [1, 2, 3, 4, 5, 6, 0] as const;
-export const timeLabel = (minute: number) => (minute === 1440 ? 'midnight' : minute === 720 ? '12 noon' : clockTime(minute));
-
-/** "Mon to Fri, 8 am to 12 noon" */
-export function windowLabel({ weekdays, startMinute, endMinute }: TimeWindow) {
-  const short = (day: number) => weekdayNames[day]!.slice(0, 3);
-  const places = weekOrder.flatMap((day, index) => (weekdays.includes(day) ? index : []));
-  const unbroken = places.length > 2 && places.at(-1)! - places[0]! === places.length - 1;
-  const days = places.length === 7 ? 'Every day' : unbroken ? `${short(weekOrder[places[0]!]!)} to ${short(weekOrder[places.at(-1)!]!)}` : places.map(place => short(weekOrder[place]!)).join(', ');
-  return `${days}, ${startMinute === 0 && endMinute === 1440 ? 'all day' : `${timeLabel(startMinute)} to ${timeLabel(endMinute)}`}`;
-}
+export const timeLabel = (minute: number) => (minute === 1440 ? 'midnight' : clockTime(minute));
 
 export function TimeSelect({ value, onChange, from = 0, to = 1440, ...props }: { value: number; onChange: (minute: number) => void; from?: number; to?: number; id?: string; 'aria-label'?: string }) {
   const times = Array.from({ length: (to - from) / 30 + 1 }, (_, index) => from + index * 30);

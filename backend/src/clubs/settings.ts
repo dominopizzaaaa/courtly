@@ -8,9 +8,9 @@ import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
 import { pageOf, pageQuery } from '../paging.js';
 import { merchantMissingFields } from '../payments/compliance.js';
+import { acceptsOnlinePayments } from '../payments/connect.js';
 import { color, halfHours, listed, name, optionalEmail, text, webAddress } from './input.js';
 import { byOrder, imageFields, imageJson } from './json.js';
-import { takesOnlinePayment } from './online-payment.js';
 import { slugInput, slugTaken } from './slug.js';
 
 const settingsInclude = {
@@ -33,7 +33,8 @@ function checklist(club: SettingsRow): ClubSettings['checklist'] {
     { key: 'PROFILE', label: 'Describe your club and say how to contact it', required: true, done: Boolean(club.description && (club.publicEmail || club.publicPhone || club.whatsapp)) },
     { key: 'BUSINESS_DETAILS', label: 'Fill in your business details', required: true, done: !merchantMissingFields(club).length },
     { key: 'SELLING', label: 'Add credit packages, memberships, classes or coaching', required: false, done: Object.values(selling).some(count => count > 0) },
-    { key: 'PAYMENTS', label: 'Take card and PayNow payments online', required: false, done: takesOnlinePayment(club) },
+    // The club's own part only. Whether players may pay now also needs it live.
+    { key: 'PAYMENTS', label: 'Take card and PayNow payments online', required: false, done: acceptsOnlinePayments(club.paymentAccount, club.currency) },
   ];
 }
 

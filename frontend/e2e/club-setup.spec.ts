@@ -94,7 +94,7 @@ test('a new owner sets up a club and submits it', async ({ page }) => {
   await expect(page.getByText(/\$140 gives 168 credits = 12 hours on Normal\./)).toBeVisible();
   await page.getByText('Only some things').click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Only for tables')).toBeVisible();
+  await expect(page.getByText('For tables only')).toBeVisible();
   await fitsAndReads(page);
 
   // Last, the page itself and who is selling.

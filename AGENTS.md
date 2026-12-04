@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.0.0** · Last updated 2026-12-04
+**Version 5.1.0** · Last updated 2026-12-04
 
 A booking site for table tennis clubs. **Read `docs/CLUB_PLATFORM.md` first: it
 is the product contract agreed with the owner.** This file says where things are
@@ -25,7 +25,8 @@ backend/                Express + Prisma API (TypeScript, ESM), PostgreSQL
   src/bookings/         Availability, booking engine, staff calendar, reminders
   src/money/            Credits, passes, orders, players, coach pay
   src/payments/         Stripe Connect: checkout, webhooks, refunds, receipts, risk
-  src/clubs/            Club page, setup, map, catalogue, team, invitations
+  src/clubs/            Club page, setup, map, catalogue, team, invitations. json.ts turns rows
+                        into contract shapes; team-rules.ts says who may give whom access
   src/outbound-*.ts     Durable email outbox and worker
   src/calendar*.ts      One-way Google Calendar sync for a person
   src/sample-club.ts    The complete club used by tests, seed and browser journeys
@@ -36,6 +37,8 @@ frontend/               Next.js App Router, Tailwind
   src/components/ui/    Button, Dialog, Field, Card, Badge, Notice, EmptyState …
   src/components/map/   FloorMap: the one drawing of tables
   src/components/shell/ Player header, club-tools shell and its menu
+  src/components/setup/ Club setup pages and the map editor. Its state is the pure reducer in map/editor-state.ts
+  src/components/admin/ Operator console at /admin
   src/app/(site)/       Player pages and club pages (/c/<slug>)
   src/app/manage/[slug] Club tools
 ```
@@ -182,6 +185,11 @@ to a different product, RallyOne.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.1.0 — 2026-12-04
+
+Club setup: creating a club, its page, map editor, prices, classes, packages,
+memberships, team, invitations, and the operator console that approves clubs.
 
 ### 5.0.0 — 2026-12-04
 

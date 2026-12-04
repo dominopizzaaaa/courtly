@@ -6,11 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Field, MoneyInput } from '@/components/ui/form';
 import { Badge, EmptyState, LoadError, Loading } from '@/components/ui/surface';
 import type { ManageTier, TierInput } from '@/lib/contract';
+import { windowText } from '@/lib/money-text';
 import { money } from '@/lib/utils';
 import { ArchiveButton, ArchivedList, ItemCard, Section } from '../catalogue-ui';
 import { ColorField, TIER_COLORS } from '../color-field';
 import { FormDialog } from '../form-dialog';
-import { windowLabel, WindowsEditor } from '../time-windows';
+import { WindowsEditor } from '../time-windows';
 import type { useCatalogue } from '../use-catalogue';
 import { useSave } from '../use-save';
 
@@ -25,7 +26,7 @@ export function TierSection({ tiers }: { tiers: Tiers }) {
       : !items.length ? <EmptyState title="What does a table cost?" action={<Button onClick={() => setEditing('new')}>Set your first price</Button>}>Most clubs start with one price for every table. You can add dearer or cheaper tables later.</EmptyState>
         : <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{items.map(tier => <ItemCard key={tier.id} title={tier.name} swatch={tier.color} price={`${money(tier.hourlyPrice)} an hour`} onEdit={() => setEditing(tier)}
           badges={<Badge>{tier.tableCount === 1 ? '1 table' : `${tier.tableCount} tables`}</Badge>}
-          lines={[tier.description, ...tier.peakPrices.map(peak => `${money(peak.hourlyPrice)} an hour: ${windowLabel(peak)}`)]} />)}</div>}
+          lines={[tier.description, ...tier.peakPrices.map(peak => `${money(peak.hourlyPrice)} an hour: ${windowText(peak)}`)]} />)}</div>}
     <ArchivedList items={tiers.archived} restore={tiers.restore} />
     {editing && <TierDialog tier={editing === 'new' ? null : editing} count={items?.length ?? 0} tiers={tiers} onClose={() => setEditing(null)} />}
   </Section>;

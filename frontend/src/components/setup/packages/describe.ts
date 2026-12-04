@@ -1,6 +1,7 @@
 import type { CreditUse, TimeWindow } from '@/lib/contract';
+import { creditUseLabel } from '@/lib/credit-use';
+import { windowText } from '@/lib/money-text';
 import { credits as creditText, duration, money } from '@/lib/utils';
-import { windowLabel } from '../time-windows';
 
 /** Plain sentences about packages and memberships, so a club sees what it is
  * really offering while it types. */
@@ -9,7 +10,8 @@ type Priced = { name: string };
 export type Prices = { tiers: Array<Priced & { hourlyPrice: number }>; classes: Array<Priced & { price: number }>; coaching: Array<Priced & { price: number }> };
 
 export const allUses: Array<{ value: CreditUse; label: string }> = [{ value: 'TABLE', label: 'Tables' }, { value: 'CLASS', label: 'Classes' }, { value: 'COACHING', label: '1-1 coaching' }];
-export const usesText = (uses: CreditUse[]) => (uses.length ? `Only for ${allUses.filter(use => uses.includes(use.value)).map(use => (use.value === 'COACHING' ? use.label : use.label.toLowerCase())).join(' and ')}` : 'For tables, classes and 1-1 coaching');
+/** What the credits pay for, also when that is everything. */
+export const usesText = (uses: CreditUse[]) => creditUseLabel(uses) ?? 'For tables, classes and 1-1';
 
 const works = (uses: CreditUse[], use: CreditUse) => !uses.length || uses.includes(use);
 const times = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
@@ -34,5 +36,5 @@ export const validityText = (days: number | null) => (days === null ? 'Never exp
 
 export function passExample(plan: { tierNames: string[]; windows: TimeWindow[]; durationDays: number; maxBookingsPerDay: number | null }) {
   const tables = plan.tierNames.length ? `${plan.tierNames.join(' and ')} tables` : 'Tables';
-  return `${tables}, ${plan.windows.length ? plan.windows.map(windowLabel).join('; ') : 'any time you are open'}, for ${times(plan.durationDays, 'day')}${plan.maxBookingsPerDay ? `, up to ${times(plan.maxBookingsPerDay, 'booking')} a day` : ', as often as they like'}.`;
+  return `${tables}, ${plan.windows.length ? plan.windows.map(windowText).join('; ') : 'any time you are open'}, for ${times(plan.durationDays, 'day')}${plan.maxBookingsPerDay ? `, up to ${times(plan.maxBookingsPerDay, 'booking')} a day` : ', as often as they like'}.`;
 }

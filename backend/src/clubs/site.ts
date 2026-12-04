@@ -6,11 +6,11 @@ import type { ClubCard, ClubSite } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError, type AuthRequest } from '../http.js';
 import { pageOf, pageQuery } from '../paging.js';
+import { onlinePaymentAvailable } from '../payments/connect.js';
 import {
   byOrder, classTypeJson, coachingTypeInclude, coachingTypeJson, imageFields, imageJson, outletInclude, outletJson, packageJson, passPlanInclude, passPlanJson,
   tierInclude, tierJson,
 } from './json.js';
-import { takesOnlinePayment } from './online-payment.js';
 
 /** What anyone may read about a club: the directory and its own page. */
 export const siteRouter = Router();
@@ -76,6 +76,6 @@ siteRouter.get('/clubs/:slug', optionalAuth, asyncRoute<Partial<AuthRequest> & A
       memberId: member.id, name: member.user.name, title: member.coachTitle, bio: member.coachBio, photoUrl: images.find(image => image.memberId === member.id)?.url ?? null,
     })),
     packages: club.packages.map(packageJson), passPlans: club.passPlans.map(passPlanJson),
-    onlinePayment: takesOnlinePayment(club),
+    onlinePayment: onlinePaymentAvailable(club),
   } satisfies ClubSite);
 }));
