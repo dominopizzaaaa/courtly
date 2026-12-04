@@ -184,7 +184,7 @@ The provider workspace also has operational tools for larger clubs:
 
 ### Stripe configuration and limits
 
-`PAYMENTS_MODE` defaults to `disabled`. Set it to `stripe` with `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, and `STRIPE_WEBHOOK_SECRET` to enable the provider-backed checkout API for package purchases and outstanding Class participants. Test and live key prefixes must match; production rejects `PAYMENTS_MODE=simulated`. The Stripe webhook is `POST /api/payments/webhooks/stripe` and must receive events from **connected accounts** through the public frontend `/api` proxy. The endpoint settings are listed below. Signature verification uses the untouched raw request body, and the event inbox de-duplicates provider event IDs and payloads.
+`PAYMENTS_MODE` is `disabled` unless set to `stripe`, which needs `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and `STRIPE_WEBHOOK_SECRET`. The key prefixes must both be test or both be live. Stripe's webhook is `POST /api/payments/webhooks/stripe`, for events from **connected accounts**, through the public frontend `/api` proxy. The signature is checked on the untouched raw body, and each event is stored once and applied once.
 
 Configuration readiness is not commercial or tax approval. Before accepting
 live customer funds, complete and approve the
@@ -193,23 +193,23 @@ for every enabled flow and club type. The schema stores club-supplied merchant
 identity and GST declarations for checkout gating, but does not independently
 verify them, decide the contracting seller, or calculate a tax rate or tax
 amount. Do not infer an approved legal or tax position from those declarations,
-a club account, UEN, Stripe connected account, or `paymentRoute`.
+a club, UEN or Stripe connected account.
 Production also requires `PAYMENT_COMMERCIAL_APPROVED_VERSION` to equal the
-current checkout-policy version (`2026-09-29`). This is an independent
+current `CHECKOUT_POLICY_VERSION` in `backend/src/payments/compliance.ts`. This is an independent
 fail-closed switch: legal-document publication does not approve the commercial
 or tax model, and setting the switch is not evidence that the review occurred.
 
-Clubs connect themselves: **Payments → Online payments → Connect with Stripe** creates one Stripe account for the club and opens Stripe's own onboarding page. The club is the merchant of record, pays Stripe's fees, and has the full Stripe Dashboard; Stripe collects its requirements and carries negative balances. Courtly takes no fee. Students see online payment only when Stripe has enabled charges, the currencies match, the club's business details are complete, and the club has not switched it off. `/api/health` reports the configured payment mode.
+Clubs connect themselves: **Online payment → Connect with Stripe** in the club tools creates one Stripe account for the club and opens Stripe's own page. The club is the merchant of record, pays Stripe's fees, and has the full Stripe Dashboard; Stripe collects its requirements and carries negative balances. Courtly takes no fee. Players see card payment only when the club is live, Stripe has enabled charges, the currencies match, the club's business details are complete, and the club has not switched it off. `/api/health` reports the configured payment mode.
 
 Set up one Stripe account (sandbox or live) like this:
 
-1. **Connect:** enable Connect, then set the platform's name, icon and colour in Connect settings; Stripe's onboarding page shows them.
+1. **Connect:** enable Connect, then set the platform's name, icon and colour in Connect settings; Stripe's onboarding page shows them. Turn on PayNow under the platform's payment method settings for connected accounts; Courtly asks for it on each Singapore club's account.
 2. **Webhook:** add one endpoint for events from **Connected accounts**, API version `2026-11-18.endive`, URL `https://YOUR-FRONTEND-DOMAIN/api/payments/webhooks/stripe`, with exactly these events: `account.updated`, `account.application.deauthorized`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `radar.early_fraud_warning.created`, `radar.early_fraud_warning.updated`.
 3. **API environment:** `PAYMENTS_MODE=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` (that endpoint's signing secret), `PUBLIC_APP_ORIGIN`, plus the legal and commercial approval values below. `STRIPE_CONNECT_WEBHOOK_SECRET` is only for a second endpoint on the same URL.
 
 Locally, forward events with `scripts/courtly-stripe.sh listen --all-snapshot --forward-to localhost:4000/api/payments/webhooks/stripe --forward-connect-to localhost:4000/api/payments/webhooks/stripe` and use the signing secret it prints.
 
-In Stripe mode, the student package and outstanding-Class surfaces create or resume server-priced PaymentIntents, initialize Stripe Elements in the club's connected-account context, and wait for verified fulfillment. Reloading resumes the same attempt. A payment that reaches Stripe after its class was cancelled is refunded in full automatically. Stripe-backed reversals create a durable refund request before the provider call and update the local ledger, entitlement, and reservation state only after confirmed success; refund webhooks converge pending results. Court rentals have no live payment provider: unless `PAYMENTS_MODE=simulated` (local and test only), the API accepts only free and package-credit reservations and refuses priced ones, and the rental screens say so before anyone tries to pay. Existing reservations can still be cancelled and refunded. Automated settlement/payout reconciliation and business subscription billing are not connected.
+An `Order` is what someone buys; a `PaymentIntent` is one attempt to pay it. An order has at most one open attempt, so reloading or a second tab resumes it, and changed terms close the old one at Stripe first. The order is delivered once, by whichever of the webhook, the returning browser or the minute-by-minute sweep hears of the payment first. Money that arrives when nothing can be delivered any more is refunded in full automatically. Refunds are recorded before Stripe is asked and finished by the sweep if Stripe does not answer.
 
 Production marks the exact current legal-policy set approved only when
 `LEGAL_DOCUMENTS_APPROVED_VERSION` and `LEGAL_DOCUMENTS_APPROVED_HASH` match the

@@ -55,6 +55,16 @@ tennis. Do not bring them back without an owner decision.
   per day. No auto-renewal.
 - Every package has its own validity in days, or none. Admins can extend a
   player's credits. Players are emailed before credits expire.
+- Buying the same pass again before it ends starts the new one when the old one
+  ends. Owners are reminded 3 days before a pass ends, and 14 days before credits
+  expire.
+- A refund takes back all the credits still unused, or ends the pass, even when
+  only part of the money goes back. Credits already spent stay spent, and an
+  existing booking stays until someone cancels it. If Stripe refuses the refund,
+  the buyer gets everything back. A partial refund made in the Stripe Dashboard
+  only changes the money.
+- A payment that arrives when nothing can be delivered is refunded in full by
+  itself.
 - `Order` is what someone bought and whether it was paid. `PaymentIntent` is
   one attempt to pay an order at Stripe. Reversals and refunds never delete.
 
@@ -106,7 +116,10 @@ per session, which a club can override per coach. It is snapshotted on the
 booking. The club dashboard shows what is owed to each coach: sessions that have
 ended, were not cancelled, and are not yet in a payout. An admin pays outside
 Courtly and records the payout. The club chooses whether a late cancellation or
-no-show still pays the coach (default: yes). Coaches see their own pay only.
+no-show still pays the coach (default: yes). That rule is applied when it
+happens and kept on the booking (`coachPayDue`), so changing the setting later
+does not rewrite the past, and staff can decide either way for one session. A
+class that ran always pays. Coaches see their own pay only.
 
 ## 8. Cancelling and moving
 

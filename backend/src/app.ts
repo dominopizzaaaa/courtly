@@ -19,6 +19,7 @@ import { moneyAccountRouter, moneyPublicRouter, moneyTeamRouter } from './money/
 import { notificationsRouter } from './notifications-routes.js';
 import { logUnexpectedRequestError, metricsHandler, requestObservability } from './observability.js';
 import { liveCheckoutBlockReasons } from './payments/compliance.js';
+import { stripeWebhookHandler } from './payments/webhook-route.js';
 import { privacyAdminRouter, privacyPublicRouter, privacyRouter } from './privacy.js';
 import { sharedRateLimit } from './rate-limit.js';
 import { inspectSchema } from './schema-health.js';
@@ -32,9 +33,9 @@ app.use(cors({ credentials: true, origin(origin, cb) { cb(null, !origin || confi
 // Liveness is deliberately independent of PostgreSQL and the worker loops.
 // Readiness remains /api/health, which checks the database schema contract.
 app.get('/api/live', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true, service: 'courtly' }));
-// The money slice mounts the Stripe webhook here, before the JSON parser,
-// because Stripe signs the exact bytes. Club image uploads are raw too. Every
-// parser refuses compressed bodies.
+// Stripe signs the exact bytes, so its webhook comes before the JSON parser.
+// Club image uploads are raw too. Every parser refuses compressed bodies.
+app.post('/api/payments/webhooks/stripe', express.raw({ type: 'application/json', limit: '256kb', inflate: false }), stripeWebhookHandler);
 app.use(express.json({ limit: '100kb', inflate: false }));
 app.use(cookieParser());
 app.use('/api', sharedRateLimit({

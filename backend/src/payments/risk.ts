@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db.js';
 import { HttpError } from '../http.js';
-import { notifyWorkspace } from '../notifications.js';
+import { notify, teamWith } from '../notify.js';
 import type { StripeWebhookEvent } from './webhooks.js';
 
 type Tx = Prisma.TransactionClient;
@@ -277,10 +277,11 @@ export async function applyProviderRiskCaseWebhook(
     }, riskCase, lastProviderEventAt)) return existing;
 
     if (!existing && riskCase.kind !== 'EARLY_FRAUD_WARNING' && !riskCase.resolved) {
-      await notifyWorkspace(tx, {
-        businessId: account.businessId, instructorId: null, type: 'PAYMENT', actionNeeded: true,
-        title: 'A student’s bank disputed a card payment',
-        message: 'Your club answers card disputes in its own Stripe Dashboard. Reply there before the deadline Stripe shows.',
+      const { slug } = await tx.business.findUniqueOrThrow({ where: { id: account.businessId }, select: { slug: true } });
+      await notify(tx, await teamWith(tx, account.businessId, 'MONEY'), {
+        type: 'STRIPE_ATTENTION', businessId: account.businessId, title: 'A player’s bank disputed a card payment',
+        body: 'Your club answers card disputes in its own Stripe Dashboard. Reply there before the deadline Stripe shows.',
+        href: `/manage/${slug}/payments`, email: { key: `dispute:${event.account}:${riskCase.providerCaseId}`, actionNeeded: true, essential: true },
       });
     }
     const resolvedAt = riskCase.resolved ? existing?.resolvedAt ?? lastProviderEventAt : null;

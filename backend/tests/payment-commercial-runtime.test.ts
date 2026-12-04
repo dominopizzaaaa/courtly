@@ -11,7 +11,7 @@ describe('live payment commercial approval runtime gate', () => {
     ['create', null],
     ['retrieve', 'pi_prepared'],
   ] as const)('rechecks approval immediately before provider %s', async (_operation, providerReference) => {
-    const runtimeConfig = { paymentCommercialApprovedVersion: '2026-12-04' };
+    const runtimeConfig = { paymentCommercialApprovedVersion: '2026-12-04', payments: { mode: 'disabled' }, email: {} };
     vi.doMock('../src/config.js', () => ({ config: runtimeConfig, production: true }));
     vi.doMock('../src/legal-policy-gate.js', () => ({ assertLegalAcceptanceEnabled: vi.fn() }));
     const { createOrResumeProviderCheckout } = await import('../src/payments/checkout.js');
@@ -28,9 +28,8 @@ describe('live payment commercial approval runtime gate', () => {
     };
 
     await expect(createOrResumeProviderCheckout(provider, {
-      intentId: 'intent_1', kind: 'BOOKING', amount: 8_000, currency: 'SGD',
-      providerAccountReference: 'acct_club', providerReference, idempotencyKey: 'checkout-key',
-      receiptEmail: 'student@example.test', review: {} as never, replay: providerReference !== null,
+      intentId: 'intent_1', amount: 8_000, currency: 'SGD',
+      providerAccountReference: 'acct_club', providerReference, review: {} as never, replay: providerReference !== null,
     }, vi.fn())).rejects.toMatchObject({
       status: 503, details: { code: 'PAYMENT_COMMERCIAL_NOT_APPROVED' },
     });
@@ -39,7 +38,7 @@ describe('live payment commercial approval runtime gate', () => {
   });
 
   it('runs the mutable merchant and account preflight before provider create or retrieve', async () => {
-    const runtimeConfig = { paymentCommercialApprovedVersion: '2026-12-04' };
+    const runtimeConfig = { paymentCommercialApprovedVersion: '2026-12-04', payments: { mode: 'disabled' }, email: {} };
     vi.doMock('../src/config.js', () => ({ config: runtimeConfig, production: true }));
     vi.doMock('../src/legal-policy-gate.js', () => ({ assertLegalAcceptanceEnabled: vi.fn() }));
     const { createOrResumeProviderCheckout } = await import('../src/payments/checkout.js');
@@ -50,9 +49,8 @@ describe('live payment commercial approval runtime gate', () => {
     };
     const preflight = vi.fn().mockRejectedValue(new Error('merchant changed'));
     await expect(createOrResumeProviderCheckout(provider, {
-      intentId: 'intent_1', kind: 'BOOKING', amount: 8_000, currency: 'SGD',
-      providerAccountReference: 'acct_club', providerReference: null, idempotencyKey: 'checkout-key',
-      receiptEmail: 'student@example.test', review: {} as never, replay: false,
+      intentId: 'intent_1', amount: 8_000, currency: 'SGD',
+      providerAccountReference: 'acct_club', providerReference: null, review: {} as never, replay: false,
     }, preflight)).rejects.toThrow('merchant changed');
     expect(preflight).toHaveBeenCalledOnce();
     expect(provider.createPaymentIntent).not.toHaveBeenCalled();

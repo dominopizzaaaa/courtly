@@ -1168,6 +1168,8 @@ model Pass {
   endsAt            DateTime
   /// Refunded or taken back by the club.
   cancelledAt       DateTime?
+  /// When its owner was told it is about to end.
+  endWarnedAt       DateTime?
   orderId           String?   @unique
   order             Order?    @relation(fields: [orderId], references: [id], onDelete: Restrict)
   createdAt         DateTime  @default(now())
@@ -1321,6 +1323,8 @@ model CoachPayout {
   note         String     @default("")
   paidAt       DateTime
   recordedById String
+  /// Kept here because an undone payout no longer has its bookings.
+  sessionCount Int        @default(0)
   /// Undone payouts release their bookings and stay on record.
   reversedAt   DateTime?
   createdAt    DateTime   @default(now())

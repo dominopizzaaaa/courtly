@@ -16,14 +16,6 @@
   ],
   "exclude": [
     "src/calendar-sync.ts",
-    "src/calendar.ts",
-    "src/payments/checkout.ts",
-    "src/payments/connect.ts",
-    "src/payments/fulfillment.ts",
-    "src/payments/receipts.ts",
-    "src/payments/refunds.ts",
-    "src/payments/risk.ts",
-    "src/payments/routes.ts",
-    "src/payments/sweep.ts"
+    "src/calendar.ts"
   ]
 }

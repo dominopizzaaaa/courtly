@@ -125,3 +125,26 @@ export async function closeCreditLot(tx: Tx, lotId: string, reason: 'REVOKE' | '
   await tx.creditEntry.create({ data: { businessId: lot.businessId, userId: lot.userId, lotId: lot.id, delta: -lot.remaining, reason, actorId, note } });
   return lot.remaining;
 }
+
+/** The refund that emptied this lot did not go through, so its credits come
+ * back. Safe to repeat: it only ever undoes what closeCreditLot() took. */
+export async function reopenCreditLot(tx: Tx, lotId: string) {
+  const undone = await tx.creditEntry.aggregate({
+    where: { lotId, OR: [{ reason: 'REVOKE' }, { reason: 'ADJUST', note: REFUND_UNDONE_NOTE }] }, _sum: { delta: true },
+  });
+  const amount = -(undone._sum.delta ?? 0);
+  if (amount <= 0) return 0;
+  const lot = await tx.creditLot.update({ where: { id: lotId }, data: { remaining: { increment: amount } } });
+  await tx.creditEntry.create({ data: { businessId: lot.businessId, userId: lot.userId, lotId, delta: amount, reason: 'ADJUST', note: REFUND_UNDONE_NOTE } });
+  return amount;
+}
+const REFUND_UNDONE_NOTE = 'Put back because the refund did not go through';
+
+/** Give a lot a later end date, or none. An expired lot is already empty. */
+export async function changeCreditExpiry(tx: Tx, lotId: string, expiresAt: Date | null, now = new Date()) {
+  const lot = await tx.creditLot.findUniqueOrThrow({ where: { id: lotId } });
+  if (!lot.remaining || (lot.expiresAt && lot.expiresAt <= now)) {
+    throw new HttpError(409, 'These credits are used up or have already expired. Add new credits instead.');
+  }
+  return tx.creditLot.update({ where: { id: lotId }, data: { expiresAt, expiryWarnedAt: null } });
+}
