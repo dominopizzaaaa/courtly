@@ -26,15 +26,6 @@ export const kindName = (booking: FullBooking) =>
   booking.kind === 'CLASS' ? booking.classType!.name : booking.kind === 'COACHING' ? booking.coachingType!.name
     : booking.title || (booking.kind === 'BLOCK' ? 'Blocked' : 'Table booking');
 
-/** What a place is worth if it is cancelled with everything returned, in credit
- * cents. Money already handed back through Sales does not count twice. */
-export function placeValue(place: FullPlace) {
-  if (place.status !== 'CONFIRMED' && place.status !== 'REQUESTED' && !place.lateCancel) return 0;
-  if (place.method === 'CREDITS') return place.price;
-  const paid = place.userId ? place.orders.find(order => order.status === 'PAID') : undefined;
-  return paid ? Math.max(0, place.price - paid.refundedAmount) : 0;
-}
-
 /** In time, or not yet agreed to by the coach or club. */
 export const comesBack = (booking: FullBooking, place: Pick<Place, 'status'>, now: Date) =>
   place.status !== 'CONFIRMED' || booking.kind === 'BLOCK' || now <= freeCancelUntil(booking.business, booking.kind, booking.startAt);
@@ -43,7 +34,8 @@ export const canMove = (booking: FullBooking, place: Place, now: Date) =>
   booking.business.status === 'LIVE' && place.status === 'CONFIRMED' && comesBack(booking, place, now) && booking.startAt > now && !place.moveToStartAt
   && (booking.kind === 'TABLE' ? booking.tables.length === 1 : booking.kind === 'COACHING');
 
-export function myBookingJson(booking: FullBooking, place: FullPlace, now: Date): MyBooking {
+/** `worth` is placeValue(), what cancelling in time would give back. */
+export function myBookingJson(booking: FullBooking, place: FullPlace, worth: number, now: Date): MyBooking {
   const club = booking.business;
   if (booking.kind === 'BLOCK') throw new Error('A block has no places');
   const canCancel = place.status !== 'CANCELLED' && booking.startAt > now;
@@ -58,7 +50,7 @@ export function myBookingJson(booking: FullBooking, place: FullPlace, now: Date)
     orderId: place.status === 'AWAITING_PAYMENT' ? place.orders.find(order => order.status === 'PENDING')?.id ?? null : null,
     moveToStartAt: iso(place.moveToStartAt), canCancel, canMove: canMove(booking, place, now),
     freeCancelUntil: freeCancelUntil(club, booking.kind, booking.startAt).toISOString(),
-    creditsBackNow: canCancel && comesBack(booking, place, now) ? placeValue(place) : 0,
+    creditsBackNow: canCancel && comesBack(booking, place, now) ? worth : 0,
     cancelReason: place.cancelReason, lateCancel: place.lateCancel, attendance: place.attendance,
   };
 }

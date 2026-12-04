@@ -72,8 +72,9 @@ tennis. Do not bring them back without an owner decision.
   expire.
 - A refund takes back all the credits still unused, or ends the pass, even when
   only part of the money goes back. Credits already spent stay spent, and an
-  existing booking stays until someone cancels it. If Stripe refuses the refund,
-  the buyer gets everything back. A partial refund made in the Stripe Dashboard
+  existing booking stays until someone cancels it. Cancelling then returns
+  nothing for credits whose purchase was refunded in full, because that money has
+  already gone back. If Stripe refuses the refund, the buyer gets everything back. A partial refund made in the Stripe Dashboard
   only changes the money.
 - A payment that arrives when nothing can be delivered is refunded in full by
   itself.

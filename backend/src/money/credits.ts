@@ -76,16 +76,30 @@ async function take(tx: Tx, holder: Holder, use: CreditUse | null, amount: numbe
   }
 }
 
-/** What a place has cost in credits so far, net of anything already returned. */
+/** Credits whose money has all gone back to the buyer, whether they came from a
+ * purchase or from a cancelled card booking. Nothing returns to these. */
+const refundedLot: Prisma.CreditLotWhereInput = { OR: [
+  { order: { status: 'REFUNDED' } },
+  { source: 'REFUND', entries: { some: { reason: 'GRANT', place: { orders: { some: { status: 'REFUNDED' } } } } } },
+] };
+
+/** What returnCredits() would give back for a place now. */
 export async function creditsHeldByPlace(tx: Tx, placeId: string) {
-  const total = await tx.creditEntry.aggregate({ where: { placeId, reason: { in: ['SPEND', 'RETURN'] } }, _sum: { delta: true } });
+  const total = await tx.creditEntry.aggregate({ where: { placeId, reason: { in: ['SPEND', 'RETURN'] }, lot: { NOT: refundedLot } }, _sum: { delta: true } });
   return -(total._sum.delta ?? 0);
+}
+
+/** Money paid for a place that already came back as credits, after a cheaper move. */
+export async function creditsGrantedForPlace(tx: Tx, placeId: string) {
+  const total = await tx.creditEntry.aggregate({ where: { placeId, reason: 'GRANT' }, _sum: { delta: true } });
+  return total._sum.delta ?? 0;
 }
 
 /**
  * Give back credits a place used, to the lots they came from. Defaults to all
  * of them; pass `amount` when a move made the booking cheaper. Safe to repeat:
- * a place can never get back more than it used.
+ * a place can never get back more than it used. Answers how much can be spent
+ * again: credits whose purchase was refunded are only written off.
  */
 export async function returnCredits(tx: Tx, holder: Holder, placeId: string, options: { amount?: number; actorId?: string | null; now?: Date } = {}) {
   const now = options.now ?? new Date();
@@ -99,20 +113,28 @@ export async function returnCredits(tx: Tx, holder: Holder, placeId: string, opt
     heldByLot.set(entry.lotId, row);
   }
   let left = Math.min(options.amount ?? Number.MAX_SAFE_INTEGER, [...heldByLot.values()].reduce((sum, row) => sum + row.held, 0));
-  const returned = left;
+  let returned = 0;
+  const refunded = new Set((await tx.creditLot.findMany({ where: { id: { in: [...heldByLot.keys()] }, ...refundedLot }, select: { id: true } })).map(lot => lot.id));
   // Latest expiry first, so a partial return keeps the most useful credits.
   const rows = [...heldByLot.values()].filter(row => row.held > 0)
     .sort((a, b) => expiryOrder(b.lot, a.lot));
   for (const { held, lot } of rows) {
     if (!left) break;
     const part = Math.min(left, held);
+    left -= part;
+    const entry = { ...holder, lotId: lot.id, placeId, actorId: options.actorId ?? null };
+    if (refunded.has(lot.id)) {
+      await tx.creditEntry.create({ data: { ...entry, delta: part, reason: 'RETURN' } });
+      await tx.creditEntry.create({ data: { ...entry, delta: -part, reason: 'REVOKE' } });
+      continue;
+    }
     const expired = lot.expiresAt !== null && lot.expiresAt <= now;
     await tx.creditLot.update({ where: { id: lot.id }, data: {
       remaining: { increment: part },
       ...(expired ? { expiresAt: new Date(now.getTime() + RETURNED_CREDIT_DAYS * DAY_MS), expiryWarnedAt: null } : {}),
     } });
-    await tx.creditEntry.create({ data: { ...holder, lotId: lot.id, delta: part, reason: 'RETURN', placeId, actorId: options.actorId ?? null } });
-    left -= part;
+    await tx.creditEntry.create({ data: { ...entry, delta: part, reason: 'RETURN' } });
+    returned += part;
   }
   return returned;
 }

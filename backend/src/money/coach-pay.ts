@@ -4,6 +4,7 @@ import { clubDate, localTime } from '../club-time.js';
 import type { CoachPayDetail, CoachPaySummary } from '../contract.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
+import { lockOutlets } from '../locks.js';
 import { notify } from '../notify.js';
 import { formatMoney } from './format.js';
 
@@ -15,17 +16,18 @@ type Tx = Prisma.TransactionClient;
  *
  * `ended` is the one definition of a session that can earn pay: a class that
  * ran, or a 1-1 whose place was confirmed or cancelled too late. Whether it
- * does is `coachPayDue`. The booking slice clears that when the club's own rule
- * (payCoachForLateCancel) says a late cancellation or no-show pays nothing, and
- * staff can set it either way for one session.
+ * does is `coachPayDue`. The booking slice clears that for every cancellation
+ * except a late one the club still pays for (payCoachForLateCancel), and staff
+ * can set it either way for one session. Giving a late cancellation back to the
+ * player is between them and the club, so it changes nothing here.
  */
 const ended = (businessId: string, now: Date): Prisma.BookingWhereInput => ({
   businessId, coachMemberId: { not: null }, coachPay: { gt: 0 }, endAt: { lte: now },
   OR: [
     { kind: 'CLASS', status: 'ACTIVE' },
     { kind: 'COACHING', status: 'ACTIVE', places: { some: { status: 'CONFIRMED' } } },
-    // The only place was cancelled too late, which also ended the booking.
-    { kind: 'COACHING', status: 'CANCELLED', places: { some: { lateCancel: true }, none: { status: { not: 'CANCELLED' } } } },
+    // Cancelled too late, which also ended the booking.
+    { kind: 'COACHING', status: 'CANCELLED', OR: [{ coachPayDue: true }, { places: { some: { lateCancel: true } } }] },
   ],
 });
 /** Earned and in no payout that still stands. */
@@ -87,7 +89,11 @@ export async function coachPayDetail(club: Business, memberId: string): Promise<
   };
 }
 
-const lockPay = (tx: Tx, memberId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:coach-pay:${memberId}`}, 0))`;
+/** Sessions are paid under the lock every change to a booking holds. Otherwise
+ * one could be cancelled, or given to another coach, while it is being paid. */
+async function lockSessions(tx: Tx, where: Prisma.BookingWhereInput) {
+  await lockOutlets(tx, ...(await tx.booking.findMany({ where, select: { outletId: true }, distinct: ['outletId'] })).map(row => row.outletId));
+}
 
 /** Record that these sessions were paid. All of them must still be owed, so two
  * people paying the same coach cannot both count the same session. */
@@ -96,7 +102,7 @@ export async function recordPayout(club: Business, memberId: string, input: { bo
   const bookingIds = [...new Set(input.bookingIds)];
   await retryingTransaction(async tx => {
     const member = await memberOf(tx, club, memberId);
-    await lockPay(tx, memberId);
+    await lockSessions(tx, { businessId: club.id, id: { in: bookingIds } });
     const where = { ...owed(club.id), coachMemberId: memberId, id: { in: bookingIds } };
     const total = await tx.booking.aggregate({ where, _sum: { coachPay: true }, _count: true });
     const changed = () => new HttpError(409, 'Some of these sessions were just paid or changed. Check the list and try again.');
@@ -120,7 +126,7 @@ export async function reversePayout(club: Business, payoutId: string, actor: Use
   return retryingTransaction(async tx => {
     const found = await tx.coachPayout.findFirst({ where: { id: payoutId, businessId: club.id }, include: { member: { include: { user: { select: { id: true, name: true } } } } } });
     if (!found) throw new HttpError(404, 'Payment not found');
-    await lockPay(tx, found.memberId);
+    await lockSessions(tx, { businessId: club.id, coachPayoutId: payoutId });
     const reversed = await tx.coachPayout.updateMany({ where: { id: payoutId, reversedAt: null }, data: { reversedAt: new Date() } });
     if (!reversed.count) return found.memberId;
     await tx.booking.updateMany({ where: { coachPayoutId: payoutId }, data: { coachPayoutId: null } });

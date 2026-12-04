@@ -8,7 +8,7 @@ import { retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockWallet } from '../locks.js';
 import { notify, teamWith } from '../notify.js';
-import { closeCreditLot, grantCredits, reopenCreditLot } from './credits.js';
+import { closeCreditLot, creditsGrantedForPlace, grantCredits, reopenCreditLot } from './credits.js';
 import { formatCredits, formatCreditUse, formatMoney } from './format.js';
 
 type Tx = Prisma.TransactionClient;
@@ -60,11 +60,12 @@ export async function cancelUnpaidPlaceOrder(tx: Tx, placeId: string): Promise<v
   await tx.order.updateMany({ where: { placeId, status: 'PENDING' }, data: { status: 'CANCELLED' } });
 }
 
-/** Money still held for a place: paid online or at the counter, and neither
- * refunded nor on its way back. Cancelling may turn at most this into credits. */
+/** Money still held for a place: paid online or at the counter, not refunded or
+ * on its way back, and not already turned into credits by a cheaper move.
+ * Cancelling may turn at most this into credits. */
 export async function moneyHeldForPlace(tx: Tx, placeId: string) {
   const order = await tx.order.findFirst({ where: { placeId, status: 'PAID' } });
-  return order ? order.amount - order.refundedAmount - await refundPending(tx, order.id) : 0;
+  return order ? Math.max(0, order.amount - order.refundedAmount - await refundPending(tx, order.id) - await creditsGrantedForPlace(tx, placeId)) : 0;
 }
 
 /* ---- Buying a package or a membership ------------------------------------ */

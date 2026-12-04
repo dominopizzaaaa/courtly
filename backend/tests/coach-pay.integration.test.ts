@@ -23,7 +23,7 @@ async function session(kind: 'CLASS' | 'COACHING', outcome: Outcome | 'EMPTY' = 
   const booking = await prisma.booking.create({ data: {
     businessId: club.club.id, outletId: club.outlet.id, kind, startAt, endAt: new Date(startAt.getTime() + 3_600_000),
     ...(kind === 'CLASS' ? { classTypeId: club.classType.id, capacity: 4, coachPay: 8000 } : { coachingTypeId: club.coachingType.id, coachPay: 5000 }),
-    coachMemberId: club.coachMember.id, coachUserId: club.coach.id, coachPayDue: options.due ?? true, ...(cancelled ? { status: 'CANCELLED', cancelledAt: new Date() } : {}),
+    coachMemberId: club.coachMember.id, coachUserId: club.coach.id, coachPayDue: options.due ?? (!cancelled || outcome === 'LATE'), ...(cancelled ? { status: 'CANCELLED', cancelledAt: new Date() } : {}),
   } });
   if (outcome !== 'EMPTY') await prisma.place.create({ data: {
     businessId: club.club.id, bookingId: booking.id, userId: club.player.id, method: 'FREE', price: 0, attendance: outcome === 'CAME' ? 'PRESENT' : outcome === 'ABSENT' ? 'ABSENT' : 'UNMARKED',
