@@ -28,6 +28,16 @@ describe('email providers', () => {
     expect(JSON.parse(String(init.body))).toMatchObject({ to: ['Avery <student@example.test>'], subject: 'Booking confirmed' });
   });
 
+  it('sends to the one address whatever a person typed as their name', async () => {
+    for (const name of ['Eve <victim@example.test>, Eve', 'Lee, Mei (Coach)', 'A"B\\C', 'Two\r\nBcc: x@example.test', '陈美']) {
+      const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ id: 'resend-1' }), { status: 200 }));
+      await new ResendEmailProvider({ apiKey: 'secret', fetch: request }).send({ ...message(), to: { email: 'student@example.test', name }, subject: 'Booked: Class\r\nBcc: x@example.test' });
+      const body = JSON.parse(String(request.mock.calls[0][1]!.body)) as { to: string[]; subject: string };
+      expect(body.to).toEqual([expect.stringMatching(/^[^<>@,;:"\\\r\n]* ?<student@example\.test>$/u)]);
+      expect(body.subject).not.toMatch(/[\r\n]/u);
+    }
+  });
+
   it('classifies retryable responses without retaining provider bodies', async () => {
     const request = vi.fn<typeof fetch>().mockResolvedValue(new Response('private provider detail', { status: 429, headers: { 'retry-after': '12' } }));
     await expect(new ResendEmailProvider({ apiKey: 'secret', fetch: request }).send(message())).rejects.toEqual(expect.objectContaining<Partial<EmailProviderError>>({ code: 'RESEND_HTTP_429', transient: true, retryAfterMs: 12_000 }));
