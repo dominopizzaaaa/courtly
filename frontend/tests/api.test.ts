@@ -8,6 +8,7 @@ import {
   completeMfaLogin, confirmAccountEmailChange, confirmTotpEnrollment, disableAccountMfa, isMfaLoginChallenge,
   loadAccountSecurity, loginAccount, reauthenticateAccount, regenerateMfaRecoveryCodes, requestAccountEmailChange,
   requestPasswordReset, resetAccountPassword, revokeAccountSecuritySession, revokeOtherAccountSecuritySessions, startTotpEnrollment,
+  readTimeoutMessage, readTimeoutMs, serviceUnavailableMessage, unknownWriteMessage, writeTimeoutMs,
   resendAccountEmailVerification, updateAdminPrivacyRequest, verifyAccountEmail,
 } from '../src/lib/api';
 import { registerRecentAuthHandler } from '../src/lib/recent-auth-coordinator';
@@ -92,14 +93,83 @@ describe('api', () => {
   it('turns a non-JSON response into a service-unavailable sentence', async () => {
     respond('<html>502</html>', { status: 502, contentType: 'text/html' });
     await expect(api('/workspace')).rejects.toMatchObject({
-      message: 'The booking service is temporarily unavailable. Please try again.',
+      message: serviceUnavailableMessage,
       status: 502,
     });
   });
 
-  it('falls back to a generic sentence when an error body carries no message', async () => {
+  // What Railway's edge answers when no application is running.
+  const hostNotFound = { status: 'error', code: 404, message: 'Application not found' };
+
+  it('reads a host reply without an error sentence as an outage, never as a missing record', async () => {
+    respond(hostNotFound, { status: 404 });
+    await expect(api('/public/baseline')).rejects.toMatchObject({ message: serviceUnavailableMessage, status: 502, details: hostNotFound });
+  });
+
+  it('keeps a real 404 and the deliberate sentences of a 503', async () => {
+    respond({ error: 'Club not found' }, { status: 404 });
+    await expect(api('/public/missing')).rejects.toMatchObject({ message: 'Club not found', status: 404 });
+    respond({ error: 'Google Calendar is not configured on this server' }, { status: 503 });
+    await expect(api('/calendar/sync', { method: 'POST' })).rejects.toMatchObject({ message: 'Google Calendar is not configured on this server', status: 503 });
+  });
+
+  it('replaces the server’s generic 500 sentence', async () => {
+    respond({ error: 'An unexpected server error occurred. Please try again.' }, { status: 500 });
+    await expect(api('/workspace')).rejects.toMatchObject({ message: serviceUnavailableMessage, status: 500 });
+  });
+
+  it('explains a dropped connection, and says a change may have been saved', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    await expect(api('/workspace')).rejects.toMatchObject({ message: serviceUnavailableMessage, status: 502 });
+    await expect(api('/bookings', { method: 'POST', body: '{}' })).rejects.toMatchObject({ message: unknownWriteMessage, status: 502 });
+    await expect(api('/auth/login', { method: 'POST', body: '{}' })).rejects.toMatchObject({ message: serviceUnavailableMessage });
+  });
+
+  it('gives up on a slow read, and calls a slow write unknown rather than failed', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+        init.signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      })));
+      const read = api('/workspace').catch(error => error as ApiError);
+      const write = api('/bookings', { method: 'POST', body: '{}' }).catch(error => error as ApiError);
+      await vi.advanceTimersByTimeAsync(readTimeoutMs);
+      await expect(read).resolves.toMatchObject({ message: readTimeoutMessage, status: 504 });
+      await vi.advanceTimersByTimeAsync(writeTimeoutMs - readTimeoutMs);
+      await expect(write).resolves.toMatchObject({ message: unknownWriteMessage, status: 504 });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('passes a caller’s own abort through untouched', async () => {
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    })));
+    const controller = new AbortController();
+    const result = api('/staff', { signal: controller.signal }).catch(error => error as Error);
+    controller.abort();
+    const failure = await result;
+    expect(failure).not.toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ name: 'AbortError' });
+  });
+
+  it('does not run the time limit while someone confirms their identity', async () => {
+    vi.useFakeTimers();
+    try {
+      respondResults([
+        { body: { error: 'Confirm your identity to continue', code: 'RECENT_AUTH_REQUIRED' }, status: 428 },
+        { body: { ok: true } },
+      ]);
+      const unregister = registerRecentAuthHandler(() => new Promise(resolve => setTimeout(resolve, writeTimeoutMs * 3)));
+      const result = api('/protected', { method: 'POST', body: '{}' });
+      await vi.advanceTimersByTimeAsync(writeTimeoutMs * 3);
+      await expect(result).resolves.toEqual({ ok: true });
+      unregister();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('falls back to the outage sentence when an error body carries no message', async () => {
     respond({}, { status: 500 });
-    await expect(api('/workspace')).rejects.toMatchObject({ message: 'Something went wrong. Please try again.' });
+    await expect(api('/workspace')).rejects.toMatchObject({ message: serviceUnavailableMessage });
   });
 
   it('prompts once and retries a recent-auth-protected request once', async () => {

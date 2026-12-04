@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Check, Copy, KeyRound, Laptop, Loader2, LockKeyhole, LogOut, MailCheck, RefreshCw, ShieldCheck, Smartphone, Trash2 } from 'lucide-react';
-import { CourtlyLogo } from '@/components/public-booking';
+import { CourtlyLogo } from '@/components/courtly-logo';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import {

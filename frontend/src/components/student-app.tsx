@@ -1,9 +1,8 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
-import { loadStripe } from '@stripe/stripe-js';
 import {
   ArrowRight,
   Bell,
@@ -49,7 +48,7 @@ import {
   type Ref,
   type ReactNode,
 } from 'react';
-import { CourtlyLogo } from '@/components/public-booking';
+import { CourtlyLogo } from '@/components/courtly-logo';
 import { CalendarConnectionCard } from '@/components/calendar-connection-card';
 import { EmailVerificationNotice } from '@/components/email-verification-notice';
 import { PrivacyRequestsPanel } from '@/components/privacy/privacy-requests-panel';
@@ -115,7 +114,8 @@ import { compactButton, field, panel, primaryButton, secondaryButton, statusClas
 import { WaitlistPanel } from '@/components/student/waitlist-panel';
 import { alertsButtonLabel, chatBadge, chatTabLabel } from '@/lib/chat';
 import { destroyProductTour, startProductTour, type ProductTourContext } from '@/lib/product-tour';
-import { ChatInbox, useChatInboxPrefetch } from '@/components/chat/chat-inbox';
+import { useChatInboxPrefetch } from '@/components/chat/use-chat-inbox-prefetch';
+import type { LiveCheckoutSession } from '@/components/student/live-checkout-dialog';
 import { useChatUnread } from '@/components/chat/use-chat-unread';
 import type {
   AccountBooking,
@@ -149,13 +149,14 @@ type StudentTab = 'home' | 'explore' | 'book' | 'chat' | 'alerts' | 'profile' | 
 type BookingDialogMode = 'details' | 'cancel' | 'reschedule';
 type BookingFilter = 'all' | 'upcoming' | 'completed' | 'cancelled';
 type ClubRelationshipFilter = 'all' | 'known' | 'discover' | 'saved';
+const loadLiveCheckout = () => import('@/components/student/live-checkout-dialog');
+const LiveCheckoutDialog = dynamic(() => loadLiveCheckout().then((module) => module.LiveCheckoutDialog));
+const ChatInbox = dynamic(() => import('@/components/chat/chat-inbox').then((module) => module.ChatInbox), {
+  loading: () => <LoadingScreen text="Opening your chats…" />,
+});
+
 type ExploreSegment = 'classes' | 'rentals';
 type PaymentUiMode = 'loading' | 'live' | 'simulated' | 'disabled';
-type LiveCheckoutSession = {
-  localIntentId: string; clientSecret: string; connectedAccountId: string; amount: number; currency: string;
-  kind: 'PACKAGE' | 'BOOKING'; targetId: string; label: string; clubName: string; retrySignature: string;
-  review: CheckoutReview;
-};
 type CheckoutReviewState = {
   kind: 'PACKAGE' | 'BOOKING'; targetId: string; review: CheckoutReview | null;
   loading: boolean; accepted: boolean; error: string;
@@ -979,17 +980,6 @@ function CheckoutReviewDialog({ state, paymentMode, busy, onAcceptedChange, onCo
   );
 }
 
-const stripeAccounts = new Map<string, ReturnType<typeof loadStripe>>();
-
-function connectedStripe(publishableKey: string, connectedAccountId: string) {
-  const key = `${publishableKey}:${connectedAccountId}`;
-  const existing = stripeAccounts.get(key);
-  if (existing) return existing;
-  const stripe = loadStripe(publishableKey, { stripeAccount: connectedAccountId });
-  stripeAccounts.set(key, stripe);
-  return stripe;
-}
-
 async function waitForCheckout(intentId: string) {
   let latest: PaymentIntent | null = null;
   for (let attempt = 0; attempt < 24; attempt += 1) {
@@ -1003,154 +993,6 @@ async function waitForCheckout(intentId: string) {
     await new Promise(resolve => window.setTimeout(resolve, 750));
   }
   return latest;
-}
-
-function LivePaymentForm({ checkout, onBusyChange, onSettled, onDefinitiveFailure }: {
-  checkout: LiveCheckoutSession; onBusyChange: (busy: boolean) => void;
-  onSettled: () => Promise<PaymentIntent | null>; onDefinitiveFailure: () => void;
-}) {
-  const stripe = useStripe();
-  const elements = useElements();
-  const [message, setMessage] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [finished, setFinished] = useState(false);
-  const [ready, setReady] = useState(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!stripe || !elements || submitting || finished) return;
-    setSubmitting(true);
-    onBusyChange(true);
-    setMessage('');
-    try {
-      const submitted = await elements.submit();
-      if (submitted.error) {
-        setMessage(submitted.error.message || 'Check your payment details and try again.');
-        return;
-      }
-      const returnUrl = new URL('/manage', window.location.origin);
-      returnUrl.searchParams.set('tab', 'home');
-      returnUrl.searchParams.set('checkout_intent', checkout.localIntentId);
-      const result = await stripe.confirmPayment({
-        elements,
-        confirmParams: { return_url: returnUrl.toString() },
-        redirect: 'if_required',
-      });
-      if (result.error) {
-        if (result.error.type === 'card_error') {
-          setFinished(true);
-          onDefinitiveFailure();
-          setMessage(result.error.message || 'The card was declined. Close this window and try again.');
-        } else {
-          setMessage(result.error.message || 'Check your payment details and try again.');
-        }
-        return;
-      }
-      if (result.paymentIntent?.status === 'requires_payment_method') {
-        setFinished(true);
-        onDefinitiveFailure();
-        setMessage('The payment was not completed. Close this window and try again.');
-        return;
-      }
-      if (result.paymentIntent?.status === 'canceled') {
-        setFinished(true);
-        onDefinitiveFailure();
-        setMessage('The payment was not completed. Close this window and try again.');
-        return;
-      }
-      setMessage('Stripe accepted the payment. Waiting for Courtly to confirm it…');
-      const settled = await onSettled();
-      if (settled?.status === 'FAILED' || settled?.status === 'CANCELLED') {
-        setFinished(true);
-        onDefinitiveFailure();
-        setMessage('The payment was not completed. Close this window and try again.');
-      } else if (settled?.status !== 'SUCCEEDED') {
-        setFinished(true);
-        setMessage('Your payment is still processing. You can close this window; Courtly will show it once confirmed.');
-      }
-    } catch (error) {
-      setMessage(messageOf(error));
-    } finally {
-      setSubmitting(false);
-      onBusyChange(false);
-    }
-  }
-
-  return (
-    <form onSubmit={submit}>
-      <PaymentElement
-        options={{ layout: 'tabs' }}
-        onReady={() => setReady(true)}
-        onLoadError={() => {
-          setFinished(true);
-          setMessage('The secure payment form could not load. Please close this window and try again.');
-        }}
-      />
-      {message && <p role={finished ? 'alert' : 'status'} className={cn('mt-4 text-xs leading-relaxed', finished ? 'text-[#8b4d3c]' : 'text-[#59675c]')}>{message}</p>}
-      <button type="submit" className={cn(primaryButton, 'mt-5 w-full')} disabled={!stripe || !elements || !ready || submitting || finished}>
-        {submitting ? <LoaderCircle size={15} className="animate-spin" /> : <ShieldCheck size={15} />}
-        {submitting ? 'Confirming payment…' : `Pay ${money(checkout.amount, checkout.currency)}`}
-      </button>
-      <p className="mt-3 text-center text-[10px] leading-relaxed text-[#667568]">
-        Secure payment by Stripe. Courtly sends the total and currency; your payment details go directly to Stripe. Stripe may request additional authentication.
-      </p>
-    </form>
-  );
-}
-
-function LiveCheckoutDialog({ checkout, publishableKey, testMode, busy, onBusyChange, onClose, onChange, onSettled, onDefinitiveFailure }: {
-  checkout: LiveCheckoutSession | null; publishableKey: string; testMode: boolean; busy: boolean;
-  onBusyChange: (busy: boolean) => void; onClose: () => void; onChange: () => void;
-  onSettled: () => Promise<PaymentIntent | null>; onDefinitiveFailure: () => void;
-}) {
-  const stripe = useMemo(() => checkout
-    ? connectedStripe(publishableKey, checkout.connectedAccountId)
-    : null, [checkout, publishableKey]);
-  if (!checkout || !stripe) return null;
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-      <DialogContent
-        className="max-w-lg"
-        onEscapeKeyDown={(event) => { if (busy) event.preventDefault(); }}
-        onPointerDownOutside={(event) => { if (busy) event.preventDefault(); }}
-      >
-        <DialogTitle className="text-xl font-semibold tracking-tight text-[#20382d]">Pay {checkout.clubName}</DialogTitle>
-        <DialogDescription className="mt-2 text-xs leading-relaxed text-[#59675c]">
-          {checkout.label} · {money(checkout.amount, checkout.currency)}
-        </DialogDescription>
-        {testMode && (
-          <p className="mt-4 rounded-xl border border-[#eee5ce] bg-[#fcf8ec] p-3 text-xs leading-relaxed text-[#70582e]">
-            Stripe test mode — use test payment details. No real card will be charged.
-          </p>
-        )}
-        <div className="mt-5">
-          <CheckoutReviewDetails review={checkout.review} compact />
-          <button type="button" className={cn(secondaryButton, 'mt-4')} disabled={busy} onClick={onChange}>
-            Change purchase
-          </button>
-        </div>
-        <div className="mt-6">
-          <Elements
-            stripe={stripe}
-            options={{
-              clientSecret: checkout.clientSecret,
-              appearance: {
-                theme: 'stripe',
-                variables: { colorPrimary: '#174c3c', colorText: '#20382d', borderRadius: '12px' },
-              },
-            }}
-          >
-            <LivePaymentForm
-              checkout={checkout}
-              onBusyChange={onBusyChange}
-              onSettled={onSettled}
-              onDefinitiveFailure={onDefinitiveFailure}
-            />
-          </Elements>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
 }
 
 function LocationIcon({ location, size = 18 }: { location?: PublicLocation; size?: number }) {
@@ -2290,15 +2132,18 @@ export function StudentApp({ slug }: { slug?: string }) {
   const [bookingsReady, setBookingsReady] = useState(false);
   const [bookingsError, setBookingsError] = useState('');
   const [clubDirectory, setClubDirectory] = useState<StudentClubDirectoryEntry[]>([]);
-  const [clubDirectoryLoading, setClubDirectoryLoading] = useState(false);
+  const [clubDirectoryLoading, setClubDirectoryLoading] = useState(true);
   const [clubDirectoryError, setClubDirectoryError] = useState('');
   const [clubSearch, setClubSearch] = useState('');
   const [clubSport, setClubSport] = useState('');
   const [clubSlug, setClubSlug] = useState('');
   const [clubRelationship, setClubRelationship] = useState<ClubRelationshipFilter>('all');
   const [exploreSegment, setExploreSegment] = useState<ExploreSegment>('classes');
+  /** The session each on-demand directory was last loaded for. */
+  const clubDirectorySessionRef = useRef<AuthSession | null>(null);
+  const rentalsSessionRef = useRef<AuthSession | null>(null);
   const [rentals, setRentals] = useState<RentalListing[]>([]);
-  const [rentalsLoading, setRentalsLoading] = useState(false);
+  const [rentalsLoading, setRentalsLoading] = useState(true);
   const [rentalsError, setRentalsError] = useState('');
   const [rentalSearch, setRentalSearch] = useState('');
   const [rentalSport, setRentalSport] = useState('');
@@ -2762,6 +2607,19 @@ export function StudentApp({ slug }: { slug?: string }) {
     setProfileSportsText((session!.user.sports ?? []).join(', '));
     setBookingsReady(false);
     void refreshBookings();
+    void refreshNotifications();
+    void refreshPackages();
+    void refreshPaymentCapabilities();
+    void refreshFavorites();
+    void refreshHomeProgress();
+  }, [session, refreshBookings, refreshFavorites, refreshHomeProgress, refreshNotifications, refreshPackages, refreshPaymentCapabilities]);
+
+  // Both directories are read page by page until the end, so they wait until a
+  // screen shows them. The home calendar needs clubs to name a session's sport.
+  const clubDirectoryNeeded = activeTab === 'explore' || activeTab === 'book' || (activeTab === 'home' && homeView === 'calendar');
+  useEffect(() => {
+    if (!isStudentSession(session) || !clubDirectoryNeeded || clubDirectorySessionRef.current === session) return;
+    clubDirectorySessionRef.current = session;
     if (session!.user.capabilities?.commerce !== false || session!.user.capabilities?.directory !== false) {
       void refreshClubDirectory();
     } else {
@@ -2769,13 +2627,19 @@ export function StudentApp({ slug }: { slug?: string }) {
       setClubDirectoryError('');
       setClubDirectoryLoading(false);
     }
-    void refreshNotifications();
-    void refreshPackages();
-    void refreshPaymentCapabilities();
+  }, [clubDirectoryNeeded, refreshClubDirectory, session]);
+
+  useEffect(() => {
+    if (!isStudentSession(session) || activeTab !== 'explore' || rentalsSessionRef.current === session) return;
+    rentalsSessionRef.current = session;
     void refreshRentals();
-    void refreshFavorites();
-    void refreshHomeProgress();
-  }, [session, refreshBookings, refreshClubDirectory, refreshFavorites, refreshHomeProgress, refreshNotifications, refreshPackages, refreshPaymentCapabilities, refreshRentals]);
+  }, [activeTab, refreshRentals, session]);
+
+  // Fetch the payment form while the person reads the terms that come before it.
+  const liveCheckoutExpected = !!checkoutReviewState && !!paymentCapabilities?.liveCheckout;
+  useEffect(() => {
+    if (liveCheckoutExpected) void loadLiveCheckout().catch(() => undefined);
+  }, [liveCheckoutExpected]);
 
   useEffect(() => {
     if (!isStudentSession(session) || !canUsePayments) return;
@@ -5410,7 +5274,7 @@ export function StudentApp({ slug }: { slug?: string }) {
         onClose={closeCheckoutReview}
         onRetry={retryCheckoutReview}
       />}
-      {canUsePayments && <LiveCheckoutDialog
+      {canUsePayments && liveCheckout && <LiveCheckoutDialog
         checkout={liveCheckout}
         publishableKey={paymentCapabilities?.publishableKey ?? ''}
         testMode={stripeTestMode}
@@ -5420,7 +5284,9 @@ export function StudentApp({ slug }: { slug?: string }) {
         onChange={() => setLiveCheckout(null)}
         onSettled={settleLiveCheckout}
         onDefinitiveFailure={() => forgetLiveCheckoutAttempt()}
-      />}
+      >
+        <CheckoutReviewDetails review={liveCheckout.review} compact />
+      </LiveCheckoutDialog>}
       {canUseRentals && <RentalDialog
         open={!!openRentalId}
         rental={rentalDetail}

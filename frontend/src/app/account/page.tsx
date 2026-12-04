@@ -8,11 +8,12 @@ import { CalendarConnectionCard } from '@/components/calendar-connection-card';
 import { EmailVerificationNotice } from '@/components/email-verification-notice';
 import { PrivacyRequestsPanel } from '@/components/privacy/privacy-requests-panel';
 import { AccountRentalDialog, AccountRentalHistory } from '@/components/account-rental-dialog';
-import { CourtlyLogo } from '@/components/public-booking';
+import { CourtlyLogo } from '@/components/courtly-logo';
 import { Button } from '@/components/ui/button';
 import { Disclosure } from '@/components/ui/progressive-disclosure';
 import { acceptClubStaffInvitation, acceptCoachInvitation, ApiError, loadAuthSession, loadClubStaffInvitations, loadCoachInvitations, loadRentals, mutate, searchAccounts, switchWorkspaceAccess, updateAuthAccount, updateClubProfile } from '@/lib/api';
 import type { AccountDirectoryUser, AuthSession, ClubStaffInvitation, ClubStaffWorkspaceAccess, CoachInvitation, Membership, RentalListing } from '@/lib/types';
+import { accountLoginHref, invitationKind, type InvitationKind } from '@/lib/account-security';
 import { initials, money } from '@/lib/utils';
 import { destroyProductTour, startProductTour } from '@/lib/product-tour';
 
@@ -68,6 +69,7 @@ export default function AccountPage() {
   const [invitationBusy, setInvitationBusy] = useState<string | null>(null);
   const [coachInvitationError, setCoachInvitationError] = useState('');
   const [staffInvitationError, setStaffInvitationError] = useState('');
+  const [blockedInvitation, setBlockedInvitation] = useState<InvitationKind | null>(null);
   const rentalRequestGenerationRef = useRef(0);
   const replayTourRef = useRef(false);
 
@@ -83,8 +85,14 @@ export default function AccountPage() {
       const parameters = new URLSearchParams(window.location.search);
       const staffToken = parameters.get('staffInvite');
       const staffAccessAllowed = auth.user.capabilities?.staffAccess !== false;
-      if (staffToken && auth.user.accountType === 'CLUB') {
-        setStaffInvitationError('Club accounts cannot accept named staff invitations. Sign in with a personal student or coach account.');
+      const invitation = invitationKind(`/account${window.location.search}`);
+      // Only the right kind of account can accept. Say so here rather than
+      // sending the person on to an app that never mentions the invitation.
+      const wrongAccount = invitation === 'coach' ? auth.user.accountType !== 'COACH' : invitation === 'staff' && auth.user.accountType === 'CLUB';
+      setBlockedInvitation(wrongAccount ? invitation : null);
+      if (wrongAccount) {
+        setState(auth);
+        if (auth.user.accountType === 'STUDENT') return;
       } else if (staffToken && !staffAccessAllowed) {
         setError('Club staff and roster invitations are unavailable for this account.');
         window.history.replaceState(window.history.state, '', '/account');
@@ -130,7 +138,7 @@ export default function AccountPage() {
       }
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) {
-        router.replace('/login');
+        router.replace(accountLoginHref(window.location.search));
         return;
       }
       setError(cause instanceof Error ? cause.message : 'Unable to load your account.');
@@ -362,6 +370,23 @@ export default function AccountPage() {
     }
   }
 
+  async function switchInvitationAccount() {
+    try {
+      const destination = accountLoginHref(window.location.search);
+      await mutate('/auth/logout', 'POST');
+      router.replace(destination);
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to sign out.');
+    }
+  }
+
+  function dismissInvitation() {
+    window.history.replaceState(window.history.state, '', '/account');
+    setBlockedInvitation(null);
+    if (state?.user.accountType === 'STUDENT' && !state.staffAccesses?.length) router.replace('/manage');
+  }
+
   const clubAccount = state?.user.accountType === 'CLUB';
   const coachAccount = state?.user.accountType === 'COACH';
   const personalAccount = !!state && !clubAccount;
@@ -431,6 +456,11 @@ export default function AccountPage() {
             <div className="mt-8 space-y-5">
               {state.user.emailVerified === false && <EmailVerificationNotice email={state.user.email} />}
               {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-700">{error}</p>}
+              {blockedInvitation && <section role="alert" className="rounded-2xl border border-[#ead9b5] bg-[#fcf8ec] p-5 sm:p-6" aria-labelledby="blocked-invitation-heading">
+                <h2 id="blocked-invitation-heading" className="!text-base text-[#5d4822]">{blockedInvitation === 'coach' ? 'This invitation needs a coach account' : 'This invitation needs a personal account'}</h2>
+                <p className="!mt-2 text-sm leading-relaxed text-[#6b5429]">You’re signed in as {state.user.email ?? state.user.name}, which is a {clubAccount ? 'club' : 'player'} account. {blockedInvitation === 'coach' ? 'A club’s coach invitation can only be accepted by a coach account that uses the email address the club invited.' : 'A staff invitation can only be accepted by the player or coach account that uses the email address the club invited.'} Account types can’t be changed, and each account needs its own email address, so you may need to ask the club to invite a different one.</p>
+                <div className="mt-4 flex flex-wrap gap-2"><Button onClick={() => { void switchInvitationAccount(); }}>Sign out and use another account</Button><Button variant="outline" onClick={dismissInvitation}>Not now</Button></div>
+              </section>}
               <section data-tour="account-profile" className="rounded-2xl border border-[#e2e7dd] bg-white p-5 shadow-sm sm:p-6" aria-labelledby="account-profile-heading">
                 <div className="flex items-start justify-between gap-3">
                   <div><p className="text-[10px] font-semibold uppercase tracking-[1.5px] text-[#95a085]">{clubAccount ? 'Club account' : 'Personal profile'}</p><h2 id="account-profile-heading" className="mt-1 text-lg text-[#2f4938]">{clubAccount ? 'Club profile' : state.user.name}</h2></div>

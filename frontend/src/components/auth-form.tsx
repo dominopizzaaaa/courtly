@@ -3,12 +3,12 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowRight, CalendarDays, Check, CircleDot, Eye, EyeOff, Layers3, LoaderCircle, LockKeyhole, MapPin, Sparkles, UsersRound } from 'lucide-react';
+import { ArrowRight, CalendarDays, Check, Eye, EyeOff, Layers3, LoaderCircle, LockKeyhole, MapPin, Sparkles, UsersRound } from 'lucide-react';
 import { ApiError, isMfaLoginChallenge, loginAccount, registerAccount } from '@/lib/api';
-import { storeMfaLoginChallenge } from '@/lib/account-security';
-import { CourtlyLogo } from '@/components/public-booking';
+import { authDestination, invitationKind, safeLocalReturnPath, storeMfaLoginChallenge, suggestedAccountType } from '@/lib/account-security';
+import { CourtlyLogo, CourtlyMark } from '@/components/courtly-logo';
 import { Disclosure } from '@/components/ui/progressive-disclosure';
-import type { AccountType, AuthSession } from '@/lib/types';
+import type { AccountType } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { markProductTourPending } from '@/lib/product-tour';
 import { singaporeCivilDate, validPastDate } from '@/components/family/family-helpers';
@@ -41,20 +41,11 @@ function sportsFromText(value: string): string[] | null {
 
 type AuthRedirect = { parameter: 'next' | 'returnTo'; destination: string };
 
-function safeLocalPath(value: string | null) {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return null;
-  try {
-    return new URL(value, 'https://courtly.local').origin === 'https://courtly.local' ? value : null;
-  } catch {
-    return null;
-  }
-}
-
 function readAuthRedirect(): AuthRedirect | null {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(window.location.search);
   for (const parameter of ['next', 'returnTo'] as const) {
-    const destination = safeLocalPath(params.get(parameter));
+    const destination = safeLocalReturnPath(params.get(parameter));
     if (destination) return { parameter, destination };
   }
   return null;
@@ -65,22 +56,16 @@ function hrefWithRedirect(path: '/login' | '/signup', redirect: AuthRedirect | n
   return `${path}?${new URLSearchParams([[redirect.parameter, redirect.destination]]).toString()}`;
 }
 
-function isStudentDestination(destination: string | null) {
-  return destination?.startsWith('/book/') || destination?.startsWith('/manage') || false;
-}
-
-function destinationFor(state: AuthSession, requested: string | null) {
-  if (state.user.requiredAction) return '/account/action-required';
-  // Staff invitation links must reach the account acceptance screen before
-  // any existing coach membership or the student's default app takes over.
-  if (requested?.startsWith('/account?staffInvite=')) return requested;
-  if (requested === '/account/security' || requested?.startsWith('/account/security?')) return requested;
-  // Booking and management return paths belong to student self-service. A
-  // coach or club must still land in the account/workspace it can operate.
-  if (state.user.accountType === 'STUDENT') return requested ?? '/manage';
-  if (state.business?.kind === 'CLUB' && !state.business.legacyReadOnly && state.accessMode !== 'NONE') return '/';
-  return '/account';
-}
+const invitationGuide = {
+  coach: {
+    login: 'Sign in with your coach account to accept it. Use the email address the club invited.',
+    signup: 'Create a coach account with the email address the club invited. Already have one? Sign in instead and the invitation stays with you.',
+  },
+  staff: {
+    login: 'Sign in with your own player or coach account to accept it. Use the email address the club invited.',
+    signup: 'Create your own player or coach account with the email address the club invited.',
+  },
+} as const;
 
 export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
   const signup = mode === 'signup';
@@ -99,9 +84,10 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
   useEffect(() => {
     const requested = readAuthRedirect();
     setRedirect(requested);
-    if (signup) setAccountType(isStudentDestination(requested?.destination ?? null) ? 'STUDENT' : null);
+    if (signup) setAccountType(suggestedAccountType(window.location.search, requested?.destination ?? null));
   }, [signup]);
-  const loginHref = hrefWithRedirect('/login', redirect);
+  const invitation = invitationKind(redirect?.destination);
+  const wrongInvitationType = signup && (invitation === 'coach' ? !!accountType && accountType !== 'COACH' : invitation === 'staff' && accountType === 'CLUB');
   const alternateHref = hrefWithRedirect(signup ? '/login' : '/signup', redirect);
   function clearError(field?: AuthField) {
     if (!error || (field && errorField && errorField !== field)) return;
@@ -160,7 +146,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
         return;
       }
       if (signup) markProductTourPending(result.user.id);
-      router.replace(destinationFor(result, redirect?.destination ?? null)); router.refresh();
+      router.replace(authDestination(result, redirect?.destination)); router.refresh();
     } catch (err) {
       const details = err instanceof ApiError && err.details && typeof err.details === 'object' ? err.details as { code?: string; reason?: string } : null;
       setFamilyRequired(details?.code === 'PARENT_ACCOUNT_REQUIRED' || details?.reason === 'PARENT_ACCOUNT_REQUIRED');
@@ -171,7 +157,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
   }
   return <main className="min-h-screen overflow-x-clip bg-[#f6f7f4] text-[#1c3029] lg:grid lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
     <section className="relative hidden min-h-screen overflow-hidden bg-[#174c3c] p-12 text-white lg:flex lg:flex-col xl:p-16">
-      <div className="relative z-10"><Link href={loginHref} aria-label="Courtly sign in"><CourtlyLogo light /></Link></div>
+      <div className="relative z-10"><Link href="/" aria-label="Courtly home"><CourtlyLogo light /></Link></div>
       <div className="relative z-10 my-auto max-w-lg py-14">
         <span className="!mb-7 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-2 text-[10px] font-medium tracking-wide text-[#c3d5b3]"><span className="h-1.5 w-1.5 rounded-full bg-[#b8cd87]" />FOR THE LOVE OF THE GAME</span>
         <h1 className="!text-[45px] !font-medium !leading-[1.15] !tracking-[-1.8px] xl:!text-[53px]">A little less friction.<br />A lot more <span className="text-[#c5d7a1]">play.</span></h1>
@@ -183,22 +169,27 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
         </div>
         <div className="!mt-8 flex flex-wrap gap-x-5 gap-y-3 text-[10px] text-[#c8d9c6]"><span className="flex items-center gap-1.5"><CalendarDays size={13} />Simple class bookings</span><span className="flex items-center gap-1.5"><UsersRound size={13} />Happy players</span><span className="flex items-center gap-1.5"><Layers3 size={13} />Everything in one place</span></div>
       </div>
-      <div className="relative z-10 flex items-center justify-between text-[10px] text-[#c8d9c6]"><span>For clubs, coaches, and students. Built around play.</span><CircleDot size={17} strokeWidth={1.3} /></div>
+      <div className="relative z-10 flex items-center justify-between text-[10px] text-[#c8d9c6]"><span>For clubs, coaches, and students. Built around play.</span><CourtlyMark size={17} light /></div>
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-48 -right-60 h-[570px] w-[570px] rounded-full border border-[#b2c395]/10"><div className="absolute inset-14 rounded-full border border-[#b2c395]/10" /><div className="absolute inset-28 rounded-full border border-[#b2c395]/10" /></div>
     </section>
     <section className="flex min-h-screen flex-col px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 sm:px-12 sm:py-9 lg:px-14 xl:px-24">
-      <div className="flex min-h-12 items-center justify-between gap-3 lg:justify-end"><Link href={loginHref} className="inline-flex min-h-11 items-center lg:hidden" aria-label="Courtly sign in"><CourtlyLogo /></Link><div className="flex min-w-0 items-center justify-end gap-2 text-[11px] text-[#596653]"><span className="hidden sm:inline">{signup ? 'Already have an account?' : 'New around here?'}</span><Link href={alternateHref} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 px-1 font-semibold text-[#45673c]">{signup ? 'Sign in' : 'Create an account'}<ArrowRight size={12} /></Link></div></div>
+      <div className="flex min-h-12 items-center justify-between gap-3 lg:justify-end"><Link href="/" className="inline-flex min-h-11 items-center lg:hidden" aria-label="Courtly home"><CourtlyLogo /></Link><div className="flex min-w-0 items-center justify-end gap-2 text-[11px] text-[#596653]"><span className="hidden sm:inline">{signup ? 'Already have an account?' : 'New around here?'}</span><Link href={alternateHref} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 px-1 font-semibold text-[#45673c]">{signup ? 'Sign in' : 'Create an account'}<ArrowRight size={12} /></Link></div></div>
       <div className="mx-auto my-auto w-full max-w-[390px] py-8 sm:py-16">
-        <span className="!mb-5 grid h-11 w-11 place-items-center rounded-2xl border border-[#e0e6d7] bg-[#edf2e5] text-[#849970] sm:!mb-6 sm:h-12 sm:w-12">{signup ? <Sparkles size={22} strokeWidth={1.5} /> : <CircleDot size={24} strokeWidth={1.5} />}</span>
+        <span className="!mb-5 grid h-11 w-11 place-items-center rounded-2xl border border-[#e0e6d7] bg-[#edf2e5] text-[#849970] sm:!mb-6 sm:h-12 sm:w-12">{signup ? <Sparkles size={22} strokeWidth={1.5} /> : <CourtlyMark size={24} />}</span>
         <p className="!mb-2 text-[10px] font-semibold uppercase tracking-[2px] text-[#596653]">{signup ? 'A FRESH START, A LITTLE MORE PLAY' : 'ONE ACCOUNT, EVERY COURT'}</p>
         <h1 className="!text-[31px] !font-medium !leading-[1.12] !tracking-[-1px] sm:!text-[34px] sm:!tracking-[-1.1px]">{signup ? 'Make room for more.' : 'Good to see you again.'}</h1>
         <p className="!mt-3 text-sm leading-relaxed text-[#596653]">{signup ? 'Choose an account type, then create your Courtly profile.' : 'Sign in once, then we’ll take you to the right place.'}</p>
+        {invitation && <section className="!mt-6 rounded-xl border border-[#cfddc6] bg-[#eef5e8] p-4" aria-labelledby="auth-invitation-heading">
+          <h2 id="auth-invitation-heading" className="!text-sm text-[#2c4a37]">{invitation === 'coach' ? 'A club invited you to coach' : 'A club invited you to join its staff'}</h2>
+          <p className="!mt-1.5 text-sm leading-relaxed text-[#4c5f51]">{invitationGuide[invitation][mode]}</p>
+        </section>}
         <form ref={formRef} noValidate className="!mt-7 space-y-4 sm:!mt-8 sm:space-y-5" onSubmit={submit}>
           {signup && <>
             <fieldset aria-invalid={errorField === 'accountType'} aria-describedby={describedBy('accountType')}>
               <legend className="!mb-2 !text-sm !font-medium !text-[#52634b]">I’m joining Courtly as</legend>
               <div className="grid gap-2 sm:grid-cols-3">{accountOptions.map(option => { const id = `auth-account-${option.value.toLowerCase()}`; return <div key={option.value} className="relative"><input id={id} type="radio" name="accountType" value={option.value} checked={accountType === option.value} onChange={() => { setAccountType(option.value); clearError('accountType'); }} required disabled={!!busy} aria-label={option.label} className="peer absolute right-3 top-3.5 z-10 h-4 w-4 accent-[#66865b]" /><label htmlFor={id} className="flex min-h-20 cursor-pointer flex-col justify-center rounded-xl border border-[#dfe5dd] bg-white px-3.5 py-3 pr-8 text-left transition hover:bg-[#f5f7f2] peer-checked:border-[#66865b] peer-checked:bg-[#edf3e6] peer-checked:shadow-[0_0_0_1px_#66865b] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#66865b] peer-disabled:cursor-wait peer-disabled:opacity-60"><span className="block text-sm font-semibold text-[#34523d]">{option.label}</span><span className="mt-1 block text-[11px] font-normal leading-4 text-[#59675c]">{option.description}</span></label></div>; })}</div>
               {fieldError('accountType')}
+              {wrongInvitationType && <p role="status" className="!mt-3 rounded-xl border border-[#ead9b5] bg-[#fcf8ec] p-3 text-sm leading-relaxed text-[#6b5429]">{invitation === 'coach' ? 'This invitation only works with a coach account. Choose Coach to accept it.' : 'Club accounts can’t accept a staff invitation. Choose Coach, or Player or guardian.'}</p>}
             </fieldset>
             {accountType && accountType !== 'CLUB' && <section className="rounded-xl border border-[#dfe7d8] bg-[#f3f7ef] p-4" aria-labelledby="personal-account-guide">
               <h2 id="personal-account-guide" className="text-sm font-semibold text-[#304b39]">Create the adult’s own account</h2>

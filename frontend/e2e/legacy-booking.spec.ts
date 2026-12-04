@@ -160,6 +160,8 @@ test('a loaded reschedule permission expires at the exact browser-time cutoff', 
   });
 
   await page.goto(`/manage/${token}`);
+  // Jumping the clock over an unfinished load would run out its time limit.
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.clock.pauseAt(cutoff);
   await page.getByRole('button', { name: 'Reschedule session', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Find a better time', exact: true })).toBeVisible();
@@ -184,6 +186,8 @@ test('an open cancellation confirmation closes when its notice cutoff passes', a
   });
 
   await page.goto(`/manage/${token}`);
+  // Jumping the clock over an unfinished load would run out its time limit.
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.clock.pauseAt(cutoff);
   await page.getByRole('button', { name: 'Cancel booking', exact: true }).click();
   const confirmation = page.getByRole('region', { name: 'Confirm cancellation' });
@@ -208,6 +212,8 @@ test('cancellation rechecks the live cutoff before submitting', async ({ page })
   });
 
   await page.goto(`/manage/${token}`);
+  // Jumping the clock over an unfinished load would run out its time limit.
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.clock.pauseAt(cutoff);
   await page.getByRole('button', { name: 'Cancel booking', exact: true }).click();
   const submit = page.getByRole('button', { name: 'Yes, cancel this session', exact: true });

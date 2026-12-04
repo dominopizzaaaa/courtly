@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, Loader2, LogOut, RefreshCw, ShieldAlert, UsersRound } from 'lucide-react';
-import { CourtlyLogo } from '@/components/public-booking';
+import { CourtlyLogo } from '@/components/courtly-logo';
 import { Button } from '@/components/ui/button';
 import { ApiError, loadAuthSession, logoutAccount } from '@/lib/api';
 import type { AuthSession } from '@/lib/types';

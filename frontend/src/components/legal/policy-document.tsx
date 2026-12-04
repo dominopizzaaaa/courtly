@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import policies from '@/content/policies.json';
-import { loadLegalPublicationApproval } from '@/lib/legal-publication';
+import { loadLegalPublicationStatus } from '@/lib/legal-publication';
 import { ContactBlock, PolicyCallout, PolicyPage, PolicySection, RolesTable } from './policy-page';
 
 type PolicyKey = keyof typeof policies;
@@ -45,9 +45,9 @@ function PolicyBlock({ block }: { block: Block }) {
 
 export async function PolicyDocument({ policyKey }: { policyKey: PolicyKey }) {
   const policy = policies[policyKey] as Policy;
-  const approved = await loadLegalPublicationApproval();
+  const status = await loadLegalPublicationStatus();
   const sections = policy.sections.map(section => ({ id: section.id, label: section.title }));
-  return <PolicyPage title={policy.title} description={policy.summary} version={policy.version} approved={approved} sections={sections}>
+  return <PolicyPage title={policy.title} description={policy.summary} version={policy.version} status={status} sections={sections}>
     {policy.sections.map(section => <PolicySection key={section.id} id={section.id} title={section.title}>
       {section.blocks.map((block, index) => <PolicyBlock key={`${section.id}:${index}`} block={block} />)}
     </PolicySection>)}

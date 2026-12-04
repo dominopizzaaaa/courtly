@@ -4,7 +4,7 @@ import type { MetadataRoute } from 'next';
 export default function manifest(): MetadataRoute.Manifest {
   return {
     // '/' routes every account type: students to /manage, providers to their
-    // workspace, and signed-out people to login.
+    // workspace, and signed-out people to the public home page.
     id: '/',
     name: 'Courtly',
     short_name: 'Courtly',

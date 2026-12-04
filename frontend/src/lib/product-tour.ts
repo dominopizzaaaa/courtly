@@ -17,7 +17,7 @@ type ProductTourStep = {
   align?: Alignment;
 };
 
-const TOUR_VERSION = '2026-10-01.1';
+const TOUR_VERSION = '2026-12-04.1';
 const PENDING_TOUR_KEY = 'courtly:product-tour:pending';
 let activeTour: Driver | null = null;
 let tourGeneration = 0;
@@ -113,7 +113,7 @@ export function productTourSteps({ kind, firstName, businessName }: ProductTourC
     welcome(`Welcome to ${businessName || 'your club workspace'}`, 'This workspace is shaped by your assigned staff permissions. Courtly shows only the tools you are allowed to use.'),
     { anchor: 'workspace-home', title: 'Your role, at a glance', description: 'Home confirms which club you are working in and keeps your available tools in one place.', side: 'bottom', align: 'start' },
     { anchor: 'workspace-staff-tools', title: 'Permission-aware tools', description: 'These cards reflect your live access. If a tool is missing, the club account can review your staff permissions.', side: 'bottom', align: 'start' },
-    { anchor: 'workspace-navigation', title: 'Move around with confidence', description: 'Home, Explore, Chat, and Profile stay in the same place at every screen size.', side: 'right', align: 'center' },
+    { anchor: 'workspace-navigation', title: 'Move around with confidence', description: 'The tools your role allows are listed in this menu on a computer. On a phone, open Tools to see them all.', side: 'right', align: 'center' },
     finish('You’re ready. Replay this tour any time from Profile under Account & support.'),
   ];
 
@@ -130,7 +130,7 @@ export function productTourSteps({ kind, firstName, businessName }: ProductTourC
     { anchor: 'workspace-snapshot', title: coach ? 'Your teaching pulse' : 'The numbers that matter today', description: coach ? 'Scan sessions, teaching hours, assigned students, and availability without opening a report.' : 'Sessions, collected revenue, students, and outstanding balances stay visible without becoming noisy.', side: 'bottom', align: 'start' },
     { anchor: 'workspace-agenda', title: 'Work from the agenda', description: 'Choose a date, filter by venue, and open any lesson for the full operational detail.', side: 'right', align: 'start' },
     { anchor: 'workspace-operations', title: 'See what needs attention', description: coach ? 'Acceptance, venue, attendance, and reschedule follow-ups are gathered here.' : 'Coach, venue, attendance, payment, rental, and reschedule follow-ups are gathered here.', side: 'left', align: 'start' },
-    { anchor: 'workspace-navigation', title: 'Everything has a predictable home', description: 'Use Home for today, Explore for operational tools, Chat for conversations, and Profile for your account.', side: 'right', align: 'center' },
+    { anchor: 'workspace-navigation', title: 'Everything has a predictable home', description: 'On a computer, every tool is listed here by topic. On a phone, Calendar has its own tab, Tools holds everything else, and your profile is at the top right.', side: 'right', align: 'center' },
     { anchor: 'workspace-create', title: coach ? 'Book an assigned session' : 'Create without hunting', description: coach ? 'When the club setup is ready, start a booking here. Courtly protects schedule and travel conflicts.' : 'Create a booking or jump into setup from this central action.', side: 'right', align: 'center' },
     finish('That’s the working rhythm. Replay this tour any time from Profile under Account & support.'),
   ];

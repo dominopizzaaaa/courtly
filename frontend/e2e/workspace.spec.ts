@@ -1,15 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { isPhoneWorkspace, openWorkspaceTool, visibleWorkspaceNavigation, workspaceProfileButton } from './workspace-navigation';
 
-type WorkspaceTab = 'Home' | 'Explore' | 'Create' | 'Chat' | 'Profile';
-
-async function visibleWorkspaceNavigation(page: Page): Promise<Locator> {
-  const mobileNavigation = page.getByRole('navigation', { name: 'Mobile navigation' });
-  if (await mobileNavigation.isVisible()) return mobileNavigation;
-
-  const desktopNavigation = page.getByRole('navigation', { name: 'Primary' });
-  await expect(desktopNavigation).toBeVisible();
-  return desktopNavigation;
-}
+type WorkspaceTab = 'Home' | 'Calendar' | 'Create' | 'Chat' | 'Tools';
 
 function workspaceTab(navigation: Locator, label: WorkspaceTab) {
   return label === 'Chat'
@@ -26,11 +18,6 @@ async function openWorkspaceTab(page: Page, label: WorkspaceTab) {
   return navigation;
 }
 
-async function revealAllWorkspaceTools(page: Page) {
-  const reveal = page.getByRole('button', { name: /^See \d+ more tools$/ });
-  if (await reveal.isVisible()) await reveal.click();
-}
-
 test.beforeEach(async ({ page }) => {
   const demo = await page.request.post('/api/auth/demo', { data: {} });
   expect(demo.ok()).toBeTruthy();
@@ -43,10 +30,12 @@ test('demo workspace loads, persists, and adapts to the screen', async ({ page }
   await expect(page.getByRole('heading', { name: /Your day, in a good place/ })).toBeVisible({ timeout: 45_000 });
   await expect(page.getByText("Today's sessions", { exact: true })).toBeVisible();
   const navigation = await visibleWorkspaceNavigation(page);
-  await expect(navigation.getByRole('button')).toHaveCount(5);
-  for (const label of ['Home', 'Explore', 'Create', 'Chat', 'Profile'] as const) {
+  const phone = await isPhoneWorkspace(page);
+  if (phone) await expect(navigation.getByRole('button')).toHaveCount(5);
+  for (const label of ['Home', 'Calendar', 'Create', 'Chat', ...(phone ? ['Tools' as const] : [])] as const) {
     await expect(workspaceTab(navigation, label)).toBeVisible();
   }
+  await expect(workspaceProfileButton(page)).toBeVisible();
   await expect(workspaceTab(navigation, 'Home')).toHaveAttribute('aria-current', 'page');
   await expect(page).toHaveURL(/\?tab=home$/);
   const workspace = await page.request.get('/api/workspace');
@@ -54,10 +43,6 @@ test('demo workspace loads, persists, and adapts to the screen', async ({ page }
   const data = await workspace.json();
   await expect.poll(() => page.evaluate(() => window.history.state?.workspaceBusinessId)).toBe(data.business.id);
   await expect(page.locator('header .mobile-menu')).toHaveAttribute('aria-label', `Current workspace ${data.business.name}. Open profile`);
-  if (await page.getByRole('navigation', { name: 'Mobile navigation' }).isVisible()) {
-    await expect(page.getByRole('navigation', { name: 'Mobile navigation' })
-      .getByRole('button', { name: 'Explore', exact: true })).toBeVisible();
-  }
   expect(data.locations.length).toBeGreaterThanOrEqual(3);
   expect(data.bookings.length).toBeGreaterThan(0);
   expect(data.business.isDemo).toBe(true);
@@ -71,25 +56,37 @@ test('demo workspace loads, persists, and adapts to the screen', async ({ page }
   expect(errors).toEqual([]);
 });
 
-test('Explore progressively reveals secondary tools with the keyboard', async ({ page }) => {
+test('every permitted tool is listed at once, without a see-more step', async ({ page }) => {
+  const tools = ['Calendar', 'Bookings', 'Availability', 'Students', 'My coaches', 'Classes', 'Locations', 'Rent a court', 'Packages', 'Payments', 'Insights'];
   await page.goto('/?tab=explore');
-  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByRole('button', { name: 'Open Calendar', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open Classes', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Tools', exact: true })).toBeVisible({ timeout: 45_000 });
+  for (const tool of tools) await expect(page.getByRole('button', { name: `Open ${tool}`, exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /more tools/ })).toHaveCount(0);
 
-  const more = page.getByRole('button', { name: /^See \d+ more tools$/ });
-  await expect(more).toHaveAttribute('aria-expanded', 'false');
-  await more.focus();
-  await more.press('Enter');
+  const navigation = await visibleWorkspaceNavigation(page);
+  if (await isPhoneWorkspace(page)) {
+    // Calendar is a tab, and Bookings is one tap from Home and from Calendar.
+    await workspaceTab(navigation, 'Home').click();
+    await page.getByRole('button', { name: 'All bookings', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Bookings', exact: true })).toBeVisible();
+    await page.getByRole('navigation', { name: 'Schedule' }).getByRole('button', { name: 'Calendar', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Your calendar', exact: true })).toBeVisible();
+  } else {
+    for (const group of ['Schedule', 'People', 'Classes & venues', 'Money & reports']) {
+      await expect(navigation.getByRole('group', { name: group, exact: true })).toBeVisible();
+    }
+    for (const tool of tools) await expect(navigation.getByRole('button', { name: tool, exact: true })).toBeVisible();
+  }
+});
 
-  const less = page.getByRole('button', { name: 'Show less', exact: true });
-  await expect(less).toBeFocused();
-  await expect(less).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('button', { name: 'Open Classes', exact: true })).toBeVisible();
-
-  await less.press('Enter');
-  await expect(more).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Open Classes', exact: true })).toHaveCount(0);
+test('the home agenda names the month of the selected day', async ({ page }) => {
+  // Friday 4 December 2026 is in a week that starts on Monday 30 November.
+  await page.clock.setFixedTime(new Date('2026-12-04T02:00:00Z'));
+  await page.goto('/');
+  const agenda = page.getByRole('region', { name: 'Today’s agenda' });
+  await expect(agenda.getByText(/^Dec(ember 2026)?$/).filter({ visible: true })).toBeVisible({ timeout: 45_000 });
+  await agenda.getByRole('button', { name: /30 Nov/ }).click();
+  await expect(agenda.getByText(/^Nov(ember 2026)?$/).filter({ visible: true })).toBeVisible();
 });
 
 test('Home prioritizes urgent follow-ups and progressively reveals the rest', async ({ page }) => {
@@ -202,11 +199,7 @@ test('navigation shows every connected management screen', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Your day, in a good place/ })).toBeVisible({ timeout: 45_000 });
 
-  await openWorkspaceTab(page, 'Explore');
-  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
-  await expect(page).toHaveURL(/\?tab=explore$/);
-  await expect(page.locator('main')).toBeFocused();
-  await page.getByRole('button', { name: 'Open Calendar', exact: true }).click();
+  await openWorkspaceTab(page, 'Calendar');
   await expect(page.getByRole('heading', { name: 'Your calendar', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\?tab=explore&view=calendar$/);
   await expect(page.locator('main')).toBeFocused();
@@ -214,21 +207,14 @@ test('navigation shows every connected management screen', async ({ page }) => {
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
-  await expect(page.locator('main')).toBeFocused();
-  await page.goBack();
   await expect(page.getByRole('heading', { name: /Your day, in a good place/ })).toBeVisible();
   await expect(page.locator('main')).toBeFocused();
   await expect(workspaceTab(await visibleWorkspaceNavigation(page), 'Home')).toHaveAttribute('aria-current', 'page');
   await expect(page).toHaveURL(/\?tab=home$/);
   await page.goForward();
-  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
-  await expect(page).toHaveURL(/\?tab=explore$/);
-  await expect(workspaceTab(await visibleWorkspaceNavigation(page), 'Explore')).toHaveAttribute('aria-current', 'page');
-  await page.goForward();
   await expect(page.getByRole('heading', { name: 'Your calendar', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\?tab=explore&view=calendar$/);
-  await expect(workspaceTab(await visibleWorkspaceNavigation(page), 'Explore')).toHaveAttribute('aria-current', 'page');
+  await expect(workspaceTab(await visibleWorkspaceNavigation(page), 'Calendar')).toHaveAttribute('aria-current', 'page');
 
   const destinations = [
     ['calendar', 'Calendar', 'Your calendar'],
@@ -244,13 +230,12 @@ test('navigation shows every connected management screen', async ({ page }) => {
   ] as const;
 
   for (const [view, label, heading] of destinations) {
-    await openWorkspaceTab(page, 'Explore');
-    await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
-    await revealAllWorkspaceTools(page);
-    await page.getByRole('button', { name: `Open ${label}`, exact: true }).click();
+    await openWorkspaceTool(page, label);
     await expect(page.locator('main').getByRole('heading', { name: heading, exact: true })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`\\?tab=explore&view=${view}$`));
-    await expect(workspaceTab(await visibleWorkspaceNavigation(page), 'Explore')).toHaveAttribute('aria-current', 'page');
+    const navigation = await visibleWorkspaceNavigation(page);
+    const current = !await isPhoneWorkspace(page) ? label : view === 'calendar' || view === 'bookings' ? 'Calendar' : 'Tools';
+    await expect(navigation.getByRole('button', { name: current, exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('main')).not.toContainText('Something went wrong');
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
   }
@@ -265,15 +250,15 @@ test('navigation shows every connected management screen', async ({ page }) => {
   await expect(page).toHaveURL(/\?tab=alerts$/);
   await expect(alertsBell(page)).toHaveAttribute('aria-current', 'page');
 
-  await openWorkspaceTab(page, 'Profile');
+  await workspaceProfileButton(page).click();
   await expect(page.locator('main').getByText('Club account', { exact: true })).toBeVisible();
   await expect(page.locator('main').getByRole('link', { name: 'Edit username & sports', exact: true })).toHaveAttribute('href', '/account');
   await expect(page).toHaveURL(/\?tab=profile$/);
-  await expect(workspaceTab(await visibleWorkspaceNavigation(page), 'Profile')).toHaveAttribute('aria-current', 'page');
+  await expect(workspaceProfileButton(page)).toHaveAttribute('aria-current', 'page');
   await page.locator('main').getByRole('button', { name: 'Club settings', exact: true }).click();
   await expect(page.locator('main').getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\?tab=profile&view=settings$/);
-  await expect(workspaceTab(await visibleWorkspaceNavigation(page), 'Profile')).toHaveAttribute('aria-current', 'page');
+  await expect(workspaceProfileButton(page)).toHaveAttribute('aria-current', 'page');
 });
 
 test('stale workspace history returns to the current workspace home', async ({ page }) => {
@@ -281,8 +266,8 @@ test('stale workspace history returns to the current workspace home', async ({ p
   await expect(page.getByRole('heading', { name: /Your day, in a good place/ })).toBeVisible({ timeout: 45_000 });
   const workspace = await (await page.request.get('/api/workspace')).json();
 
-  await openWorkspaceTab(page, 'Explore');
-  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
+  await openWorkspaceTab(page, 'Calendar');
+  await expect(page.getByRole('heading', { name: 'Your calendar', exact: true })).toBeVisible();
   await page.evaluate(() => {
     const staleState = { ...(window.history.state || {}), workspaceBusinessId: 'another-business' };
     window.history.replaceState(staleState, '', '/?tab=explore&view=calendar');
