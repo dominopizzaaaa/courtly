@@ -5,7 +5,7 @@ export type SchemaHealth = { ready: boolean; missing: string[] };
 /** Rules the code relies on PostgreSQL to enforce. If one is missing, the API
  * must not take bookings or money. Add a name here with the rule's migration. */
 const REQUIRED = {
-  constraints: ['BookingTable_no_overlap', 'Booking_coach_no_overlap', 'Place_shape_check', 'Order_shape_check'],
+  constraints: ['BookingTable_no_overlap', 'Booking_coach_no_overlap', 'Place_shape_check', 'Place_move_request_check', 'Order_shape_check'],
   triggers: [
     'BookingTable_fill', 'Booking_sync_tables', 'CreditLot_history_matches', 'CreditEntry_matches_lot', 'CreditEntry_append_only',
     'PaymentIntent_evidence_immutable', 'PaymentReceipt_immutable', 'AccountSecurityEvent_immutable', 'BusinessAuditEvent_history_update_guard',

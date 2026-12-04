@@ -1,0 +1,49 @@
+'use client';
+
+import { type ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Notice } from '@/components/ui/surface';
+import type { useSave } from './use-save';
+
+/** A form in a dialog. It stays open, with the reason, when saving fails. */
+export function FormDialog({ open, onClose, title, description, saveLabel = 'Save', save, onSave, children, extra, wide }: {
+  open: boolean; onClose: () => void; title: string; description?: ReactNode; saveLabel?: string;
+  save: Pick<ReturnType<typeof useSave>, 'busy' | 'error'>; onSave: () => void; children: ReactNode;
+  /** Another action, shown apart from Save, such as Archive. */
+  extra?: ReactNode; wide?: boolean;
+}) {
+  return <Dialog open={open} onOpenChange={next => { if (!next && !save.busy) onClose(); }}>
+    <DialogContent className={wide ? 'max-w-2xl' : undefined} {...(description ? {} : { 'aria-describedby': undefined })}>
+      <DialogTitle className="text-xl font-semibold">{title}</DialogTitle>
+      {description && <DialogDescription className="mt-1 text-sm text-muted">{description}</DialogDescription>}
+      <form className="mt-5 space-y-5" onSubmit={event => { event.preventDefault(); event.stopPropagation(); onSave(); }}>
+        {children}
+        {save.error && <Notice tone="danger">{save.error}</Notice>}
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">
+          {extra && <div className="mr-auto">{extra}</div>}
+          <Button variant="outline" onClick={onClose} disabled={save.busy}>Cancel</Button>
+          <Button type="submit" busy={save.busy}>{saveLabel}</Button>
+        </div>
+      </form>
+    </DialogContent>
+  </Dialog>;
+}
+
+/** Ask before something that is hard to take back, and say what will happen. */
+export function ConfirmDialog({ open, onClose, title, children, confirmLabel, destructive = true, save, onConfirm }: {
+  open: boolean; onClose: () => void; title: string; children: ReactNode; confirmLabel: string; destructive?: boolean;
+  save: Pick<ReturnType<typeof useSave>, 'busy' | 'error'>; onConfirm: () => void;
+}) {
+  return <Dialog open={open} onOpenChange={next => { if (!next && !save.busy) onClose(); }}>
+    <DialogContent>
+      <DialogTitle className="text-xl font-semibold">{title}</DialogTitle>
+      <DialogDescription asChild><div className="mt-2 text-sm leading-relaxed text-muted">{children}</div></DialogDescription>
+      {save.error && <Notice tone="danger" className="mt-4">{save.error}</Notice>}
+      <div className="mt-6 flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={onClose} disabled={save.busy}>Go back</Button>
+        <Button variant={destructive ? 'destructive' : 'default'} busy={save.busy} onClick={onConfirm}>{confirmLabel}</Button>
+      </div>
+    </DialogContent>
+  </Dialog>;
+}

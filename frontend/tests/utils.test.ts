@@ -4,8 +4,8 @@ import { addDaysKey, atClubMinute, clockTime, cn, credits, dateKey, duration, in
 
 describe('money and credits', () => {
   it('shows cents only when there are any', () => {
-    expect(money(8000)).toBe('$80');
-    expect(money(8050)).toBe('$80.50');
+    expect(money(8000)).toBe('S$80');
+    expect(money(8050)).toBe('S$80.50');
     expect(credits(14400)).toBe('144 credits');
     expect(credits(1250)).toBe('12.5 credits');
     expect(credits(100)).toBe('1 credit');

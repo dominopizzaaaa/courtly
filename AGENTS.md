@@ -22,10 +22,14 @@ backend/                Express + Prisma API (TypeScript, ESM), PostgreSQL
   src/pricing.ts        What a table or a coached session costs
   src/notify.ts         In-app alert plus email. The only writer of Notification
   src/audit.ts          What staff changed
-  src/bookings/         Availability, booking engine, staff calendar, reminders
+  src/bookings/         availability.ts what is free · target.ts quote and decide ·
+                        engine.ts player · staff.ts desk and coach · places.ts one
+                        person's place · ending.ts cancel, give back, release ·
+                        news.ts every message · json.ts · jobs.ts
   src/money/            Credits, passes, orders, players, coach pay
   src/payments/         Stripe Connect: checkout, webhooks, refunds, receipts, risk
-  src/clubs/            Club page, setup, map, catalogue, team, invitations
+  src/clubs/            Club page, setup, map, catalogue, team, invitations. json.ts turns rows
+                        into contract shapes; team-rules.ts says who may give whom access
   src/outbound-*.ts     Durable email outbox and worker
   src/calendar*.ts      One-way Google Calendar sync for a person
   src/sample-club.ts    The complete club used by tests, seed and browser journeys
@@ -35,7 +39,10 @@ frontend/               Next.js App Router, Tailwind
   src/lib/session.tsx   Who is signed in and their club roles
   src/components/ui/    Button, Dialog, Field, Card, Badge, Notice, EmptyState …
   src/components/map/   FloorMap: the one drawing of tables
+  src/components/calendar/ Today, calendar, tables now, booking form and drawer
   src/components/shell/ Player header, club-tools shell and its menu
+  src/components/setup/ Club setup pages and the map editor. Its state is the pure reducer in map/editor-state.ts
+  src/components/admin/ Operator console at /admin
   src/app/(site)/       Player pages and club pages (/c/<slug>)
   src/proxy.ts          `/` is /home for someone with a session cookie
   src/lib/backend.ts    The API as the server reads it while rendering a page
@@ -55,6 +62,12 @@ frontend/               Next.js App Router, Tailwind
   shape. Check first for a friendly message, but never weaken a constraint to
   make code pass. New ones go in a migration and in `schema-health.ts`.
 - Take locks in this order: order, outlets, coaches, wallet. Read after locking.
+  `lockBookings()` does this for existing bookings; every change to a booking
+  holds its outlet lock. A place ends only through `endPlace()`.
+- `Booking.coachPayDue` alone says whether a past session is owed to its coach,
+  whatever its status: cancelling clears it unless the club pays for late ones.
+- An expired hold stops counting at once; `livePlace()` and `holdsItsTime()` are
+  the filters. The sweep only tidies up.
 - Integer cents everywhere, credits included. Never a float.
 - Every query about a club filters by `businessId`. Ids from the browser are
   looked up inside that club before use, and the wrong club answers 404.
@@ -201,6 +214,12 @@ to a different product, RallyOne.
 Added the player site: home, club directory, club pages, booking a table, class
 or 1-1, my bookings, sign-up, account and notifications. New policy set
 `2026-12-04.2`; the Child Privacy Notice became part of the Privacy Notice.
+
+Bookings: availability, player and staff booking, requests, moves, reminders,
+calendar sync for places, and the Today, Calendar and Tables now screens.
+
+Club setup: creating a club, its page, map editor, prices, classes, packages,
+memberships, team, invitations, and the operator console that approves clubs.
 
 ### 5.0.0 — 2026-12-04
 

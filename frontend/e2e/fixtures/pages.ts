@@ -8,6 +8,8 @@ export const sampleOwner = { email: 'owner@sample.test', password: 'courtly-samp
 
 /** No serious accessibility problem, and nothing wider than the screen. */
 export async function expectGoodPage(page: Page, name: string) {
+  // Always from the top, so a button is not judged while half under a sticky bar.
+  await page.evaluate(() => window.scrollTo(0, 0));
   // Judge colours once a tap has been painted and its fade is over.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));

@@ -1,0 +1,118 @@
+'use client';
+
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { useClubRole } from '@/components/shell/manage-shell';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { CheckRow, Field, Segmented } from '@/components/ui/form';
+import { Notice } from '@/components/ui/surface';
+import { apiPost, errorMessage, query } from '@/lib/api';
+import type { BookingOptions, CalendarBooking, StaffBookingInput } from '@/lib/contract';
+import { may } from '@/lib/session';
+import { useApi } from '@/lib/use-api';
+import { atClubMinute, credits, duration, money, shortDate, time } from '@/lib/utils';
+import { tablesOf, type NewBooking } from './shared';
+import { TablePicker } from './table-picker';
+import { usePreview } from './use-preview';
+import { WhenFields } from './when-fields';
+import { nobody, whoInput, WhoFields, type Who } from './who-fields';
+
+type Kind = StaffBookingInput['kind'];
+const kinds: Array<{ value: Kind; label: string }> = [{ value: 'TABLE', label: 'Table' }, { value: 'CLASS', label: 'Class' }, { value: 'COACHING', label: '1-1' }, { value: 'BLOCK', label: 'Block' }];
+
+/** Book anything for anyone. A coach without the booking desk's access gets the
+ * same form with only their own 1-1 sessions in it. Mount it to open it. */
+export function BookingDialog({ options, start, onClose, onBooked }: { options: BookingOptions; start: NewBooking; onClose: () => void; onBooked: (bookings: CalendarBooking[]) => void }) {
+  const role = useClubRole();
+  const desk = may(role, 'BOOKINGS');
+  const { timezone, currency } = options;
+  const [kind, setKind] = useState<Kind>(desk ? start.kind ?? 'TABLE' : 'COACHING');
+  const [outletId, setOutletId] = useState(start.outletId);
+  const [date, setDate] = useState(start.date);
+  const [minute, setMinute] = useState(start.minute);
+  const [minutes, setMinutes] = useState(60);
+  const [tableIds, setTableIds] = useState(start.tableIds);
+  const [classTypeId, setClassTypeId] = useState(options.classTypes[0]?.id ?? '');
+  const [coachingTypeId, setCoachingTypeId] = useState(options.coachingTypes[0]?.id ?? '');
+  const [memberId, setMemberId] = useState(desk ? '' : role.memberId);
+  const [who, setWho] = useState<Who>(nobody);
+  const [title, setTitle] = useState('');
+  const [notes, setNotes] = useState('');
+  const [weekly, setWeekly] = useState(false);
+  const [weeks, setWeeks] = useState(4);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const classType = options.classTypes.find(type => type.id === classTypeId);
+  const coachingType = options.coachingTypes.find(type => type.id === coachingTypeId);
+  const length = kind === 'CLASS' ? classType?.minutes ?? 60 : kind === 'COACHING' ? coachingType?.minutes ?? 60 : minutes;
+  const startAt = atClubMinute(date, minute, timezone);
+  const endAt = new Date(startAt.getTime() + length * 60_000);
+
+  // Show which tables are taken before anyone presses Book.
+  const day = useApi<{ bookings: CalendarBooking[] }>(`/clubs/${role.slug}/manage/calendar${query({ from: date, to: date, outletId })}`);
+  const taken = new Set((day.data?.bookings ?? []).filter(booking => Date.parse(booking.startAt) < endAt.getTime() && Date.parse(booking.endAt) > startAt.getTime()).flatMap(booking => booking.tables.map(table => table.id)));
+
+  const common = { outletId, startAt: startAt.toISOString(), tableIds, weeks: weekly ? weeks : 1, notes };
+  const person = whoInput(who);
+  const input = ((): StaffBookingInput | { missing: string } => {
+    if (kind !== 'COACHING' && !tableIds.length) return { missing: 'Choose at least one table.' };
+    if (kind === 'BLOCK') return { ...common, kind, minutes, title: title.trim() };
+    if (kind === 'CLASS') return classTypeId ? { ...common, kind, classTypeId, memberId: memberId || null } : { missing: 'Choose a class.' };
+    if (kind === 'COACHING' && !coachingTypeId) return { missing: 'Choose a kind of session.' };
+    if (kind === 'COACHING' && !memberId) return { missing: 'Choose a coach.' };
+    if ('missing' in person) return person;
+    return kind === 'TABLE' ? { ...common, kind, minutes, ...person } : { ...common, kind, coachingTypeId, memberId, ...person };
+  })();
+  const complete = 'missing' in input ? null : input;
+  const { preview, error: previewError, checking } = usePreview(role.slug, complete);
+  const blocked = !complete || Boolean(preview?.clashes.length) || preview?.enough === false || Boolean(previewError);
+
+  async function submit() {
+    if (!complete) return;
+    setBusy(true); setFailure(null);
+    try {
+      const { bookings } = await apiPost<{ bookings: CalendarBooking[] }>(`/clubs/${role.slug}/manage/bookings`, complete);
+      toast.success(bookings.length > 1 ? `Booked ${bookings.length} dates` : `Booked for ${shortDate(startAt, timezone)}, ${time(startAt, timezone)}`);
+      onBooked(bookings);
+    } catch (cause) {
+      setFailure(errorMessage(cause));
+      void day.reload();
+    } finally { setBusy(false); }
+  }
+
+  const noSessions = kind === 'CLASS' ? !options.classTypes.length && 'Add a class under “Classes and 1-1” first.' : kind === 'COACHING' ? !options.coachingTypes.length && 'Add a 1-1 session under “Classes and 1-1” first.' : false;
+  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="sm:max-w-xl">
+    <DialogTitle className="text-xl font-semibold">{desk ? 'New booking' : 'Book a 1-1 session'}</DialogTitle>
+    <DialogDescription className="mt-1 text-sm text-muted">{desk ? 'You can book outside opening hours and any time ahead.' : 'You can book outside opening hours. The table is included.'}</DialogDescription>
+    <form className="mt-5 space-y-5" onSubmit={event => { event.preventDefault(); void submit(); }}>
+      {desk && <Segmented label="What to book" value={kind} options={kinds} onChange={setKind} />}
+      {options.outlets.length > 1 && <Field label="Outlet"><select value={outletId} onChange={event => { setOutletId(event.target.value); setTableIds([]); }}>{options.outlets.map(outlet => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></Field>}
+      {noSessions ? <Notice tone="warning">{noSessions}</Notice> : <>
+        {kind === 'CLASS' && <Field label="Class"><select value={classTypeId} onChange={event => setClassTypeId(event.target.value)}>{options.classTypes.map(type => <option key={type.id} value={type.id}>{type.name} ({duration(type.minutes)}, {type.capacity} places)</option>)}</select></Field>}
+        {kind === 'COACHING' && <Field label="Session"><select value={coachingTypeId} onChange={event => setCoachingTypeId(event.target.value)}>{options.coachingTypes.map(type => <option key={type.id} value={type.id}>{type.name} ({duration(type.minutes)})</option>)}</select></Field>}
+        {desk && (kind === 'CLASS' || kind === 'COACHING') && <Field label="Coach" optional={kind === 'CLASS'}><select value={memberId} onChange={event => setMemberId(event.target.value)}>
+          <option value="">{kind === 'CLASS' ? 'No coach yet' : 'Choose a coach'}</option>{options.coaches.map(coach => <option key={coach.memberId} value={coach.memberId}>{coach.name}</option>)}</select></Field>}
+        <WhenFields date={date} minute={minute} minutes={length} onDate={setDate} onMinute={setMinute} onMinutes={kind === 'TABLE' || kind === 'BLOCK' ? setMinutes : undefined} />
+        <TablePicker tables={tablesOf(options, outletId)} value={tableIds} taken={taken} onChange={setTableIds} hint={kind === 'COACHING' ? 'Leave it empty for any free table.' : undefined} />
+        {(kind === 'TABLE' || kind === 'COACHING') && <WhoFields slug={role.slug} desk={desk} value={who} onChange={setWho} each={weekly} />}
+        {kind === 'BLOCK' && <Field label="Reason" hint="Only your team sees this." optional><input value={title} maxLength={120} placeholder="Repairs, private event…" onChange={event => setTitle(event.target.value)} /></Field>}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><CheckRow label="Repeat every week" checked={weekly} onChange={event => setWeekly(event.target.checked)} />
+          {weekly && <label className="flex items-center gap-2">for<select className="!w-auto" value={weeks} aria-label="Number of weeks" onChange={event => setWeeks(Number(event.target.value))}>{Array.from({ length: 51 }, (_, index) => index + 2).map(count => <option key={count} value={count}>{count} weeks</option>)}</select></label>}</div>
+        <Field label="Notes for your team" optional><textarea rows={2} maxLength={2000} value={notes} onChange={event => setNotes(event.target.value)} /></Field>
+      </>}
+      <div aria-live="polite" className="space-y-3">
+        {failure && <Notice tone="danger">{failure}</Notice>}
+        {!failure && previewError && <Notice tone="danger">{previewError}</Notice>}
+        {preview && preview.clashes.length > 0 && <Notice tone="danger" title={preview.clashes.length > 1 ? `${preview.clashes.length} dates clash, so nothing can be booked yet` : 'This time clashes'}><ul className="mt-1 list-disc pl-5">{preview.clashes.map(clash => <li key={clash.startAt}>{clash.reason}</li>)}</ul></Notice>}
+        {preview && preview.enough !== null && <Notice tone={preview.enough ? 'success' : 'warning'}>{preview.enough ? 'This player has enough credits.' : 'This player does not have enough credits for this.'}</Notice>}
+      </div>
+      <div className="sticky -bottom-6 -mx-6 -mb-6 flex items-center justify-between gap-3 border-t border-line bg-surface px-6 py-4">
+        <p className="text-sm">{'missing' in input ? <span className="text-muted">{input.missing}</span> : checking ? <span className="text-muted">Checking…</span>
+          : preview && <><strong>{time(startAt, timezone)} – {time(endAt, timezone)}</strong>{preview.total > 0 && <>, {kind !== 'CLASS' && who.method === 'CREDITS' ? credits(preview.total) : money(preview.total, currency)}{preview.each.length > 1 && ' in all'}</>}</>}</p>
+        <Button type="submit" busy={busy} disabled={blocked || checking || Boolean(noSessions)}>{kind === 'BLOCK' ? 'Block' : 'Book'}{weekly ? ` ${weeks} dates` : ''}</Button>
+      </div>
+    </form>
+  </DialogContent></Dialog>;
+}

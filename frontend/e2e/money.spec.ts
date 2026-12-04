@@ -29,12 +29,12 @@ test('staff sell a package, add limited credits and refund; the player sees all 
 
   await page.getByRole('button', { name: 'Sell a package or membership' }).press('Enter');
   const sale = page.getByRole('dialog');
-  await sale.getByLabel('What').selectOption({ label: '10 + 2 hours, Normal table, $120' });
+  await sale.getByLabel('What').selectOption({ label: '10 + 2 hours, Normal table, S$120' });
   await expect(sale.getByLabel('Amount you were paid')).toHaveValue('120');
   await sale.getByLabel('Amount you were paid').fill('99.50');
   await sale.getByLabel('Note').fill(tag);
   await expectReadable(page);
-  await sale.getByRole('button', { name: 'Record $99.50 paid' }).click();
+  await sale.getByRole('button', { name: 'Record S$99.50 paid' }).click();
   await expect(sale).toBeHidden();
   await expect(page.getByText(shown(before + 144), { exact: true })).toBeVisible();
 
@@ -59,7 +59,7 @@ test('staff sell a package, add limited credits and refund; the player sees all 
   await expect(refund.getByText('That is more than is left.')).toBeVisible();
   await refund.getByLabel('How much').fill('99.50');
   await refund.getByLabel('Reason').fill('Changed their mind');
-  await refund.getByRole('button', { name: 'Refund $99.50' }).click();
+  await refund.getByRole('button', { name: 'Refund S$99.50' }).click();
   await expect(refund).toBeHidden();
   await page.getByText('Refunded', { exact: true }).first().click();
   await expect(page.getByRole('listitem').filter({ hasText: tag })).toContainText('Refunded');

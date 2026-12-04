@@ -11,6 +11,8 @@ import { accountSecurityPublicRouter, accountSecurityRouter } from './account-se
 import { adminRouter } from './admin.js';
 import { backgroundJobsHandler } from './background-jobs.js';
 import { bookingsAccountRouter, bookingsPublicRouter, bookingsTeamRouter } from './bookings/routes.js';
+import { calendarRouter } from './calendar.js';
+import { isImageUpload } from './clubs/images.js';
 import { clubsAccountRouter, clubsPublicRouter, clubsTeamRouter } from './clubs/routes.js';
 import { isTransactionTimeout, prisma } from './db.js';
 import { HttpError } from './http.js';
@@ -52,7 +54,7 @@ app.use('/api', (req, res, next) => {
     const origin = req.get('origin');
     const sameOrigin = `${req.protocol}://${req.get('host')}`;
     if (origin && origin !== sameOrigin && !config.origins.includes(origin)) return next(new HttpError(403, 'Request origin is not allowed'));
-    if (!req.is('application/json') && Number(req.get('content-length') || 0) > 0) return next(new HttpError(415, 'Use application/json'));
+    if (!req.is('application/json') && Number(req.get('content-length') || 0) > 0 && !isImageUpload(req.method, req.path, req.get('content-type'))) return next(new HttpError(415, 'Use application/json'));
     if (req.get('sec-fetch-site') === 'cross-site' && !origin) return next(new HttpError(403, 'Cross-site requests are not allowed'));
   }
   next();
@@ -88,7 +90,7 @@ app.use('/api', adminRouter, privacyAdminRouter);
 app.use('/api', requireAuth);
 app.use('/api/privacy', privacyRouter);
 app.use('/api/account/security', accountSecurityRouter);
-// The booking slice mounts calendarRouter at /api/calendar once calendar-sync uses Place.
+app.use('/api/calendar', calendarRouter);
 app.use('/api/me/notifications', notificationsRouter);
 app.use('/api/clubs/:slug/manage', requireTeam, clubsTeamRouter, bookingsTeamRouter, moneyTeamRouter);
 app.use('/api', clubsAccountRouter, bookingsAccountRouter, moneyAccountRouter);

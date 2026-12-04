@@ -27,6 +27,18 @@ tennis. Do not bring them back without an owner decision.
 - A club is `DRAFT` until its owner submits it, `PENDING` until the Courtly
   operator approves it, then `LIVE`. Only `LIVE` clubs are public or can take
   bookings and money from players. `SUSPENDED` hides it again.
+- To be submitted, a club needs an address, opening hours and tables at every
+  outlet, a description with one way to contact it, and its business details.
+  Online payment and things to sell are optional. Its team can look at the page
+  before it is live.
+- Only the owner gives or takes access to the team, and nobody changes the
+  owner's access. Others can only give access they have. The owner can also be a
+  coach. Someone with sessions ahead cannot stop coaching until those are given
+  to another coach or cancelled.
+- An invitation is for one email address, works once and lasts 14 days. It is
+  accepted from its link, or from the alert in Courtly when the account's address
+  is verified. A new invitation replaces the old one.
+- Nothing a club sells is deleted. It is archived, and can be brought back.
 - Booking for a child: tick "This is for someone else" and type name and age.
   The booker's account pays and gets the emails. The child has no account.
 
@@ -84,13 +96,17 @@ tennis. Do not bring them back without an owner decision.
   or paid at the counter; block tables; repeat weekly; several tables at once.
   Admins may ignore opening hours, notice, length and advance limits. Nobody can
   double-book a table or a coach: PostgreSQL exclusion constraints enforce it.
+- Paying by card holds the table (or class place) for 15 minutes. One person may
+  have at most 5 unpaid card bookings at a club.
 
 ## 5. Classes
 
 - A class type has price, length, level, age text, capacity and a switch for
   "club approves each booking" (off by default). An admin schedules dates with a
   coach and tables, once or weekly. Players book single dates; a "10 sessions"
-  deal is simply a package.
+  deal is simply a package. Classes can be booked until they start: notice and
+  advance limits are for tables and 1-1. One place per person, plus one for each
+  named guest. A class that needs approval follows the 1-1 rules below.
 
 ## 6. 1-1 coaching
 
@@ -108,6 +124,9 @@ tennis. Do not bring them back without an owner decision.
   coach sees only "enough" or "not enough". The table costs the coach nothing.
   A coach's own practice is an ordinary paid table booking.
 - A coach with a clashing commitment cannot be booked, and the clash is shown.
+  Their own play counts, a booking for their guest does not. Another club's clash
+  shows only as "busy elsewhere". Google Calendar times, when fresh, hide times
+  from players but never stop staff.
 
 ## 7. Paying coaches
 
@@ -132,6 +151,12 @@ Before the limit a player can move a table booking (the price difference is
 taken or returned in credits) or ask to move a 1-1, which the coach must accept
 again. Classes are cancelled and rebooked. If the club or coach cancels, the
 player always gets everything back.
+
+A 1-1 keeps its old time until the coach accepts the move; an unanswered move
+lapses like a request. A request nobody has accepted can always be withdrawn for
+everything back. When staff move a booking, what was paid stays the same. Staff
+can give a late cancellation back afterwards. A coach may move and cancel their
+own 1-1 sessions; classes and tables belong to the booking desk.
 
 ## 9. Engineering rules
 

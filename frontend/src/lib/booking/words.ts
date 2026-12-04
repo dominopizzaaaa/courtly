@@ -81,7 +81,8 @@ export function approvalText(needs: NonNullable<Quote['needsApproval']>, coachNa
 
 /** What moving a paid booking does to someone's credits. */
 export function moveDifference(booking: Pick<MyBooking, 'method' | 'price'>, newPrice: number) {
-  if (booking.method === 'PASS' || booking.method === 'FREE') return 'Moving costs nothing.';
+  if (booking.method === 'PASS') return 'Moving costs nothing, as long as your membership covers the new time.';
+  if (booking.method === 'FREE') return 'Moving costs nothing.';
   const difference = newPrice - booking.price;
   if (!difference) return 'The price is the same.';
   return difference > 0 ? `The new time costs ${credits(difference)} more, taken from your credits.` : `The new time costs less. You get ${credits(-difference)} back.`;

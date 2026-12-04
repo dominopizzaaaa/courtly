@@ -48,7 +48,7 @@ test('a visitor finds a club by name', async ({ page }) => {
   await page.getByRole('searchbox').fill('merah');
   await page.getByRole('button', { name: 'Search' }).click();
   await page.waitForURL(/\/clubs\?search=merah/u);
-  await expect(page.getByRole('link', { name: /Bukit Merah Table Tennis/u })).toBeVisible();
+  await expect(page.locator(`a[href="${home}"]`)).toContainText('Bukit Merah Table Tennis');
   await expectGoodPage(page, 'clubs');
   await page.getByRole('searchbox').fill('zzzz');
   await page.getByRole('button', { name: 'Search' }).click();
@@ -173,10 +173,10 @@ test('1-1: ask a coach for a time, then ask to move it', async ({ page }) => {
   await expect(page.getByText('Request sent')).toBeVisible();
   await expect(page.getByText('Waiting for the coach')).toBeVisible();
   await expectGoodPage(page, 'request sent');
-  if (usesFixtures) {
+  if (usesFixtures) { // with the real API a coach must accept before it can be moved
     await page.getByRole('link', { name: 'Ask to move' }).click();
     await page.getByText('3:00 PM', { exact: true }).click();
-    await expect(page.getByText('Chen Coach has to say yes. The price is the same.')).toBeVisible();
+    await expect(page.getByText('Chen Coach has to say yes. The price stays the same.')).toBeVisible();
     await page.getByRole('button', { name: 'Ask to move' }).click();
     await expect(page.getByText('Move requested')).toBeVisible();
   }
@@ -240,7 +240,7 @@ test.describe('when something changes while booking', () => {
     await page.waitForURL(/\/orders\/order-1$/u);
     await page.goto('/bookings/place-1');
     await expect(page.getByRole('timer')).toContainText(/14:\d\d left to pay/u);
-    await expect(page.getByRole('link', { name: 'Pay $12' })).toHaveAttribute('href', '/orders/order-1');
+    await expect(page.getByRole('link', { name: 'Pay S$12' })).toHaveAttribute('href', '/orders/order-1');
     await expectGoodPage(page, 'not paid yet');
   });
 });

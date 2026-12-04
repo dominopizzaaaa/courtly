@@ -40,7 +40,10 @@ function MoveTable({ booking, club }: { booking: MyBooking; club: ClubSite }) {
   const minutes = Math.round((Date.parse(booking.endAt) - Date.parse(booking.startAt)) / 60_000);
   const choices = { ...readTableChoices(params, club, today), outletId: booking.outlet.id, minutes };
   if (!params.get('date')) { const date = dateKey(booking.startAt, club.timezone); if (date >= today) choices.date = date; }
-  return <TableChooser fixed club={club} today={today} choices={choices} onChange={set}>{choice => choice
+  // Start from the same kind of table. "Any" is then something they asked for.
+  if (!params.has('tier')) choices.tierId = club.outlets.flatMap(outlet => outlet.floors).flatMap(floor => floor.tables).find(table => table.id === booking.tables[0]?.id)?.tierId ?? null;
+  const change = (changes: Parameters<typeof set>[0]) => set('tier' in changes && !changes.tier ? { ...changes, tier: 'any' } : changes);
+  return <TableChooser fixed club={club} today={today} choices={choices} onChange={change}>{choice => choice
     ? <MoveTableConfirm key={`${choice.startAt}:${choice.table?.id ?? choices.tierId}`} booking={booking} club={club} minutes={minutes} startAt={choice.startAt} tableId={choice.table?.id ?? null} tierId={choices.tierId} />
     : <p className="border-t border-line py-6 text-muted">Pick a new time to see what changes.</p>}</TableChooser>;
 }
@@ -58,8 +61,6 @@ function MoveTableConfirm({ booking, club, startAt, minutes, tableId, tierId }: 
   }, [club.slug, booking.outlet.id, startAt, minutes, tableId, tierId, round]);
   if (error) return <Notice tone="warning" className="mb-6">{error}</Notice>;
   if (!quote) return <Loading label="Checking the price…" />;
-  const outside = booking.method === 'PASS' && !quote.methods.some(method => method.method === 'PASS');
-  if (outside) return <Notice tone="warning" title="Your membership doesn’t cover this time" className="mb-6">Pick another time or table, or cancel this booking and book again.</Notice>;
   const tier = club.tiers.find(item => item.id === quote.table?.tierId)?.name ?? '';
   const name = quote.table ? tableText([{ ...quote.table, tierName: tier }]) : null;
   return <MoveSubmit booking={booking} to={[moment(startAt, club.timezone), name].filter(Boolean).join(', ')} note={moveDifference(booking, quote.price)} action="Move booking"
@@ -72,8 +73,8 @@ function MoveCoaching({ booking, club }: { booking: MyBooking; club: ClubSite })
   const choices = { ...readCoachingChoices(params, club, today), ...booking.coaching!, outletId: booking.outlet.id };
   if (!params.get('date')) { const date = dateKey(booking.startAt, club.timezone); if (date >= today) choices.date = date; }
   return <CoachingChooser fixed club={club} today={today} choices={choices} onChange={set}>{choice => choice
-    ? <MoveSubmit key={choice.startAt} booking={booking} to={`${moment(choice.startAt, club.timezone)}, ${booking.coachName ?? ''}`} note={`${booking.coachName ?? 'The coach'} has to say yes. ${moveDifference(booking, choice.price)}`} action="Ask to move"
-      body={{ startAt: choice.startAt, expectedPrice: choice.price }} onStale={() => set({ start: null })} />
+    ? <MoveSubmit key={choice.startAt} booking={booking} to={`${moment(choice.startAt, club.timezone)}, ${booking.coachName ?? ''}`} note={`${booking.coachName ?? 'The coach'} has to say yes. The price stays the same.`} action="Ask to move"
+      body={{ startAt: choice.startAt, expectedPrice: booking.price }} onStale={() => set({ start: null })} />
     : <p className="border-t border-line py-6 text-muted">Pick a new time to ask for.</p>}</CoachingChooser>;
 }
 

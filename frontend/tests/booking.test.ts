@@ -74,8 +74,8 @@ describe('what a booking says', () => {
     expect(approvalText('CLUB', null, 'CREDITS')).toBe('The club has to say yes first. Your place is held while you wait. If the answer is no, you get everything back.');
     expect(moveDifference(sampleBooking(), 1800)).toBe('The new time costs 6 credits more, taken from your credits.');
     expect(moveDifference(sampleBooking(), 1100)).toBe('The new time costs less. You get 1 credit back.');
-    expect(moveDifference(sampleBooking({ method: 'PASS', price: 0 }), 1800)).toBe('Moving costs nothing.');
-    expect(paidText(sampleBooking({ method: 'CARD' }))).toBe('$12, paid online');
+    expect(moveDifference(sampleBooking({ method: 'PASS', price: 0 }), 1800)).toBe('Moving costs nothing, as long as your membership covers the new time.');
+    expect(paidText(sampleBooking({ method: 'CARD' }))).toBe('S$12, paid online');
     expect([45_000, 600_000, 3_600_000 + 300_000, 5 * 3_600_000].map(ms => timeLeft(new Date(now + ms).toISOString(), now))).toEqual(['45 seconds left', '10:00 left', '1 hour 5 min left', '5 hours left']);
   });
   it('offers only packages that pay for this kind of booking', () => {

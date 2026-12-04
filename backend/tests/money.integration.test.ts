@@ -13,7 +13,6 @@ import { createPerson, createSampleClub, type SampleClub } from '../src/sample-c
 import { acceptCards, acceptance, deliver, heldPlace, releasePlace, succeededEvent, useFakeStripe, type FakeStripe } from './helpers/payments.js';
 import { signIn } from './helpers/session.js';
 
-vi.mock('../src/bookings/places.js', async () => (await import('./helpers/places.js')).fakePlaces());
 
 type Agent = Awaited<ReturnType<typeof signIn>>;
 let sample: SampleClub; let other: SampleClub; let account: string; let stripe: FakeStripe;

@@ -2,9 +2,11 @@ import type { CreditUse } from '../contract.js';
 
 /** How amounts read in alerts, emails and error sentences. The browser has its
  * own copies in frontend/src/lib/utils.ts. */
-export const formatMoney = (cents: number, currency: string) => new Intl.NumberFormat('en-SG', {
-  style: 'currency', currency, maximumFractionDigits: cents % 100 === 0 ? 0 : 2,
-}).format(cents / 100);
+export function formatMoney(cents: number, currency: string) {
+  const text = new Intl.NumberFormat('en-SG', { style: 'currency', currency, maximumFractionDigits: cents % 100 === 0 ? 0 : 2 }).format(cents / 100);
+  // "S$12": a bare "$" would not say whose dollars.
+  return currency === 'SGD' ? text.replace('$', () => 'S$') : text;
+}
 
 /** One credit is S$1, so credits are cents too. */
 export const formatCredits = (cents: number) =>

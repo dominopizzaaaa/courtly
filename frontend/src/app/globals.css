@@ -26,7 +26,8 @@
 }
 /* Everything here is layered, so a Tailwind utility always wins. */
 @layer base {
-  html { min-width: 320px; background: var(--canvas); }
+  /* Focus and #links stop clear of the sticky header and the bars at the bottom. */
+  html { min-width: 320px; background: var(--canvas); scroll-padding: 5rem 0 9rem; }
   body { min-width: 320px; overflow-x: hidden; background: var(--canvas); color: var(--ink); -webkit-font-smoothing: antialiased; }
   button:not(:disabled), select, summary { cursor: pointer; }
   button, a { touch-action: manipulation; }
@@ -43,3 +44,5 @@
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+/* The toast library's own green and amber text is too pale to read on its tint. */
+[data-sonner-toaster][data-sonner-theme] { --success-text: #1d6b45 !important; --warning-text: #855300 !important; --error-text: #a8321f !important; }
