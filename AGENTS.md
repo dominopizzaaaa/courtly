@@ -267,7 +267,7 @@ rethrown untouched.
 
 ### Important source directories omitted by a shallow feature search
 
-- `backend/src/payments/` splits checkout, policy evidence, provider calls,
+- `backend/src/payments/` splits club accounts (`connect.ts`), checkout, policy evidence, provider calls,
   fulfillment, refunds, receipts, risk cases, Stripe specifics, webhooks, and
   route mounting. Preserve its transaction/provider-call boundaries.
 - `backend/src/account-profile.ts`, `account-email-claim.ts`,
@@ -323,6 +323,7 @@ rethrown untouched.
 | Change named staff access or permissions | `backend/src/staff-access.ts`, `http.ts`, `workspace.ts`, then the staff-access UI |
 | Change alert icons or ordering | `frontend/src/lib/alerts.ts` |
 | Change live Stripe orchestration | `backend/src/payments/`, then the student checkout UI |
+| Change how clubs connect Stripe | `backend/src/payments/connect.ts`, `routes.ts`, then `frontend/src/lib/online-payments.ts` and `workspace/online-payments.tsx` |
 | Change transactional email | `backend/src/outbound-events.ts`, `outbound-worker.ts`, `email-provider.ts`, and `email-templates.ts` |
 | Change account/session chat, proposals or reminders | `backend/src/chat.ts`, `chat-events.ts`, then `frontend/src/components/chat/` |
 | Change detected session suggestions in chat | `backend/src/chat-schedule-detect.ts` and its unit test, `scheduleSuggestionFor()` in `chat.ts`, then `chat/schedule-suggestion-card.tsx` and the propose dialog prefill |
@@ -825,9 +826,10 @@ Paid rentals stay off until Stripe is added for them; cancelling and refunding
 existing reservations never depends on the mode. Tests that exercise simulated
 checkout must set `config.payments.mode` themselves. The
 provider-backed `/api/payments/checkout-intents` route supports only `PACKAGE`
-and `BOOKING` with Stripe. It requires `PAYMENTS_MODE=stripe` plus an externally
-provisioned `BusinessPaymentAccount` for the club whose connected account has
-`chargesEnabled`; Courtly has no Connect onboarding or account-provisioning API.
+and `BOOKING` with Stripe. It requires `PAYMENTS_MODE=stripe` and a club for
+which `acceptsOnlinePayments()` (`payments/connect.ts`) is true: Stripe enabled
+charges, the club has not switched checkout off, Stripe access was not removed,
+and the account currency is the club currency.
 The student package and Class payment surfaces select live Stripe Elements in
 Stripe mode and retain the explicit simulated flow only in simulated mode.
 Production live checkout also requires exact legal-publication approval and an
@@ -846,8 +848,8 @@ Reversing a Stripe-backed payment first creates a durable refund request, calls
 Stripe outside the transaction with a stable idempotency key, and changes local
 payment and entitlement state only after provider-confirmed success. Webhooks
 converge pending refunds. Live rental checkout, automated
-settlement reconciliation, connected-account onboarding, coach payouts, and
-business subscription billing are not implemented.
+settlement reconciliation, coach payouts, and business subscription billing are
+not implemented.
 Only one retryable Stripe checkout intent may exist per booking participant;
 the application serializes creation and a partial unique index protects writes
 that bypass the normal route. Webhook `livemode` must match the configured key.
@@ -856,6 +858,52 @@ Dispute, inquiry, and early-fraud-warning webhooks create or update bounded
 Do not persist raw provider evidence or card data, overwrite a locally assigned
 owner, reopen a terminal case with stale delivery, or let same-second conflicting
 terminal events make webhook arrival order decide the outcome.
+
+**Clubs connect their own Stripe account** from the Payments tool
+(`workspace/online-payments.tsx`, `/api/payments/account/*`). Owner decision:
+the club is the seller, pays Stripe's fees, and owns refunds, disputes and
+taxes; Courtly takes no fee and carries no losses. `createConnectedAccount()`
+fixes that at creation through Stripe Accounts v2 (`dashboard: full`,
+`fees_collector: stripe`, `losses_collector: stripe`) and charges are direct
+charges. Stripe refuses v1 account creation for this platform. Do not add an
+application fee, or make Courtly the losses or fees collector, without a new
+owner decision.
+
+- Managing it needs `SETTINGS_MANAGE` plus `PAYMENTS_VIEW`; starting onboarding
+  and the on/off switch also need `requireRecentAuth`. Each call names the club,
+  and the Stripe return address carries it, so a switched workspace cannot act
+  on another club. Onboarding links are single-use: never store or email them.
+- One account per business. The idempotency key is derived from the account
+  details, the provider call runs outside transactions, and the row is written
+  under the `payment-account:` advisory lock.
+- Switching checkout off sets `checkoutDisabledAt` and never unlinks the
+  account. `account.application.deauthorized` sets `deauthorizedAt`; only a new
+  account can follow, and old `PaymentIntent`s keep their own account reference.
+- `account.updated` re-reads the account from Stripe, and older readings lose.
+  Only requirement codes are stored, never what the club submitted.
+- Students see a pay button only when `GET /api/payments/clubs/:slug` says so,
+  which also needs complete merchant details and the production gates.
+- A club can sell and refund in its own Stripe Dashboard. Events for payments
+  Courtly never created are acknowledged and ignored. Dashboard refunds of
+  Courtly payments are adopted as `PaymentRefund` rows; a partial one leaves the
+  purchase standing until everything is returned.
+
+**Open attempts.** `startLiveCheckout()` gives the same person the same open
+attempt when price, terms and account still match, because a reload loses the
+browser's key. Otherwise it cancels the old PaymentIntent at Stripe before
+starting another. `sweepStripePayments()` (`payments/sweep.ts`, in `index.ts`,
+`background-jobs.ts` and after each write on Vercel) closes attempts whose class
+was cancelled or already paid, whose club switched off, or that are a day old.
+Cancellation code therefore never calls Stripe. If a payment still lands on
+something that cannot be sold, fulfilment records it and refunds it in full
+automatically; the sweep finishes a refund that a provider problem interrupted,
+and the club is alerted if Stripe refuses it. Compare stored reviews by their
+facts: JSONB reorders keys, so re-hashing one never matches.
+
+**Testing.** The production gates apply only when `NODE_ENV=production`, so a
+local API reaches Stripe test mode with `PAYMENTS_MODE=stripe` and test keys
+alone. There is no bypass in production, including with test keys. Automated
+tests mock Stripe.
 
 ### Finite booking series and operational views
 
@@ -1559,8 +1607,11 @@ to a different product, RallyOne.
 - Courtly has its own Stripe login and live account, `acct_1UioyDE37JOsQjtV`
   (Singapore, not yet activated), although RallyOne Pte. Ltd. runs both
   products. Testing uses its sandbox, `acct_1UinyaE96vs7QYvC` (SGD).
-- `PAYMENTS_MODE` stays `disabled` in production until clubs can connect their
-  own Stripe accounts in the product.
+- `PAYMENTS_MODE` stays `disabled` in production until the owner turns it on.
+  Clubs can connect their own accounts; README "Stripe configuration" lists the
+  Dashboard, webhook and environment settings.
+- The CLI login holds no API key. It can make API calls and forward webhooks,
+  but a deployment and the browser card form need real keys from the Dashboard.
 - Email uses Courtly's own Resend account, sending from `courtly.rallyone.sg`.
   Its DNS records live with `rallyone.sg` at Exabytes: never edit RallyOne's
   `mail.rallyone.sg` records for Courtly.
@@ -1697,6 +1748,7 @@ with real data, since only the second exercises repair and historical audits.
 | `FAMILY_FEATURE_ENABLED` | backend | Production-default-off rollout gate for all Family routes and capabilities |
 | `FAMILY_HANDOVER_TOKEN_KEYS` | backend | Dedicated versioned `keyId:base64` HMAC keys for deriving one-use handover tokens without persisting them |
 | `FAMILY_HANDOVER_TOKEN_ACTIVE_KEY_ID` | backend | Key ID for new handovers; retain older keys through claim lifetime plus delivery retries |
+| `STRIPE_CONNECT_WEBHOOK_SECRET` | backend | Optional second signing secret, only if another Stripe endpoint also posts to the same webhook URL |
 | `GOOGLE_MAPS_API_KEY` | backend | **Optional.** Enables Places venue search |
 | `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET` | backend | Optional Google OAuth web-client credentials |
 | `GOOGLE_CALENDAR_REDIRECT_URI` | backend | Exact public `/api/calendar/google/callback` URI registered with Google |
@@ -1739,10 +1791,10 @@ quickest way to tell which mode a deployment is in.
   processing, production legacy-account transition, and co-guardian UI are
   deferred; see `TODO.md`.
 - Live Stripe orchestration and the student Stripe Elements UI cover package
-  and Class checkout only and require externally provisioned connected-account
-  rows. Paid rentals are refused outside simulated mode. Stripe-backed reversal and eligible rental
-  cancellation use durable provider refunds; automated settlement/payout
-  reconciliation and subscription billing are not wired.
+  and Class checkout only. Paid rentals are refused outside simulated mode.
+  Automated settlement/payout reconciliation and subscription billing are not
+  wired. Courtly records dispute cases and alerts the club, which answers them
+  in its own Stripe Dashboard.
 - A Class always reserves coach time and reserves a Courtly-managed unit only
   when the facility opts into Class unit scheduling. A third-party venue
   needing approval remains external and leaves the booking `PENDING`.

@@ -72,6 +72,38 @@ export interface PaymentProvider {
   ): Promise<ProviderBalanceTransaction>;
 }
 
+/** What Courtly needs to know about a club's connected account. It holds
+ * requirement codes only, never anything the club submitted to Stripe. */
+export type ProviderConnectedAccount = {
+  id: string;
+  chargesEnabled: boolean;
+  payoutsEnabled: boolean;
+  detailsSubmitted: boolean;
+  /** Upper-case currency, or null until Stripe has assigned one. */
+  currency: string | null;
+  requirementsDue: string[];
+  pendingVerification: boolean;
+  disabledReason: string | null;
+};
+
+export type CreateConnectedAccountInput = {
+  businessId: string;
+  displayName: string;
+  country: string;
+  currency: string;
+  /** Public booking page; omitted when the deployment has no public address. */
+  businessUrl: string | null;
+  idempotencyKey: string;
+};
+
+export interface ConnectProvider {
+  readonly enabled: boolean;
+  createConnectedAccount(input: CreateConnectedAccountInput): Promise<{ id: string }>;
+  retrieveConnectedAccount(id: string): Promise<ProviderConnectedAccount>;
+  /** A single-use Stripe-hosted page. Never store or email the URL. */
+  createOnboardingLink(input: { accountId: string; returnUrl: string; refreshUrl: string }): Promise<{ url: string }>;
+}
+
 export type PaymentProviderErrorOptions = {
   status?: number;
   transient?: boolean;

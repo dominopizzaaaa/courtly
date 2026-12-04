@@ -9,6 +9,7 @@ import type { ClubPermission, LessonPackage, ManagerWorkspace, PackageOffer, Pac
 import { addDaysKey, dateKey, endOfDateKey, money, shortDate, time } from '@/lib/utils';
 import { CheckField, ConfirmActionDialog, Editor, Empty, Field, PageHeading, Stat, StateBadge, cents, errorMessage, numeric, text, type ManagementProps } from './management-ui';
 import { purchasedPackageScopes, purchasedPackageState } from './package-reporting';
+import { OnlinePaymentsCard } from './online-payments';
 import { PackageActivityDialog } from './package-activity';
 
 export type PaymentTarget = { key: string; studentId: string; studentName: string; label: string; amount: number; bookingId?: string; packageId?: string };
@@ -328,7 +329,8 @@ export function PaymentsView({ data, refresh }: ManagementProps) {
   }
 
   return <>
-    <PageHeading title="Payments" description="Money the club collects from students, and what it pays its coaches. Recorded by hand; nothing is charged or transferred here." action={canRecordPayments ? () => setRecord({}) : undefined} actionLabel="Record payment" />
+    <PageHeading title="Payments" description="Money the club collects from students, and what it pays its coaches. Card payments appear by themselves; record everything else by hand." action={canRecordPayments ? () => setRecord({}) : undefined} actionLabel="Record payment" />
+    <OnlinePaymentsCard key={data.business.id} businessId={data.business.id} />
     <div className="stat-grid"><Stat label="Recorded this month" value={money(collected.filter(p => dateKey(p.paidAt).startsWith(month)).reduce((sum, p) => sum + p.amount, 0))} detail="Based on the date payments were recorded" icon={ArrowDownLeft} /><Stat label="Collected from students" value={money(collected.reduce((sum, p) => sum + p.amount, 0))} detail={`${collected.length} payment records · all time`} icon={Banknote} /><Stat label="Paid to coaches" value={money(paidOut.reduce((sum, p) => sum + p.amount, 0))} detail={`${paidOut.length} payout${paidOut.length === 1 ? '' : 's'} recorded`} icon={Wallet} /><Stat label="Items awaiting payment" value={targets.length} detail="Cancelled classes are excluded" icon={Clock3} /></div>
     {canRecordPayouts && <div className="mb-5 flex flex-col gap-3 rounded-xl border border-[#e3e9db] bg-[#f4f7ef] p-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="flex items-start gap-2.5 text-xs leading-relaxed text-[#66755f]"><ShieldCheck size={16} className="mt-0.5 shrink-0" />Classes booked through {data.business.name} are paid to the club. Record what you then pay each coach so both sides of the ledger stay complete.</p>

@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db.js';
 import { HttpError } from '../http.js';
+import { notifyWorkspace } from '../notifications.js';
 import type { StripeWebhookEvent } from './webhooks.js';
 
 type Tx = Prisma.TransactionClient;
@@ -220,7 +221,8 @@ async function exactLocalIntent(tx: Tx, input: {
     select: { id: true, providerReference: true, providerChargeReference: true },
     take: 3,
   });
-  if (matches.length === 0) throw new HttpError(404, 'Webhook payment intent is not known');
+  // The club owns this Stripe account and may sell outside Courtly.
+  if (matches.length === 0) return null;
   if (matches.length > 1) throw new HttpError(409, 'Webhook payment references are ambiguous');
 
   const [intent] = matches;
@@ -236,8 +238,8 @@ async function exactLocalIntent(tx: Tx, input: {
 
 /**
  * Resolve a signed Stripe event to one exact connected-account payment and
- * upsert its safe operational snapshot. Unknown or ambiguous payments fail
- * closed; provider updates never overwrite the locally assigned owner.
+ * upsert its safe operational snapshot. Payments Courtly never created are
+ * ignored and ambiguous ones fail closed; provider updates never overwrite the locally assigned owner.
  */
 export async function applyProviderRiskCaseWebhook(
   event: StripeWebhookEvent, riskCase: ProviderRiskCase, now = new Date(),
@@ -254,10 +256,11 @@ export async function applyProviderRiskCaseWebhook(
       where: { provider: 'STRIPE', providerAccountId: event.account },
       select: { businessId: true },
     });
-    if (!account) throw new HttpError(404, 'Webhook payment account is not known');
+    if (!account) return null;
     const intent = await exactLocalIntent(tx, {
       businessId: account.businessId, providerAccountReference: event.account, riskCase,
     });
+    if (!intent) return null;
     const existing = await tx.paymentRiskCase.findUnique({
       where: { provider_providerAccountReference_providerCaseId: identity },
     });
@@ -273,6 +276,13 @@ export async function applyProviderRiskCaseWebhook(
       lastProviderEventAt: existing.lastProviderEventAt,
     }, riskCase, lastProviderEventAt)) return existing;
 
+    if (!existing && riskCase.kind !== 'EARLY_FRAUD_WARNING' && !riskCase.resolved) {
+      await notifyWorkspace(tx, {
+        businessId: account.businessId, instructorId: null, type: 'PAYMENT', actionNeeded: true,
+        title: 'A student’s bank disputed a card payment',
+        message: 'Your club answers card disputes in its own Stripe Dashboard. Reply there before the deadline Stripe shows.',
+      });
+    }
     const resolvedAt = riskCase.resolved ? existing?.resolvedAt ?? lastProviderEventAt : null;
     return tx.paymentRiskCase.upsert({
       where: { provider_providerAccountReference_providerCaseId: identity },

@@ -193,7 +193,7 @@ describe.sequential('delayed Stripe fulfillment', () => {
     return { student, participant, intent, provider: succeededProvider(providerReference, intent.amount) };
   }
 
-  it('allows only one active Stripe checkout across different idempotency keys for a participant', async () => {
+  it('resumes the open Stripe checkout when a reload loses the browser key', async () => {
     const student = await createStudent(fixture);
     const studentSession = await createSession(fixture, student.userId!);
     const created = await createBookings(fixture.business.id, inputFor(fixture, {
@@ -210,7 +210,7 @@ describe.sequential('delayed Stripe fulfillment', () => {
     await expect(prepareAcceptedBookingCheckout({
       userId: student.userId!, participantId, idempotencyKey: `second-${randomUUID()}`,
       sessionId: studentSession.session.id,
-    })).rejects.toMatchObject({ status: 409, message: 'A card checkout is already in progress for this booking' });
+    })).resolves.toMatchObject({ intentId: first.intentId, replay: true });
     expect(await prisma.paymentIntent.count({ where: { participantId, provider: 'STRIPE' } })).toBe(1);
   });
 
@@ -357,29 +357,29 @@ describe.sequential('delayed Stripe fulfillment', () => {
     const checkout = await bookingCheckout();
     await cancel(checkout.participant.id, checkout.participant.bookingId);
 
-    await expect(applyProviderPaymentIntent(checkout.intent.id, checkout.provider))
-      .rejects.toMatchObject({
-        status: 409, message: expect.stringContaining('refund the provider payment'),
-      });
-    expect(await prisma.paymentIntent.findUniqueOrThrow({ where: { id: checkout.intent.id } }))
-      .toMatchObject({ status: 'REQUIRES_CONFIRMATION', packageId: null });
+    // No provider is configured here, so the refund is recorded and waits.
+    await applyProviderPaymentIntent(checkout.intent.id, checkout.provider);
     expect(await prisma.participant.findUniqueOrThrow({ where: { id: checkout.participant.id } }))
       .toMatchObject({ paid: false });
-    expect(await prisma.payment.count({ where: { paymentIntentId: checkout.intent.id } })).toBe(0);
+    expect(await prisma.paymentRefund.findFirstOrThrow({ where: { paymentIntentId: checkout.intent.id } }))
+      .toMatchObject({
+        status: 'PENDING', amount: checkout.intent.amount, requestedByUserId: null,
+        reason: expect.stringContaining('was cancelled'),
+      });
   });
 
-  it('rejects a delayed success when another receipt changed the outstanding balance', async () => {
+  it('refunds a delayed success when another receipt changed the outstanding balance', async () => {
     const checkout = await bookingCheckout();
     await prisma.payment.create({ data: {
       businessId: fixture.business.id, studentId: checkout.student.id,
       bookingId: checkout.participant.bookingId, kind: 'STUDENT_TO_CLUB', amount: 1_000, method: 'CASH',
     } });
 
-    await expect(applyProviderPaymentIntent(checkout.intent.id, checkout.provider))
-      .rejects.toThrowError('the participant balance changed after checkout began');
+    await applyProviderPaymentIntent(checkout.intent.id, checkout.provider);
     expect(await prisma.participant.findUniqueOrThrow({ where: { id: checkout.participant.id } }))
       .toMatchObject({ paid: false });
-    expect(await prisma.payment.count({ where: { paymentIntentId: checkout.intent.id } })).toBe(0);
+    expect(await prisma.paymentRefund.findFirstOrThrow({ where: { paymentIntentId: checkout.intent.id } }))
+      .toMatchObject({ status: 'PENDING', reason: expect.stringContaining('balance changed') });
   });
 
   it('fulfills a delayed success once under concurrent duplicate delivery', async () => {
@@ -453,13 +453,13 @@ describe.sequential('delayed Stripe fulfillment', () => {
     } });
     await prisma.business.update({ where: { id: fixture.business.id }, data: { isDemo: true } });
 
-    await expect(applyProviderPaymentIntent(
-      intent.id, succeededProvider(providerReference, intent.amount),
-    )).rejects.toMatchObject({ status: 409, message: expect.stringContaining('active club') });
+    await applyProviderPaymentIntent(intent.id, succeededProvider(providerReference, intent.amount));
     expect(await prisma.lessonPackage.count({ where: { businessId: fixture.business.id } })).toBe(0);
     expect(await prisma.payment.count({ where: { paymentIntentId: intent.id } })).toBe(0);
     expect(await prisma.paymentIntent.findUniqueOrThrow({ where: { id: intent.id } }))
-      .toMatchObject({ status: 'REQUIRES_CONFIRMATION', packageId: null });
+      .toMatchObject({ status: 'CANCELLED', packageId: null, failureCode: 'UNFULFILLED_REFUND' });
+    expect(await prisma.paymentRefund.findFirstOrThrow({ where: { paymentIntentId: intent.id } }))
+      .toMatchObject({ status: 'PENDING', paymentId: null, amount: intent.amount });
   });
 
   it('does not create a package entitlement for an email-less managed child account', async () => {
@@ -503,16 +503,14 @@ describe.sequential('delayed Stripe fulfillment', () => {
       },
     } });
 
-    await expect(applyProviderPaymentIntent(
-      intent.id, succeededProvider(providerReference, intent.amount),
-    )).rejects.toMatchObject({
-      status: 409, message: expect.stringContaining('checkout account can no longer receive a student entitlement'),
-    });
+    await applyProviderPaymentIntent(intent.id, succeededProvider(providerReference, intent.amount));
     expect(await prisma.student.findUniqueOrThrow({ where: { id: linkedStudent.id } }))
       .toMatchObject({ userId: child.id, email: null });
     expect(await prisma.lessonPackage.count({ where: { student: { userId: child.id } } })).toBe(0);
     expect(await prisma.payment.count({ where: { paymentIntentId: intent.id } })).toBe(0);
     expect(await prisma.paymentIntent.findUniqueOrThrow({ where: { id: intent.id } }))
-      .toMatchObject({ status: 'REQUIRES_CONFIRMATION', packageId: null });
+      .toMatchObject({ status: 'CANCELLED', packageId: null, failureCode: 'UNFULFILLED_REFUND' });
+    expect(await prisma.paymentRefund.findFirstOrThrow({ where: { paymentIntentId: intent.id } }))
+      .toMatchObject({ status: 'PENDING', paymentId: null, amount: intent.amount });
   });
 });

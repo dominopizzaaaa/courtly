@@ -31,6 +31,7 @@ import {
   type CheckoutInput,
   type CheckoutReview,
   type CheckoutResult,
+  type ClubPaymentAccount,
   type CoachInvitation,
   type FamilyChild,
   type FamilyBookingChildrenResponse,
@@ -634,6 +635,18 @@ export const checkoutPackageOffer = (id: string, values: CheckoutInput) =>
 export const checkoutBookingParticipant = (participantId: string, values: CheckoutInput) =>
   api<CheckoutResult>(`/account/bookings/${encodeURIComponent(participantId)}/checkout`, { method: 'POST', body: JSON.stringify(values) });
 export const loadPaymentCapabilities = () => api<PaymentCapabilities>('/payments/capabilities');
+export const loadClubOnlinePayments = (slug: string) =>
+  api<{ onlinePayments: boolean }>(`/payments/clubs/${encodeURIComponent(slug)}`);
+export const loadPaymentAccount = (businessId: string) =>
+  api<ClubPaymentAccount>(`/payments/account-status?${new URLSearchParams({ businessId })}`);
+// The club is named in every call, so returning from Stripe after switching
+// workspace cannot act on the wrong one.
+export const startStripeOnboarding = (businessId: string) =>
+  api<{ url: string }>('/payments/account/onboarding', { method: 'POST', body: JSON.stringify({ businessId }) });
+export const syncPaymentAccount = (businessId: string) =>
+  api<ClubPaymentAccount>('/payments/account/sync', { method: 'POST', body: JSON.stringify({ businessId }) });
+export const setOnlinePayments = (businessId: string, enabled: boolean) =>
+  api<ClubPaymentAccount>('/payments/account/checkout', { method: 'POST', body: JSON.stringify({ businessId, enabled }) });
 export const createLiveCheckoutIntent = (values: LiveCheckoutInput) =>
   api<LiveCheckoutResult>('/payments/checkout-intents', { method: 'POST', body: JSON.stringify(values) });
 export const loadLiveCheckoutIntent = (id: string) =>
