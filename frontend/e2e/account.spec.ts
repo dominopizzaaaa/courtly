@@ -158,6 +158,29 @@ test('a session that ends on an open page asks to sign in there and goes on', as
   await other.close();
 });
 
+test('a tab that is still opening notices a sign-out elsewhere', async ({ page, context }) => {
+  await signUp(page, newPerson('a-good-password-4'), '/account');
+  const other = await context.newPage();
+  let signedOut = () => {};
+  const afterSignOut = new Promise<void>(resolve => { signedOut = resolve; });
+  let answered = () => {};
+  const beforeSignOut = new Promise<void>(resolve => { answered = resolve; });
+  // The first answer is from before the sign-out and arrives after it.
+  await other.route('**/api/auth/me', async route => {
+    const response = await route.fetch();
+    answered();
+    await afterSignOut;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await other.goto('/notifications');
+  await beforeSignOut;
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.waitForURL(url => url.pathname === '/');
+  signedOut();
+  await other.waitForURL(/\/login\?next=%2Fnotifications/u);
+  await other.close();
+});
+
 test('an outage is not a sign-out', async ({ page }) => {
   await signUp(page, newPerson('a-good-password-4'), '/notifications');
   await page.route('**/api/auth/me', route => route.abort());

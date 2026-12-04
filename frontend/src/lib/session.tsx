@@ -74,7 +74,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     tabs.current = channel;
     channel?.addEventListener('message', ({ data }: MessageEvent<string | null>) => {
       // Already asked here, because the session ended: signing out adds nothing, and typed text stays.
-      if (data === null) { if (known.current && !isAskingToSignIn()) { turn.current += 1; apply(null, 'elsewhere'); } }
+      if (data === null) {
+        if (known.current && !isAskingToSignIn()) { turn.current += 1; apply(null, 'elsewhere'); }
+        // Still loading: the answer on its way may be from before the sign-out, so ask again.
+        else if (known.current === undefined) void refresh();
+      }
       else if (isAskingToSignIn() || data !== detailsOf(known.current)) void refresh();
     });
     // The browser's Back button can bring back a page from before someone signed out.
