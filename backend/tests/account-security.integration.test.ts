@@ -63,6 +63,28 @@ describe.sequential('account security', () => {
       .send({ token, password: 'Courtly-another-security-password-123' }).expect(410);
   });
 
+  it('gives an address back to its real owner after someone else signed up with it', async () => {
+    const user = await createUser();
+    await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: null } });
+    // What the stranger left behind: their own second step and their own calendar.
+    await prisma.accountMfaCredential.create({ data: { userId: user.id, secretCiphertext: encryptMfaSecret(generateTotpSecret(), user.id), enabledAt: new Date() } });
+    await prisma.calendarConnection.create({ data: { userId: user.id, providerAccountId: randomUUID(), providerEmail: 'stranger@example.test', accessTokenCiphertext: 'x', accessTokenExpiresAt: new Date() } });
+    await request(app).post('/api/auth/password-reset/request').send({ email: user.email }).expect(202);
+    const claim = await prisma.passwordResetClaim.findFirstOrThrow({ where: { userId: user.id } });
+    await request(app).post('/api/auth/password-reset/confirm').send({ token: deriveSecurityClaimToken('password-reset', claim.id, claim.tokenKeyId), password: 'The-real-owner-123' }).expect(200);
+    await request(app).post('/api/auth/login').send({ email: user.email, password: 'The-real-owner-123' }).expect(200);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id }, include: { calendarConnection: true } }))).toMatchObject({ emailVerifiedAt: expect.any(Date), calendarConnection: { status: 'DISCONNECTING', syncEnabled: false } });
+  });
+
+  it('keeps the second step of a verified account through a password reset', async () => {
+    const user = await createUser();
+    await prisma.accountMfaCredential.create({ data: { userId: user.id, secretCiphertext: encryptMfaSecret(generateTotpSecret(), user.id), enabledAt: new Date() } });
+    await request(app).post('/api/auth/password-reset/request').send({ email: user.email }).expect(202);
+    const claim = await prisma.passwordResetClaim.findFirstOrThrow({ where: { userId: user.id } });
+    await request(app).post('/api/auth/password-reset/confirm').send({ token: deriveSecurityClaimToken('password-reset', claim.id, claim.tokenKeyId), password: 'A-new-password-123' }).expect(200);
+    await request(app).post('/api/auth/login').send({ email: user.email, password: 'A-new-password-123' }).expect(202);
+  });
+
   it('requires recent auth for sensitive changes and lists/revokes only public session IDs', async () => {
     const user = await createUser();
     const current = await sessionFor(user.id, false);

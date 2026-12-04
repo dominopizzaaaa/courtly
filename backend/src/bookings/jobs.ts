@@ -40,5 +40,5 @@ export const bookingsJobs: Job[] = [
   { name: 'booking-move-requests', run: () => lapseMoveRequests() },
   { name: 'booking-reminders', run: () => sendReminders() },
   // A disconnect must finish even after Google Calendar is switched off.
-  { name: 'calendar-sync', run: runCalendarWorkerOnce, afterWrites: () => config.googleCalendar.enabled },
+  { name: 'calendar-sync', run: until => runCalendarWorkerOnce(until), afterWrites: () => config.googleCalendar.enabled },
 ];

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '../src/db.js';
 import { closeCreditLot, creditBalance, creditsHeldByPlace, grantCredits, returnCredits, spendCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
-import { inspectSchema } from '../src/schema-health.js';
+import { inspectSchema, REQUIRED_RULES } from '../src/schema-health.js';
 import { signIn } from './helpers/session.js';
 
 let sample: SampleClub;
@@ -21,6 +21,24 @@ function book(start: number, end: number, tableIndex: number, extra: { coach?: b
 }
 
 it('reports a complete schema', async () => { expect(await inspectSchema(prisma)).toEqual({ ready: true, missing: [] }); });
+it('names every rule that is missing, so the API refuses to start', async () => {
+  const undone = new Error('undone');
+  const without = async (name: string, drop: (table: string) => string) => {
+    let missing: string[] = [];
+    await prisma.$transaction(async tx => {
+      const [found] = await tx.$queryRaw<Array<{ table: string }>>`
+        SELECT conrelid::regclass::text AS table FROM pg_constraint WHERE conname = ${name}
+        UNION ALL SELECT tgrelid::regclass::text FROM pg_trigger WHERE tgname = ${name} UNION ALL SELECT indrelid::regclass::text FROM pg_index WHERE indexrelid::regclass::text = ${`"${name}"`}`;
+      await tx.$executeRawUnsafe(drop(found!.table));
+      ({ missing } = await inspectSchema(tx));
+      throw undone;
+    }).catch(error => { if (error !== undone) throw error; });
+    expect(missing).toEqual([name]);
+  };
+  for (const name of REQUIRED_RULES.constraints) await without(name, table => `ALTER TABLE ${table} DROP CONSTRAINT "${name}"`);
+  for (const name of REQUIRED_RULES.triggers) await without(name, table => `DROP TRIGGER "${name}" ON ${table}`);
+  for (const name of REQUIRED_RULES.indexes) await without(name, () => `DROP INDEX "${name}"`);
+});
 
 describe('double booking', () => {
   it('is impossible for a table, but back-to-back is fine', async () => {

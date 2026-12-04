@@ -57,6 +57,9 @@ describe('booking for people', () => {
     const booked = await created(owner, { ...weekly, leaveOut: [clubHour(sample, day + 14, 10).at] });
     expect(booked.map(booking => booking.places[0])).toEqual([expect.objectContaining({ method: 'PASS', price: 0 }), expect.objectContaining({ method: 'PASS', price: 0 })]);
     expect(await prisma.place.count({ where: { passId: pass.id } })).toBe(2);
+    // One table at a time, though another hour is fine.
+    expect((await create(owner, { ...base, tableIds: tables(2) })).status).toBe(409);
+    expect((await create(owner, { ...base, startAt: clubHour(sample, day, 11).at, tableIds: tables(2) })).status).toBe(201);
     expect((await create(owner, { ...base, startAt: clubHour(sample, day, 13).at, tableIds: tables(2, 3) })).status).toBe(400);
     expect((await create(owner, { ...base, startAt: clubHour(sample, day, 13).at, tableIds: tables(7) })).status).toBe(409);
     expect((await create(owner, walkIn(clubHour(sample, day, 13).at, { method: 'PASS' }))).status).toBe(400);

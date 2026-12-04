@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { requirePermission, type TeamRequest } from '../access.js';
-import { recordAudit } from '../audit.js';
+import { historyFor, recordAudit } from '../audit.js';
 import { config } from '../config.js';
 import type { AuditItem, ClubSettings } from '../contract.js';
 import { prisma } from '../db.js';
@@ -155,7 +155,7 @@ settingsRouter.post('/submit', requirePermission('SETTINGS'), asyncRoute<TeamReq
 settingsRouter.get('/audit', requirePermission('SETTINGS'), asyncRoute<TeamRequest>(async (req, res) => {
   const { cursor, take } = pageQuery.parse(req.query);
   const rows = await prisma.businessAuditEvent.findMany({
-    where: { businessId: req.club.id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    where: { businessId: req.club.id, ...historyFor(req.member) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
   });
   res.json(pageOf(rows, take, (row): AuditItem => ({ id: row.id, actorName: row.actorName, summary: row.summary, createdAt: row.createdAt.toISOString() })));
 }));

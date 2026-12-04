@@ -82,8 +82,10 @@ async function upcomingBookings(businessId: string, userId: string): Promise<Cal
 }
 
 /** Only an exact, verified address finds someone, so staff cannot browse or
- * guess their way through everyone who has an account. */
+ * guess their way through everyone who has an account. Anyone can make a club in
+ * a minute, so one that Courtly has not approved learns nothing at all. */
 export async function addPlayer(club: Business, email: string, actor: User) {
+  if (club.status !== 'LIVE') throw new HttpError(409, 'You can add players once your club is live.', { code: 'CLUB_NOT_LIVE' });
   const person = await prisma.user.findUnique({ where: { email } });
   if (!person?.emailVerifiedAt) throw new HttpError(404, 'No one has a confirmed Courtly account with that email. Ask them to sign up and confirm their email first.');
   await prisma.$transaction(async tx => {

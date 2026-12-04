@@ -3,10 +3,10 @@ import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockCoaches, lockOrder, lockOutlets, lockWallet } from '../locks.js';
-import { grantCredits, returnCredits } from '../money/credits.js';
+import { creditsHeldByPlace, grantCredits, returnCredits } from '../money/credits.js';
 import { cancelUnpaidPlaceOrder, moneyHeldForPlace } from '../money/orders.js';
-import { expiredHold, type Interval } from './availability.js';
-import { bookingInclude, isWaiting, placeValue, type FullBooking, type FullPlace } from './json.js';
+import { expiredHold, type Db, type Interval } from './availability.js';
+import { bookingInclude, isWaiting, type FullBooking, type FullPlace } from './json.js';
 import { bookingName, bookingWhen, tellRequestExpired, tellUnpaid } from './news.js';
 
 type Tx = Prisma.TransactionClient;
@@ -41,9 +41,19 @@ export const placeIn = (booking: FullBooking, placeId: string) => {
   return place;
 };
 
+/** What ending a place with everything returned gives back, in credit cents:
+ * the credits and money still in it, and never more than it costs. */
+export async function placeValue(db: Db, place: Pick<FullPlace, 'id' | 'userId' | 'status' | 'lateCancel' | 'price'>) {
+  if (!place.userId || !place.price || (place.status !== 'CONFIRMED' && place.status !== 'REQUESTED' && !place.lateCancel)) return 0;
+  const tx = db as Tx;
+  return Math.min(place.price, await creditsHeldByPlace(tx, place.id) + await moneyHeldForPlace(tx, place.id));
+}
+
 /** Return credits to the lots they came from, and turn money that was paid into
- * credits that never expire. Answers how much came back. */
-export async function giveBack(tx: Tx, booking: FullBooking, place: FullPlace, actorId: string | null, now: Date, amount = placeValue(place)) {
+ * credits that never expire. `part` is the difference of a cheaper move; without
+ * it the place ends and everything goes. Answers how much came back. */
+export async function giveBack(tx: Tx, booking: FullBooking, place: FullPlace, actorId: string | null, now: Date, part?: number) {
+  const amount = part ?? await placeValue(tx, place);
   if (!place.userId || amount <= 0) return 0;
   const holder = { businessId: place.businessId, userId: place.userId };
   const returned = await returnCredits(tx, holder, place.id, { amount, actorId, now });
@@ -53,7 +63,7 @@ export async function giveBack(tx: Tx, booking: FullBooking, place: FullPlace, a
   if (rest > 0) await grantCredits(tx, holder, {
     amount: rest, source: 'REFUND', label: `From ${bookingName(booking)}, ${bookingWhen(booking)}`, usableFor: [], expiresAt: null, placeId: place.id, actorId,
     // Names the payment it came from, so refunding that payment takes it back.
-    orderId: amount === placeValue(place) && !paid!.creditLot ? paid!.id : null,
+    orderId: part === undefined && !paid!.creditLot ? paid!.id : null,
   });
   return returned + Math.max(0, rest);
 }

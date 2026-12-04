@@ -11,7 +11,7 @@ import { creditBalance } from '../money/credits.js';
 import { coachedTerms } from '../pricing.js';
 import { addDays, dayWindow, during, holdsItsTime } from './availability.js';
 import { cents, date, guest, id, instant, longMinutes, minutes, nothing, reason } from './input.js';
-import { bookingInclude, calendarBookingJson, seesDetails } from './json.js';
+import { calendarBookingJson, calendarInclude, seesDetails } from './json.js';
 import { acceptPlace, cancelPlaceByStaff, declinePlace, markAttendance, type Actor } from './places.js';
 import { addPlace, cancelByStaff, createByStaff, moveByStaff, previewByStaff, updateBooking } from './staff.js';
 import { bookingOptions } from './options.js';
@@ -24,7 +24,7 @@ const actorOf = (req: TeamRequest): Actor => ({ club: req.club, member: req.memb
 const param = (req: Request, name: string) => String(req.params[name]);
 
 async function bookingsJson(req: TeamRequest, ids: string[]): Promise<CalendarBooking[]> {
-  const rows = await prisma.booking.findMany({ where: { id: { in: ids }, businessId: req.club.id }, include: bookingInclude, orderBy: { startAt: 'asc' } });
+  const rows = await prisma.booking.findMany({ where: { id: { in: ids }, businessId: req.club.id }, include: calendarInclude, orderBy: { startAt: 'asc' } });
   return rows.map(row => calendarBookingJson(row, req.member, { cancelledPlaces: true }));
 }
 async function bookingJson(req: TeamRequest, bookingId: string) {
@@ -37,11 +37,12 @@ async function bookingJson(req: TeamRequest, bookingId: string) {
 
 bookingsTeamRouter.get('/calendar', asyncRoute<TeamRequest>(async (req, res) => {
   const query = z.object({ from: date, to: date, outletId: id.optional(), memberId: id.optional() }).parse(req.query);
-  if (query.to < query.from || query.to > addDays(query.from, 41)) throw new HttpError(400, 'Please ask for at most six weeks at a time.');
+  // A large club has thousands of bookings in a month, with everyone in them.
+  if (query.to < query.from || query.to > addDays(query.from, 13)) throw new HttpError(400, 'Please ask for at most two weeks at a time.');
   const window = { startAt: dayWindow(req.club, query.from).startAt, endAt: dayWindow(req.club, query.to).endAt };
   const load = (which: Prisma.BookingWhereInput) => prisma.booking.findMany({
     where: { AND: [which, { businessId: req.club.id, ...during(window), ...(query.outletId ? { outletId: query.outletId } : {}), ...(query.memberId ? { coachMemberId: query.memberId } : {}) }] },
-    include: bookingInclude, orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+    include: calendarInclude, orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
   });
   const [bookings, cancelled, closures] = await Promise.all([
     load(holdsItsTime(new Date())),
@@ -68,7 +69,7 @@ bookingsTeamRouter.get('/live', desk, asyncRoute<TeamRequest>(async (req, res) =
   const rows = await prisma.booking.findMany({
     where: {
       businessId: req.club.id, outletId, ...holdsItsTime(now), ...during({ startAt: now, endAt: dayWindow(req.club, clubDate(req.club, now)).endAt }),
-    }, include: bookingInclude, orderBy: { startAt: 'asc' },
+    }, include: calendarInclude, orderBy: { startAt: 'asc' },
   });
   res.json({ now: now.toISOString(), tables: outlet.tables.map(table => {
     const its = rows.filter(row => row.tables.some(held => held.tableId === table.id));

@@ -22,6 +22,3 @@ export function orderState(order: Pick<OrderDetail, 'status' | 'refundedAmount' 
   if (order.status === 'PENDING') return { label: 'Waiting for payment', tone: 'warning' };
   return order.refundedAmount ? { label: 'Partly refunded', tone: 'neutral' } : { label: 'Paid', tone: 'success' };
 }
-
-/** A path inside Courtly from `?next=`, or null for anything else. */
-export const localPath = (value: string | null) => (value && /^\/(?![/\\])/u.test(value) ? value : null);

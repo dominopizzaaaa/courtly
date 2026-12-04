@@ -7,7 +7,7 @@ import { prisma } from '../db.js';
 import { owedToCoaches } from '../money/coach-pay.js';
 import { moneyTaken } from '../money/orders.js';
 import { addDays, dayWindow, livePlace } from './availability.js';
-import { bookingInclude, calendarBookingJson, isWaiting } from './json.js';
+import { calendarBookingJson, calendarInclude, isWaiting } from './json.js';
 
 /** A coach's first screen shows their sessions today and this many days after,
  * so a weekly class is there on its own weekday too. */
@@ -18,7 +18,7 @@ export async function clubToday(club: Business, member: ClubMember): Promise<Clu
   const now = new Date();
   const desk = can(member, 'BOOKINGS');
   const today = dayWindow(club, clubDate(club, now));
-  const load = (where: Prisma.BookingWhereInput, take = 200) => prisma.booking.findMany({ where: { businessId: club.id, status: 'ACTIVE', ...where }, include: bookingInclude, orderBy: { startAt: 'asc' }, take });
+  const load = (where: Prisma.BookingWhereInput, take = 200) => prisma.booking.findMany({ where: { businessId: club.id, status: 'ACTIVE', ...where }, include: calendarInclude, orderBy: { startAt: 'asc' }, take });
   const own = { coachMemberId: member.id };
   const [waiting, sessions, mine, money] = await Promise.all([
     desk || member.isCoach ? load({ ...(desk ? {} : own), startAt: { gt: now }, places: { some: { OR: [{ status: 'REQUESTED', holdExpiresAt: { gt: now } }, { moveToStartAt: { not: null } }] } } }) : [],

@@ -51,6 +51,15 @@ describe('a new club', () => {
     expect((await owner.get(`/api/public/clubs/${slug}`)).body).toMatchObject({ status: 'DRAFT', name: clubName });
   });
 
+  it('needs a confirmed email, where Courtly can send one', async () => {
+    const person = await createPerson(prisma, 'Not Confirmed');
+    await prisma.user.update({ where: { id: person.id }, data: { emailVerifiedAt: null } });
+    const agent = await signIn(person); const before = config.email.enabled;
+    config.email.enabled = true;
+    const refused = await agent.post('/api/clubs').send({ name: 'Early Club' });
+    config.email.enabled = before;
+    expect([refused.status, refused.body.code]).toEqual([403, 'EMAIL_VERIFICATION_REQUIRED']);
+  });
   it('is submitted once everything needed is there', async () => {
     const settings: ClubSettings = (await owner.get(`${base}/settings`)).body;
     expect(keys(settings, true)).toEqual([]);
@@ -138,8 +147,10 @@ describe('pictures', () => {
     expect(second.body).toMatchObject({ kind: 'LOGO', alt: 'Our logo' });
     expect((await request(app).get(first.body.url)).status).toBe(404);
     const served = await request(app).get(second.body.url);
-    expect(served.headers).toMatchObject({ 'content-type': 'image/webp', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+    expect(served.headers).toMatchObject({ 'content-type': 'image/webp', 'cache-control': 'public, max-age=31536000, s-maxage=31536000, immutable', 'x-content-type-options': 'nosniff' });
     expect(served.body.equals(webp)).toBe(true);
+    // Another address for the same bytes would get past that cache every time.
+    expect((await request(app).get(`${second.body.url}?again=1`)).status).toBe(400);
     expect((await request(app).get(`/api/public/clubs/${sample.club.slug}`)).body.logoUrl).toBe(second.body.url);
 
     expect((await upload(owner, 'kind=GALLERY', Buffer.from('<svg onload="alert(1)"></svg>'), 'image/png')).status).toBe(415);

@@ -14,7 +14,7 @@ afterAll(async () => { await prisma.$disconnect(); });
 describe.sequential('The HTTP request envelope', () => {
   let sample: SampleClub;
 
-  beforeAll(async () => { sample = await prisma.$transaction(tx => createSampleClub(tx)); });
+  beforeAll(async () => { config.e2eRateLimitBypass = false; sample = await prisma.$transaction(tx => createSampleClub(tx)); });
 
   describe('request size', () => {
     // A body larger than the parser accepts is the caller sending too much,

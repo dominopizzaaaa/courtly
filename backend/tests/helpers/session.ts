@@ -1,14 +1,20 @@
 import { createServer } from 'node:http';
 import request from 'supertest';
 import { app } from '../../src/app.js';
+import { config } from '../../src/config.js';
 import { SAMPLE_PASSWORD } from '../../src/sample-club.js';
 
-// Given a server that is not listening, supertest starts it for one request and
-// closes it when that request ends, cutting off others sent at the same time.
-// Tests about races send several at once, so keep one server open.
-const server = createServer(app).listen(0);
+// Every test calls from one address, and together they make more requests in a
+// minute than one address may. Tests about the limits switch them back on.
+config.e2eRateLimitBypass = true;
+
+/** One listener for the whole file. Opening and closing one for every request,
+ * which supertest does by itself, drops a connection now and then. */
+const server = createServer(app).listen(0, '127.0.0.1');
 server.unref();
 
+/** Someone who is not signed in. */
+export const signedOut = request(server);
 /** A signed-in browser for anyone made by createPerson() or createSampleClub(). */
 export async function signIn(person: { email: string }) {
   const agent = request.agent(server);

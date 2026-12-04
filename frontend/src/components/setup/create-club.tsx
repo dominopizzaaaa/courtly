@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { EmailVerificationNotice } from '@/components/email-verification-notice';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/form';
 import { Card, Notice, PageHeader } from '@/components/ui/surface';
@@ -13,7 +14,7 @@ import { useSave } from './use-save';
 /** Two answers, then straight to the checklist. Everything else can wait. */
 export function CreateClub() {
   const router = useRouter();
-  const { refresh } = useSession();
+  const { me, refresh } = useSession();
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   // Kept so that trying again after a lost connection does not make two clubs.
@@ -27,6 +28,7 @@ export function CreateClub() {
     router.push(`/manage/${club}/settings`);
   });
   return <main className="mx-auto max-w-xl px-4 py-8 sm:px-6 sm:py-12"><PageHeader title="Create your club" description="Start with a name and an address. Next you add your tables, prices and photos, and Courtly checks the club before players can see it." />
+    {me && !me.user.emailVerified && <EmailVerificationNotice email={me.user.email} />}
     <Card><form className="space-y-5" onSubmit={event => { event.preventDefault(); void store(); }}>
       <Field label="Club name"><input value={name} onChange={event => setName(event.target.value)} maxLength={80} required disabled={slug !== null} autoComplete="organization" /></Field>
       <Field label="Where do people play?" hint="You can add more addresses later"><input value={address} onChange={event => setAddress(event.target.value)} maxLength={300} required autoComplete="street-address" placeholder="1 Sample Road, Singapore 150001" /></Field>

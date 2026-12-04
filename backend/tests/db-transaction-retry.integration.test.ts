@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { app } from '../src/app.js';
+import { createPerson } from '../src/sample-club.js';
 import { isTransactionConflict, isTransactionTimeout, prisma, retryingTransaction, serializableTransaction } from '../src/db.js';
 
 afterAll(async () => { await prisma.$disconnect(); });
@@ -21,6 +22,20 @@ describe('transaction conflict retries', () => {
     expect(isTransactionConflict(new Error('P2034'))).toBe(false);
   });
 
+  it('runs both again when two real transactions block each other', async () => {
+    const [one, two] = [await createPerson(prisma, 'Dead Lock'), await createPerson(prisma, 'Lock Dead')];
+    let starts = 0;
+    const rename = (first: string, second: string, name: string) => retryingTransaction(async tx => {
+      starts += 1;
+      await tx.user.update({ where: { id: first }, data: { name } });
+      if (starts <= 2) await new Promise(resolve => setTimeout(resolve, 200));
+      await tx.user.update({ where: { id: second }, data: { name } });
+    });
+    await Promise.all([rename(one.id, two.id, 'A'), rename(two.id, one.id, 'B')]);
+    expect(starts).toBeGreaterThan(2);
+    const names = (await prisma.user.findMany({ where: { id: { in: [one.id, two.id] } } })).map(person => person.name);
+    expect(new Set(names).size).toBe(1);
+  }, 15_000);
   it('runs a conflicted transaction again and returns the committed attempt', async () => {
     let attempts = 0;
     const isolation: string[] = [];

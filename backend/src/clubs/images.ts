@@ -5,6 +5,7 @@ import { recordAudit } from '../audit.js';
 import type { ClubImage } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
+import { personRateLimit } from '../rate-limit.js';
 import { id, text } from './input.js';
 import { imageFields, imageJson } from './json.js';
 
@@ -24,10 +25,12 @@ export function imageType(bytes: Buffer): 'image/webp' | 'image/png' | 'image/jp
 
 export const publicImagesRouter = Router();
 publicImagesRouter.get('/images/:id', asyncRoute(async (req, res) => {
+  z.object({}).strict('Image not found').parse(req.query);
   const image = await prisma.clubImage.findUnique({ where: { id: String(req.params.id) }, select: { bytes: true, contentType: true } });
   if (!image) throw new HttpError(404, 'Image not found');
   // A replaced picture gets a new id, so this address always shows the same bytes.
-  res.set({ 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Type': image.contentType, 'Content-Disposition': 'inline' }).send(Buffer.from(image.bytes));
+  // `s-maxage` lets the host's own cache answer, not the small database.
+  res.set({ 'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable', 'Content-Type': image.contentType, 'Content-Disposition': 'inline' }).send(Buffer.from(image.bytes));
 }));
 
 /** app.ts lets exactly this route through its JSON-only rule. */
@@ -47,9 +50,11 @@ function assertMayChange(req: TeamRequest, kind: ClubImage['kind'], memberId: st
 }
 
 export const imagesRouter = Router({ mergeParams: true });
+/** Pictures live in the database, which is small. */
+const uploadLimit = personRateLimit({ name: 'club-image', windowMs: 60 * 60_000, limit: 60, message: { error: 'You have added a lot of pictures. Please try again in an hour.' } });
 /** Refuse before reading the file; assertMayChange then decides on this picture. */
 const mayHavePictures: RequestHandler = (req, res, next) => ((req as unknown as TeamRequest).member.isCoach ? next() : requirePermission('SETTINGS', 'TEAM')(req, res, next));
-imagesRouter.post('/images', mayHavePictures,
+imagesRouter.post('/images', mayHavePictures, uploadLimit,
   express.raw({ type: ['image/webp', 'image/png', 'image/jpeg'], limit: MAX_IMAGE_BYTES, inflate: false }), tooLarge,
   asyncRoute<TeamRequest>(async (req, res) => {
     const { kind, memberId, alt } = uploadQuery.parse(req.query);

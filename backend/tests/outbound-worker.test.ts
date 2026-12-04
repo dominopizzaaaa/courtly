@@ -34,6 +34,13 @@ describe('outbound worker', () => {
     expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'ACCEPTED', providerMessageId: 'capture_delivery-1', leaseToken: null }) }));
   });
 
+  it('stops starting messages when the pass is out of time', async () => {
+    const { db } = database(job);
+    const provider = new CaptureEmailProvider();
+    await processOutboundDeliveries({ provider, from: { email: 'updates@courtly.test', name: 'Courtly' }, db, until: Date.now() - 1 });
+    expect(provider.messages).toEqual([]);
+  });
+
   it('reconstructs a valid email-verification URL without persisting the bearer token', async () => {
     const tokenKeyId = 'verification-v2';
     const keyring = { enabled: true, keys: new Map([[tokenKeyId, Buffer.alloc(32, 27)]]) };

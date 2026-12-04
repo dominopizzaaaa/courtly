@@ -137,11 +137,13 @@ async function payloadOf(delivery: ClaimedDelivery, db: DeliveryDb, now: Date): 
     actionLabel: typeof payload.actionLabel === 'string' ? payload.actionLabel : undefined };
 }
 
-export async function processOutboundDeliveries(options: { provider: EmailProvider; from: { email: string; name: string }; replyTo?: string; db?: DeliveryDb; limit?: number; now?: () => Date; random?: () => number }) {
+export async function processOutboundDeliveries(options: { provider: EmailProvider; from: { email: string; name: string }; replyTo?: string; db?: DeliveryDb; limit?: number; now?: () => Date; random?: () => number; until?: number }) {
   if (options.provider.kind === 'disabled') return 0;
   const db = options.db ?? defaultDb;
   const jobs = await claimOutboundDeliveries(db, options.limit);
   for (const job of jobs) {
+    // The rest go out once their lease ends.
+    if (options.until && Date.now() >= options.until) break;
     try {
       const rendered = renderTransactionalEmail(await payloadOf(job, db, options.now?.() ?? new Date()));
       const receipt = await options.provider.send({ deliveryId: job.id, to: { email: job.recipientEmail, name: job.recipientName }, from: options.from, replyTo: options.replyTo, ...rendered });

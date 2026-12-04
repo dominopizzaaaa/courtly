@@ -7,7 +7,7 @@ import type { ClassSession, CoachingSlots, OpenDates, TableSlots } from '../cont
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
 import { coachedTerms } from '../pricing.js';
-import { addDays, coachingStarts, dayWindow, livePlace, loadCommitments, loadOutletTimes, plus, tableStarts } from './availability.js';
+import { addDays, coachingStarts, dayWindow, hasTableStart, isBookableDate, livePlace, loadCommitments, loadOutletTimes, plus, tableStarts } from './availability.js';
 import { classSessionInclude, classSessionJson } from './json.js';
 import { date, days, id, minutes, optionalId } from './input.js';
 import { assertBookableLength, coachedType, movingPlace } from './target.js';
@@ -43,11 +43,13 @@ bookingsPublicRouter.get('/clubs/:slug/open-dates', requireLiveClub, optionalAut
   assertBookableLength(club, query.minutes);
   const now = new Date();
   const from = query.from ?? clubDate(club, now);
-  const window = dayWindow(club, from, query.days);
+  const dates = Array.from({ length: query.days }, (_, index) => addDays(from, index));
+  // Only bookings on days someone could still choose are worth reading.
+  const bookable = dates.filter(day => isBookableDate(club, day, now));
+  const window = dayWindow(club, bookable[0] ?? from, bookable.length);
   const times = await loadOutletTimes(prisma, club, query.outletId, { startAt: window.startAt, endAt: plus(window.endAt, query.minutes) }, await timesFor(req, query.moving, now));
   if (!times) throw noOutlet();
-  const dates = Array.from({ length: query.days }, (_, index) => addDays(from, index));
-  res.json({ dates: dates.map(day => ({ date: day, open: tableStarts(club, times, day, query.minutes, query.tierId, now).some(slot => slot.free.length > 0) })) } satisfies OpenDates);
+  res.json({ dates: dates.map(day => ({ date: day, open: hasTableStart(club, times, day, query.minutes, query.tierId, now) })) } satisfies OpenDates);
 }));
 
 bookingsPublicRouter.get('/clubs/:slug/classes', requireLiveClub, optionalAuth, asyncRoute<ClubRequest>(async (req, res) => {

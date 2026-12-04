@@ -24,6 +24,16 @@ export const requireRecentAuth: RequestHandler = (req, _res, next) => {
   next();
 };
 
+/** PostgreSQL text holds neither a zero byte nor half a character. Such text only
+ * comes from tampering, and refusing it here keeps it from failing deep inside. */
+const unstorable = (value: unknown): boolean => typeof value === 'string' ? /\0|\p{Surrogate}/u.test(value)
+  : value !== null && typeof value === 'object' && Object.entries(value).some(([key, inner]) => unstorable(key) || unstorable(inner));
+export const refuseUnstorableText: RequestHandler = (req, _res, next) => {
+  let path: string;
+  try { path = decodeURIComponent(req.path); } catch { return next(new HttpError(400, 'That address is not valid.')); }
+  next(unstorable(path) || unstorable(req.query) || (!Buffer.isBuffer(req.body) && unstorable(req.body)) ? new HttpError(400, 'That has a character Courtly can’t read. Please type it again.') : undefined);
+};
+
 /** Express cannot carry middleware refinements through RequestHandler, so the
  * callback names the request type its guards established. */
 export const asyncRoute = <R extends Request = AuthRequest>(fn: (req: R, res: Response, next: NextFunction) => unknown): RequestHandler =>

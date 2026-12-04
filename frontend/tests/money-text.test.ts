@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StripeStatus } from '../src/lib/contract';
 import { creditUseLabel, usableText } from '../src/lib/credit-use';
-import { localPath, orderState, windowText } from '../src/lib/money-text';
+import { orderState, windowText } from '../src/lib/money-text';
 import { stripeView } from '../src/lib/stripe-view';
 
 describe('what credits work for', () => {
@@ -21,10 +21,6 @@ it('reads times and states the way people say them', () => {
   expect(windowText({ weekdays: [0, 1, 2, 3, 4, 5, 6], startMinute: 510, endMinute: 1290 })).toBe('Every day, 8:30 am to 9:30 pm');
   expect(orderState({ status: 'PAID', refundedAmount: 0, refundPending: 5 }).label).toBe('Refund on its way');
   expect(orderState({ status: 'PAID', refundedAmount: 5, refundPending: 0 }).label).toBe('Partly refunded');
-});
-
-it('only ever goes back to a page inside Courtly', () => {
-  expect([null, '//evil.test', '/\\evil.test', 'https://evil.test', '/wallet?x=1'].map(localPath)).toEqual([null, null, null, null, '/wallet?x=1']);
 });
 
 it('tells a club what its Stripe state means', () => {

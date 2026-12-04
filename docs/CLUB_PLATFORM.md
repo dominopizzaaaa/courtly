@@ -32,6 +32,10 @@ tennis. Do not bring them back without an owner decision.
   Online payment and things to sell are optional. Its team can look at the page
   before it is live, except to book. The operator sees its words, addresses and
   pictures before deciding.
+- Staff can add a player by email only once the club is live, because the answer
+  shows who that person is.
+- The club's history is for whoever runs the page. Its parts about bookings,
+  players, money and the team also need that permission.
 - Only the owner gives or takes access to the team, and nobody changes the
   owner's access. Others can only give access they have. The owner can also be a
   coach. Someone with sessions ahead cannot stop coaching until those are given
@@ -65,7 +69,8 @@ tennis. Do not bring them back without an owner decision.
   counter.
 - Passes (shown to people as "memberships") cover chosen tiers inside chosen
   weekday/time windows for one fixed period, with an optional limit on bookings
-  per day. No auto-renewal.
+  per day. One membership holds one table at a time. Its
+  owner may use it to book for someone else. No auto-renewal.
 - Every package has its own validity in days, or none. Admins can extend a
   player's credits. Players are emailed before credits expire.
 - Buying the same pass again before it ends starts the new one when the old one
@@ -73,8 +78,9 @@ tennis. Do not bring them back without an owner decision.
   expire.
 - A refund takes back all the credits still unused, or ends the pass, even when
   only part of the money goes back. Credits already spent stay spent, and an
-  existing booking stays until someone cancels it. If Stripe refuses the refund,
-  the buyer gets everything back. A partial refund made in the Stripe Dashboard
+  existing booking stays until someone cancels it. Cancelling then returns
+  nothing for credits whose purchase was refunded in full, because that money has
+  already gone back. If Stripe refuses the refund, the buyer gets everything back. A partial refund made in the Stripe Dashboard
   only changes the money.
 - A payment that arrives when nothing can be delivered is refunded in full by
   itself.
@@ -130,6 +136,8 @@ tennis. Do not bring them back without an owner decision.
   hours too. A coach may only do this when the player has enough credits; the
   coach sees only "enough" or "not enough". The table costs the coach nothing.
   A coach's own practice is an ordinary paid table booking.
+- Without the booking desk's access a coach's own session uses one table and keeps
+  its length. Nobody moves a session to more than a day ago.
 - A coach with a clashing commitment cannot be booked, and the clash is shown.
   Their own play counts, a booking for their guest does not. Another club's clash
   shows only as "busy elsewhere". Google Calendar times, when fresh, hide times
@@ -152,7 +160,8 @@ class that ran always pays. Coaches see their own pay only.
 Separate limits in hours for tables, classes and 1-1 (defaults 72, 24, 24).
 Before the limit: credits return to where they came from; a card payment
 becomes club credits that do not expire; a pass booking is simply released.
-After it: nothing is returned. Admins can always return credits or refund a card.
+After it: nothing is returned, and a pass booking still counts for that day.
+Admins can always return credits or refund a card.
 Returned credits whose lot has expired get 30 more days.
 Before the limit a player can move a table booking (the price difference is
 taken or returned in credits) or ask to move a 1-1, which the coach must accept

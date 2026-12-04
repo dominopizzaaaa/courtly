@@ -16,11 +16,21 @@ export function outboundWorkerOptions() {
   };
 }
 
+/** A cancelled class can queue hundreds of messages, so keep going while there is time. */
+async function sendQueuedEmail(until: number) {
+  while (Date.now() < until && await processOutboundDeliveries({ ...outboundWorkerOptions(), until }) > 0);
+}
+
 // Email runs last so anything the earlier jobs queued leaves in this pass.
 export const allJobs: Job[] = [
   ...bookingsJobs, ...moneyJobs, ...clubsJobs,
-  { name: 'email', run: () => processOutboundDeliveries(outboundWorkerOptions()), afterWrites: () => config.email.enabled },
+  { name: 'email', run: sendQueuedEmail, afterWrites: () => config.email.enabled },
 ];
+
+/** Vercel ends a function after 60 seconds. One call to a provider can still take
+ * 20 when a pass stops, and a slow provider must leave time for the next job. */
+const PASS_MS = 35_000;
+const JOB_MS = 10_000;
 
 /**
  * One bounded pass of every background worker, for hosts that cannot keep a
@@ -29,8 +39,9 @@ export const allJobs: Job[] = [
  */
 export async function runBackgroundJobs(jobs: Job[] = allJobs) {
   const failed: string[] = [];
+  const passEnds = Date.now() + PASS_MS;
   for (const job of jobs) {
-    try { await job.run(); }
+    try { await job.run(Math.min(Date.now() + JOB_MS, passEnds)); }
     catch (error) {
       // One failing worker must not starve the others.
       failed.push(job.name);

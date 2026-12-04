@@ -22,6 +22,9 @@ describe('account security fragment handling', () => {
     expect(safeLocalReturnPath('//attacker.example')).toBeNull();
     expect(safeLocalReturnPath('https://attacker.example')).toBeNull();
     expect(safeLocalReturnPath('/safe\\redirect')).toBeNull();
+    // Browsers drop tabs and line breaks, which would leave //attacker.example.
+    expect(safeLocalReturnPath('/\t/attacker.example')).toBeNull();
+    expect(safeLocalReturnPath('/\n/attacker.example')).toBeNull();
   });
 });
 

@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
 import { config, skipRateLimits } from './config.js';
 import { newPassword } from './password.js';
-import { sharedRateLimit } from './rate-limit.js';
+import { disconnectCalendarInTransaction } from './calendar-sync.js';
+import { accountKey, sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from './http.js';
 import { DATA_PROTECTION_OFFICER } from './legal-policy.js';
 import { lockAccountEmailClaim, normalizedAccountEmail } from './account-email-claim.js';
@@ -22,12 +23,20 @@ const RESET_LIFETIME_MS = 30 * 60_000;
 const EMAIL_CHANGE_LIFETIME_MS = 30 * 60_000;
 const NOT_YOU = `If this wasn’t you, write to ${DATA_PROTECTION_OFFICER.email} right away.`;
 const MFA_CHALLENGE_LIFETIME_MS = 5 * 60_000;
+/** Wrong codes a day, over every sign-in. Whoever gets here knows the password. */
+const MFA_WRONG_CODES_A_DAY = 20;
 const tokenSchema = z.string().trim().min(32).max(200).regex(/^[A-Za-z0-9_-]+$/);
 const otpSchema = z.string().trim().min(6).max(32);
 const passwordResetRequestLimit = sharedRateLimit({
   name: 'password-reset-request',
   windowMs: 60 * 60_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false,
   skip: skipRateLimits, message: { error: 'Too many security requests. Please try again later.' },
+});
+/** Keeps one mailbox from being flooded from many network addresses. It counts
+ * for addresses without an account too, so it says nothing about who has one. */
+const passwordResetAccountLimit = sharedRateLimit({
+  name: 'password-reset-account', windowMs: 60 * 60_000, limit: 5, keyGenerator: accountKey,
+  message: { error: 'Too many reset emails for this address. Please check your inbox and spam folder, or try again in an hour.' },
 });
 const passwordResetConfirmLimit = sharedRateLimit({
   name: 'password-reset-confirm',
@@ -128,6 +137,8 @@ export async function createMfaLoginChallenge(userId: string) {
   const expiresAt = new Date(now.getTime() + MFA_CHALLENGE_LIFETIME_MS);
   await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:mfa-challenge:${userId}`}, 0))`;
+    const wrong = await tx.mfaLoginChallenge.aggregate({ where: { userId, createdAt: { gt: new Date(now.getTime() - 24 * 60 * 60_000) } }, _sum: { attempts: true } });
+    if ((wrong._sum.attempts ?? 0) >= MFA_WRONG_CODES_A_DAY) throw new HttpError(429, 'Too many wrong codes today. Please try again tomorrow.', { code: 'MFA_TOO_MANY_ATTEMPTS' });
     await tx.mfaLoginChallenge.updateMany({
       where: { userId, consumedAt: null, revokedAt: null }, data: { revokedAt: now },
     });
@@ -166,7 +177,7 @@ export async function consumeMfaLoginChallenge(
 export const accountSecurityPublicRouter = Router();
 export const accountSecurityRouter = Router();
 
-accountSecurityPublicRouter.post('/password-reset/request', passwordResetRequestLimit, asyncRoute(async (req, res) => {
+accountSecurityPublicRouter.post('/password-reset/request', passwordResetRequestLimit, passwordResetAccountLimit, asyncRoute(async (req, res) => {
   const { email } = z.object({ email: z.string().trim().max(254).email().transform(normalizedAccountEmail) }).strict().parse(req.body);
   // Always return the same result, including when delivery or the keyring is
   // unavailable. Recovery requests must not disclose account existence.
@@ -218,7 +229,14 @@ accountSecurityPublicRouter.post('/password-reset/confirm', passwordResetConfirm
       throw new HttpError(410, 'This password reset link is invalid or expired', { code: 'PASSWORD_RESET_EXPIRED' });
     }
     const now = new Date();
-    await tx.user.update({ where: { id: claim.userId }, data: { passwordHash } });
+    await tx.user.update({ where: { id: claim.userId }, data: { passwordHash, emailVerifiedAt: claim.user.emailVerifiedAt ?? now } });
+    // Anyone can sign up with an address that isn't theirs. Its real owner has
+    // now proved it, so nothing the other person attached may stay.
+    if (!claim.user.emailVerifiedAt) {
+      await tx.accountMfaCredential.deleteMany({ where: { userId: claim.userId } });
+      await tx.accountMfaRecoveryCode.deleteMany({ where: { userId: claim.userId } });
+      await disconnectCalendarInTransaction(tx, claim.userId);
+    }
     await tx.passwordResetClaim.update({ where: { id: claim.id }, data: { consumedAt: now } });
     await Promise.all([
       tx.passwordResetClaim.updateMany({ where: { userId: claim.userId, consumedAt: null, revokedAt: null }, data: { revokedAt: now } }),

@@ -9,7 +9,8 @@ import { CheckRow } from '@/components/ui/form';
 import { Badge, Card, LoadError, Loading, Notice, PageHeader } from '@/components/ui/surface';
 import { apiPost, errorCode, errorMessage } from '@/lib/api';
 import type { CheckoutReview, CheckoutSession, OrderDetail } from '@/lib/contract';
-import { localPath, longDate, orderState } from '@/lib/money-text';
+import { safeLocalReturnPath } from '@/lib/account-security';
+import { longDate, orderState } from '@/lib/money-text';
 import { POLICY_PATHS } from '@/lib/policies';
 import { useApi } from '@/lib/use-api';
 import { useNow } from '@/lib/use-now';
@@ -22,7 +23,7 @@ const PaymentForm = dynamic(() => import('./payment-form'), { ssr: false, loadin
 export function OrderPage({ orderId }: { orderId: string }) {
   const search = useSearchParams();
   const router = useRouter();
-  const next = localPath(search.get('next'));
+  const next = safeLocalReturnPath(search.get('next'));
   // A bank's own page sends people back with its verdict in the address.
   const returned = search.get('redirect_status');
   const [waiting, setWaiting] = useState(returned !== null && returned !== 'failed');
