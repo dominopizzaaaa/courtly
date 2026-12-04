@@ -23,8 +23,8 @@ type Catalogue<Input extends Record<string, unknown>, Item extends object> = {
   path: string;
   /** "class", for sentences in the history. */
   noun: string;
-  input: z.ZodType<Input, z.ZodTypeDef, unknown>;
-  patch: z.ZodType<Partial<Input>, z.ZodTypeDef, unknown>;
+  input: z.ZodType<Input, unknown>;
+  patch: z.ZodType<Partial<Input>, unknown>;
   list: (db: Tx, where: { businessId: string; id?: string }) => Promise<Item[]>;
   create: (tx: Tx, businessId: string, input: Input, sortOrder: number) => Promise<Saved>;
   update: (tx: Tx, businessId: string, current: Saved & { active: boolean }, input: Partial<Input>) => Promise<string | void>;

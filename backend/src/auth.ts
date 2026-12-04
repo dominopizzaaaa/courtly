@@ -135,7 +135,7 @@ const emailVerificationAttemptLimit = sharedRateLimit({
 const credentials = z.object({
   email: z.string().trim().max(254).email().transform(value => value.toLowerCase()),
   // No account has such a password, so it is simply a wrong one.
-  password: z.string().min(8, 'Email or password is incorrect').max(72, 'Email or password is incorrect').refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Email or password is incorrect'),
+  password: z.string().refine(value => value.length >= 8, 'Email or password is incorrect').max(72, 'Email or password is incorrect').refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Email or password is incorrect'),
 }).strict();
 const personName = z.string().trim().min(2, 'Enter your name').max(120);
 const phoneNumber = z.string().trim().min(6, 'Enter your phone number').max(40).regex(/^[+()\d\s-]+$/, 'Enter a phone number using digits');
@@ -144,7 +144,7 @@ const registration = z.object({
   email: z.string().trim().max(254).email().transform(value => value.toLowerCase()),
   phone: phoneNumber,
   password: newPassword,
-  accepted: z.literal(true, { errorMap: () => ({ message: 'Tick the box to confirm your age and agree to the Terms' }) }),
+  accepted: z.literal(true, 'Tick the box to confirm your age and agree to the Terms'),
   termsVersion: z.string().trim().min(1).max(120),
   privacyPolicyVersion: z.string().trim().min(1).max(120),
   policySetHash: z.string().trim().toLowerCase().regex(/^[0-9a-f]{64}$/),

@@ -456,7 +456,7 @@ accountSecurityRouter.post('/mfa/enrollment', requireRecentAuth, asyncRoute(asyn
 }));
 
 accountSecurityRouter.post('/mfa/enable', requireRecentAuth, asyncRoute(async (req, res) => {
-  const { enrollmentId, code } = z.object({ enrollmentId: z.string().uuid(), code: otpSchema }).strict().parse(req.body);
+  const { enrollmentId, code } = z.object({ enrollmentId: z.guid(), code: otpSchema }).strict().parse(req.body);
   assertSecurityAvailable();
   const recoveryCodes = generateRecoveryCodes();
   const enabledAt = new Date();
