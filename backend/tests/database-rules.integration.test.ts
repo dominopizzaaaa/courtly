@@ -1,0 +1,91 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { prisma } from '../src/db.js';
+import { closeCreditLot, creditBalance, creditsHeldByPlace, grantCredits, returnCredits, spendCredits } from '../src/money/credits.js';
+import { createSampleClub, type SampleClub } from '../src/sample-club.js';
+import { inspectSchema } from '../src/schema-health.js';
+import { signIn } from './helpers/session.js';
+
+let sample: SampleClub;
+const hour = (n: number) => new Date(Date.UTC(2030, 0, 7, n));
+beforeAll(async () => { sample = await prisma.$transaction(tx => createSampleClub(tx)); });
+afterAll(() => prisma.$disconnect());
+
+function book(start: number, end: number, tableIndex: number, extra: { coach?: boolean } = {}) {
+  return prisma.booking.create({ data: {
+    businessId: sample.club.id, outletId: sample.outlet.id, startAt: hour(start), endAt: hour(end),
+    ...(extra.coach
+      ? { kind: 'COACHING' as const, coachingTypeId: sample.coachingType.id, coachMemberId: sample.coachMember.id, coachUserId: sample.coach.id }
+      : { kind: 'TABLE' as const }),
+    tables: { create: [{ tableId: sample.tables[tableIndex]!.id, startAt: hour(0), endAt: hour(1) }] },
+  } });
+}
+
+it('reports a complete schema', async () => { expect(await inspectSchema(prisma)).toEqual({ ready: true, missing: [] }); });
+
+describe('double booking', () => {
+  it('is impossible for a table, but back-to-back is fine', async () => {
+    const first = await book(1, 3, 0);
+    await expect(book(2, 4, 0)).rejects.toThrow(/BookingTable_no_overlap/);
+    const next = await book(3, 4, 0);
+    // Moving a booking moves its table hold, and cancelling releases it.
+    await expect(prisma.booking.update({ where: { id: next.id }, data: { startAt: hour(2) } })).rejects.toThrow(/BookingTable_no_overlap/);
+    await prisma.booking.update({ where: { id: first.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
+    await prisma.booking.update({ where: { id: next.id }, data: { startAt: hour(2) } });
+  });
+  it('is impossible for a coach on two different tables', async () => {
+    await book(5, 6, 1, { coach: true });
+    await expect(book(5, 6, 2, { coach: true })).rejects.toThrow(/Booking_coach_no_overlap/);
+  });
+  it('refuses a table from another outlet', async () => {
+    const other = await prisma.$transaction(tx => createSampleClub(tx));
+    const booking = await book(7, 8, 3);
+    await expect(prisma.bookingTable.create({ data: { bookingId: booking.id, tableId: other.tables[0]!.id, startAt: hour(7), endAt: hour(8) } })).rejects.toThrow(/own outlet/);
+  });
+});
+
+describe('credits', () => {
+  const holder = () => ({ businessId: sample.club.id, userId: sample.player.id });
+  const place = async () => {
+    const booking = await prisma.booking.create({ data: { businessId: sample.club.id, outletId: sample.outlet.id, kind: 'TABLE', startAt: hour(9), endAt: hour(10) } });
+    return prisma.place.create({ data: { businessId: sample.club.id, bookingId: booking.id, userId: sample.player.id, status: 'CONFIRMED', method: 'CREDITS', price: 5000 } });
+  };
+  it('spends the soonest to expire first and returns to the same lots', async () => {
+    const soon = new Date(Date.now() + 5 * 86_400_000);
+    const lot = await prisma.$transaction(tx => grantCredits(tx, holder(), { amount: 3000, source: 'ADMIN', label: 'Promo', expiresAt: soon }));
+    const { id } = await place();
+    await prisma.$transaction(tx => spendCredits(tx, holder(), 5000, id));
+    expect((await prisma.creditLot.findUniqueOrThrow({ where: { id: lot.id } })).remaining).toBe(0);
+    expect(await creditBalance(prisma, holder())).toBe(18000);
+    // A cheaper move keeps the never-expiring credits; the rest follows, once.
+    expect(await prisma.$transaction(tx => returnCredits(tx, holder(), id, { amount: 1000 }))).toBe(1000);
+    expect(await creditsHeldByPlace(prisma, id)).toBe(4000);
+    expect(await prisma.$transaction(tx => returnCredits(tx, holder(), id))).toBe(4000);
+    expect(await prisma.$transaction(tx => returnCredits(tx, holder(), id))).toBe(0);
+    expect(await creditBalance(prisma, holder())).toBe(23000);
+  });
+  it('gives returned credits 30 days when their lot has expired', async () => {
+    const lot = await prisma.$transaction(tx => grantCredits(tx, holder(), { amount: 1000, source: 'ADMIN', label: 'Old', expiresAt: new Date(Date.now() + 60_000) }));
+    const { id } = await place();
+    await prisma.$transaction(tx => spendCredits(tx, holder(), 1000, id));
+    const later = new Date(Date.now() + 10 * 86_400_000);
+    await prisma.$transaction(tx => returnCredits(tx, holder(), id, { now: later }));
+    const after = await prisma.creditLot.findUniqueOrThrow({ where: { id: lot.id } });
+    expect(after.expiresAt!.getTime()).toBe(later.getTime() + 30 * 86_400_000);
+    expect(await prisma.$transaction(tx => closeCreditLot(tx, lot.id, 'EXPIRE'))).toBe(1000);
+  });
+  it('refuses overspending and any balance without history', async () => {
+    const { id } = await place();
+    await expect(prisma.$transaction(tx => spendCredits(tx, holder(), 9_999_999, id))).rejects.toThrow(/not enough credits/);
+    const lot = await prisma.creditLot.findFirstOrThrow({ where: holder() });
+    await expect(prisma.creditLot.update({ where: { id: lot.id }, data: { remaining: { increment: 1 } } })).rejects.toThrow(/does not match/);
+    await expect(prisma.creditEntry.updateMany({ where: { lotId: lot.id }, data: { delta: 1 } })).rejects.toThrow(/cannot be changed/);
+  });
+});
+
+it('gives each person exactly their role', async () => {
+  const coach = await signIn(sample.coach);
+  const me = (await coach.get('/api/auth/me')).body;
+  expect(me.clubs).toEqual([expect.objectContaining({ slug: sample.club.slug, isCoach: true, isOwner: false, permissions: [] })]);
+  const owner = await signIn(sample.owner);
+  expect((await owner.get('/api/auth/me')).body.clubs[0].permissions).toHaveLength(6);
+});

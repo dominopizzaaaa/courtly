@@ -1,15 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { Prisma } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { prisma } from './db.js';
 import type { EmailProvider } from './email-provider.js';
 import { EmailProviderError } from './email-provider.js';
 import { renderTransactionalEmail, type EmailTemplatePayload, type TransactionalEmailEvent } from './email-templates.js';
-import {
-  FamilyHandoverTokenError,
-  deriveFamilyHandoverToken,
-  familyHandoverClaimUrl,
-  familyHandoverTokenDigest,
-} from './family-handover-token.js';
 import {
   deriveEmailVerificationToken,
   emailVerificationTokenDigest,
@@ -22,33 +16,8 @@ import {
 } from './account-security-crypto.js';
 
 export type ClaimedDelivery = { id: string; eventType: string; recipientEmail: string; recipientName: string; payload: unknown; attempts: number; leaseToken: string; recipientUserId?: string | null; businessId?: string | null; bookingId?: string | null };
-type InvitationRow = {
-  email: string; tokenHash: string; expiresAt: Date; acceptedAt: Date | null; revokedAt: Date | null;
-  business: { name: string; kind: string; legacyReadOnly: boolean };
-} | null;
-export type DeliveryDb = GuardDb & {
-  coachInvitation?: { findUnique(args: unknown): Promise<InvitationRow> };
-  clubStaffInvitation?: { findUnique(args: unknown): Promise<InvitationRow> };
-  $queryRaw<T>(query: unknown): Promise<T>;
-  outboundDelivery: { updateMany(args: { where: Record<string, unknown>; data: Record<string, unknown> }): Promise<{ count: number }> };
-  childAccountHandover: { findUnique(args: {
-    where: { id: string };
-    select: { status: true; expiresAt: true; destinationEmail: true; tokenHash: true };
-  }): Promise<{ status: string; expiresAt: Date; destinationEmail: string; tokenHash: string } | null> };
-  emailVerificationClaim: { findUnique(args: {
-    where: { id: string };
-    select: { email: true; expiresAt: true; tokenHash: true; tokenKeyId: true; consumedAt: true; revokedAt: true };
-  }): Promise<{ email: string; expiresAt: Date; tokenHash: string; tokenKeyId: string; consumedAt: Date | null; revokedAt: Date | null } | null> };
-  passwordResetClaim?: { findUnique(args: {
-    where: { id: string };
-    select: { email: true; expiresAt: true; tokenHash: true; tokenKeyId: true; consumedAt: true; revokedAt: true };
-  }): Promise<{ email: string; expiresAt: Date; tokenHash: string; tokenKeyId: string; consumedAt: Date | null; revokedAt: Date | null } | null> };
-  emailChangeClaim?: { findUnique(args: {
-    where: { id: string };
-    select: { newEmail: true; expiresAt: true; tokenHash: true; tokenKeyId: true; consumedAt: true; revokedAt: true };
-  }): Promise<{ newEmail: string; expiresAt: Date; tokenHash: string; tokenKeyId: string; consumedAt: Date | null; revokedAt: Date | null } | null> };
-};
-const defaultDb = prisma as unknown as DeliveryDb;
+export type DeliveryDb = GuardDb & Pick<PrismaClient, '$queryRaw' | 'outboundDelivery' | 'emailVerificationClaim' | 'passwordResetClaim' | 'emailChangeClaim' | 'clubInvite'>;
+const defaultDb: DeliveryDb = prisma;
 const maxAttempts = 8;
 const maxDelayMs = 24 * 60 * 60_000;
 const baseDelays = [60_000, 5 * 60_000, 30 * 60_000, 2 * 60 * 60_000, 12 * 60 * 60_000];
@@ -82,43 +51,6 @@ class SuppressDeliveryError extends Error {
 
 async function payloadOf(delivery: ClaimedDelivery, db: DeliveryDb, now: Date): Promise<EmailTemplatePayload> {
   const payload = delivery.payload && typeof delivery.payload === 'object' ? delivery.payload as Record<string, unknown> : {};
-  if (delivery.eventType === 'FAMILY_HANDOVER_SECURITY') {
-    if (typeof payload.handoverId !== 'string' || typeof payload.tokenKeyId !== 'string'
-      || typeof payload.expiresAt !== 'string') {
-      throw new EmailProviderError('Family handover delivery payload is invalid', 'HANDOVER_DELIVERY_INVALID', false);
-    }
-    const expiresAt = new Date(payload.expiresAt);
-    if (!Number.isFinite(expiresAt.getTime())) {
-      throw new EmailProviderError('Family handover delivery payload is invalid', 'HANDOVER_DELIVERY_INVALID', false);
-    }
-    const handover = await db.childAccountHandover.findUnique({
-      where: { id: payload.handoverId },
-      select: { status: true, expiresAt: true, destinationEmail: true, tokenHash: true },
-    });
-    if (!handover || handover.status !== 'PENDING' || handover.expiresAt <= now
-      || handover.expiresAt.getTime() !== expiresAt.getTime()
-      || handover.destinationEmail !== delivery.recipientEmail) {
-      throw new SuppressDeliveryError('HANDOVER_UNAVAILABLE');
-    }
-    let token: string;
-    try {
-      token = deriveFamilyHandoverToken(payload.handoverId, payload.tokenKeyId);
-    } catch (error) {
-      if (error instanceof FamilyHandoverTokenError) {
-        throw new EmailProviderError('Family handover token key is unavailable', 'HANDOVER_TOKEN_KEY_UNAVAILABLE', true);
-      }
-      throw error;
-    }
-    if (familyHandoverTokenDigest(token) !== handover.tokenHash) {
-      throw new EmailProviderError('Family handover token digest does not match', 'HANDOVER_TOKEN_MISMATCH', false);
-    }
-    return {
-      eventType: 'FAMILY_HANDOVER_SECURITY' as const,
-      recipientName: delivery.recipientName,
-      claimUrl: familyHandoverClaimUrl(token),
-      expiresAt,
-    };
-  }
   if (delivery.eventType === 'EMAIL_VERIFICATION') {
     if (typeof payload.claimId !== 'string' || typeof payload.tokenKeyId !== 'string'
       || typeof payload.expiresAt !== 'string') {
@@ -162,8 +94,8 @@ async function payloadOf(delivery: ClaimedDelivery, db: DeliveryDb, now: Date): 
     }
     const passwordReset = delivery.eventType === 'PASSWORD_RESET';
     const claim = passwordReset
-      ? await db.passwordResetClaim?.findUnique({ where: { id: payload.claimId }, select: { email: true, expiresAt: true, tokenHash: true, tokenKeyId: true, consumedAt: true, revokedAt: true } })
-      : await db.emailChangeClaim?.findUnique({ where: { id: payload.claimId }, select: { newEmail: true, expiresAt: true, tokenHash: true, tokenKeyId: true, consumedAt: true, revokedAt: true } });
+      ? await db.passwordResetClaim.findUnique({ where: { id: payload.claimId }, select: { email: true, expiresAt: true, tokenHash: true, tokenKeyId: true, consumedAt: true, revokedAt: true } })
+      : await db.emailChangeClaim.findUnique({ where: { id: payload.claimId }, select: { newEmail: true, expiresAt: true, tokenHash: true, tokenKeyId: true, consumedAt: true, revokedAt: true } });
     const claimEmail = claim && ('email' in claim ? claim.email : claim.newEmail);
     if (!claim || claim.consumedAt || claim.revokedAt || claim.expiresAt <= now
       || claim.expiresAt.getTime() !== expiresAt.getTime() || claimEmail !== delivery.recipientEmail
@@ -177,36 +109,26 @@ async function payloadOf(delivery: ClaimedDelivery, db: DeliveryDb, now: Date): 
       : { eventType: 'EMAIL_CHANGE_VERIFICATION' as const, recipientName: delivery.recipientName, confirmationUrl: emailChangeUrl(token), expiresAt };
   }
   if (delivery.eventType === 'CLUB_INVITATION') {
-    const { kind, invitationId, tokenKeyId } = payload;
-    if ((kind !== 'COACH' && kind !== 'STAFF') || typeof invitationId !== 'string' || typeof tokenKeyId !== 'string') {
+    const { invitationId, tokenKeyId } = payload;
+    if (typeof invitationId !== 'string' || typeof tokenKeyId !== 'string') {
       throw new EmailProviderError('Club invitation delivery payload is invalid', 'INVITATION_DELIVERY_INVALID', false);
     }
-    const query = {
-      where: { id: invitationId },
-      select: {
-        email: true, tokenHash: true, expiresAt: true, acceptedAt: true, revokedAt: true,
-        business: { select: { name: true, kind: true, legacyReadOnly: true } },
-      },
-    };
-    const invitation = kind === 'COACH'
-      ? await db.coachInvitation?.findUnique(query) : await db.clubStaffInvitation?.findUnique(query);
-    if (!invitation || invitation.acceptedAt || invitation.revokedAt || invitation.expiresAt <= now
-      || invitation.email !== delivery.recipientEmail
-      || invitation.business.kind !== 'CLUB' || invitation.business.legacyReadOnly) {
+    const invite = await db.clubInvite.findUnique({ where: { id: invitationId }, include: { business: { select: { name: true } } } });
+    if (!invite || invite.acceptedAt || invite.revokedAt || invite.expiresAt <= now || invite.email !== delivery.recipientEmail) {
       throw new SuppressDeliveryError('INVITATION_UNAVAILABLE');
     }
     let token: string;
-    try { token = deriveClubInvitationToken(kind, invitationId, tokenKeyId); }
+    try { token = deriveClubInvitationToken(invitationId, tokenKeyId); }
     catch { throw new EmailProviderError('Invitation token key is unavailable', 'INVITATION_TOKEN_KEY_UNAVAILABLE', true); }
-    if (invitationTokenDigest(token) !== invitation.tokenHash) throw new SuppressDeliveryError('INVITATION_TOKEN_MISMATCH');
+    if (invitationTokenDigest(token) !== invite.tokenHash) throw new SuppressDeliveryError('INVITATION_TOKEN_MISMATCH');
     return {
-      eventType: 'CLUB_INVITATION' as const, kind, recipientName: delivery.recipientName,
-      clubName: invitation.business.name, invitationUrl: clubInvitationUrl(kind, token), expiresAt: invitation.expiresAt,
+      eventType: 'CLUB_INVITATION' as const, isCoach: invite.isCoach, recipientName: delivery.recipientName,
+      clubName: invite.business.name, invitationUrl: clubInvitationUrl(token), expiresAt: invite.expiresAt,
     };
   }
   const guard = deliveryGuardFrom(payload);
   if (guard) {
-    const reason = await suppressionFor(db, delivery, guard, now);
+    const reason = await suppressionFor(db, delivery, guard);
     if (reason) throw new SuppressDeliveryError(reason);
   }
   return { eventType: delivery.eventType as TransactionalEmailEvent, recipientName: delivery.recipientName,

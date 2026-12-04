@@ -5,8 +5,7 @@ import { liveCheckoutBlockReasons } from './payments/compliance.js';
 export type ClosedGate = { gate: string; reason: string };
 type GateConfig = Pick<typeof config,
   'email' | 'emailVerificationTokens' | 'accountSecurityKeys' | 'adminOperators' | 'adminConfigurationValid'
-  | 'adminSessionSecretConfigured' | 'adminPassword' | 'payments' | 'familyFeatureEnabled' | 'familyHandoverTokens'
-  | 'signupRequiresEmailVerification' | 'googleCalendar' | 'googleMapsApiKey' | 'legalDocumentsApprovedVersion' | 'legalDocumentsApprovedHash'>;
+  | 'adminSessionSecretConfigured' | 'adminPassword' | 'payments' | 'signupRequiresEmailVerification' | 'googleCalendar' | 'legalDocumentsApprovedVersion' | 'legalDocumentsApprovedHash'>;
 
 /**
  * Optional features this process has switched off, each with the setting that
@@ -55,18 +54,9 @@ export function closedOptionalGates(
     settings.payments.mode === 'stripe' && checkoutBlocks.includes('PAYMENT_COMMERCIAL_NOT_APPROVED')
       && 'PAYMENT_COMMERCIAL_APPROVED_VERSION does not match the current checkout policy',
   ]);
-  close('paid-court-rentals', [settings.payments.mode !== 'simulated'
-    && 'rentals have no live payment provider; only free and package-credit reservations are accepted']);
 
-  close('family', [!settings.familyFeatureEnabled && 'FAMILY_FEATURE_ENABLED is not true', legalOff]);
-  if (settings.familyFeatureEnabled) {
-    close('family-handover', [emailOff, !settings.familyHandoverTokens.enabled
-      && 'FAMILY_HANDOVER_TOKEN_KEYS or FAMILY_HANDOVER_TOKEN_ACTIVE_KEY_ID is missing or malformed']);
-  }
   close('google-calendar', [!settings.googleCalendar.enabled
     && 'the GOOGLE_CALENDAR_* or CALENDAR_TOKEN_* settings are missing or malformed']);
-  close('venue-search', [!settings.googleMapsApiKey
-    && 'GOOGLE_MAPS_API_KEY is not set; pasted Google Maps links still work']);
   return gates;
 }
 

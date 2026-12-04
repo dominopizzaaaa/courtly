@@ -20,7 +20,7 @@ import {
 
 export const calendarRouter = Router();
 
-const allowedReturnTo = z.enum(['/account', '/?tab=profile', '/manage?tab=profile']);
+const allowedReturnTo = z.literal('/account');
 const connectInput = z.object({ returnTo: allowedReturnTo }).strict();
 const preferencesInput = z.object({
   syncEnabled: z.boolean().optional(),
@@ -34,16 +34,11 @@ const callbackError = z.string().trim().max(256);
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const pkceChallenge = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
-const eligible = (req: AuthRequest) => ['STUDENT', 'COACH'].includes(req.auth.user.accountType);
 
 function assertConfigured() {
   if (!config.googleCalendar.enabled) {
     throw new HttpError(503, 'Google Calendar is not configured on this server');
   }
-}
-
-function assertEligible(req: AuthRequest) {
-  if (!eligible(req)) throw new HttpError(403, 'Only student and coach accounts can connect a personal calendar');
 }
 
 const publicErrors: Record<string, string> = {
@@ -110,7 +105,6 @@ calendarRouter.get('/connection', asyncRoute(async (req, res) => {
 
 calendarRouter.post('/google/connect', requireRecentAuth, asyncRoute(async (req, res) => {
   assertConfigured();
-  assertEligible(req);
   const { returnTo } = connectInput.parse(req.body);
   const state = randomBytes(32).toString('base64url');
   const verifier = randomBytes(48).toString('base64url');
@@ -309,7 +303,6 @@ calendarRouter.get('/google/callback', asyncRoute(async (req, res) => {
 
 calendarRouter.patch('/connection', asyncRoute(async (req, res) => {
   assertConfigured();
-  assertEligible(req);
   const body = preferencesInput.parse(req.body);
   const updated = await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`calendar-user:${req.auth.user.id}`}, 0))`;
@@ -338,7 +331,6 @@ calendarRouter.patch('/connection', asyncRoute(async (req, res) => {
 calendarRouter.post('/sync', asyncRoute(async (req, res) => {
   z.object({}).strict().parse(req.body ?? {});
   assertConfigured();
-  assertEligible(req);
   const connection = await prisma.calendarConnection.findUnique({ where: { userId: req.auth.user.id } });
   if (!connection || connection.status === 'DISCONNECTING') throw new HttpError(409, 'Connect Google Calendar before syncing');
   if (connection.status === 'REAUTH_REQUIRED') throw new HttpError(409, 'Reconnect Google Calendar to resume syncing');
@@ -352,7 +344,6 @@ calendarRouter.post('/sync', asyncRoute(async (req, res) => {
 
 calendarRouter.delete('/connection', requireRecentAuth, asyncRoute(async (req, res) => {
   z.object({}).strict().parse(req.body ?? {});
-  assertEligible(req);
   const updated = await disconnectCalendarConnection(req.auth.user.id);
   res.status(updated ? 202 : 200).json(await connectionStatus(req, updated));
 }));

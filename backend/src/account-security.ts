@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
 import { config, skipRateLimits } from './config.js';
 import { sharedRateLimit } from './rate-limit.js';
-import { asyncRoute, HttpError, requireRecentAuth, type AccountRequest } from './http.js';
+import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from './http.js';
 import { lockAccountEmailClaim, normalizedAccountEmail } from './account-email-claim.js';
 import {
   activeSecurityClaimToken, decryptMfaSecret, deriveSecurityClaimToken, encryptMfaSecret,
@@ -39,12 +39,12 @@ const emailChangeConfirmLimit = sharedRateLimit({
   skip: skipRateLimits, message: { error: 'Too many security attempts. Please try again later.' },
 });
 const recentAuthAttemptLimit = sharedRateLimit({
-  name: 'recent-auth-attempt', keyGenerator: request => (request as AccountRequest).auth.user.id,
+  name: 'recent-auth-attempt', keyGenerator: request => (request as AuthRequest).auth.user.id,
   windowMs: 15 * 60_000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false,
   skip: skipRateLimits, message: { error: 'Too many identity confirmation attempts. Please try again later.' },
 });
 const emailChangeRequestLimit = sharedRateLimit({
-  name: 'email-change-request', keyGenerator: request => (request as AccountRequest).auth.user.id,
+  name: 'email-change-request', keyGenerator: request => (request as AuthRequest).auth.user.id,
   windowMs: 60 * 60_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false,
   skip: skipRateLimits, message: { error: 'Too many email-change requests. Please try again later.' },
 });
@@ -172,9 +172,9 @@ accountSecurityPublicRouter.post('/password-reset/request', passwordResetRequest
   try {
     if (config.email.enabled && securityAvailable()) {
       const user = await prisma.user.findUnique({
-        where: { email }, select: { id: true, name: true, email: true, passwordHash: true, accountControl: true },
+        where: { email }, select: { id: true, name: true, email: true, passwordHash: true },
       });
-      if (user?.email && user.passwordHash && user.accountControl === 'SELF') {
+      if (user) {
         const now = new Date();
         await prisma.$transaction(async tx => {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:password-reset:${user.id}`}, 0))`;
@@ -212,7 +212,7 @@ accountSecurityPublicRouter.post('/password-reset/confirm', passwordResetConfirm
     await tx.$queryRaw`SELECT "id" FROM "PasswordResetClaim" WHERE "tokenHash" = ${tokenHash} FOR UPDATE`;
     const claim = await tx.passwordResetClaim.findUnique({ where: { tokenHash }, include: { user: true } });
     if (!claim || claim.consumedAt || claim.revokedAt || claim.expiresAt <= new Date()
-      || claim.user.email !== claim.email || claim.user.accountControl !== 'SELF'
+      || claim.user.email !== claim.email
       || !claimTokenMatches('password-reset', claim.id, claim.tokenKeyId, token)) {
       throw new HttpError(410, 'This password reset link is invalid or expired', { code: 'PASSWORD_RESET_EXPIRED' });
     }
@@ -251,13 +251,10 @@ accountSecurityPublicRouter.post('/email-change/confirm', emailChangeConfirmLimi
       throw new HttpError(410, 'This email change link is invalid or expired', { code: 'EMAIL_CHANGE_INVALID' });
     }
     const now = new Date();
-    const emailClaim = await lockAccountEmailClaim(tx, claim.newEmail, { now });
-    if (emailClaim.pendingHandover) throw new HttpError(409, 'This email address is not available');
+    await lockAccountEmailClaim(tx, claim.newEmail);
     const collision = await tx.user.findFirst({ where: { email: claim.newEmail, id: { not: claim.userId } }, select: { id: true } });
     if (collision) throw new HttpError(409, 'This email address is not available');
     await tx.user.update({ where: { id: claim.userId }, data: { email: claim.newEmail, emailVerifiedAt: now } });
-    await tx.student.updateMany({ where: { userId: claim.userId }, data: { email: claim.newEmail } });
-    await tx.instructor.updateMany({ where: { membership: { userId: claim.userId } }, data: { email: claim.newEmail } });
     await tx.emailChangeClaim.update({ where: { id: claim.id }, data: { consumedAt: now } });
     await Promise.all([
       tx.emailChangeClaim.updateMany({ where: { userId: claim.userId, consumedAt: null, revokedAt: null }, data: { revokedAt: now } }),
@@ -364,13 +361,11 @@ accountSecurityRouter.post('/email-change', emailChangeRequestLimit, requireRece
   if (!config.email.enabled) throw new HttpError(503, 'Email change is temporarily unavailable', { code: 'EMAIL_CHANGE_UNAVAILABLE' });
   const { email } = z.object({ email: z.string().trim().max(254).email().transform(normalizedAccountEmail) }).strict().parse(req.body);
   const user = req.auth.user;
-  if (!user.email || user.accountControl !== 'SELF') throw new HttpError(403, 'This account cannot change its sign-in email');
   if (email === user.email) throw new HttpError(400, 'Choose a different email address');
   const now = new Date();
   const expiresAt = new Date(now.getTime() + EMAIL_CHANGE_LIFETIME_MS);
   await prisma.$transaction(async tx => {
-    const destination = await lockAccountEmailClaim(tx, email, { now });
-    if (destination.pendingHandover) throw new HttpError(409, 'This email address is not available');
+    await lockAccountEmailClaim(tx, email);
     const collision = await tx.user.findUnique({ where: { email }, select: { id: true } });
     if (collision) throw new HttpError(409, 'This email address is not available');
     await tx.emailChangeClaim.updateMany({
@@ -400,7 +395,6 @@ accountSecurityRouter.post('/email-change', emailChangeRequestLimit, requireRece
 accountSecurityRouter.post('/mfa/enrollment', requireRecentAuth, asyncRoute(async (req, res) => {
   z.object({}).strict().parse(req.body ?? {});
   assertSecurityAvailable();
-  if (!req.auth.user.email || req.auth.user.accountControl !== 'SELF') throw new HttpError(403, 'This account cannot enable MFA');
   const existing = await prisma.accountMfaCredential.findUnique({
     where: { userId: req.auth.user.id }, select: { enabledAt: true },
   });

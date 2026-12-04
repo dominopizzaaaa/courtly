@@ -8,7 +8,6 @@ if (!process.env.DATABASE_URL) {
 }
 
 export type CalendarTokenKey = { id: string; key: Buffer };
-export type FamilyHandoverTokenKey = { id: string; key: Buffer };
 export type EmailVerificationTokenKey = { id: string; key: Buffer };
 export type AdminOperatorCredential = {
   id: string;
@@ -109,35 +108,6 @@ function cronSecretConfiguration() {
     throw new Error('CRON_SECRET must be 32-256 printable ASCII characters without spaces');
   }
   return secret;
-}
-
-function familyHandoverTokenConfiguration() {
-  const activeKeyId = (process.env.FAMILY_HANDOVER_TOKEN_ACTIVE_KEY_ID || '').trim();
-  const encodedKeys = (process.env.FAMILY_HANDOVER_TOKEN_KEYS || '').trim();
-  const keys = new Map<string, Buffer>();
-  let valid = Boolean(activeKeyId && encodedKeys);
-
-  if (encodedKeys) {
-    for (const entry of encodedKeys.split(',')) {
-      const separator = entry.indexOf(':');
-      const id = entry.slice(0, separator).trim();
-      const encoded = entry.slice(separator + 1).trim();
-      if (separator < 1 || !/^[A-Za-z0-9_-]{1,64}$/.test(id)
-        || !/^(?:[A-Za-z0-9+/]{4}){10}[A-Za-z0-9+/]{3}=$/.test(encoded) || keys.has(id)) {
-        valid = false;
-        continue;
-      }
-      const key = Buffer.from(encoded, 'base64');
-      if (key.length !== 32 || key.toString('base64') !== encoded) {
-        valid = false;
-        continue;
-      }
-      keys.set(id, key);
-    }
-  }
-  if (!keys.has(activeKeyId)) valid = false;
-
-  return { enabled: valid, activeKeyId, keys };
 }
 
 function emailVerificationTokenConfiguration() {
@@ -348,20 +318,9 @@ export const config = {
   adminConfigurationValid: adminOperatorsValid && adminSession.valid,
   adminPassword: production ? '' : (process.env.ADMIN_PASSWORD || '').trim(),
   adminSessionHours: 12,
-  // Optional. Enables server-side Google Places venue lookup; the key never
-  // reaches the browser. Without it, venues are added by pasting a Maps link
-  // or by typing an address.
-  googleMapsApiKey: (process.env.GOOGLE_MAPS_API_KEY || '').trim(),
   googleCalendar: calendarConfiguration(),
   payments: paymentConfiguration(),
   email,
-  // Family is deliberately opt-in in production so schema rollout, worker
-  // readiness, and the matching frontend can be verified before writes open.
-  familyFeatureEnabled: featureFlag(process.env.FAMILY_FEATURE_ENABLED, !production),
-  familyHandoverTokens: familyHandoverTokenConfiguration(),
-  // Destructive business deletion is never available in a production process.
-  // Local and test environments retain it for cleanup and coverage.
-  realBusinessDeletionEnabled: !production,
   // Versioned HMAC keys keep email-verification bearers out of persistent
   // storage and allow rotation without invalidating still-live claims.
   emailVerificationTokens,
@@ -400,7 +359,6 @@ export const config = {
   // All replicas need the same secret so low-entropy IP/account identifiers
   // cannot be recovered from persisted counter keys. Production has no fallback.
   rateLimitHashKey: rateLimitHashKeyConfiguration(),
-  demoEnabled: process.env.DEMO_ENABLED === 'true' || (!production && process.env.DEMO_ENABLED !== 'false'),
   // The browser suite creates many isolated accounts from one loopback IP.
   // Keep the escape hatch test-only even if it is accidentally configured on
   // a deployed service.

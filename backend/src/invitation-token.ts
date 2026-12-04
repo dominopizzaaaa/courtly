@@ -1,8 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { config } from './config.js';
 
-export type ClubInvitationKind = 'COACH' | 'STAFF';
-
 /**
  * Invitation links are derived from the invitation's ID, so the outbox can
  * email one without storing it. They reuse the email-verification keyring (both
@@ -11,7 +9,7 @@ export type ClubInvitationKind = 'COACH' | 'STAFF';
  * which is why links made from random tokens keep working.
  */
 export function deriveClubInvitationToken(
-  kind: ClubInvitationKind, invitationId: string, keyId: string,
+  invitationId: string, keyId: string,
   keyring: { keys: ReadonlyMap<string, Buffer> } = config.emailVerificationTokens,
 ) {
   const key = keyring.keys.get(keyId);
@@ -19,25 +17,20 @@ export function deriveClubInvitationToken(
     throw new Error('Invitation token key is unavailable');
   }
   return createHmac('sha256', key)
-    .update(`courtly-club-invitation:v1:${kind}:${keyId}:${invitationId}`, 'utf8')
+    .update(`courtly-club-invitation:v2:${keyId}:${invitationId}`, 'utf8')
     .digest('base64url');
 }
 
 /** A random token, with no key ID, when this deployment cannot email links. */
-export function newClubInvitationToken(kind: ClubInvitationKind) {
+export function newClubInvitationToken() {
   const id = randomUUID();
   const { enabled, activeKeyId } = config.emailVerificationTokens;
   return config.email.enabled && enabled
-    ? { id, token: deriveClubInvitationToken(kind, id, activeKeyId), tokenKeyId: activeKeyId }
+    ? { id, token: deriveClubInvitationToken(id, activeKeyId), tokenKeyId: activeKeyId }
     : { id, token: randomBytes(32).toString('base64url'), tokenKeyId: null };
 }
 
 export const invitationTokenDigest = (token: string) => createHash('sha256').update(token).digest('hex');
 
-export function clubInvitationPath(kind: ClubInvitationKind, token: string) {
-  const destination = `/account?${kind === 'COACH' ? 'invite' : 'staffInvite'}=${encodeURIComponent(token)}`;
-  return `/signup?${new URLSearchParams({ next: destination }).toString()}`;
-}
-
-export const clubInvitationUrl = (kind: ClubInvitationKind, token: string) =>
-  `${config.publicAppOrigin}${clubInvitationPath(kind, token)}`;
+/** The page signs people in or up, then shows what they are accepting. */
+export const clubInvitationUrl = (token: string) => `${config.publicAppOrigin}/invite/${encodeURIComponent(token)}`;

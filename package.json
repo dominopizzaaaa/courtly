@@ -5,9 +5,6 @@
   "scripts": {
     "install:all": "npm install --prefix backend && npm install --prefix frontend",
     "db:local": "node scripts/local-db.mjs",
-    "demo:investors": "node scripts/populate-investor-showcase.mjs",
-    "demo:elever": "npm run seed:elever --prefix backend",
-    "verify:elever": "node scripts/verify-elever-showcase.mjs",
     "db:backup": "node scripts/postgres-backup.mjs",
     "db:restore-verify": "node scripts/postgres-restore-verify.mjs",
     "security:static": "node scripts/security-static-check.mjs",
@@ -15,7 +12,11 @@
     "dev": "concurrently -n api,web -c green,blue \"npm run dev --prefix backend\" \"npm run dev --prefix frontend\"",
     "build": "npm run build --prefix backend && npm run build --prefix frontend",
     "test": "npm test --prefix backend",
-    "check": "npm run typecheck --prefix frontend && npm run build --prefix backend"
+    "check": "npm run typecheck --prefix frontend && npm run build --prefix backend",
+    "db:seed": "npm run seed --prefix backend"
   },
-  "devDependencies": { "concurrently": "^9.2.1", "embedded-postgres": "18.4.0-beta.17" }
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "embedded-postgres": "18.4.0-beta.17"
+  }
 }

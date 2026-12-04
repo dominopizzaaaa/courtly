@@ -1,0 +1,115 @@
+import type { CreditReason, CreditSource, Prisma } from '@prisma/client';
+import { HttpError } from '../http.js';
+
+type Tx = Prisma.TransactionClient;
+export type Holder = { businessId: string; userId: string };
+
+/**
+ * The only writer of CreditLot and CreditEntry. Every function expects the
+ * caller to hold lockWallet() for this holder, and every change to a lot writes
+ * its history row in the same transaction; PostgreSQL rejects a commit where
+ * the two disagree.
+ */
+const DAY_MS = 86_400_000;
+/** Credits coming back to a lot that has since expired get this long. */
+export const RETURNED_CREDIT_DAYS = 30;
+
+const usable = (holder: Holder, now: Date) => ({
+  ...holder, remaining: { gt: 0 }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+});
+
+export async function creditBalance(tx: Tx, holder: Holder, now = new Date()) {
+  const total = await tx.creditLot.aggregate({ where: usable(holder, now), _sum: { remaining: true } });
+  return total._sum.remaining ?? 0;
+}
+
+export async function grantCredits(tx: Tx, holder: Holder, grant: {
+  amount: number; source: CreditSource; label: string; expiresAt: Date | null; orderId?: string | null; placeId?: string | null; actorId?: string | null; note?: string;
+}) {
+  const lot = await tx.creditLot.create({ data: {
+    ...holder, source: grant.source, label: grant.label, granted: grant.amount, remaining: grant.amount,
+    expiresAt: grant.expiresAt, orderId: grant.orderId ?? null,
+  } });
+  await tx.creditEntry.create({ data: {
+    ...holder, lotId: lot.id, delta: grant.amount, reason: 'GRANT', placeId: grant.placeId ?? null, actorId: grant.actorId ?? null, note: grant.note ?? '',
+  } });
+  return lot;
+}
+
+/** Take `amount`, soonest expiry first and never-expiring credits last. */
+export async function spendCredits(tx: Tx, holder: Holder, amount: number, placeId: string, actorId: string | null = null, now = new Date()) {
+  await take(tx, holder, amount, { reason: 'SPEND', placeId, actorId }, now);
+}
+
+/** An admin takes credits away by hand. */
+export async function removeCredits(tx: Tx, holder: Holder, amount: number, actorId: string, note: string, now = new Date()) {
+  await take(tx, holder, amount, { reason: 'ADJUST', actorId, note }, now);
+}
+
+async function take(tx: Tx, holder: Holder, amount: number, entry: { reason: CreditReason; placeId?: string; actorId: string | null; note?: string }, now: Date) {
+  let left = amount;
+  if (left <= 0) return;
+  const lots = await tx.creditLot.findMany({
+    where: usable(holder, now), orderBy: [{ expiresAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
+  });
+  if (lots.reduce((sum, lot) => sum + lot.remaining, 0) < left) {
+    throw new HttpError(409, 'There are not enough credits for this.', { code: 'NOT_ENOUGH_CREDITS' });
+  }
+  for (const lot of lots) {
+    const part = Math.min(left, lot.remaining);
+    await tx.creditLot.update({ where: { id: lot.id }, data: { remaining: { decrement: part } } });
+    await tx.creditEntry.create({ data: { ...holder, lotId: lot.id, delta: -part, ...entry } });
+    left -= part;
+    if (!left) return;
+  }
+}
+
+/** What a place has cost in credits so far, net of anything already returned. */
+export async function creditsHeldByPlace(tx: Tx, placeId: string) {
+  const total = await tx.creditEntry.aggregate({ where: { placeId, reason: { in: ['SPEND', 'RETURN'] } }, _sum: { delta: true } });
+  return -(total._sum.delta ?? 0);
+}
+
+/**
+ * Give back credits a place used, to the lots they came from. Defaults to all
+ * of them; pass `amount` when a move made the booking cheaper. Safe to repeat:
+ * a place can never get back more than it used.
+ */
+export async function returnCredits(tx: Tx, holder: Holder, placeId: string, options: { amount?: number; actorId?: string | null; now?: Date } = {}) {
+  const now = options.now ?? new Date();
+  const entries = await tx.creditEntry.findMany({
+    where: { placeId, reason: { in: ['SPEND', 'RETURN'] } }, include: { lot: true }, orderBy: { createdAt: 'asc' },
+  });
+  const heldByLot = new Map<string, { held: number; lot: (typeof entries)[number]['lot'] }>();
+  for (const entry of entries) {
+    const row = heldByLot.get(entry.lotId) ?? { held: 0, lot: entry.lot };
+    row.held -= entry.delta;
+    heldByLot.set(entry.lotId, row);
+  }
+  let left = Math.min(options.amount ?? Number.MAX_SAFE_INTEGER, [...heldByLot.values()].reduce((sum, row) => sum + row.held, 0));
+  const returned = left;
+  // Latest expiry first, so a partial return keeps the most useful credits.
+  const rows = [...heldByLot.values()].filter(row => row.held > 0)
+    .sort((a, b) => (b.lot.expiresAt?.getTime() ?? Infinity) - (a.lot.expiresAt?.getTime() ?? Infinity) || 0);
+  for (const { held, lot } of rows) {
+    if (!left) break;
+    const part = Math.min(left, held);
+    const expired = lot.expiresAt !== null && lot.expiresAt <= now;
+    await tx.creditLot.update({ where: { id: lot.id }, data: {
+      remaining: { increment: part },
+      ...(expired ? { expiresAt: new Date(now.getTime() + RETURNED_CREDIT_DAYS * DAY_MS), expiryWarnedAt: null } : {}),
+    } });
+    await tx.creditEntry.create({ data: { ...holder, lotId: lot.id, delta: part, reason: 'RETURN', placeId, actorId: options.actorId ?? null } });
+    left -= part;
+  }
+  return returned;
+}
+
+/** Empty a lot: its order was refunded, or it expired. Returns what was left. */
+export async function closeCreditLot(tx: Tx, lotId: string, reason: 'REVOKE' | 'EXPIRE', actorId: string | null = null, note = '') {
+  const lot = await tx.creditLot.findUniqueOrThrow({ where: { id: lotId } });
+  if (!lot.remaining) return 0;
+  await tx.creditLot.update({ where: { id: lot.id }, data: { remaining: 0 } });
+  await tx.creditEntry.create({ data: { businessId: lot.businessId, userId: lot.userId, lotId: lot.id, delta: -lot.remaining, reason, actorId, note } });
+  return lot.remaining;
+}

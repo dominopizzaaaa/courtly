@@ -1,13 +1,8 @@
-export type TransactionalEmailEvent =
-  | 'BOOKING_CREATED' | 'BOOKING_REQUESTED' | 'BOOKING_PENDING' | 'BOOKING_CONFIRMED'
-  | 'BOOKING_COMPLETED' | 'BOOKING_CANCELLED' | 'BOOKING_ASSIGNED'
-  | 'BOOKING_RESCHEDULED' | 'RESCHEDULE_REQUESTED' | 'RESCHEDULE_ACCEPTED'
-  | 'RESCHEDULE_DECLINED' | 'RESCHEDULE_WITHDRAWN' | 'BOOKING_REMINDER'
-  | 'COACH_ASSIGNED' | 'COACH_DECLINED' | 'PAYMENT_RECORDED' | 'PAYMENT_REVERSED'
-  | 'PACKAGE_PURCHASED' | 'RENTAL_CONFIRMED' | 'RENTAL_CANCELLED' | 'COACH_INVITED'
-  | 'PAYMENT_RECEIPT' | 'FAMILY_HANDOVER_SECURITY' | 'EMAIL_VERIFICATION' | 'PASSWORD_RESET'
-  | 'EMAIL_CHANGE_VERIFICATION' | 'ACCOUNT_SECURITY_NOTICE'
-  | 'CLUB_INVITATION' | 'COACH_FEEDBACK' | 'WAITLIST_OFFERED' | 'WAITLIST_CLOSED' | 'PACKAGE_REMINDER';
+import type { NotificationType } from './contract.js';
+
+export type TransactionalEmailEvent = NotificationType
+  | 'PAYMENT_RECEIPT' | 'EMAIL_VERIFICATION' | 'PASSWORD_RESET' | 'EMAIL_CHANGE_VERIFICATION'
+  | 'ACCOUNT_SECURITY_NOTICE' | 'CLUB_INVITATION';
 
 type TransactionalEmailTemplatePayload = {
   eventType: TransactionalEmailEvent;
@@ -16,13 +11,6 @@ type TransactionalEmailTemplatePayload = {
   message: string;
   actionUrl?: string;
   actionLabel?: string;
-};
-
-export type FamilyHandoverSecurityEmailTemplatePayload = {
-  eventType: 'FAMILY_HANDOVER_SECURITY';
-  recipientName: string;
-  claimUrl: string;
-  expiresAt: Date | string;
 };
 
 export type EmailVerificationSecurityEmailTemplatePayload = {
@@ -41,15 +29,11 @@ export type EmailChangeSecurityEmailTemplatePayload = {
 };
 
 export type ClubInvitationEmailTemplatePayload = {
-  eventType: 'CLUB_INVITATION'; kind: 'COACH' | 'STAFF'; recipientName: string; clubName: string;
+  eventType: 'CLUB_INVITATION'; isCoach: boolean; recipientName: string; clubName: string;
   invitationUrl: string; expiresAt: Date | string;
 };
 
-// The generic member remains worker-compatible with already persisted
-// deliveries. New family handovers can instead use the security-specific
-// member so the claim URL and expiry are required at the template boundary.
 export type EmailTemplatePayload = TransactionalEmailTemplatePayload
-  | FamilyHandoverSecurityEmailTemplatePayload
   | EmailVerificationSecurityEmailTemplatePayload
   | PasswordResetSecurityEmailTemplatePayload
   | EmailChangeSecurityEmailTemplatePayload
@@ -68,19 +52,11 @@ function securityExpiry(value: Date | string, label: string) {
 }
 
 export function renderTransactionalEmail(payload: EmailTemplatePayload) {
-  const securityPayload = payload.eventType === 'FAMILY_HANDOVER_SECURITY' && 'claimUrl' in payload;
   const verificationPayload = payload.eventType === 'EMAIL_VERIFICATION' && 'verificationUrl' in payload;
   const passwordResetPayload = payload.eventType === 'PASSWORD_RESET' && 'resetUrl' in payload;
   const emailChangePayload = payload.eventType === 'EMAIL_CHANGE_VERIFICATION' && 'confirmationUrl' in payload;
   const invitationPayload = payload.eventType === 'CLUB_INVITATION' && 'invitationUrl' in payload;
-  const content = securityPayload
-    ? {
-      title: 'Complete your Courtly family profile handover',
-      message: `You have been invited to take over management of a child profile. This secure claim link expires ${securityExpiry(payload.expiresAt, 'Family handover')}. If you did not expect this handover, ignore this email.`,
-      actionUrl: payload.claimUrl,
-      actionLabel: 'Review family handover',
-    }
-    : verificationPayload
+  const content = verificationPayload
       ? {
         title: 'Verify your Courtly email',
         message: `Confirm this address to use privacy-sensitive account features. This secure link expires ${securityExpiry(payload.expiresAt, 'Email verification')}. If you did not create this account, ignore this email.`,
@@ -101,9 +77,8 @@ export function renderTransactionalEmail(payload: EmailTemplatePayload) {
           }
           : invitationPayload
             ? {
-              title: payload.kind === 'COACH'
-                ? `${payload.clubName} invited you to coach` : `${payload.clubName} invited you to help run the club`,
-              message: `${payload.clubName} uses Courtly to run its classes and would like to add you ${payload.kind === 'COACH' ? 'to its coaching team. You need a Courtly coach account' : 'as a staff member. You need a personal Courtly account'} with this email address; you can create one from the link. The invitation expires ${securityExpiry(payload.expiresAt, 'Club invitation')}. If you do not know this club, ignore this email and nothing will happen.`,
+              title: `${payload.clubName} invited you to ${payload.isCoach ? 'coach' : 'help run the club'}`,
+              message: `${payload.clubName} uses Courtly for its bookings and would like to add you ${payload.isCoach ? 'as a coach' : 'to its team'}. Open the link and sign in, or create an account, with this email address. The invitation expires ${securityExpiry(payload.expiresAt, 'Club invitation')}. If you do not know this club, ignore this email and nothing will happen.`,
               actionUrl: payload.invitationUrl, actionLabel: 'View invitation',
             }
             : payload;
@@ -112,9 +87,7 @@ export function renderTransactionalEmail(payload: EmailTemplatePayload) {
   const text = [greeting, '', content.title, content.message, content.actionUrl ? '' : null]
     .filter((line): line is string => line !== null);
   if (content.actionUrl) text.push(`${actionText}: ${content.actionUrl}`);
-  const footer = payload.eventType === 'FAMILY_HANDOVER_SECURITY'
-    ? 'This is a security message about access to a Courtly family profile. Never share this claim link.'
-    : ['EMAIL_VERIFICATION', 'PASSWORD_RESET', 'EMAIL_CHANGE_VERIFICATION'].includes(payload.eventType)
+  const footer = ['EMAIL_VERIFICATION', 'PASSWORD_RESET', 'EMAIL_CHANGE_VERIFICATION'].includes(payload.eventType)
       ? 'This is a security message about your Courtly account. Never share this secure link.'
       : payload.eventType === 'CLUB_INVITATION'
         ? 'Courtly sent this because a club entered your address. Do not forward it: the link is for you only.'

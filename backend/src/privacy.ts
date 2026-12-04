@@ -280,7 +280,7 @@ privacyAdminRouter.get('/admin/privacy-requests', requireAdmin, requireNamedAdmi
         { responseDueAt: cursor.at, id: { gt: cursor.id } },
       ] } : {}),
     },
-    include: { subject: { select: { name: true, username: true, email: true, emailVerifiedAt: true } } },
+    include: { subject: { select: { name: true, email: true, emailVerifiedAt: true } } },
     orderBy: [{ responseDueAt: 'asc' }, { id: 'asc' }], take: query.limit + 1,
   });
   const page = requests.slice(0, query.limit);
