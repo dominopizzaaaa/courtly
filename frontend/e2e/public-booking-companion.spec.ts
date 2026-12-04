@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { createLiveClubSlug } from './live-club';
 import { rebookHref, searchResultHref } from '../src/lib/booking-links';
 import type {
   AccountWaitlistEntry,
@@ -14,7 +15,7 @@ import type {
 // rich coach cards, "Book again" and search preselection, and the waitlist
 // entry point on full group Classes.
 
-const slug = 'companion-rackets';
+let slug = 'companion-rackets';
 
 function singaporeDate(days: number) {
   return new Intl.DateTimeFormat('en-CA', {
@@ -265,6 +266,11 @@ function visibleAction(page: Page, name: string) {
 async function expectNoHorizontalOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 }
+
+test.beforeAll(async ({}, testInfo) => {
+  slug = await createLiveClubSlug(testInfo.project.use.baseURL);
+  catalog.business.slug = slug;
+});
 
 const stepTwoHeading = (page: Page) =>
   page.getByRole('heading', { name: 'Choose a date and time', exact: true });
@@ -638,4 +644,160 @@ test('the waitlist is hidden while a guardian books for a child', async ({ page 
   await expect(page.getByRole('region', { name: 'Full group times', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Join waitlist/ })).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
+});
+
+async function chooseToTime(page: Page, date: string) {
+  await page.getByRole('button', { name: /Private tennis lesson/ }).click();
+  await visibleAction(page, 'Continue').click();
+  await page.getByRole('button', { name: /East Courts/ }).click();
+  await page.getByRole('button', { name: /Casey Lim/ }).click();
+  await visibleAction(page, 'Continue').click();
+  await page.getByLabel('Choose a date', { exact: true }).fill(date);
+  await page.getByRole('radio', { name: /^12:00 PM/ }).click();
+}
+
+const currentStep = (page: Page) => page.locator('nav[aria-label="Booking progress"] button[aria-current="step"]');
+
+test('choices live in the address: Back goes to the previous step and a refresh restores them', async ({ page }) => {
+  await mockClub(page, studentSession);
+  const date = singaporeDate(12);
+  await page.goto(`/book/${slug}`);
+  await expect(page.getByRole('heading', { name: 'Choose a class', exact: true })).toBeVisible();
+  expect(new URL(page.url()).search).toBe('');
+  await chooseToTime(page, date);
+  await visibleAction(page, 'Continue').click();
+  await expect(currentStep(page)).toContainText('Student account');
+  await page.getByLabel(/^Phone/).fill('+65 8000 1234');
+  await page.getByLabel(/^Anything your coach should know/).fill('Private knee note');
+  await page.getByRole('button', { name: /^4 weeks/ }).click();
+  await visibleAction(page, 'Review booking').click();
+  await expect(currentStep(page)).toContainText('Review');
+
+  const address = {
+    service: 'svc-private', coach: 'coach-casey', venue: 'court-east', date, start: localStart(date, 12), weeks: '4', step: 'review',
+  };
+  // Exactly the choices: never the note, phone or player.
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual(address);
+
+  await page.goBack();
+  await expect(currentStep(page)).toContainText('Student account');
+  await expect(page.getByLabel(/^Anything your coach should know/)).toHaveValue('Private knee note');
+  // The page's own Back takes the same path as the browser's.
+  await visibleAction(page, 'Back').click();
+  await expect(stepTwoHeading(page)).toBeVisible();
+  await expect(page.getByRole('radio', { name: /^12:00 PM/ })).toHaveAttribute('aria-checked', 'true');
+  await page.goBack();
+  await expect(currentStep(page)).toContainText('Coach & place');
+  await page.goForward();
+  await page.goForward();
+  await expect(currentStep(page)).toContainText('Student account');
+  await page.goForward();
+  await expect(currentStep(page)).toContainText('Review');
+
+  // A refresh keeps the choices, but not the details: review is confirmed afresh.
+  await page.reload();
+  await expect(currentStep(page)).toContainText('Student account');
+  await expect(page.getByRole('button', { name: /^4 weeks/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel(/^Anything your coach should know/)).toHaveValue('');
+  await expect.poll(() => Object.fromEntries(new URL(page.url()).searchParams)).toEqual({ ...address, step: 'account' });
+  await visibleAction(page, 'Review booking').click();
+  await page.getByRole('checkbox').check();
+  await visibleAction(page, 'Confirm booking').click();
+  await expect(page.getByRole('heading', { name: 'You’re on the calendar.', exact: true })).toBeVisible();
+  // A finished booking leaves nothing behind to book twice.
+  await expect.poll(() => new URL(page.url()).search).toBe('');
+  await expectNoHorizontalOverflow(page);
+});
+
+test('restored choices are checked again before they are used', async ({ page }) => {
+  await mockClub(page, studentSession);
+  const date = singaporeDate(12);
+  const link = (values: Record<string, string>) => `/book/${slug}?${new URLSearchParams({
+    service: 'svc-private', coach: 'coach-casey', venue: 'court-east', date, step: 'review', ...values,
+  })}`;
+  await page.goto(link({ start: localStart(date, 11) }));
+  await expect(stepTwoHeading(page)).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'is no longer available' })).toContainText('11:00 AM');
+  await expect(visibleAction(page, 'Continue')).toBeDisabled();
+  await expect.poll(() => new URL(page.url()).searchParams.has('start')).toBe(false);
+
+  await page.goto(link({ start: localStart(date, 12), coach: 'coach-gone' }));
+  await expect(currentStep(page)).toContainText('Coach & place');
+  await expect(page.getByRole('status').filter({ hasText: 'The coach you chose is no longer available for this class.' })).toBeVisible();
+});
+
+test('signing in mid-booking shows progress on the visible button and keeps the choices through two-step sign-in', async ({ page }) => {
+  await mockClub(page, null);
+  const date = singaporeDate(12);
+  await page.goto(`/book/${slug}`);
+  await chooseToTime(page, date);
+  await visibleAction(page, 'Continue').click();
+  await expect(page.getByRole('link', { name: /^Forgot password\?/ })).toHaveAttribute('target', '_blank');
+
+  let answer: (() => void) | undefined;
+  await page.route(/\/api\/auth\/login$/, async route => {
+    await new Promise<void>(resolve => { answer = resolve; });
+    await fulfillJson(route, {
+      mfaRequired: true, challengeId: 'companion-challenge', methods: ['TOTP'],
+      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    });
+  });
+  await page.getByLabel('Email address').fill('player@example.test');
+  await page.getByLabel('Password').fill('TestingOnly!2026');
+  await visibleAction(page, 'Continue with account').click();
+  await expect(visibleAction(page, 'Signing you in…')).toBeDisabled();
+  await expect(page.getByRole('tab', { name: 'Create account' })).toBeDisabled();
+  await expect.poll(() => !!answer).toBe(true);
+  answer!();
+
+  await expect(page).toHaveURL(url => url.pathname === '/auth/mfa');
+  const returnTo = await page.evaluate(() =>
+    (JSON.parse(sessionStorage.getItem('courtly:mfa-login-challenge') ?? '{}') as { returnTo?: string }).returnTo ?? '');
+  expect(Object.fromEntries(new URL(returnTo, 'https://courtly.test').searchParams)).toEqual({
+    service: 'svc-private', coach: 'coach-casey', venue: 'court-east', date, start: localStart(date, 12), step: 'account',
+  });
+
+  await page.goBack();
+  await expect(currentStep(page)).toContainText('Student account');
+  await visibleAction(page, 'Back').click();
+  await expect(page.getByRole('radio', { name: /^12:00 PM/ })).toHaveAttribute('aria-checked', 'true');
+});
+
+test('a failed sign-in gives the button back', async ({ page }) => {
+  await mockClub(page, null);
+  await page.route(/\/api\/auth\/login$/, route => fulfillJson(route, { error: 'Email or password is incorrect' }, 401));
+  await page.goto(`/book/${slug}`);
+  await chooseToTime(page, singaporeDate(12));
+  await visibleAction(page, 'Continue').click();
+  await page.getByLabel('Email address').fill('player@example.test');
+  await page.getByLabel('Password').fill('TestingOnly!2026');
+  await visibleAction(page, 'Continue with account').click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Email or password is incorrect' })).toBeVisible();
+  await expect(visibleAction(page, 'Continue with account')).toBeEnabled();
+});
+
+test('an empty day offers the next open time', async ({ page }) => {
+  const openDay = singaporeDate(9);
+  let open = true;
+  let lookups = 0;
+  await mockClub(page, studentSession, catalog, url => url.searchParams.get('date') === openDay ? privateSlots(openDay) : []);
+  await page.route(new RegExp(`/api/public/${slug}/next-available\\?`), route => {
+    lookups += 1;
+    return fulfillJson(route, { slots: open ? privateSlots(openDay) : [] });
+  });
+  const link = `/book/${slug}?service=svc-private&coach=coach-casey&venue=court-east&date=${singaporeDate(3)}`;
+  await page.goto(link);
+  await expect(page.getByRole('heading', { name: 'No open times on this day', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^Go to .* at 10:00 AM$/ }).click();
+  await expect(page.getByLabel('Choose a date', { exact: true })).toHaveValue(openDay);
+  await expect(page.getByRole('radio', { name: /^10:00 AM/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(visibleAction(page, 'Continue')).toBeEnabled();
+  expect(lookups).toBe(1);
+  await expectNoHorizontalOverflow(page);
+
+  open = false;
+  await page.goto(link);
+  await expect(page.getByText(/couldn’t find an open time in the next four weeks/)).toBeVisible();
+  await page.getByRole('button', { name: 'Change coach or place', exact: true }).click();
+  await expect(currentStep(page)).toContainText('Coach & place');
 });

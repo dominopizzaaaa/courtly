@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Request, type Route } from '@playwright/test';
+import { createLiveClubSlug } from './live-club';
 
 const frozenTime = new Date('2026-09-25T02:00:00.000Z');
 const bookingStart = '2026-09-26T02:00:00.000Z';
@@ -730,7 +731,9 @@ test('club booking offers only packages whose immutable scopes cover the selecte
   await expect(packageSelect.locator('option')).toHaveText(['Pay per class', 'Group class pass · 4 credits left']);
 });
 
-test('public booking can drop a preselected package that expires before the final recurrence', async ({ page }) => {
+test('public booking can drop a preselected package that expires before the final recurrence', async ({ page, baseURL }) => {
+  const slug = await createLiveClubSlug(baseURL);
+  const clubBusiness = { ...business, slug };
   const packageId = 'expiring-release-class-pass';
   const accountPackage = {
     id: packageId,
@@ -744,7 +747,7 @@ test('public booking can drop a preselected package that expires before the fina
     expiresAt: '2026-10-10T15:59:59.000Z',
     paid: true,
     state: 'ACTIVE',
-    business: { id: business.id, name: business.name, slug: business.slug, currency: business.currency },
+    business: { id: business.id, name: business.name, slug, currency: business.currency },
     offer: { id: 'release-class-pass-offer', name: 'Release class pass' },
     serviceId: null,
     serviceIds: [privateService.id],
@@ -768,16 +771,16 @@ test('public booking can drop a preselected package that expires before the fina
     memberships: [],
   }));
   await page.route(/\/api\/account\/packages$/, route => fulfillJson(route, { packages: [accountPackage] }));
-  await page.route(new RegExp(`/api/public/${business.slug}$`), route => fulfillJson(route, {
-    business,
+  await page.route(new RegExp(`/api/public/${slug}$`), route => fulfillJson(route, {
+    business: clubBusiness,
     instructors: [instructor],
     locations: [location],
     services: [privateService],
   }));
-  await page.route(`**/api/public/${business.slug}/slots?*`, route => fulfillJson(route, {
+  await page.route(`**/api/public/${slug}/slots?*`, route => fulfillJson(route, {
     slots: [{ startAt: bookingStart, endAt: '2026-09-26T03:00:00.000Z', available: true, placesRemaining: 1 }],
   }));
-  await page.route(new RegExp(`/api/public/${business.slug}/bookings$`), route => {
+  await page.route(new RegExp(`/api/public/${slug}/bookings$`), route => {
     const bookings = Array.from({ length: 4 }, (_, index) => {
       const startAt = new Date(new Date(bookingStart).getTime() + index * 7 * 86_400_000).toISOString();
       const endAt = new Date(new Date(startAt).getTime() + 60 * 60_000).toISOString();
@@ -821,7 +824,7 @@ test('public booking can drop a preselected package that expires before the fina
   });
 
   const visibleAction = (name: string) => page.getByRole('button', { name, exact: true }).filter({ visible: true });
-  await page.goto(`/book/${business.slug}?packageId=${packageId}`);
+  await page.goto(`/book/${slug}?packageId=${packageId}`);
   await expect(page.getByRole('heading', { name: 'Choose a class', exact: true })).toBeVisible();
   await page.getByRole('button', { name: new RegExp(privateService.name) }).click();
   await visibleAction('Continue').click();
@@ -840,7 +843,7 @@ test('public booking can drop a preselected package that expires before the fina
   await page.getByRole('checkbox').check();
   const confirm = visibleAction('Confirm booking');
   await expect(confirm).toBeEnabled();
-  const bookingResponse = responseFor(page, 'POST', `/api/public/${business.slug}/bookings`);
+  const bookingResponse = responseFor(page, 'POST', `/api/public/${slug}/bookings`);
   await confirm.click();
   const bookingBody = (await bookingResponse).request().postDataJSON() as Record<string, unknown>;
   expect(bookingBody).toEqual({
@@ -848,7 +851,7 @@ test('public booking can drop a preselected package that expires before the fina
     locationId: location.id,
     instructorId: instructor.id,
     startAt: bookingStart,
-    student: { phone: '', parentName: '' },
+    student: { phone: '' },
     repeatWeeks: 4,
     notes: '',
   });

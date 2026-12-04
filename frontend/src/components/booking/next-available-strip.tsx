@@ -57,7 +57,7 @@ export function NextAvailableStrip({
             {state.slots.map((slot) => {
               const selected = sameInstant(slot.startAt, selectedStartAt);
               return (
-                <li key={slot.startAt} className="min-w-[96px] flex-1 sm:flex-none">
+                <li key={slot.startAt} className="!min-w-[96px] flex-1 sm:flex-none">
                   <button
                     type="button"
                     aria-pressed={selected}

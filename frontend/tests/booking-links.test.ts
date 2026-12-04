@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { parseBookingPreselection, rebookHref, searchResultHref } from '../src/lib/booking-links';
+import {
+  bookingSelectionSearch, bookingStepIndex, furthestBookingStep, historyDistanceToStep, parseBookingPreselection,
+  parseRepeatWeeks, rebookHref, restoredBookingStep, searchResultHref,
+} from '../src/lib/booking-links';
 
 describe('booking links', () => {
   it('builds a re-booking link that preselects the same Class, coach and venue', () => {
@@ -29,5 +32,51 @@ describe('booking links', () => {
     expect(parsed).toEqual({
       serviceId: undefined, instructorId: undefined, locationId: undefined, date: undefined, startAt: undefined, source: 'DIRECT',
     });
+  });
+});
+
+describe('booking choices kept in the page address', () => {
+  const selection = {
+    step: 3, serviceId: 'svc', instructorId: 'coach', locationId: 'venue', date: '2026-12-10',
+    startAt: '2026-12-10T02:00:00.000Z', repeatWeeks: 4,
+  };
+
+  it('round-trips the choices and keeps parameters it does not own', () => {
+    const search = bookingSelectionSearch('?packageId=pkg&source=search&service=old&step=class', selection);
+    const params = new URLSearchParams(search);
+    expect(Object.fromEntries(params)).toEqual({
+      packageId: 'pkg', source: 'search', service: 'svc', coach: 'coach', venue: 'venue',
+      date: '2026-12-10', start: '2026-12-10T02:00:00.000Z', weeks: '4', step: 'account',
+    });
+    expect(parseBookingPreselection(params)).toEqual({
+      serviceId: 'svc', instructorId: 'coach', locationId: 'venue', date: '2026-12-10',
+      startAt: '2026-12-10T02:00:00.000Z', source: 'SEARCH',
+    });
+    expect(bookingSelectionSearch(search, selection)).toBe(search);
+  });
+
+  it('writes nothing before a class is chosen and no time before a coach and place are', () => {
+    expect(bookingSelectionSearch('', { ...selection, serviceId: '' })).toBe('');
+    expect(bookingSelectionSearch('', { ...selection, step: 1, instructorId: '', repeatWeeks: 1 })).toBe('?service=svc&venue=venue&step=place');
+  });
+
+  it('reopens no further than the checked choices allow, and never on review', () => {
+    expect(furthestBookingStep({ serviceId: '', locationId: 'v', instructorId: 'c', startAt: 't' })).toBe(0);
+    expect(furthestBookingStep({ serviceId: 's', locationId: 'v', instructorId: '', startAt: 't' })).toBe(1);
+    expect(furthestBookingStep({ serviceId: 's', locationId: 'v', instructorId: 'c', startAt: '' })).toBe(2);
+    expect(furthestBookingStep({ serviceId: 's', locationId: 'v', instructorId: 'c', startAt: 't' })).toBe(3);
+    expect(restoredBookingStep(null, 3)).toBe(2);
+    expect(restoredBookingStep(bookingStepIndex('review'), 3)).toBe(3);
+    expect(restoredBookingStep(bookingStepIndex('account'), 1)).toBe(1);
+    expect(restoredBookingStep(bookingStepIndex('class'), 3)).toBe(0);
+    expect(bookingStepIndex('payment')).toBeNull();
+    expect([parseRepeatWeeks('8'), parseRepeatWeeks('52'), parseRepeatWeeks(null)]).toEqual([8, 1, 1]);
+  });
+
+  it('finds how far back an earlier step sits', () => {
+    expect(historyDistanceToStep([0, 1, 2], 2)).toBe(1);
+    expect(historyDistanceToStep([0, 1, 2], 0)).toBe(3);
+    expect(historyDistanceToStep([2], 1)).toBe(0);
+    expect(historyDistanceToStep([], 0)).toBe(0);
   });
 });

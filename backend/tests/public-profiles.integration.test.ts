@@ -279,7 +279,13 @@ describe.sequential('Club funnel counters', () => {
   it('counts page views, availability checks, bookings and re-bookings without identifying anyone', async () => {
     await request(app).get(`/api/public/${f.business.slug}`).expect(200);
     await request(app).get(`/api/public/${f.business.slug}`).expect(200);
+    // The web server's read for the page title and link preview is not a visit.
+    const preview = await request(app).get(`/api/public/${f.business.slug}`).query({ purpose: 'metadata' }).expect(200);
+    expect(preview.body.business.name).toBe(f.business.name);
     await expectMetric(f.business.id, 'PAGE_VIEW', 2);
+    // The booking route turns exactly this answer into a 404 page.
+    const missing = await request(app).get('/api/public/no-such-club').query({ purpose: 'metadata' }).expect(404);
+    expect(missing.body).toMatchObject({ error: 'Booking page not found' });
 
     await request(app).get(`/api/public/${f.business.slug}/slots`).query({
       serviceId: f.service.id, instructorId: f.instructor.id, locationId: f.location.id, date: f.starts.toISODate()!,

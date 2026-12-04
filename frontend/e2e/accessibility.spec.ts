@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { createLiveClubSlug } from './live-club';
 import type { AccountBooking, ManagerWorkspace } from '../src/lib/types';
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
@@ -421,6 +422,70 @@ test.describe('automated WCAG checks', () => {
     await expect(page.getByLabel('Club or academy name', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Contact name', { exact: true })).toBeVisible();
     await expectNoWcagViolations(page);
+  });
+
+  test('every step of a public booking has no detectable WCAG A or AA violations', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(120_000);
+    const slug = await createLiveClubSlug(baseURL);
+    const action = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' }).filter({ visible: true });
+    // A button fading in as it becomes enabled is not its resting contrast.
+    const expectSettledStep = async () => {
+      await page.evaluate(() => Promise.allSettled(document.getAnimations()
+        .filter(animation => animation instanceof CSSTransition).map(animation => animation.finished)));
+      await expectNoWcagViolations(page);
+    };
+    await page.goto(`/book/${slug}`);
+    await expect(page.getByRole('heading', { name: 'Choose a class', exact: true })).toBeVisible();
+    await expectSettledStep();
+    await page.getByRole('button', { name: 'See more club details', exact: true }).click();
+    await page.getByRole('button', { name: /Private Tennis/ }).click();
+    await expectSettledStep();
+
+    await action('Continue').click();
+    await page.getByRole('button', { name: /Kallang Tennis Centre/ }).click();
+    await page.getByRole('button', { name: /Marcus Tan/ }).first().click();
+    await expectSettledStep();
+
+    const emptyDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Singapore' }).format(Date.now() + 15 * 86_400_000);
+    await page.route(url => url.pathname.endsWith('/slots') && url.searchParams.get('date') === emptyDay,
+      route => route.fulfill({ json: { slots: [] } }));
+    await action('Continue').click();
+    await page.getByLabel('Choose a date', { exact: true }).fill(emptyDay);
+    const nextOpen = page.getByRole('button', { name: /^Go to / });
+    await expect(nextOpen).toBeVisible();
+    await expectSettledStep();
+    await nextOpen.click();
+    await expect(page.getByRole('radio', { checked: true })).toHaveCount(1);
+    await expectSettledStep();
+
+    await action('Continue').click();
+    await expect(page.getByRole('tab', { name: 'Sign in', exact: true })).toBeVisible();
+    await expectSettledStep();
+    await page.getByRole('tab', { name: 'Create account', exact: true }).click();
+    await expectSettledStep();
+    const id = `a11y_${testInfo.project.name.replace(/\W/g, '')}_${Date.now().toString(36)}`;
+    await page.getByLabel('Full name').fill('Avery Booker');
+    await page.getByLabel('Username', { exact: true }).fill(id);
+    await page.getByLabel('Your date of birth', { exact: true }).fill('1990-01-01');
+    await page.getByLabel('Email address').fill(`${id}@example.test`);
+    await page.getByLabel('Password').fill('TestingOnly!2026');
+    await page.getByLabel(/I agree to the Terms of Service/).check();
+    await action('Continue with account').click();
+    await expect(page.getByRole('heading', { name: 'Avery Booker', exact: true })).toBeVisible();
+    // It stays disabled until the children this adult can book for are known.
+    await expect(action('Review booking')).toBeEnabled();
+    await expectSettledStep();
+
+    await action('Review booking').click();
+    await page.getByRole('checkbox').check();
+    await expectSettledStep();
+    await action(/^(Confirm|Request) booking/).click();
+    await expect(page.getByRole('heading', { name: 'Your booking receipt', exact: true })).toBeVisible();
+    await expectSettledStep();
+
+    await page.goto('/book/no-such-club-anywhere');
+    await expect(page.getByRole('heading', { name: 'We couldn’t find this club', exact: true })).toBeVisible();
+    await expectSettledStep();
   });
 
   test('admin dashboard has no detectable WCAG A or AA violations', async ({ page }) => {
