@@ -6,18 +6,12 @@ import { Button } from '@/components/ui/button';
 import { CheckRow, Field } from '@/components/ui/form';
 import { Notice } from '@/components/ui/surface';
 import { apiDelete, apiPost } from '@/lib/api';
+import { closureLabel } from '@/lib/closures';
 import type { ClosureInput, ManageOutlet } from '@/lib/contract';
-import { addDaysKey, atClubMinute, dateKey, shortDate, time } from '@/lib/utils';
+import { addDaysKey, atClubMinute, dateKey } from '@/lib/utils';
 import { FormDialog } from '../form-dialog';
 import { TimeSelect } from '../time-windows';
 import { useSave } from '../use-save';
-
-const closureLabel = ({ startAt, endAt }: ClosureInput, timezone: string) => {
-  const midnight = (value: string) => time(value, timezone) === '12:00 AM';
-  const lastMoment = new Date(new Date(endAt).getTime() - 1);
-  if (midnight(startAt) && midnight(endAt)) return dateKey(startAt, timezone) === dateKey(lastMoment, timezone) ? `${shortDate(startAt, timezone)}, all day` : `${shortDate(startAt, timezone)} to ${shortDate(lastMoment, timezone)}`;
-  return `${shortDate(startAt, timezone)}, ${time(startAt, timezone)} to ${dateKey(startAt, timezone) === dateKey(endAt, timezone) ? '' : `${shortDate(endAt, timezone)}, `}${time(endAt, timezone)}`;
-};
 
 export function Closures({ slug, outlet, timezone, canEdit, onChange }: { slug: string; outlet: ManageOutlet; timezone: string; canEdit: boolean; onChange: (outlet: ManageOutlet) => void }) {
   const [adding, setAdding] = useState(false);

@@ -1,6 +1,6 @@
-import type { Prisma } from '@prisma/client';
+import type { Closure as ClosureRow, Prisma } from '@prisma/client';
 import type {
-  ClassType, ClubImage, CoachingType, ManageOutlet, MapDecoration, OutletSite, PackageOffer, PassPlan, Tier, TimeWindow,
+  ClassType, Closure, ClubImage, CoachingType, ManageOutlet, MapDecoration, OutletSite, PackageOffer, PassPlan, Tier, TimeWindow,
 } from '../contract.js';
 import { clubImageUrl } from '../images.js';
 
@@ -27,6 +27,7 @@ export const outletJson = (outlet: OutletRow): OutletSite => ({
   })),
 });
 
+export const closureJson = ({ id, startAt, endAt, reason }: ClosureRow): Closure => ({ id, startAt: startAt.toISOString(), endAt: endAt.toISOString(), reason });
 /** Closures that are over say nothing useful, so they are left out. */
 export const manageOutletInclude = () => ({
   ...outletInclude, closures: { where: { endAt: { gt: new Date() } }, orderBy: { startAt: 'asc' } },
@@ -34,7 +35,7 @@ export const manageOutletInclude = () => ({
 type ManageOutletRow = Prisma.OutletGetPayload<{ include: ReturnType<typeof manageOutletInclude> }>;
 export const manageOutletJson = (outlet: ManageOutletRow): ManageOutlet => ({
   ...outletJson(outlet), active: outlet.active,
-  closures: outlet.closures.map(closure => ({ id: closure.id, startAt: closure.startAt.toISOString(), endAt: closure.endAt.toISOString(), reason: closure.reason })),
+  closures: outlet.closures.map(closureJson),
 });
 
 export const tierInclude = { peakPrices: { orderBy: [{ startMinute: 'asc' }, { id: 'asc' }] } } satisfies Prisma.TableTierInclude;

@@ -83,7 +83,7 @@ test('a coach sees their own pay and the owner sees every coach', async ({ page 
   await expect(page.getByText('Not paid yet')).toBeVisible();
   await expectReadable(page);
   await page.goto(`/manage/${CLUB}/orders`);
-  await expect(page.getByRole('alert').filter({ hasText: 'Your role at this club' })).toBeVisible();
+  await expect(page.getByText('Your role at this club doesn’t include this page')).toBeVisible();
   await signIn(page, 'owner');
   await page.goto(`/manage/${CLUB}/coach-pay`);
   await page.getByRole('link', { name: /Chen Coach/ }).click();

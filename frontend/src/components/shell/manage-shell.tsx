@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { BadgeCheck, Banknote, Bell, CalendarDays, CreditCard, ExternalLink, GraduationCap, LayoutDashboard, Map, Menu, Package, Radio, ReceiptText, Settings, UserCog, Users, Wallet, X } from 'lucide-react';
 import { CourtlyLogo } from '@/components/courtly-logo';
 import { Badge, EmptyState, Loading, Notice } from '@/components/ui/surface';
@@ -53,6 +53,12 @@ function Shell({ slug, children }: { slug: string; children: ReactNode }) {
   const { me } = useSession();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [open]);
   const base = `/manage/${slug}`;
   const role = me?.clubs.find(club => club.slug === slug);
   if (!me) return <Loading />;
@@ -83,7 +89,8 @@ function Shell({ slug, children }: { slug: string; children: ReactNode }) {
     <div className="min-w-0">
       <header className="sticky top-0 z-40 flex h-14 items-center gap-3 border-b border-line bg-surface px-4 lg:hidden"><p className="mr-auto truncate font-semibold">{role.name}</p>
         <button type="button" aria-expanded={open} aria-controls="club-menu" onClick={() => setOpen(!open)} className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold hover:bg-sunken">{open ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}Menu</button></header>
-      <div id="club-menu" hidden={!open} className="border-b border-line bg-surface p-4 lg:hidden">{nav}</div>
+      {/* Under the bar that stays on screen, however far down the page someone is. */}
+      <div id="club-menu" hidden={!open} className="fixed inset-x-0 bottom-0 top-14 z-40 overflow-y-auto overscroll-contain bg-surface p-4 lg:hidden">{nav}</div>
       {role.status !== 'LIVE' && <div className="px-4 pt-4 sm:px-8"><Notice tone="warning" title={role.status === 'PENDING' ? 'Waiting for Courtly to approve your club' : role.status === 'SUSPENDED' ? 'Your club is hidden from players' : 'Your club isn’t public yet'}>
         {role.status !== 'DRAFT' ? 'Your team can still use every tool here.' : !may(role, 'SETTINGS') ? 'Its owner is still setting it up. You can already look around.' : <>Finish <Link href={`${base}/settings`} className="font-semibold underline">setting up</Link>, then submit it for approval.</>}</Notice></div>}
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-8">{allowed ? children : <EmptyState title="Your role at this club doesn’t include this page">Ask the club’s owner if you need it.</EmptyState>}</main>

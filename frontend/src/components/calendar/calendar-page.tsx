@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/form';
 import { Loading, LoadError, Notice, PageHeader } from '@/components/ui/surface';
 import { query } from '@/lib/api';
+import { closureLabel } from '@/lib/closures';
 import type { BookingOptions, CalendarRange } from '@/lib/contract';
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
@@ -67,11 +68,12 @@ function Calendar({ options }: { options: BookingOptions }) {
     </div>
     <p className="mb-3 font-semibold" aria-live="polite">{view === 'week' ? `${shortDateKey(dates[0])} to ${shortDateKey(dates[6])}` : `${shortDateKey(date)} ${monthLabelForKey(date).split(' ')[1]}`}</p>
     {error && data && <Notice tone="warning" className="mb-3">{error} This may be out of date.</Notice>}
+    {data && data.closures.length > 0 && <Notice tone="warning" title="Closed to players" className="mb-3"><ul>{data.closures.map(closure => <li key={closure.id}>{closureLabel(closure, timezone)}{closure.reason && ` · ${closure.reason}`}</li>)}</ul></Notice>}
     {!data ? (error && !loading ? <LoadError message={error} retry={() => void reload()} /> : <Loading />) : <>
       <div className="lg:hidden"><Agenda options={options} dates={dates} bookings={bookings} onOpen={id => go({ booking: id })} /></div>
       <div className="hidden lg:block">{view === 'week'
         ? <WeekView options={options} dates={dates} today={today} bookings={bookings} onOpen={id => go({ booking: id })} onDay={day => go({ date: day, view: null })} onCreate={mayCreate ? create : undefined} />
-        : <DayGrid key={`${outletId}:${date}`} options={options} outletId={outletId} date={date} bookings={bookings} onOpen={id => go({ booking: id })} onCreate={mayCreate ? (tableId, minute) => create(date, minute, [tableId]) : undefined} />}
+        : <DayGrid key={`${outletId}:${date}`} options={options} outletId={outletId} date={date} bookings={bookings} closures={data.closures} onOpen={id => go({ booking: id })} onCreate={mayCreate ? (tableId, minute) => create(date, minute, [tableId]) : undefined} />}
         <ul aria-label="Colours" className="mt-3 flex flex-wrap gap-4 text-sm text-muted">{lookKey.map(({ label, look }) => <li key={label} className="flex items-center gap-1.5"><span aria-hidden className={cn('size-4 rounded border-2', look)} />{label}</li>)}</ul></div>
       {data.cancelled.length > 0 && <details className="mt-6 max-w-xl"><summary className="cursor-pointer py-2.5 font-semibold">Cancelled ({data.cancelled.length})</summary>
         <p className="mb-2 text-sm text-muted">Their tables are free again. Open one to give credits back after a late cancellation.</p>

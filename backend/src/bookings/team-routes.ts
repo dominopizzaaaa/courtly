@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { can, requirePermission, type TeamRequest } from '../access.js';
 import type { AddPlaceInput, BookFor, CalendarBooking, CalendarRange, LiveTables, PlayerMatch, StaffBookingInput, StaffCancelInput, StaffCancelPlaceInput, StaffMoveInput } from '../contract.js';
 import { clubDate } from '../club-time.js';
+import { closureJson } from '../clubs/json.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
 import { creditBalance } from '../money/credits.js';
@@ -42,14 +43,16 @@ bookingsTeamRouter.get('/calendar', asyncRoute<TeamRequest>(async (req, res) => 
     where: { AND: [which, { businessId: req.club.id, ...during(window), ...(query.outletId ? { outletId: query.outletId } : {}), ...(query.memberId ? { coachMemberId: query.memberId } : {}) }] },
     include: bookingInclude, orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
   });
-  const [bookings, cancelled] = await Promise.all([
+  const [bookings, cancelled, closures] = await Promise.all([
     load(holdsItsTime(new Date())),
     // Not the requests and holds that simply ran out.
     load({ status: 'CANCELLED', kind: { not: 'BLOCK' }, OR: [{ kind: 'CLASS' }, { places: { some: { cancelledBy: { not: 'SYSTEM' } } } }] }),
+    prisma.closure.findMany({ where: { outlet: { businessId: req.club.id }, ...(query.outletId ? { outletId: query.outletId } : {}), startAt: { lt: window.endAt }, endAt: { gt: window.startAt } }, orderBy: { startAt: 'asc' } }),
   ]);
   res.json({
     bookings: bookings.map(row => calendarBookingJson(row, req.member)),
     cancelled: cancelled.filter(row => seesDetails(req.member, row)).map(row => calendarBookingJson(row, req.member, { cancelledPlaces: true })),
+    closures: closures.map(closureJson),
   } satisfies CalendarRange);
 }));
 bookingsTeamRouter.get('/bookings/:id', asyncRoute<TeamRequest>(async (req, res) => { res.json(await bookingJson(req, param(req, 'id'))); }));

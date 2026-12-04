@@ -378,7 +378,7 @@ export type InvitePreview = { clubName: string; email: string; isCoach: boolean;
  *  Both dates are included, at most 42 days. `cancelled` are the ones the club or a player
  *  called off, which no longer hold their time but can still be opened to give credits back. BOOKINGS sees everything; a coach
  *  gets full details of their own sessions, and other bookings as busy only. */
-export type CalendarRange = { bookings: CalendarBooking[]; cancelled: CalendarBooking[] };
+export type CalendarRange = { bookings: CalendarBooking[]; cancelled: CalendarBooking[]; closures: Closure[] };
 export type CalendarBooking = {
   id: string; kind: BookingKind; startAt: string; endAt: string; outletId: string;
   tables: Array<{ id: string; number: number }>;
