@@ -23,7 +23,7 @@ createClubRouter.post('/clubs', createLimit, asyncRoute<AuthRequest>(async (req,
   const { user } = req.auth;
   // Approval and every club message go to this address. Where Courtly cannot
   // send mail, nobody could confirm one.
-  if (config.email.enabled && !user.emailVerifiedAt) throw new HttpError(403, 'Please confirm your email address first. Open Account to have the link sent again.', { code: 'EMAIL_VERIFICATION_REQUIRED' });
+  if (config.email.enabled && !user.emailVerifiedAt) throw new HttpError(403, 'Please confirm your email address first. Open the link we sent you, then try again.', { code: 'EMAIL_VERIFICATION_REQUIRED' });
   const base = slugFromName(body.name);
   if (await prisma.clubMember.count({ where: { userId: user.id, isOwner: true, business: { status: { in: ['DRAFT', 'PENDING'] } } } }) >= MAX_UNAPPROVED) {
     throw new HttpError(409, 'You already have several clubs that are not live yet. Finish setting one of them up first.');

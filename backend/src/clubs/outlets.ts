@@ -3,6 +3,8 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { requirePermission, type TeamRequest } from '../access.js';
 import { recordAudit } from '../audit.js';
+import { during, holdsItsTime } from '../bookings/availability.js';
+import type { ManageOutlet } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
 import { lockOutlets } from '../locks.js';
@@ -17,8 +19,19 @@ const closureInput = z.object({ startAt: z.string().datetime({ offset: true }), 
   .refine(closure => new Date(closure.endAt) > new Date(closure.startAt), 'The closure has to end after it starts')
   .refine(closure => new Date(closure.endAt) > new Date(), 'That closure is already over');
 
+type OutletRow = Prisma.OutletGetPayload<{ include: ReturnType<typeof manageOutletInclude> }>;
+/** A closure keeps the bookings already on it, so the team is told how many are
+ * left to move or cancel. A block holds tables for nobody. */
+async function outletsJson(outlets: OutletRow[]): Promise<ManageOutlet[]> {
+  const now = new Date();
+  const counts = await Promise.all(outlets.flatMap(outlet => outlet.closures).map(async ({ id, outletId, startAt, endAt }) => [id, await prisma.booking.count({
+    where: { outletId, kind: { not: 'BLOCK' }, ...holdsItsTime(now), ...during({ startAt: startAt > now ? startAt : now, endAt }) },
+  })] as const));
+  const bookings = new Map(counts);
+  return outlets.map(outlet => manageOutletJson(outlet, bookings));
+}
 const outletJson = async (businessId: string, id: string) =>
-  manageOutletJson(await prisma.outlet.findFirstOrThrow({ where: { id, businessId }, include: manageOutletInclude() }));
+  (await outletsJson([await prisma.outlet.findFirstOrThrow({ where: { id, businessId }, include: manageOutletInclude() })]))[0]!;
 
 /** Lock first, then read: bookings are made under the same lock. */
 async function lockedOutlet(tx: Prisma.TransactionClient, businessId: string, id: string) {
@@ -36,7 +49,7 @@ async function assertNoFutureBookings(tx: Prisma.TransactionClient, outlet: { id
 export const outletsRouter = Router({ mergeParams: true });
 outletsRouter.get('/outlets', asyncRoute<TeamRequest>(async (req, res) => {
   const outlets = await prisma.outlet.findMany({ where: { businessId: req.club.id }, orderBy: [{ active: 'desc' }, ...byOrder], include: manageOutletInclude() });
-  res.json(outlets.map(manageOutletJson));
+  res.json(await outletsJson(outlets));
 }));
 
 outletsRouter.post('/outlets', requirePermission('CATALOGUE'), asyncRoute<TeamRequest>(async (req, res) => {

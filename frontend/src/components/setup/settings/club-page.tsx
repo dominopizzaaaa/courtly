@@ -13,7 +13,8 @@ import { FormDialog } from '../form-dialog';
 import { ImagePicker } from '../image-picker';
 import { uploadImage } from '../shrink-image';
 import { useSave } from '../use-save';
-import { differs, SectionForm } from './section-form';
+import { SectionForm } from './section-form';
+import { useEdits } from './use-edits';
 
 export type SettingsProps = { settings: ClubSettings; update: (input: UpdateClubSettingsInput) => Promise<ClubSettings> };
 const brandColors = [['#1f6f5c', 'Green'], ['#1d4f91', 'Blue'], ['#7a3b8f', 'Purple'], ['#b3261e', 'Red'], ['#c2570c', 'Orange'], ['#22303c', 'Navy']] as const;
@@ -21,10 +22,9 @@ const brandColors = [['#1f6f5c', 'Green'], ['#1d4f91', 'Blue'], ['#7a3b8f', 'Pur
 export function ClubPageForm({ settings, update }: SettingsProps) {
   const { name, tagline, description, brandColor, publicEmail, publicPhone, whatsapp, websiteUrl } = settings;
   const saved = { name, tagline, description, brandColor, publicEmail, publicPhone, whatsapp: whatsapp && `+${whatsapp}`, websiteUrl };
-  const [value, setValue] = useState(saved);
-  const field = (key: keyof typeof value) => ({ value: value[key], onChange: (event: { target: { value: string } }) => setValue({ ...value, [key]: event.target.value }) });
-  return <SectionForm id="club-page" title="Club page" description="What players see on your page." dirty={differs(value, saved)}
-    onSave={async () => { const next = await update(value); setValue({ ...value, name: next.name, publicEmail: next.publicEmail, websiteUrl: next.websiteUrl, whatsapp: next.whatsapp && `+${next.whatsapp}`, tagline: next.tagline, description: next.description, publicPhone: next.publicPhone }); }}>
+  const { value, changed, dirty, edit, stored } = useEdits(saved);
+  const field = (key: keyof typeof value) => ({ value: value[key], onChange: (event: { target: { value: string } }) => edit({ [key]: event.target.value }) });
+  return <SectionForm id="club-page" title="Club page" description="What players see on your page." dirty={dirty} onSave={async () => { await update(changed); stored(changed); }}>
     <Field label="Club name"><input {...field('name')} maxLength={80} required /></Field>
     <Field label="One short line" optional hint="Shown under your name"><input {...field('tagline')} maxLength={120} placeholder="Eight tables near Redhill MRT" /></Field>
     <Field label="About your club" hint="Who it is for, what you offer, anything people ask"><textarea rows={6} {...field('description')} maxLength={4000} /></Field>
@@ -35,7 +35,7 @@ export function ClubPageForm({ settings, update }: SettingsProps) {
       <Field label="Email" hint="Shown on your page"><input type="email" {...field('publicEmail')} maxLength={254} /></Field>
       <Field label="Website" optional hint="If you have another one"><input inputMode="url" {...field('websiteUrl')} maxLength={500} placeholder="https://" /></Field>
     </div>
-    <ColorField label="Your colour" value={value.brandColor} colors={brandColors} onChange={brandColor => setValue({ ...value, brandColor })} />
+    <ColorField label="Your colour" value={value.brandColor} colors={brandColors} onChange={brandColor => edit({ brandColor })} />
     <Preview settings={settings} name={value.name} tagline={value.tagline} brandColor={value.brandColor} />
   </SectionForm>;
 }

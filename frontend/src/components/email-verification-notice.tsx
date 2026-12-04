@@ -7,7 +7,8 @@ import { isAccountEmailAvailable, resendAccountEmailVerification } from '@/lib/a
 import { errorMessage } from '@/lib/api';
 import { useSession } from '@/lib/session';
 
-export function EmailVerificationNotice({ email }: { email: string }) {
+/** `forClub`: shown where a club is created, which needs a confirmed email. */
+export function EmailVerificationNotice({ email, forClub = false }: { email: string; forClub?: boolean }) {
   const { refresh } = useSession();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ text: string; failed: boolean } | null>(null);
@@ -17,6 +18,13 @@ export function EmailVerificationNotice({ email }: { email: string }) {
     void isAccountEmailAvailable().then(value => { if (current) setAvailable(value); });
     return () => { current = false; };
   }, []);
+  // The link opens in another tab or on a phone. Look again when they come back.
+  useEffect(() => {
+    let looking = false;
+    const look = () => { if (looking || document.visibilityState !== 'visible') return; looking = true; void refresh().finally(() => { looking = false; }); };
+    window.addEventListener('focus', look); document.addEventListener('visibilitychange', look);
+    return () => { window.removeEventListener('focus', look); document.removeEventListener('visibilitychange', look); };
+  }, [refresh]);
   async function resend() {
     setBusy(true); setResult(null);
     try {
@@ -27,8 +35,8 @@ export function EmailVerificationNotice({ email }: { email: string }) {
     finally { setBusy(false); }
   }
   if (!available) return <Notice tone="warning" title="Keep your password safe">Courtly can’t send account emails yet, so a forgotten password can’t be reset online. Check that <span className="break-all font-semibold">{email}</span> is right.</Notice>;
-  return <Notice tone="warning" title="Confirm your email">
-    <p>Open the link we sent to <span className="break-all font-semibold">{email}</span>. It lets us help you if you lose your password.</p>
+  return <Notice tone="warning" title={forClub ? 'Confirm your email to create a club' : 'Confirm your email'}>
+    <p>Open the link we sent to <span className="break-all font-semibold">{email}</span>. {forClub ? 'Then come back here. Approval and messages about your club go to this address.' : 'It lets us help you if you lose your password.'}</p>
     <Button variant="outline" className="mt-3" busy={busy} onClick={() => void resend()}>Send it again</Button>
     <p role={result?.failed ? 'alert' : 'status'} className={result ? 'mt-3 font-semibold' : 'sr-only'}>{result?.text}</p>
   </Notice>;

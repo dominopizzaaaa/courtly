@@ -327,15 +327,23 @@ export type UpdateClubSettingsInput = Partial<Omit<ClubSettings, 'slug' | 'statu
 export type ClubImage = { id: string; kind: 'LOGO' | 'COVER' | 'GALLERY' | 'COACH'; memberId: string | null; url: string; alt: string };
 
 /** GET /manage/outlets (any member); POST, PATCH /manage/outlets/:id, DELETE (CATALOGUE) */
-export type ManageOutlet = OutletSite & { active: boolean; closures: Closure[] };
+export type ManageOutlet = OutletSite & {
+  active: boolean;
+  /** `bookings` is how many are still on it, for the team to move or cancel. */
+  closures: Array<Closure & { bookings: number }>;
+  /** Names the map exactly as it is now. Send it back when saving one. */
+  mapVersion: string;
+};
 export type OutletInput = { name: string; address: string; directions: string; mapsUrl: string; active?: boolean; openingHours: OpeningHour[] };
 export type Closure = { id: string; startAt: string; endAt: string; reason: string };
 /** POST /manage/outlets/:id/closures, DELETE /manage/closures/:id. Both answer ManageOutlet. */
 export type ClosureInput = { startAt: string; endAt: string; reason: string };
 /** PUT /manage/outlets/:id/map (CATALOGUE). Saves every floor at once. Rows
  *  without an id are new. A table left out is removed, which is refused with
- *  409 while it has future bookings. Answers ManageOutlet. */
+ *  409 while it has future bookings. Also 409 when the map is no longer the one
+ *  `version` (ManageOutlet's `mapVersion`) names. Answers ManageOutlet. */
 export type SaveMapInput = {
+  version: string;
   floors: Array<{
     id?: string; name: string; width: number; height: number; decorations: MapDecoration[];
     tables: Array<{ id?: string; number: number; tierId: string; x: number; y: number; rotation: number }>;
