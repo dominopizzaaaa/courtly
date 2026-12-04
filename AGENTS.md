@@ -28,7 +28,8 @@ backend/                Express + Prisma API (TypeScript, ESM), PostgreSQL
                         news.ts every message · json.ts · jobs.ts
   src/money/            Credits, passes, orders, players, coach pay
   src/payments/         Stripe Connect: checkout, webhooks, refunds, receipts, risk
-  src/clubs/            Club page, setup, map, catalogue, team, invitations
+  src/clubs/            Club page, setup, map, catalogue, team, invitations. json.ts turns rows
+                        into contract shapes; team-rules.ts says who may give whom access
   src/outbound-*.ts     Durable email outbox and worker
   src/calendar*.ts      One-way Google Calendar sync for a person
   src/sample-club.ts    The complete club used by tests, seed and browser journeys
@@ -40,6 +41,8 @@ frontend/               Next.js App Router, Tailwind
   src/components/map/   FloorMap: the one drawing of tables
   src/components/calendar/ Today, calendar, tables now, booking form and drawer
   src/components/shell/ Player header, club-tools shell and its menu
+  src/components/setup/ Club setup pages and the map editor. Its state is the pure reducer in map/editor-state.ts
+  src/components/admin/ Operator console at /admin
   src/app/(site)/       Player pages and club pages (/c/<slug>)
   src/app/manage/[slug] Club tools
 ```
@@ -197,6 +200,9 @@ to a different product, RallyOne.
 
 Bookings: availability, player and staff booking, requests, moves, reminders,
 calendar sync for places, and the Today, Calendar and Tables now screens.
+
+Club setup: creating a club, its page, map editor, prices, classes, packages,
+memberships, team, invitations, and the operator console that approves clubs.
 
 ### 5.0.0 — 2026-12-04
 

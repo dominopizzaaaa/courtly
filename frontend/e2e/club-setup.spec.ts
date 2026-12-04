@@ -1,0 +1,116 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { CURRENT_LEGAL_POLICY_SET_HASH, CURRENT_PRIVACY_NOTICE_VERSION, CURRENT_TERMS_VERSION } from '../src/lib/policies';
+
+/** A new owner creates a club, places its tables, sets a price and submits it. */
+async function signUp(page: Page) {
+  const response = await page.request.post('/api/auth/register', { data: {
+    name: 'Nadia Owner', email: `nadia.${Date.now()}.${Math.random().toString(36).slice(2, 8)}@example.com`, phone: '+65 8123 4567', password: 'courtly-journey', accepted: true,
+    termsVersion: CURRENT_TERMS_VERSION, privacyPolicyVersion: CURRENT_PRIVACY_NOTICE_VERSION, policySetHash: CURRENT_LEGAL_POLICY_SET_HASH,
+  } });
+  expect(response.status(), await response.text()).toBe(201);
+}
+async function fitsAndReads(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  const { violations } = await new AxeBuilder({ page }).exclude('[data-sonner-toaster]').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(violations.map(violation => `${violation.id}: ${violation.nodes.map(node => node.target).join(' ')}`)).toEqual([]);
+}
+
+test('a new owner sets up a club and submits it', async ({ page }) => {
+  // Colours fading in would fail a contrast check for no reason.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await signUp(page);
+  await page.goto('/create-club');
+  await page.getByLabel('Club name').fill(`Toa Payoh Table Tennis ${Date.now()}`);
+  await page.getByLabel('Where do people play?').fill('1 Lorong 1, Singapore 310001');
+  await page.getByRole('button', { name: 'Create club' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Get your club live' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Submit for approval' })).toBeDisabled();
+  await fitsAndReads(page);
+
+  // Prices come first, because every table needs one.
+  await page.getByRole('link', { name: /Set table prices/ }).click();
+  await page.getByRole('button', { name: 'Set your first price' }).click();
+  await page.getByLabel('Price per hour').fill('12');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/\$12 an hour/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Set opening hours' }).click();
+  await page.getByRole('button', { name: 'Save hours' }).click();
+  await expect(page.getByText('9 am to 10 pm')).toBeVisible();
+  await fitsAndReads(page);
+
+  // The map: lay out six tables and drag the first one.
+  await page.getByRole('button', { name: 'Place your tables' }).click();
+  await page.getByLabel('How many tables do you have?').fill('6');
+  await page.getByRole('button', { name: 'Lay them out' }).click();
+  const first = page.getByRole('button', { name: 'Table 1, Normal' });
+  await expect(page.getByRole('button', { name: /^Table \d, Normal$/ })).toHaveCount(6);
+  await fitsAndReads(page);
+  const before = (await first.boundingBox())!;
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(before.x + before.width / 2 + 10, before.y + before.height / 2 + 12, { steps: 4 });
+  await page.mouse.move(before.x + before.width / 2 + 14, before.y + before.height / 2 + 24, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await first.boundingBox())!.y).toBeGreaterThan(before.y + 8);
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+
+  // The keyboard and the list do the same job.
+  const dragged = (await first.boundingBox())!;
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(async () => (await first.boundingBox())!.x).toBeGreaterThan(dragged.x);
+  await page.getByLabel('Number', { exact: true }).fill('3');
+  await page.getByLabel('Number', { exact: true }).press('Enter');
+  await expect(page.getByLabel('Number', { exact: true })).toHaveValue('3');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByLabel('Number', { exact: true })).toHaveValue('1');
+
+  // Leaving asks first; saving then lets go.
+  await page.getByRole('button', { name: 'Close the map editor' }).click();
+  await expect(page.getByRole('heading', { name: 'Leave without saving?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Go back' }).click();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Leave without saving?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Go back' }).click();
+  await page.getByRole('button', { name: 'Save map' }).click();
+  await expect(page.getByText('Map saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Close the map editor' }).click();
+  await expect(page.getByRole('button', { name: 'Edit map' })).toBeVisible();
+  await expect(page.getByText('6 tables').first()).toBeVisible();
+
+  // A price change later, and a package limited to tables.
+  await page.getByRole('button', { name: 'Edit Normal' }).click();
+  await page.getByLabel('Price per hour').fill('14');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/\$14 an hour/)).toBeVisible();
+  const slug = /\/manage\/([^/]+)/.exec(page.url())![1];
+  await page.goto(`/manage/${slug}/packages`);
+  await page.getByRole('button', { name: 'Add your first package' }).click();
+  await page.getByLabel('Name').fill('10 + 2 hours');
+  await page.getByLabel('Price', { exact: true }).fill('140');
+  await page.getByLabel('Credits they get').fill('168');
+  await expect(page.getByText(/\$140 gives 168 credits = 12 hours on Normal\./)).toBeVisible();
+  await page.getByText('Only some things').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('For tables only')).toBeVisible();
+  await fitsAndReads(page);
+
+  // Last, the page itself and who is selling.
+  await page.goto(`/manage/${slug}/settings`);
+  await page.getByLabel('About your club').fill('Six friendly tables in the middle of Toa Payoh.');
+  await page.getByLabel('WhatsApp number').fill('8123 4567');
+  await page.getByRole('button', { name: 'Save club page' }).click();
+  await expect(page.getByText('Club page saved')).toBeVisible();
+  await page.getByLabel('Legal name').fill('Toa Payoh Table Tennis Pte. Ltd.');
+  await page.getByLabel('Email for questions about payments').fill('hello@example.com');
+  await page.getByLabel('Business address').fill('1 Lorong 1, Singapore 310001');
+  await page.getByText('No', { exact: true }).click();
+  await page.getByRole('button', { name: 'Save business details' }).click();
+  await expect(page.getByText('Everything needed is ready.')).toBeVisible();
+  await page.getByRole('button', { name: 'Submit for approval' }).click();
+  await expect(page.getByRole('heading', { name: 'Courtly is checking your club' })).toBeVisible();
+  await expect(page.getByText('Waiting for Courtly to approve your club')).toBeVisible();
+  await fitsAndReads(page);
+});

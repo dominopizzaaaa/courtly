@@ -2,7 +2,11 @@ import { clsx, type ClassValue } from 'clsx';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { twMerge } from 'tailwind-merge';
 export function cn(...inputs: ClassValue[]) { return twMerge(clsx(inputs)); }
-export const money = (value: number, currency = 'SGD') => new Intl.NumberFormat('en-SG', { style: 'currency', currency, maximumFractionDigits: value % 100 === 0 ? 0 : 2 }).format(value / 100);
+/** "S$12": a bare "$" would not say whose dollars. Same as the API's formatMoney. */
+export function money(value: number, currency = 'SGD') {
+  const text = new Intl.NumberFormat('en-SG', { style: 'currency', currency, maximumFractionDigits: value % 100 === 0 ? 0 : 2 }).format(value / 100);
+  return currency === 'SGD' ? text.replace('$', () => 'S$') : text;
+}
 export const dateKey = (value: Date | string = new Date(), timezone = 'Asia/Singapore') => formatInTimeZone(value, timezone, 'yyyy-MM-dd');
 export const time = (value: Date | string, timezone = 'Asia/Singapore') => formatInTimeZone(value, timezone, 'h:mm a');
 export const shortDate = (value: Date | string, timezone = 'Asia/Singapore') => formatInTimeZone(value, timezone, 'EEE, d MMM');

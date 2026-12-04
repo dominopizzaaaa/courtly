@@ -21,24 +21,25 @@ export type TableLook = {
  * and the editor drags on it, so a table looks the same everywhere. It only
  * draws and reports presses; what a table means comes from `look`.
  */
-export function FloorMap({ floor, look, onTable, onTablePointerDown, children, className, svgRef, label }: {
+export function FloorMap({ floor, look, onTable, onTablePointerDown, children, underlay, className, svgRef, label }: {
   floor: Pick<FloorMapData, 'width' | 'height' | 'tables' | 'decorations' | 'name'>;
   look: (table: MapTable) => TableLook;
   /** Makes tables pressable, by pointer and keyboard. Busy ones are skipped. */
   onTable?: (table: MapTable) => void;
   onTablePointerDown?: (table: MapTable, event: PointerEvent<SVGGElement>) => void;
-  /** Extra SVG drawn on top, such as drag handles. */
-  children?: ReactNode;
+  /** Extra SVG drawn on top, such as drag handles, and beneath, such as a grid. */
+  children?: ReactNode; underlay?: ReactNode;
   className?: string; svgRef?: Ref<SVGSVGElement>; label?: string;
 }) {
   return <svg ref={svgRef} viewBox={`0 0 ${floor.width} ${floor.height}`} role="group" aria-label={label ?? `Map of ${floor.name}`} className={cn('block h-auto w-full select-none rounded-2xl border border-line bg-surface', className)}>
     <rect width={floor.width} height={floor.height} fill="var(--sunken)" opacity=".45" />
+    {underlay}
     {floor.decorations.map(decoration => <Decoration key={decoration.id} decoration={decoration} />)}
     {floor.tables.map(table => {
       const { color, label: tableLabel, caption, state = 'free' } = look(table);
       const pressable = Boolean(onTable) && state !== 'busy' && state !== 'blocked';
       const faded = state === 'busy' || state === 'blocked';
-      return <g key={table.id} transform={`translate(${table.x} ${table.y})`} aria-label={tableLabel}
+      return <g key={table.id} data-table={table.id} transform={`translate(${table.x} ${table.y})`} aria-label={tableLabel}
         role={onTable ? 'button' : 'img'} aria-pressed={onTable ? state === 'selected' : undefined} aria-disabled={onTable && !pressable ? true : undefined} tabIndex={pressable ? 0 : undefined}
         className={cn('group outline-none', pressable && 'cursor-pointer')}
         onClick={pressable ? () => onTable!(table) : undefined}

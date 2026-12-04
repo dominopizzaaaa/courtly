@@ -27,6 +27,18 @@ tennis. Do not bring them back without an owner decision.
 - A club is `DRAFT` until its owner submits it, `PENDING` until the Courtly
   operator approves it, then `LIVE`. Only `LIVE` clubs are public or can take
   bookings and money from players. `SUSPENDED` hides it again.
+- To be submitted, a club needs an address, opening hours and tables at every
+  outlet, a description with one way to contact it, and its business details.
+  Online payment and things to sell are optional. Its team can look at the page
+  before it is live.
+- Only the owner gives or takes access to the team, and nobody changes the
+  owner's access. Others can only give access they have. The owner can also be a
+  coach. Someone with sessions ahead cannot stop coaching until those are given
+  to another coach or cancelled.
+- An invitation is for one email address, works once and lasts 14 days. It is
+  accepted from its link, or from the alert in Courtly when the account's address
+  is verified. A new invitation replaces the old one.
+- Nothing a club sells is deleted. It is archived, and can be brought back.
 - Booking for a child: tick "This is for someone else" and type name and age.
   The booker's account pays and gets the emails. The child has no account.
 
