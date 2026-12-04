@@ -15,7 +15,11 @@ beforeAll(async () => {
   sample = await prisma.$transaction(tx => createSampleClub(tx));
   [owner, player, coach] = await Promise.all([signIn(sample.owner), signIn(sample.player), signIn(sample.coach)]);
 });
-afterAll(() => prisma.$disconnect());
+afterAll(async () => {
+  // The operator's list shows every open request, so leave none behind.
+  for (const { id } of (await player.get('/api/privacy/requests')).body.requests) await player.post(`/api/privacy/requests/${id}/cancel`).send({});
+  await prisma.$disconnect();
+});
 
 const NASTY: Json[] = [null, '', 'a\0b', '\ud800', 'x'.repeat(20_000), '<script>', '2026-02-30', '+275760-09-13T00:00:00.000Z', -1, 0.5, 1e21, 2 ** 31, [], {}];
 
