@@ -16,10 +16,11 @@ const RETRY_AFTER_MS = 5 * 60_000;
  */
 export async function sweepStripePayments(
   provider: PaymentProvider = paymentRuntime.provider,
-  options: { now?: Date; limit?: number; businessIds?: string[] } = {},
+  options: { now?: Date; limit?: number; businessIds?: string[]; until?: number } = {},
 ) {
   if (!provider.enabled) return { closed: 0, refunds: 0, failed: 0 };
   const now = options.now ?? new Date();
+  const outOfTime = () => options.until !== undefined && Date.now() >= options.until;
   const take = options.limit ?? 25;
   const retryBefore = new Date(now.getTime() - RETRY_AFTER_MS);
   const scope = options.businessIds ? { businessId: { in: options.businessIds } } : {};
@@ -43,6 +44,7 @@ export async function sweepStripePayments(
     take, select: { id: true, closeAttemptedAt: true },
   });
   for (const intent of stale) {
+    if (outOfTime()) return result;
     // Conditional on the value just read, so overlapping passes split the work.
     const claimed = await prisma.paymentIntent.updateMany({
       where: { id: intent.id, closeAttemptedAt: intent.closeAttemptedAt }, data: { closeAttemptedAt: now },
@@ -63,6 +65,7 @@ export async function sweepStripePayments(
     include: { paymentIntent: true }, orderBy: { updatedAt: 'asc' }, take,
   });
   for (const refund of refunds) {
+    if (outOfTime()) return result;
     const claimed = await prisma.paymentRefund.updateMany({
       where: { id: refund.id, status: 'PENDING', updatedAt: refund.updatedAt }, data: { updatedAt: new Date() },
     });

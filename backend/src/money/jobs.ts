@@ -85,7 +85,7 @@ export async function closeAbandonedOrders({ now = new Date(), businessId }: Sco
 
 /** Repeated work of this slice. Each job is safe to run twice at once. */
 export const moneyJobs: Job[] = [
-  { name: 'stripe', run: () => sweepStripePayments(), afterWrites: () => config.payments.mode === 'stripe' },
+  { name: 'stripe', run: until => sweepStripePayments(undefined, { until }), afterWrites: () => config.payments.mode === 'stripe' },
   { name: 'expire-credits', run: () => expireCredits() },
   { name: 'warn-expiring-credits', run: () => warnExpiringCredits() },
   { name: 'warn-ending-memberships', run: () => warnEndingPasses() },
