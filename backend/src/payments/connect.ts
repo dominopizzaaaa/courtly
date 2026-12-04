@@ -1,22 +1,19 @@
 import { createHash } from 'node:crypto';
-import type { BusinessPaymentAccount, Prisma } from '@prisma/client';
-import { institutionalClubActor, namedStaffActor, recordBusinessAudit } from '../audit.js';
+import type { Business, BusinessPaymentAccount, Prisma, User } from '@prisma/client';
+import { recordAudit } from '../audit.js';
+import type { StripeStatus } from '../contract.js';
 import { prisma } from '../db.js';
-import { hasClubPermission, HttpError, type AuthContext } from '../http.js';
-import { notifyWorkspace } from '../notifications.js';
-import { merchantMissingFields, type MerchantBusiness } from './compliance.js';
+import { HttpError } from '../http.js';
+import { notify, teamWith } from '../notify.js';
+import { liveCheckoutBlockReasons, merchantMissingFields, type MerchantBusiness } from './compliance.js';
 import type { ConnectProvider, ProviderConnectedAccount } from './provider.js';
+import { paymentRuntime, type PaymentRuntime } from './runtime.js';
 
 type Tx = Prisma.TransactionClient;
 
-export type ConnectStatus =
-  | 'NOT_STARTED'
-  | 'NEEDS_INFORMATION'
-  | 'UNDER_REVIEW'
-  | 'READY'
-  | 'RESTRICTED'
-  | 'TURNED_OFF'
-  | 'DISCONNECTED';
+/** A club's own Stripe account: connecting it, what Stripe thinks of it, and
+ * whether players may pay by card. The club is paid directly; Courtly never
+ * holds money and takes no fee. */
 
 export type CheckoutAccount = Pick<BusinessPaymentAccount,
   'provider' | 'chargesEnabled' | 'checkoutDisabledAt' | 'deauthorizedAt' | 'settlementCurrency'>;
@@ -29,6 +26,7 @@ export function acceptsOnlinePayments<T extends CheckoutAccount>(
     && !account.checkoutDisabledAt && !account.deauthorizedAt && account.settlementCurrency === currency);
 }
 
+const REJECTED = /^(?:rejected|listed|platform_paused)/u;
 type AccountState = Pick<ProviderConnectedAccount,
   'chargesEnabled' | 'detailsSubmitted' | 'requirementsDue' | 'pendingVerification' | 'disabledReason'>;
 
@@ -36,19 +34,11 @@ type AccountState = Pick<ProviderConnectedAccount,
 export function providerAccountStatus(account: AccountState): 'NEEDS_INFORMATION' | 'UNDER_REVIEW' | 'READY' | 'RESTRICTED' {
   if (account.chargesEnabled) return 'READY';
   // A rejected or platform-paused account cannot be fixed by sending more.
-  if (/^(?:rejected|listed|platform_paused)/u.test(account.disabledReason ?? '')) return 'RESTRICTED';
+  if (REJECTED.test(account.disabledReason ?? '')) return 'RESTRICTED';
   if (!account.detailsSubmitted || account.requirementsDue.length) return 'NEEDS_INFORMATION';
   if (account.pendingVerification
     || ['under_review', 'requirements.pending_verification'].includes(account.disabledReason ?? '')) return 'UNDER_REVIEW';
   return 'RESTRICTED';
-}
-
-export function connectStatus(account: BusinessPaymentAccount | null, currency: string): ConnectStatus {
-  if (!account) return 'NOT_STARTED';
-  if (account.deauthorizedAt) return 'DISCONNECTED';
-  if (account.checkoutDisabledAt) return 'TURNED_OFF';
-  const status = providerAccountStatus(account);
-  return status === 'READY' && account.settlementCurrency !== currency ? 'RESTRICTED' : status;
 }
 
 const requirementLabels: Array<[RegExp, string]> = [
@@ -77,24 +67,38 @@ export function connectCountry(currency: string) {
   return country;
 }
 
-type ConnectBusiness = MerchantBusiness & {
-  slug: string; currency: string; kind: string; isDemo: boolean; legacyReadOnly: boolean;
-};
-
-/** Every account route is bound to the club the browser thinks it is managing,
- * so a Stripe return after switching workspace cannot act on another club. */
-export function assertManagesPaymentAccount(auth: AuthContext, businessId: string): ConnectBusiness {
-  const business = auth.business;
-  if (!business || business.id !== businessId || !hasClubPermission(auth, 'SETTINGS_MANAGE')
-    || !hasClubPermission(auth, 'PAYMENTS_VIEW')) {
-    throw new HttpError(403, 'Select this club with settings and payments permission to continue');
-  }
-  if (business.isDemo) throw new HttpError(409, 'A demo club cannot connect Stripe');
-  return business;
+/** The one answer to "may players pay this club by card now?". */
+export function onlinePaymentAvailable(
+  club: MerchantBusiness & Pick<Business, 'currency' | 'status'> & { paymentAccount: CheckoutAccount | null }, runtime: PaymentRuntime = paymentRuntime,
+) {
+  return club.status === 'LIVE' && runtime.mode === 'stripe' && runtime.provider.enabled && !liveCheckoutBlockReasons().length
+    && acceptsOnlinePayments(club.paymentAccount, club.currency) && !merchantMissingFields(club).length;
 }
 
-function auditActor(auth: AuthContext) {
-  return auth.staffAccess ? namedStaffActor(auth.user, auth.staffAccess) : institutionalClubActor(auth.user);
+export function connectState(account: BusinessPaymentAccount | null, currency: string): StripeStatus['state'] {
+  if (!account) return 'NOT_CONNECTED';
+  if (account.deauthorizedAt) return 'DEAUTHORIZED';
+  if (REJECTED.test(account.disabledReason ?? '') && !account.chargesEnabled) return 'DISABLED';
+  const status = providerAccountStatus(account);
+  if (status === 'READY') return account.settlementCurrency === currency ? 'ACTIVE' : 'RESTRICTED';
+  return status === 'RESTRICTED' ? 'RESTRICTED' : 'PENDING';
+}
+
+export function stripeStatusJson(club: Business & { paymentAccount: BusinessPaymentAccount | null }, runtime: PaymentRuntime = paymentRuntime): StripeStatus {
+  const account = club.paymentAccount;
+  const connected = account && !account.deauthorizedAt ? account : null;
+  const wrongCurrency = connected?.chargesEnabled && connected.settlementCurrency !== club.currency;
+  return {
+    platformReady: runtime.mode === 'stripe' && Boolean(runtime.connect?.enabled) && !liveCheckoutBlockReasons().length,
+    state: connectState(account, club.currency), switchedOff: Boolean(connected?.checkoutDisabledAt),
+    acceptingPayments: onlinePaymentAvailable(club, runtime),
+    requirementsDue: [
+      ...(wrongCurrency ? [`A Stripe account that uses ${club.currency}. This one uses ${connected.settlementCurrency}`] : []),
+      ...requirementSummary(connected?.requirementsDue ?? []),
+    ],
+    canStartOver: Boolean(connected && !connected.detailsSubmitted && !connected.chargesEnabled),
+    missingBusinessDetails: merchantMissingFields(club), testMode: runtime.publishableKey.startsWith('pk_test_'),
+  };
 }
 
 function lockAccount(tx: Tx, businessId: string) {
@@ -116,23 +120,20 @@ function accountFields(account: ProviderConnectedAccount) {
  * webhooks and refreshes cannot put a stale state back. */
 export async function applyConnectedAccount(account: ProviderConnectedAccount, observedAt: Date) {
   return prisma.$transaction(async tx => {
-    const found = await tx.businessPaymentAccount.findUnique({
-      where: { providerAccountId: account.id }, select: { businessId: true },
-    });
+    const found = await tx.businessPaymentAccount.findUnique({ where: { providerAccountId: account.id }, select: { businessId: true } });
     if (!found) return null;
     await lockAccount(tx, found.businessId);
-    const current = await tx.businessPaymentAccount.findUnique({ where: { providerAccountId: account.id } });
+    const current = await tx.businessPaymentAccount.findUnique({ where: { providerAccountId: account.id }, include: { business: { select: { slug: true } } } });
     if (!current || current.deauthorizedAt || (current.lastSyncedAt && current.lastSyncedAt > observedAt)) return current;
-    const updated = await tx.businessPaymentAccount.update({
-      where: { id: current.id }, data: { ...accountFields(account), lastSyncedAt: observedAt },
-    });
+    const updated = await tx.businessPaymentAccount.update({ where: { id: current.id }, data: { ...accountFields(account), lastSyncedAt: observedAt } });
     if (updated.chargesEnabled !== current.chargesEnabled && !updated.checkoutDisabledAt) {
-      await notifyWorkspace(tx, {
-        businessId: current.businessId, instructorId: null, type: 'PAYMENT', actionNeeded: !updated.chargesEnabled,
-        title: updated.chargesEnabled ? 'Stripe approved your account' : 'Online payments are paused',
-        message: updated.chargesEnabled
-          ? 'Stripe will now accept card payments for your club. Open Payments to check that students can pay online.'
-          : 'Stripe stopped accepting payments for your club. Open Payments to see what it needs.',
+      await notify(tx, await teamWith(tx, current.businessId, 'MONEY'), {
+        type: 'STRIPE_ATTENTION', businessId: current.businessId, href: `/manage/${current.business.slug}/payments`,
+        title: updated.chargesEnabled ? 'Stripe approved your account' : 'Online payment is paused',
+        body: updated.chargesEnabled
+          ? 'Stripe will now accept payments for your club. Open Online payment to check that players can pay.'
+          : 'Stripe stopped accepting payments for your club. Open Online payment to see what it needs.',
+        email: { key: `stripe-account:${account.id}:${observedAt.toISOString()}`, actionNeeded: !updated.chargesEnabled },
       });
     }
     return updated;
@@ -151,10 +152,10 @@ export async function syncConnectedAccount(provider: ConnectProvider, accountId:
  * provider call needs no open transaction to stay single.
  */
 export async function startConnectOnboarding(input: {
-  provider: ConnectProvider; auth: AuthContext; businessId: string; appOrigin: string; startOver?: boolean;
+  provider: ConnectProvider; club: Business; actor: User; appOrigin: string; startOver?: boolean; email?: string;
 }) {
-  const business = assertManagesPaymentAccount(input.auth, input.businessId);
-  const prior = await prisma.businessPaymentAccount.findUnique({ where: { businessId: business.id } });
+  const { club } = input;
+  const prior = await prisma.businessPaymentAccount.findUnique({ where: { businessId: club.id } });
   // Stripe ties an account to the first email typed, with no way back, so a
   // mistyped one would lock the club out. Only an account nobody finished may be
   // replaced, judged by Stripe now and not by our last reading of it.
@@ -168,113 +169,70 @@ export async function startConnectOnboarding(input: {
   }
   let accountId = prior && !prior.deauthorizedAt && !replacing ? prior.providerAccountId : null;
   if (!accountId) {
-    const country = connectCountry(business.currency);
-    const businessUrl = input.appOrigin.startsWith('https://') ? `${input.appOrigin}/book/${business.slug}` : null;
+    const country = connectCountry(club.currency);
+    const businessUrl = input.appOrigin.startsWith('https://') ? `${input.appOrigin}/c/${club.slug}` : null;
     const details = {
-      businessId: business.id, displayName: business.name.slice(0, 100), country, currency: business.currency, businessUrl,
+      businessId: club.id, displayName: club.name.slice(0, 100), country, currency: club.currency, contactEmail: input.email ?? null, businessUrl,
     };
     const created = await input.provider.createConnectedAccount({
       ...details,
       // A club that removed Courtly at Stripe needs a new account, hence the
       // previous ID. Stripe refuses a reused key with different details, so
       // the details are part of it.
-      idempotencyKey: `courtly:connect:${createHash('sha256')
-        .update(JSON.stringify([prior?.providerAccountId ?? null, details])).digest('hex')}`,
+      idempotencyKey: `courtly:connect:${createHash('sha256').update(JSON.stringify([prior?.providerAccountId ?? null, details])).digest('hex')}`,
     });
     accountId = await prisma.$transaction(async tx => {
-      await lockAccount(tx, business.id);
-      const current = await tx.businessPaymentAccount.findUnique({ where: { businessId: business.id } });
+      await lockAccount(tx, club.id);
+      const current = await tx.businessPaymentAccount.findUnique({ where: { businessId: club.id } });
       if (current && !current.deauthorizedAt && current.providerAccountId !== replacing) return current.providerAccountId;
       const fresh = {
-        provider: 'STRIPE', providerAccountId: created.id, settlementCurrency: business.currency,
+        provider: 'STRIPE', providerAccountId: created.id, settlementCurrency: club.currency,
         onboardingState: 'PENDING', chargesEnabled: false, payoutsEnabled: false, detailsSubmitted: false,
-        requirementsDue: [], pendingVerification: false, disabledReason: null,
-        checkoutDisabledAt: null, deauthorizedAt: null, lastSyncedAt: null,
+        requirementsDue: [], pendingVerification: false, disabledReason: null, checkoutDisabledAt: null, deauthorizedAt: null, lastSyncedAt: null,
       };
-      await tx.businessPaymentAccount.upsert({
-        where: { businessId: business.id }, create: { businessId: business.id, ...fresh }, update: fresh,
-      });
-      await recordBusinessAudit(tx, {
-        businessId: business.id, actor: auditActor(input.auth), action: 'STRIPE_ACCOUNT_CREATED',
-        resourceType: 'BusinessPaymentAccount', resourceId: created.id,
-        summary: replacing
-          ? 'Started again with a new Stripe account for online payments'
-          : 'Started connecting a Stripe account for online payments',
+      await tx.businessPaymentAccount.upsert({ where: { businessId: club.id }, create: { businessId: club.id, ...fresh }, update: fresh });
+      await recordAudit(tx, input.actor, {
+        businessId: club.id, action: 'STRIPE_ACCOUNT_CREATED', resourceType: 'BusinessPaymentAccount', resourceId: created.id,
+        summary: replacing ? 'Started again with a new Stripe account for online payment' : 'Started connecting a Stripe account for online payment',
       });
       return created.id;
     });
   }
-  const back = (outcome: 'return' | 'refresh') => {
-    const url = new URL('/', input.appOrigin);
-    url.search = new URLSearchParams({
-      tab: 'explore', view: 'payments', stripe: outcome, club: business.id,
-    }).toString();
-    return url.toString();
-  };
-  return input.provider.createOnboardingLink({
-    accountId, returnUrl: back('return'), refreshUrl: back('refresh'),
-  });
+  const back = (outcome: 'return' | 'refresh') => `${input.appOrigin}/manage/${club.slug}/payments?stripe=${outcome}`;
+  return input.provider.createOnboardingLink({ accountId, returnUrl: back('return'), refreshUrl: back('refresh') });
 }
 
 /** Courtly's own switch. The account stays linked because refunds, disputes
  * and receipts for past payments still depend on it. */
-export async function setOnlinePayments(input: { auth: AuthContext; businessId: string; enabled: boolean }) {
-  const business = assertManagesPaymentAccount(input.auth, input.businessId);
-  return prisma.$transaction(async tx => {
-    await lockAccount(tx, business.id);
-    const account = await tx.businessPaymentAccount.findUnique({ where: { businessId: business.id } });
-    if (!account || account.deauthorizedAt) throw new HttpError(409, 'Connect a Stripe account first');
-    if (Boolean(account.checkoutDisabledAt) === !input.enabled) return account;
-    await recordBusinessAudit(tx, {
-      businessId: business.id, actor: auditActor(input.auth),
-      action: input.enabled ? 'ONLINE_PAYMENTS_ENABLED' : 'ONLINE_PAYMENTS_DISABLED',
-      resourceType: 'BusinessPaymentAccount', resourceId: account.providerAccountId,
-      summary: input.enabled ? 'Turned online payments on' : 'Turned online payments off',
+export async function setOnlinePayments(club: Business, actor: User, on: boolean) {
+  await prisma.$transaction(async tx => {
+    await lockAccount(tx, club.id);
+    const account = await tx.businessPaymentAccount.findUnique({ where: { businessId: club.id } });
+    if (!account || account.deauthorizedAt) throw new HttpError(409, 'Connect a Stripe account first.');
+    if (Boolean(account.checkoutDisabledAt) === !on) return;
+    await recordAudit(tx, actor, {
+      businessId: club.id, action: on ? 'ONLINE_PAYMENTS_ENABLED' : 'ONLINE_PAYMENTS_DISABLED',
+      resourceType: 'BusinessPaymentAccount', resourceId: account.providerAccountId, summary: on ? 'Turned online payment on' : 'Turned online payment off',
     });
-    return tx.businessPaymentAccount.update({
-      where: { id: account.id }, data: { checkoutDisabledAt: input.enabled ? null : new Date() },
-    });
+    await tx.businessPaymentAccount.update({ where: { id: account.id }, data: { checkoutDisabledAt: on ? null : new Date() } });
   });
 }
 
 /** The club removed Courtly from its Stripe account. Nothing is deleted. */
 export async function markAccountDeauthorized(providerAccountId: string, at: Date) {
   return prisma.$transaction(async tx => {
-    const found = await tx.businessPaymentAccount.findUnique({ where: { providerAccountId }, select: { businessId: true } });
+    const found = await tx.businessPaymentAccount.findUnique({ where: { providerAccountId }, include: { business: { select: { slug: true } } } });
     if (!found) return;
     await lockAccount(tx, found.businessId);
     const changed = await tx.businessPaymentAccount.updateMany({
       where: { providerAccountId, deauthorizedAt: null },
-      data: {
-        deauthorizedAt: at, onboardingState: 'DISABLED', chargesEnabled: false, payoutsEnabled: false,
-        requirementsDue: [], pendingVerification: false, disabledReason: null,
-      },
+      data: { deauthorizedAt: at, onboardingState: 'DISABLED', chargesEnabled: false, payoutsEnabled: false, requirementsDue: [], pendingVerification: false, disabledReason: null },
     });
     if (!changed.count) return;
-    await notifyWorkspace(tx, {
-      businessId: found.businessId, instructorId: null, type: 'PAYMENT', actionNeeded: true,
-      title: 'Stripe was disconnected',
-      message: 'Courtly can no longer take online payments or send refunds through your Stripe account. Refund earlier payments from your Stripe Dashboard.',
+    await notify(tx, await teamWith(tx, found.businessId, 'MONEY'), {
+      type: 'STRIPE_ATTENTION', businessId: found.businessId, title: 'Stripe was disconnected',
+      body: 'Courtly can no longer take online payments or send refunds through your Stripe account. Refund earlier payments from your Stripe Dashboard.',
+      href: `/manage/${found.business.slug}/payments`, email: { key: `stripe-disconnected:${providerAccountId}`, actionNeeded: true, essential: true },
     });
   });
-}
-
-export function connectAccountJson(
-  account: BusinessPaymentAccount | null, business: MerchantBusiness & { currency: string }, mode: string,
-) {
-  const missingBusinessDetails = merchantMissingFields(business);
-  return {
-    mode,
-    status: connectStatus(account, business.currency),
-    ready: mode === 'stripe' && acceptsOnlinePayments(account, business.currency) && !missingBusinessDetails.length,
-    missingBusinessDetails,
-    requirements: account && !account.deauthorizedAt ? requirementSummary(account.requirementsDue) : [],
-    currencyMismatch: Boolean(account?.chargesEnabled && account.settlementCurrency !== business.currency),
-    account: account ? {
-      businessId: account.businessId, provider: account.provider, onboardingState: account.onboardingState,
-      chargesEnabled: account.chargesEnabled, payoutsEnabled: account.payoutsEnabled,
-      detailsSubmitted: account.detailsSubmitted, settlementCurrency: account.settlementCurrency,
-      lastSyncedAt: account.lastSyncedAt?.toISOString() ?? null,
-    } : null,
-  };
 }

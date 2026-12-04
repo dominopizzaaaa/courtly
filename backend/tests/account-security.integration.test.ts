@@ -1,24 +1,20 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { app } from '../src/app.js';
 import { config } from '../src/config.js';
 import { deriveSecurityClaimToken, generateTotpCode, generateTotpSecret, encryptMfaSecret } from '../src/account-security-crypto.js';
-import { prisma, verifyTestDatabase } from './fixtures.js';
+import { prisma } from '../src/db.js';
+import { createPerson } from '../src/sample-club.js';
 
 const ownedUsers = new Set<string>();
 const originalEmail = { ...config.email };
 
 async function createUser(password = 'Courtly-security-test-123') {
-  const id = randomUUID();
-  ownedUsers.add(id);
-  await prisma.$executeRaw`INSERT INTO "User"
-    ("id", "name", "legalName", "username", "email", "emailVerifiedAt", "passwordHash", "accountType", "dateOfBirth")
-    VALUES (${id}, 'Security Test', 'Security Test', ${`security_${id.replaceAll('-', '').slice(0, 16)}`},
-      ${`${id}@example.test`}, CURRENT_TIMESTAMP, ${await bcrypt.hash(password, 4)}, 'STUDENT', DATE '1990-01-01')`;
-  return prisma.$queryRaw<{ id: string; email: string }[]>`SELECT "id", "email" FROM "User" WHERE "id" = ${id}`
-    .then(rows => rows[0]!);
+  const user = await createPerson(prisma, 'Security Test');
+  ownedUsers.add(user.id);
+  return prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(password, 4) } });
 }
 
 async function sessionFor(userId: string, recent = true, lastSeenAt = new Date()) {
@@ -31,7 +27,6 @@ async function sessionFor(userId: string, recent = true, lastSeenAt = new Date()
   return { session, cookie: `${config.sessionCookie}=${token}` };
 }
 
-beforeAll(verifyTestDatabase, 15_000);
 beforeEach(async () => {
   config.email.enabled = true; config.email.mode = 'capture';
   await prisma.rateLimitCounter.deleteMany({
@@ -66,6 +61,28 @@ describe.sequential('account security', () => {
     expect(await bcrypt.compare('Courtly-new-security-password-123', updated!.passwordHash)).toBe(true);
     await request(app).post('/api/auth/password-reset/confirm')
       .send({ token, password: 'Courtly-another-security-password-123' }).expect(410);
+  });
+
+  it('gives an address back to its real owner after someone else signed up with it', async () => {
+    const user = await createUser();
+    await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: null } });
+    // What the stranger left behind: their own second step and their own calendar.
+    await prisma.accountMfaCredential.create({ data: { userId: user.id, secretCiphertext: encryptMfaSecret(generateTotpSecret(), user.id), enabledAt: new Date() } });
+    await prisma.calendarConnection.create({ data: { userId: user.id, providerAccountId: randomUUID(), providerEmail: 'stranger@example.test', accessTokenCiphertext: 'x', accessTokenExpiresAt: new Date() } });
+    await request(app).post('/api/auth/password-reset/request').send({ email: user.email }).expect(202);
+    const claim = await prisma.passwordResetClaim.findFirstOrThrow({ where: { userId: user.id } });
+    await request(app).post('/api/auth/password-reset/confirm').send({ token: deriveSecurityClaimToken('password-reset', claim.id, claim.tokenKeyId), password: 'The-real-owner-123' }).expect(200);
+    await request(app).post('/api/auth/login').send({ email: user.email, password: 'The-real-owner-123' }).expect(200);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id }, include: { calendarConnection: true } }))).toMatchObject({ emailVerifiedAt: expect.any(Date), calendarConnection: { status: 'DISCONNECTING', syncEnabled: false } });
+  });
+
+  it('keeps the second step of a verified account through a password reset', async () => {
+    const user = await createUser();
+    await prisma.accountMfaCredential.create({ data: { userId: user.id, secretCiphertext: encryptMfaSecret(generateTotpSecret(), user.id), enabledAt: new Date() } });
+    await request(app).post('/api/auth/password-reset/request').send({ email: user.email }).expect(202);
+    const claim = await prisma.passwordResetClaim.findFirstOrThrow({ where: { userId: user.id } });
+    await request(app).post('/api/auth/password-reset/confirm').send({ token: deriveSecurityClaimToken('password-reset', claim.id, claim.tokenKeyId), password: 'A-new-password-123' }).expect(200);
+    await request(app).post('/api/auth/login').send({ email: user.email, password: 'A-new-password-123' }).expect(202);
   });
 
   it('requires recent auth for sensitive changes and lists/revokes only public session IDs', async () => {

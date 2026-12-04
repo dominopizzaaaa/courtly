@@ -1,9 +1,10 @@
 import { createHmac } from 'node:crypto';
+import type { Request } from 'express';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { rateLimit, type Options, type Store } from 'express-rate-limit';
 import { prisma } from './db.js';
 import { config, skipRateLimits } from './config.js';
-import { HttpError } from './http.js';
+import { HttpError, type AuthRequest } from './http.js';
 
 type RateLimitDatabase = Pick<PrismaClient, '$executeRaw' | '$queryRaw'>;
 
@@ -146,6 +147,12 @@ export class RateLimitStoreUnavailableError extends HttpError {
     this.cause = cause;
   }
 }
+
+/** Before anyone is signed in: the account a request is about, real or not. */
+export const accountKey = (req: Request) => `account:${String((req.body as { email?: unknown } | undefined)?.email ?? '').trim().toLowerCase().slice(0, 254)}`;
+
+/** A limit on what one signed-in person may do, wherever they call from. */
+export const personRateLimit = (options: SharedRateLimitOptions) => sharedRateLimit({ ...options, keyGenerator: req => (req as AuthRequest).auth.user.id });
 
 export function sharedRateLimit({
   name, failureMode = 'closed', database, ...options

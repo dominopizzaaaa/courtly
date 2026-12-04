@@ -1,0 +1,250 @@
+import { randomBytes } from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { app } from '../src/app.js';
+import { generateTotpCode } from '../src/account-security-crypto.js';
+import { config } from '../src/config.js';
+import type { ClubSettings } from '../src/contract.js';
+import { prisma } from '../src/db.js';
+import { grantCredits } from '../src/money/credits.js';
+import { createPerson, createSampleClub, type SampleClub } from '../src/sample-club.js';
+import { signIn } from './helpers/session.js';
+
+type Agent = Awaited<ReturnType<typeof signIn>>;
+const newPerson = (name: string) => prisma.$transaction(tx => createPerson(tx, name));
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const webp = Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=', 'base64');
+const everyDay = [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, startMinute: 540, endMinute: 1320 }));
+const outletInput = { name: 'Toa Payoh', address: '1 Lorong 1', directions: '', mapsUrl: '', openingHours: [] as typeof everyDay };
+const keys = (settings: ClubSettings, done: boolean) => settings.checklist.filter(item => item.done === done).map(item => item.key);
+
+let sample: SampleClub;
+beforeAll(async () => { sample = await prisma.$transaction(tx => createSampleClub(tx)); });
+afterAll(() => prisma.$disconnect());
+
+describe('a new club', () => {
+  const clubName = `Toa Payoh T.T. ${randomBytes(3).toString('hex')}`;
+  let owner: Agent; let slug: string; let base: string;
+  const originalOperators = { adminOperators: config.adminOperators, secret: config.adminSessionSecret, configured: config.adminSessionSecretConfigured };
+  afterAll(() => Object.assign(config, { adminOperators: originalOperators.adminOperators, adminSessionSecret: originalOperators.secret, adminSessionSecretConfigured: originalOperators.configured }));
+
+  it('belongs to the person who made it and has its own address', async () => {
+    expect((await request(app).post('/api/clubs').send({ name: clubName })).status).toBe(401);
+    owner = await signIn(await newPerson('New Owner'));
+    const created = await owner.post('/api/clubs').send({ name: clubName });
+    expect(created.status).toBe(201);
+    slug = created.body.slug; base = `/api/clubs/${slug}/manage`;
+    expect(slug).toBe(clubName.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+    expect((await owner.get('/api/auth/me')).body.clubs).toEqual([expect.objectContaining({ slug, isOwner: true, status: 'DRAFT' })]);
+    expect((await owner.post('/api/clubs').send({ name: clubName })).body.slug).toBe(`${slug}-2`);
+    for (const [name, shape] of [['Admin', /^admin-table-tennis/], ['乒乓球', /^club-[0-9a-f]{6}$/]] as const) {
+      expect((await owner.post('/api/clubs').send({ name })).body.slug).toMatch(shape);
+    }
+  });
+
+  it('is invisible to the public until it is live', async () => {
+    expect((await request(app).get(`/api/public/clubs/${slug}`)).status).toBe(404);
+    expect((await (await signIn(sample.player)).get(`/api/public/clubs/${slug}`)).status).toBe(404);
+    expect((await request(app).get(`/api/public/clubs?search=${encodeURIComponent(clubName)}`)).body.items).toEqual([]);
+    // Its own team can look at the page first.
+    expect((await owner.get(`/api/public/clubs/${slug}`)).body).toMatchObject({ status: 'DRAFT', name: clubName });
+  });
+
+  it('needs a confirmed email, where Courtly can send one', async () => {
+    const person = await createPerson(prisma, 'Not Confirmed');
+    await prisma.user.update({ where: { id: person.id }, data: { emailVerifiedAt: null } });
+    const agent = await signIn(person); const before = config.email.enabled;
+    config.email.enabled = true;
+    const refused = await agent.post('/api/clubs').send({ name: 'Early Club' });
+    config.email.enabled = before;
+    expect([refused.status, refused.body.code]).toEqual([403, 'EMAIL_VERIFICATION_REQUIRED']);
+  });
+  it('is submitted once everything needed is there', async () => {
+    const settings: ClubSettings = (await owner.get(`${base}/settings`)).body;
+    expect(keys(settings, true)).toEqual([]);
+    const early = await owner.post(`${base}/submit`).send({});
+    expect(early.status).toBe(409);
+    expect(early.body.error).toMatch(/add your address, set opening hours/);
+
+    const outlet = (await owner.post(`${base}/outlets`).send(outletInput)).body;
+    expect(outlet.floors).toHaveLength(1);
+    expect((await owner.patch(`${base}/outlets/${outlet.id}`).send({ openingHours: everyDay })).body.openingHours).toHaveLength(7);
+    const tier = (await owner.post(`${base}/tiers`).send({ name: 'Normal', description: '', color: '#2F7D5B', hourlyPrice: 1200, peakPrices: [] })).body;
+    await owner.put(`${base}/outlets/${outlet.id}/map`).send({ floors: [{ ...outlet.floors[0], tables: [{ number: 1, tierId: tier.id, x: 500, y: 500, rotation: 0 }] }] }).expect(200);
+    const updated = await owner.patch(`${base}/settings`).send({
+      description: 'Friendly tables.', whatsapp: '8123 4567', websiteUrl: 'www.example.com',
+      business: { legalName: 'Toa Payoh TT', supportEmail: 'Help@Example.com', supportAddress: '1 Lorong 1', gstRegistrationStatus: 'NOT_REGISTERED' },
+    });
+    expect(updated.body).toMatchObject({ whatsapp: '6581234567', websiteUrl: 'https://www.example.com/', business: { supportEmail: 'help@example.com', pricesIncludeGst: false } });
+    expect(keys(updated.body, false)).toEqual(['SELLING', 'PAYMENTS']);
+
+    // The checklist says which outlet is not ready, and what is left of the page.
+    const left = async () => ((await owner.get(`${base}/settings`)).body as ClubSettings).checklist.filter(item => item.required && !item.done).map(item => item.label);
+    const second = (await owner.post(`${base}/outlets`).send({ ...outletInput, name: 'Hougang' })).body;
+    await owner.patch(`${base}/settings`).send({ whatsapp: '', publicEmail: '' }).expect(200);
+    expect(await left()).toEqual(['Set opening hours: Hougang', 'Set table prices and place your tables on the map: Hougang', 'Add a WhatsApp number, phone or email players can reach you on']);
+    await owner.delete(`${base}/outlets/${second.id}`).expect(200);
+    await owner.patch(`${base}/settings`).send({ whatsapp: '8123 4567' }).expect(200);
+    expect(await left()).toEqual([]);
+
+    const before = { email: config.email.enabled, operators: config.adminOperators };
+    config.email.enabled = true; config.adminOperators = [{ id: 'op', name: 'Op', email: 'operator@sample.test', passwordHash: 'x' }] as typeof config.adminOperators;
+    expect((await owner.post(`${base}/submit`).send({})).body.status).toBe('PENDING');
+    config.email.enabled = before.email; config.adminOperators = before.operators;
+    const told = await prisma.outboundDelivery.findFirst({ where: { recipientEmail: 'operator@sample.test' }, orderBy: { createdAt: 'desc' } });
+    expect(told).toMatchObject({ status: 'QUEUED', payload: { title: expect.stringContaining('waiting for approval') } });
+    expect((await owner.post(`${base}/submit`).send({})).status).toBe(409);
+    expect((await request(app).get(`/api/public/clubs/${slug}`)).status).toBe(404);
+  });
+
+  it('goes back to the owner with a note, then live', async () => {
+    const operator = { id: 'ops_club_test', name: 'Operator', email: 'ops.club@example.test', passwordHash: await bcrypt.hash('Courtly-operator-123', 12), totpSecret: 'JBSWY3DPEHPK3PXP' };
+    Object.assign(config, { adminOperators: [operator], adminSessionSecret: Buffer.alloc(32, 7), adminSessionSecretConfigured: true });
+    await prisma.rateLimitCounter.deleteMany({ where: { namespace: 'admin-login' } });
+    const admin = request.agent(app);
+    await admin.post('/api/admin/login').send({ email: operator.email, password: 'Courtly-operator-123', totpCode: generateTotpCode(operator.totpSecret) }).expect(200);
+    expect((await admin.get('/api/admin/clubs?status=PENDING')).body).toContainEqual(expect.objectContaining({ slug, legalName: 'Toa Payoh TT', ownerName: 'New Owner', page: expect.objectContaining({ description: 'Friendly tables.', contact: expect.arrayContaining(['WhatsApp +6581234567']), addresses: ['Toa Payoh: 1 Lorong 1'] }) }));
+    await admin.post(`/api/admin/clubs/${slug}/send-back`).send({}).expect(400);
+    await admin.post(`/api/admin/clubs/${slug}/send-back`).send({ note: 'Please add a photo.' }).expect(200);
+    expect((await owner.get(`${base}/settings`)).body).toMatchObject({ status: 'DRAFT', statusNote: 'Please add a photo.' });
+
+    expect((await owner.post(`${base}/submit`).send({})).body).toMatchObject({ status: 'PENDING', statusNote: '' });
+    await admin.post(`/api/admin/clubs/${slug}/approve`).send({}).expect(200);
+    expect((await request(app).get(`/api/public/clubs/${slug}`)).body).toMatchObject({ status: 'LIVE', onlinePayment: false, tiers: [{ name: 'Normal' }] });
+    const listed = (await request(app).get(`/api/public/clubs?search=${encodeURIComponent(clubName)}`)).body.items;
+    expect(listed).toEqual([expect.objectContaining({ slug, fromHourlyPrice: 1200, outlets: [{ name: 'Toa Payoh', address: '1 Lorong 1' }] })]);
+    await admin.post(`/api/admin/clubs/${slug}/suspend`).send({ note: 'Checking a report.' }).expect(200);
+    expect((await request(app).get(`/api/public/clubs/${slug}`)).status).toBe(404);
+  });
+});
+
+it('changes its web address without losing the page that did it', async () => {
+  const club = await prisma.$transaction(tx => createSampleClub(tx));
+  const owner = await signIn(club.owner);
+  const patch = (slug: string) => owner.patch(`/api/clubs/${club.club.slug}/manage/settings`).send({ slug });
+  expect((await patch('admin')).status).toBe(400);
+  expect((await patch('Bad Slug!')).status).toBe(400);
+  const taken = await patch(sample.club.slug);
+  expect([taken.status, taken.body.error]).toEqual([409, 'Another club already uses that address. Please choose another.']);
+  const next = `moved-${randomBytes(4).toString('hex')}`;
+  const moved = await patch(next);
+  expect(moved.body).toMatchObject({ slug: next, name: club.club.name });
+  expect((await owner.get('/api/auth/me')).body.clubs[0].slug).toBe(next);
+  expect((await owner.get(`/api/clubs/${next}/manage/settings`)).status).toBe(200);
+  expect((await request(app).get(`/api/public/clubs/${next}`)).status).toBe(200);
+});
+
+describe('pictures', () => {
+  const url = () => `/api/clubs/${sample.club.slug}/manage/images`;
+  const upload = (agent: Agent, query: string, bytes: Buffer, type = 'image/png') => agent.post(`${url()}?${query}`).set('Content-Type', type).send(bytes);
+
+  it('are checked by their bytes, stored once and cached for good', async () => {
+    const owner = await signIn(sample.owner);
+    const first = await upload(owner, 'kind=LOGO', png);
+    expect(first.status).toBe(201);
+    const second = await upload(owner, 'kind=LOGO&alt=Our%20logo', webp, 'image/png');
+    expect(second.body).toMatchObject({ kind: 'LOGO', alt: 'Our logo' });
+    expect((await request(app).get(first.body.url)).status).toBe(404);
+    const served = await request(app).get(second.body.url);
+    expect(served.headers).toMatchObject({ 'content-type': 'image/webp', 'cache-control': 'public, max-age=31536000, s-maxage=31536000, immutable', 'x-content-type-options': 'nosniff' });
+    expect(served.body.equals(webp)).toBe(true);
+    // Another address for the same bytes would get past that cache every time.
+    expect((await request(app).get(`${second.body.url}?again=1`)).status).toBe(400);
+    expect((await request(app).get(`/api/public/clubs/${sample.club.slug}`)).body.logoUrl).toBe(second.body.url);
+
+    expect((await upload(owner, 'kind=GALLERY', Buffer.from('<svg onload="alert(1)"></svg>'), 'image/png')).status).toBe(415);
+    expect((await upload(owner, 'kind=GALLERY', Buffer.from('<svg/>'), 'image/svg+xml')).status).toBe(415);
+    const large = await upload(owner, 'kind=GALLERY', Buffer.concat([png, Buffer.alloc(600_001)]));
+    expect([large.status, large.body.error]).toEqual([413, 'That picture is too large. Please choose one under 600 KB.']);
+    // Only this route takes raw bytes.
+    expect((await owner.post(`/api/clubs/${sample.club.slug}/manage/submit`).set('Content-Type', 'image/png').send(png)).status).toBe(415);
+  });
+
+  it('belong to one club', async () => {
+    const other = await prisma.$transaction(tx => createSampleClub(tx));
+    const owner = await signIn(sample.owner); const stranger = await signIn(other.owner);
+    const photo = (await upload(owner, `kind=COACH&memberId=${sample.coachMember.id}`, png)).body;
+    expect((await request(app).get(`/api/public/clubs/${sample.club.slug}`)).body.coaches).toEqual([expect.objectContaining({ photoUrl: photo.url, title: 'Head coach' })]);
+    expect((await upload(owner, `kind=COACH&memberId=${other.coachMember.id}`, png)).status).toBe(404);
+    expect((await upload(owner, 'kind=COACH', png)).status).toBe(400);
+    expect((await stranger.delete(`${url()}/${photo.id}`).send({})).status).toBe(404);
+    expect((await stranger.delete(`/api/clubs/${other.club.slug}/manage/images/${photo.id}`).send({})).status).toBe(404);
+    const coach = await signIn(sample.coach); const page = `/api/clubs/${sample.club.slug}/manage/my-coach-page`;
+    expect((await upload(coach, 'kind=LOGO', png)).status).toBe(403);
+    // Coaches look after their own card, and nobody else's.
+    expect((await upload(coach, `kind=COACH&memberId=${sample.ownerMember.id}`, png)).status).toBe(403);
+    const own = (await upload(coach, `kind=COACH&memberId=${sample.coachMember.id}`, png)).body;
+    expect((await coach.patch(page).send({ coachTitle: 'Senior coach' })).body).toMatchObject({ coachTitle: 'Senior coach', photoId: own.id });
+    expect((await coach.patch(page).send({ permissions: ['MONEY'] })).status).toBe(400);
+    expect((await owner.get(page)).status).toBe(404);
+    expect((await coach.delete(`${url()}/${own.id}`).send({})).status).toBe(200);
+  });
+});
+
+describe('what a club sells', () => {
+  it('is edited and archived inside its own club only', async () => {
+    const other = await prisma.$transaction(tx => createSampleClub(tx));
+    const owner = await signIn(sample.owner); const base = `/api/clubs/${sample.club.slug}/manage`;
+    for (const [path, id] of [['tiers', other.tiers.normal.id], ['classes', other.classType.id], ['coaching', other.coachingType.id], ['packages', other.package.id], ['pass-plans', other.passPlan.id]]) {
+      expect((await owner.patch(`${base}/${path}/${id}`).send({ name: 'Taken over' })).status).toBe(404);
+      expect((await owner.delete(`${base}/${path}/${id}`).send({})).status).toBe(404);
+    }
+    expect((await owner.patch(`${base}/pass-plans/${sample.passPlan.id}`).send({ tierIds: [other.tiers.normal.id] })).status).toBe(404);
+    expect((await owner.patch(`${base}/coaching/${sample.coachingType.id}`).send({ tierId: other.tiers.normal.id })).status).toBe(404);
+    expect((await owner.delete(`${base}/closures/nothing`).send({})).status).toBe(404);
+  });
+
+  it('keeps a price while tables use it, and brings archived things back', async () => {
+    const owner = await signIn(sample.owner); const base = `/api/clubs/${sample.club.slug}/manage`;
+    const refused = await owner.delete(`${base}/tiers/${sample.tiers.normal.id}`).send({});
+    expect([refused.status, refused.body.error]).toEqual([409, '4 tables use Normal. Give them another price on the map first.']);
+    const peak = { weekdays: [5, 1, 1], startMinute: 1080, endMinute: 1320, hourlyPrice: 1800 };
+    const tier = (await owner.post(`${base}/tiers`).send({ name: 'Gold', description: '', color: '#aa7700', hourlyPrice: 2000, peakPrices: [peak] })).body;
+    expect(tier).toMatchObject({ active: true, tableCount: 0, peakPrices: [{ weekdays: [1, 5] }] });
+    expect((await owner.delete(`${base}/tiers/${tier.id}`).send({})).body.active).toBe(false);
+    // The same name again is the same price, not a clash with the archived one.
+    expect((await owner.post(`${base}/tiers`).send({ name: 'Gold', description: '', color: '#aa7700', hourlyPrice: 2200, peakPrices: [] })).body).toMatchObject({ id: tier.id, active: true, hourlyPrice: 2200, peakPrices: [] });
+    expect((await owner.post(`${base}/tiers`).send({ name: 'Bad', description: '', color: '#aa7700', hourlyPrice: 2200, peakPrices: [{ ...peak, endMinute: 600 }] })).status).toBe(400);
+
+    const pack = (await owner.delete(`${base}/packages/${sample.package.id}`).send({})).body;
+    expect(pack.active).toBe(false);
+    expect((await request(app).get(`/api/public/clubs/${sample.club.slug}`)).body.packages).toEqual([]);
+    expect((await owner.patch(`${base}/packages/${sample.package.id}`).send({ active: true, price: 13000 })).body).toMatchObject({ active: true, price: 13000 });
+
+    const session = await prisma.booking.create({ data: {
+      businessId: sample.club.id, outletId: sample.outlet.id, kind: 'CLASS', classTypeId: sample.classType.id, capacity: 4, startAt: new Date(Date.now() + 86_400_000), endAt: new Date(Date.now() + 93_600_000),
+    } });
+    const busy = await owner.delete(`${base}/classes/${sample.classType.id}`).send({});
+    expect([busy.status, busy.body.error]).toEqual([409, 'Beginner class still has 1 date in the calendar. Cancel it first, or wait until it is over.']);
+    const closing = await owner.delete(`${base}/outlets/${sample.outlet.id}`).send({});
+    expect([closing.status, closing.body.error]).toEqual([409, 'Bukit Merah still has 1 booking to come. Move or cancel it in the calendar first.']);
+    await prisma.booking.delete({ where: { id: session.id } });
+  });
+
+  it('limits what a package pays for without touching credits already bought', async () => {
+    const owner = await signIn(sample.owner); const base = `/api/clubs/${sample.club.slug}/manage/packages`;
+    const input = { name: 'Tables only', description: '', category: 'Table rental', price: 12000, credits: 14400, validityDays: 180 };
+    expect((await owner.post(base).send({ ...input, usableFor: ['TABLE', 'TABLE'] })).status).toBe(400);
+    expect((await owner.post(base).send({ ...input, usableFor: ['BLOCK'] })).status).toBe(400);
+    const pack = (await owner.post(base).send({ ...input, usableFor: ['CLASS', 'TABLE'] })).body;
+    expect(pack.usableFor).toEqual(['TABLE', 'CLASS']);
+    const onSite = async () => (await request(app).get(`/api/public/clubs/${sample.club.slug}`)).body.packages.find((item: { id: string }) => item.id === pack.id);
+    expect((await onSite()).usableFor).toEqual(['TABLE', 'CLASS']);
+    const lot = await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: sample.player.id }, { amount: 100, source: 'PACKAGE', label: 'Tables only', usableFor: ['TABLE', 'CLASS'], expiresAt: null }));
+    expect((await owner.patch(`${base}/${pack.id}`).send({ usableFor: ['COACHING', 'CLASS', 'TABLE'] })).body.usableFor).toEqual([]);
+    expect((await onSite()).usableFor).toEqual([]);
+    expect((await prisma.creditLot.findUniqueOrThrow({ where: { id: lot.id } })).usableFor).toEqual(['TABLE', 'CLASS']);
+  });
+
+  it('shows closures until they are over', async () => {
+    const owner = await signIn(sample.owner); const base = `/api/clubs/${sample.club.slug}/manage`;
+    const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+    const add = (startAt: string, endAt: string) => owner.post(`${base}/outlets/${sample.outlet.id}/closures`).send({ startAt, endAt, reason: 'New Year' });
+    expect((await add(at(2), at(1))).status).toBe(400);
+    expect((await add(at(-3), at(-2))).status).toBe(400);
+    const { closures } = (await add(at(1), at(5))).body;
+    expect(closures).toEqual([expect.objectContaining({ reason: 'New Year' })]);
+    expect((await owner.delete(`${base}/closures/${closures[0].id}`).send({})).body.closures).toEqual([]);
+  });
+});

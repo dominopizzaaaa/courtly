@@ -1,0 +1,161 @@
+import { Router } from 'express';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import { requirePermission, type TeamRequest } from '../access.js';
+import { historyFor, recordAudit } from '../audit.js';
+import { config } from '../config.js';
+import type { AuditItem, ClubSettings } from '../contract.js';
+import { prisma } from '../db.js';
+import { asyncRoute, HttpError } from '../http.js';
+import { queueOutboundEmail } from '../outbound-events.js';
+import { pageOf, pageQuery } from '../paging.js';
+import { merchantMissingFields } from '../payments/compliance.js';
+import { acceptsOnlinePayments } from '../payments/connect.js';
+import { color, halfHours, listed, name, optionalEmail, text, webAddress } from './input.js';
+import { byOrder, imageFields, imageJson } from './json.js';
+import { slugInput, slugTaken } from './slug.js';
+
+const settingsInclude = {
+  images: { select: imageFields, orderBy: byOrder },
+  outlets: { where: { active: true }, select: { name: true, address: true, _count: { select: { openingHours: true, tables: { where: { active: true } } } } } },
+  paymentAccount: true,
+  _count: { select: { packages: { where: { active: true } }, passPlans: { where: { active: true } }, classTypes: { where: { active: true } }, coachingTypes: { where: { active: true } } } },
+} satisfies Prisma.BusinessInclude;
+type SettingsRow = Prisma.BusinessGetPayload<{ include: typeof settingsInclude }>;
+
+/** What is still missing. A club needs somewhere to play, times, tables, a page
+ * people can read and a legal seller; the rest can come after it is live. */
+function checklist(club: SettingsRow): ClubSettings['checklist'] {
+  const { outlets, _count: selling } = club;
+  // Someone who has done it for one outlet needs to know which one is left.
+  const atEvery = (label: string, test: (outlet: SettingsRow['outlets'][number]) => boolean) => {
+    const missing = outlets.filter(outlet => !test(outlet));
+    return { label: missing.length && outlets.length > 1 ? `${label}: ${missing.map(outlet => outlet.name).join(', ')}` : label, required: true, done: outlets.length > 0 && !missing.length };
+  };
+  const contact = Boolean(club.publicEmail || club.publicPhone || club.whatsapp);
+  return [
+    { key: 'OUTLET', ...atEvery('Add your address', outlet => Boolean(outlet.address)) },
+    { key: 'HOURS', ...atEvery('Set opening hours', outlet => outlet._count.openingHours > 0) },
+    { key: 'TABLES', ...atEvery('Set table prices and place your tables on the map', outlet => outlet._count.tables > 0) },
+    { key: 'PROFILE', label: club.description && !contact ? 'Add a WhatsApp number, phone or email players can reach you on' : 'Describe your club and say how to contact it', required: true, done: Boolean(club.description) && contact },
+    { key: 'BUSINESS_DETAILS', label: 'Fill in your business details', required: true, done: !merchantMissingFields(club).length },
+    { key: 'SELLING', label: 'Add credit packages, memberships, classes or coaching', required: false, done: Object.values(selling).some(count => count > 0) },
+    // The club's own part only. Whether players may pay now also needs it live.
+    { key: 'PAYMENTS', label: 'Take card and PayNow payments online', required: false, done: acceptsOnlinePayments(club.paymentAccount, club.currency) },
+  ];
+}
+
+async function settingsJson(businessId: string): Promise<ClubSettings> {
+  const club = await prisma.business.findUniqueOrThrow({ where: { id: businessId }, include: settingsInclude });
+  return {
+    slug: club.slug, name: club.name, status: club.status, statusNote: club.statusNote,
+    tagline: club.tagline, description: club.description, brandColor: club.brandColor,
+    publicEmail: club.publicEmail, publicPhone: club.publicPhone, whatsapp: club.whatsapp, websiteUrl: club.websiteUrl,
+    rules: {
+      minBookingMinutes: club.minBookingMinutes, maxBookingMinutes: club.maxBookingMinutes, noticeMinutes: club.noticeMinutes, advanceDays: club.advanceDays,
+      tableCancelHours: club.tableCancelHours, classCancelHours: club.classCancelHours, coachingCancelHours: club.coachingCancelHours,
+    },
+    payCoachForLateCancel: club.payCoachForLateCancel,
+    business: {
+      legalName: club.legalName, registrationNumber: club.registrationNumber, supportEmail: club.supportEmail, supportAddress: club.supportAddress,
+      gstRegistrationStatus: club.gstRegistrationStatus as ClubSettings['business']['gstRegistrationStatus'],
+      gstRegistrationNumber: club.gstRegistrationNumber, pricesIncludeGst: club.pricesIncludeGst,
+    },
+    images: club.images.map(imageJson), checklist: checklist(club),
+  };
+}
+
+/** Digits with the country code, as wa.me wants. A bare Singapore number gets its 65. */
+export const whatsappNumber = z.string().trim().max(40).transform((value, context) => {
+  const digits = value.replace(/^\s*00/u, '').replace(/\D/gu, '');
+  if (!digits) return '';
+  const full = /^[3689]\d{7}$/u.test(digits) && !value.startsWith('+') ? `65${digits}` : digits;
+  if (full.length >= 8 && full.length <= 15) return full;
+  context.addIssue({ code: 'custom', message: 'Enter a WhatsApp number with its country code, such as +65 8123 4567' });
+  return z.NEVER;
+});
+const hours = (what: string) => z.number().int().min(0).max(720, `${what} can be at most 30 days (720 hours)`);
+const updateInput = z.object({
+  slug: slugInput, name: name('your club'), tagline: text(120), description: text(4000), brandColor: color,
+  publicEmail: optionalEmail, publicPhone: text(40), whatsapp: whatsappNumber, websiteUrl: webAddress,
+  payCoachForLateCancel: z.boolean(),
+  rules: z.object({
+    minBookingMinutes: halfHours('The shortest booking', 1440), maxBookingMinutes: halfHours('The longest booking', 1440),
+    noticeMinutes: z.number().int().min(0).max(43_200, 'Notice can be at most 30 days'), advanceDays: z.number().int().min(1).max(365, 'Players can book at most a year ahead'),
+    tableCancelHours: hours('The table limit'), classCancelHours: hours('The class limit'), coachingCancelHours: hours('The 1-1 limit'),
+  }).strict().partial(),
+  business: z.object({
+    legalName: text(160), registrationNumber: text(40).nullable().transform(value => value || null), supportEmail: optionalEmail, supportAddress: text(300),
+    gstRegistrationStatus: z.enum(['NOT_DECLARED', 'REGISTERED', 'NOT_REGISTERED']),
+    gstRegistrationNumber: text(40).nullable().transform(value => value || null), pricesIncludeGst: z.boolean().nullable(),
+  }).strict().partial(),
+}).strict().partial();
+
+const labels: Record<string, string> = {
+  slug: 'web address', name: 'name', tagline: 'short line', description: 'description', brandColor: 'colour', publicEmail: 'email', publicPhone: 'phone',
+  whatsapp: 'WhatsApp number', websiteUrl: 'website', payCoachForLateCancel: 'coach pay for late cancellations',
+  minBookingMinutes: 'shortest booking', maxBookingMinutes: 'longest booking', noticeMinutes: 'booking notice', advanceDays: 'how far ahead players can book',
+  tableCancelHours: 'table cancellation limit', classCancelHours: 'class cancellation limit', coachingCancelHours: '1-1 cancellation limit',
+  legalName: 'legal name', registrationNumber: 'registration number', supportEmail: 'support email', supportAddress: 'business address',
+  gstRegistrationStatus: 'GST status', gstRegistrationNumber: 'GST number', pricesIncludeGst: 'GST in prices',
+};
+
+export const settingsRouter = Router({ mergeParams: true });
+settingsRouter.get('/settings', requirePermission('SETTINGS'), asyncRoute<TeamRequest>(async (req, res) => { res.json(await settingsJson(req.club.id)); }));
+
+settingsRouter.patch('/settings', requirePermission('SETTINGS'), asyncRoute<TeamRequest>(async (req, res) => {
+  const { rules, business, ...page } = updateInput.parse(req.body);
+  const businessId = req.club.id;
+  try {
+    await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${businessId} FOR UPDATE`;
+      const before = await tx.business.findUniqueOrThrow({ where: { id: businessId } });
+      const data: Partial<typeof before> = { ...page, ...rules, ...business };
+      // Only a GST-registered business has these two.
+      const gstStatus = data.gstRegistrationStatus ?? before.gstRegistrationStatus;
+      if (gstStatus !== 'REGISTERED') Object.assign(data, { gstRegistrationNumber: null, pricesIncludeGst: gstStatus === 'NOT_REGISTERED' ? false : null });
+      if ((data.maxBookingMinutes ?? before.maxBookingMinutes) < (data.minBookingMinutes ?? before.minBookingMinutes)) {
+        throw new HttpError(400, 'The longest booking cannot be shorter than the shortest one');
+      }
+      const changed = (Object.keys(data) as Array<keyof typeof before>).filter(key => data[key] !== undefined && data[key] !== before[key]);
+      if (!changed.length) return;
+      await tx.business.update({ where: { id: businessId }, data });
+      await recordAudit(tx, req.auth.user, {
+        businessId, action: 'club.settings', resourceType: 'club', resourceId: businessId,
+        summary: changed.length === 1 && changed[0] === 'slug' ? `Changed the club’s web address to /c/${data.slug}` : `Changed the club’s ${listed(changed.map(key => labels[key] ?? key))}`,
+      });
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw slugTaken();
+    throw error;
+  }
+  // Answered by id: after a new web address the one in this request is gone.
+  res.json(await settingsJson(businessId));
+}));
+
+settingsRouter.post('/submit', requirePermission('SETTINGS'), asyncRoute<TeamRequest>(async (req, res) => {
+  z.object({}).strict().parse(req.body ?? {});
+  const businessId = req.club.id;
+  const missing = (await settingsJson(businessId)).checklist.filter(item => item.required && !item.done);
+  if (missing.length) throw new HttpError(409, `Finish these first: ${listed(missing.map(({ label }) => label[0]!.toLowerCase() + label.slice(1)))}.`);
+  await prisma.$transaction(async tx => {
+    const submitted = await tx.business.updateMany({ where: { id: businessId, status: 'DRAFT' }, data: { status: 'PENDING', submittedAt: new Date(), statusNote: '' } });
+    if (!submitted.count) throw new HttpError(409, 'This club was already submitted. Reload the page to see where it stands.');
+    await recordAudit(tx, req.auth.user, { businessId, action: 'club.submitted', resourceType: 'club', resourceId: businessId, summary: 'Submitted the club for approval' });
+    // Operators sign in separately and have no alerts, so email is how they hear.
+    if (config.email.enabled) for (const operator of config.adminOperators) await queueOutboundEmail(tx, {
+      eventType: 'CLUB_STATUS', dedupeKey: `club-submitted:${businessId}:${Date.now()}`, recipientEmail: operator.email, recipientName: operator.name, businessId,
+      title: `${req.club.name} is waiting for approval`, message: `${req.auth.user.name} finished setting up ${req.club.name}. Look at its page and details, then approve it or send it back with a note.`,
+      actionUrl: `${config.publicAppOrigin}/admin`, actionLabel: 'Review the club',
+    });
+  });
+  res.json(await settingsJson(businessId));
+}));
+
+settingsRouter.get('/audit', requirePermission('SETTINGS'), asyncRoute<TeamRequest>(async (req, res) => {
+  const { cursor, take } = pageQuery.parse(req.query);
+  const rows = await prisma.businessAuditEvent.findMany({
+    where: { businessId: req.club.id, ...historyFor(req.member) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+  });
+  res.json(pageOf(rows, take, (row): AuditItem => ({ id: row.id, actorName: row.actorName, summary: row.summary, createdAt: row.createdAt.toISOString() })));
+}));

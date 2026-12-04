@@ -1,78 +1,27 @@
-import type { Prisma, User } from '@prisma/client';
-import { HttpError, type AuthContext } from './http.js';
-
-export type AuditAccessKind = 'CLUB_ACCOUNT' | 'CLUB_STAFF' | 'COACH' | 'SYSTEM';
-
-export type BusinessAuditActor = {
-  userId: string | null;
-  name: string;
-  email: string;
-  accountType: string;
-  accessKind: AuditAccessKind;
-  staffAccessId?: string | null;
-  accessLevel?: string | null;
-  permissions?: readonly string[];
-};
-
-export type BusinessAuditInput = {
-  businessId: string;
-  actor: BusinessAuditActor;
-  action: string;
-  resourceType: string;
-  resourceId?: string | null;
-  summary: string;
-  metadata?: Prisma.InputJsonValue;
-  requestId?: string | null;
-};
+import type { ClubMember, ClubPermission, Prisma, User } from '@prisma/client';
+import { can } from './access.js';
 
 /**
- * Persist an immutable, human-attributable audit snapshot. Call this with the
- * transaction that performs the mutation so state and attribution cannot
- * diverge. Callers must pass only redacted metadata: no tokens, credentials,
- * provider payloads, or other secrets.
+ * Record what a staff member changed, in the same transaction as the change.
+ * `summary` is a sentence the club reads ("Changed Table 4 to Premium"). Never
+ * put tokens, card data or provider payloads in metadata.
  */
-export function recordBusinessAudit(tx: Prisma.TransactionClient, input: BusinessAuditInput) {
-  return tx.businessAuditEvent.create({
-    data: {
-      businessId: input.businessId,
-      actorUserId: input.actor.userId,
-      actorName: input.actor.name,
-      actorEmail: input.actor.email,
-      actorAccountType: input.actor.accountType,
-      actorAccessKind: input.actor.accessKind,
-      actorStaffAccessId: input.actor.staffAccessId ?? null,
-      actorAccessLevel: input.actor.accessLevel ?? null,
-      actorPermissionsSnapshot: [...(input.actor.permissions ?? [])],
-      action: input.action,
-      resourceType: input.resourceType,
-      resourceId: input.resourceId ?? null,
-      summary: input.summary,
-      metadata: input.metadata ?? {},
-      requestId: input.requestId ?? null,
-    },
-  });
+export function recordAudit(tx: Prisma.TransactionClient, actor: Pick<User, 'id' | 'name'> | null, event: {
+  businessId: string; action: string; resourceType: string; resourceId?: string | null; summary: string; metadata?: Prisma.InputJsonValue;
+}) {
+  return tx.businessAuditEvent.create({ data: {
+    ...event, resourceId: event.resourceId ?? null, metadata: event.metadata ?? {},
+    actorUserId: actor?.id ?? null, actorName: actor?.name ?? 'Courtly',
+  } });
 }
 
-export function institutionalClubActor(user: Pick<User, 'id' | 'name' | 'email' | 'accountType'>): BusinessAuditActor {
-  if (!user.email) throw new HttpError(409, 'An account email is required for club administration');
-  return {
-    userId: user.id, name: user.name, email: user.email, accountType: user.accountType,
-    accessKind: 'CLUB_ACCOUNT', permissions: [],
-  };
-}
-
-export function namedStaffActor(
-  user: Pick<User, 'id' | 'name' | 'email' | 'accountType'>,
-  access: { id: string; accessLevel: string; permissions: readonly string[] },
-): BusinessAuditActor {
-  if (!user.email) throw new HttpError(409, 'An account email is required for club administration');
-  return {
-    userId: user.id, name: user.name, email: user.email, accountType: user.accountType,
-    accessKind: 'CLUB_STAFF', staffAccessId: access.id, accessLevel: access.accessLevel,
-    permissions: access.permissions,
-  };
-}
-
-/** The actor behind a club-side workspace action, whichever access mode they use. */
-export const workspaceAuditActor = (auth: Pick<AuthContext, 'user' | 'staffAccess'>): BusinessAuditActor =>
-  auth.staffAccess ? namedStaffActor(auth.user, auth.staffAccess) : institutionalClubActor(auth.user);
+/** The history names people and amounts, so each part is only for those whose
+ * access shows them the same thing elsewhere. Anything not listed is about the
+ * club itself and its page. */
+const PRIVATE_HISTORY: Record<string, ClubPermission[]> = {
+  Booking: ['BOOKINGS'], ClubPlayer: ['PLAYERS'], User: ['PLAYERS'], CreditLot: ['PLAYERS'], Order: ['MONEY', 'PLAYERS'],
+  CoachPay: ['MONEY'], CoachPayout: ['MONEY'], BusinessPaymentAccount: ['MONEY'], member: ['TEAM'], invite: ['TEAM'],
+};
+export const historyFor = (viewer: ClubMember): Prisma.BusinessAuditEventWhereInput => ({
+  resourceType: { notIn: Object.entries(PRIVATE_HISTORY).filter(([, permissions]) => !permissions.some(permission => can(viewer, permission))).map(([type]) => type) },
+});

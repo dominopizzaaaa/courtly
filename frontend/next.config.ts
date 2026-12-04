@@ -42,6 +42,9 @@ export function createSecurityHeaders(isProduction = process.env.NODE_ENV === 'p
 export const securityHeaders = createSecurityHeaders();
 
 const config: NextConfig = {
+  // Tests compare the site with backend code whose packages a site build does
+  // not install. `npm run typecheck` still covers them.
+  typescript: { tsconfigPath: 'tsconfig.build.json' },
   turbopack: { root: process.cwd() },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];

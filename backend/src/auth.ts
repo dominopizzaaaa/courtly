@@ -3,174 +3,100 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { prisma, retryingTransaction, serializableTransaction } from './db.js';
+import { prisma, serializableTransaction } from './db.js';
 import { config, production, skipRateLimits } from './config.js';
-import { sharedRateLimit } from './rate-limit.js';
-import { asyncRoute, HttpError, requireAccountCapability, type AccountRequest, type MembershipWithBusiness } from './http.js';
-import { authState, isAccessibleWorkspaceMembership, isSupportedWorkspaceMembership } from './serializers.js';
-import { seedBusiness } from './seed.js';
-import { editableClubAccountProfile, editableCoachAccountProfile, editablePersonalProfile, sportsSchema, updatePersonalProfile, usernameSchema } from './account-profile.js';
-import { CHILD_AGE, ageOnSingaporeDate, parseDateOfBirth } from './children-policy.js';
-import { loadAccountPolicy } from './account-policy.js';
-import { lockAccountEmailClaim } from './account-email-claim.js';
+import type { Me } from './contract.js';
+import { accountKey, personRateLimit, sharedRateLimit } from './rate-limit.js';
+import { asyncRoute, HttpError, type AuthRequest } from './http.js';
+import { effectivePermissions } from './access.js';
+import { clubImageUrl } from './images.js';
 import { CURRENT_LEGAL_POLICY_SET_HASH, CURRENT_PRIVACY_NOTICE_VERSION, CURRENT_TERMS_VERSION } from './legal-policy.js';
 import { assertLegalAcceptanceEnabled } from './legal-policy-gate.js';
 import {
-  activeEmailVerificationToken,
-  configuredEmailVerificationKeyring,
-  deriveEmailVerificationToken,
-  emailVerificationTokenDigest,
+  activeEmailVerificationToken, configuredEmailVerificationKeyring, deriveEmailVerificationToken, emailVerificationTokenDigest,
 } from './email-verification-token.js';
 import { enqueueEmailVerificationSecurityEmail } from './outbound-events.js';
+import { newPassword } from './password.js';
 import { createMfaLoginChallenge, consumeMfaLoginChallenge } from './account-security.js';
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 const cookieOptions = { httpOnly: true, secure: production, sameSite: 'lax' as const, path: '/' };
-const membershipOrder = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 const dummyPasswordHash = '$2b$12$QrsSSNoV/kdmGVRTVVmoIOKhMlSeSPFjGtV8.iKB7MHYFUPprZWyK';
-const bcryptHash = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
 const EMAIL_VERIFICATION_LIFETIME_MS = 24 * 60 * 60_000;
 
-function selectedMembership(
-  accountType: string,
-  memberships: MembershipWithBusiness[],
-  requestedId?: string | null,
-) {
-  if (accountType === 'STUDENT') return null;
-  // A club belongs to one club. Ignore any request to select another.
-  if (accountType === 'CLUB') {
-    return memberships.find(membership => isAccessibleWorkspaceMembership(membership)
-      && membership.instructorId === null) ?? null;
-  }
-  const requested = requestedId
-    ? memberships.find(membership => membership.id === requestedId && isAccessibleWorkspaceMembership(membership))
-    : null;
-  return requested ?? memberships.find(isAccessibleWorkspaceMembership) ?? null;
-}
-
 export async function issueSession(
-  userId: string,
-  res: Response,
-  activeMembershipId: string | null,
-  activeStaffAccessId: string | null = null,
-  previousToken?: string,
+  userId: string, res: Response, previousToken?: string,
   options: { recentAuthAt?: Date | null; userAgent?: string | null } = {},
 ) {
-  if (activeMembershipId) {
-    const owned = await prisma.membership.findFirst({
-      where: {
-        id: activeMembershipId, userId, active: true,
-        business: { kind: 'CLUB', legacyReadOnly: false },
-      },
-      select: { id: true },
-    });
-    if (!owned) throw new HttpError(403, 'Workspace membership does not belong to this account');
-  }
-  if (previousToken) await prisma.authSession.deleteMany({ where: { id: digest(previousToken) } });
   const now = new Date();
+  if (previousToken) await prisma.authSession.deleteMany({ where: { id: digest(previousToken) } });
   await prisma.authSession.deleteMany({ where: { OR: [
-    { expiresAt: { lt: now } },
-    { lastSeenAt: { lt: new Date(now.getTime() - config.sessionIdleMinutes * 60_000) } },
+    { expiresAt: { lt: now } }, { lastSeenAt: { lt: new Date(now.getTime() - config.sessionIdleMinutes * 60_000) } },
   ] } });
   const token = randomBytes(32).toString('base64url');
-  const expiresAt = new Date(Date.now() + config.sessionDays * 86_400_000);
+  const expiresAt = new Date(now.getTime() + config.sessionDays * 86_400_000);
   await prisma.authSession.create({ data: {
-    id: digest(token), userId, activeMembershipId, activeStaffAccessId, expiresAt,
-    lastSeenAt: now, recentAuthAt: options.recentAuthAt ?? null,
-    userAgent: options.userAgent?.slice(0, 500) ?? null,
+    id: digest(token), userId, expiresAt, lastSeenAt: now,
+    recentAuthAt: options.recentAuthAt ?? null, userAgent: options.userAgent?.slice(0, 500) ?? null,
   } });
   res.cookie(config.sessionCookie, token, { ...cookieOptions, expires: expiresAt });
 }
 
-export const requireAuth: RequestHandler = asyncRoute(async (req, _res, next) => {
-  if ((req as AccountRequest).auth) { next(); return; }
+async function readSession(req: AuthRequest) {
   const token = req.cookies?.[config.sessionCookie];
-  if (typeof token !== 'string') throw new HttpError(401, 'Please sign in to continue');
-  const session = await prisma.authSession.findUnique({
-    where: { id: digest(token) },
-    include: { user: { include: {
-      memberships: { include: { business: true }, orderBy: membershipOrder },
-      staffAccesses: { include: { business: true }, orderBy: membershipOrder },
-    } } },
-  });
+  if (typeof token !== 'string') return null;
+  const found = await prisma.authSession.findUnique({ where: { id: digest(token) }, include: { user: true } });
+  if (!found) return null;
   const now = new Date();
-  const idleExpiresAt = session
-    ? new Date(session.lastSeenAt.getTime() + config.sessionIdleMinutes * 60_000) : null;
-  if (!session || session.expiresAt < now || idleExpiresAt! < now) {
-    if (session) await prisma.authSession.deleteMany({ where: { id: session.id } });
-    throw new HttpError(401, 'Session expired. Please sign in again');
+  if (found.expiresAt < now || found.lastSeenAt.getTime() + config.sessionIdleMinutes * 60_000 < now.getTime()) {
+    await prisma.authSession.deleteMany({ where: { id: found.id } });
+    return null;
   }
-  // Persist activity at most once per minute to avoid turning every request
-  // into a write while still providing useful device-session visibility.
-  if (now.getTime() - session.lastSeenAt.getTime() >= 60_000) {
-    await prisma.authSession.update({ where: { id: session.id }, data: { lastSeenAt: now } });
-    session.lastSeenAt = now;
+  // At most one write a minute, so reads stay reads.
+  if (now.getTime() - found.lastSeenAt.getTime() >= 60_000) {
+    await prisma.authSession.updateMany({ where: { id: found.id }, data: { lastSeenAt: now } });
   }
-  const { memberships: allMemberships, staffAccesses: allStaffAccesses, ...user } = session.user;
-  const memberships = allMemberships.filter(isSupportedWorkspaceMembership);
-  const membership = user.accountType === 'STUDENT'
-    ? null
-    : memberships.find(candidate => candidate.id === session.activeMembershipId
-      && isAccessibleWorkspaceMembership(candidate)
-      && candidate.userId === user.id && candidate.businessId === candidate.business.id) ?? null;
-  if (session.activeMembershipId && !membership) {
-    await prisma.authSession.update({ where: { id: session.id }, data: { activeMembershipId: null } });
-    session.activeMembershipId = null;
+  const { user, ...session } = found;
+  return { user, session };
+}
+
+export const requireAuth: RequestHandler = asyncRoute(async (req, _res, next) => {
+  if (!req.auth) {
+    const auth = await readSession(req);
+    if (!auth) throw new HttpError(401, 'Please sign in to continue');
+    req.auth = auth;
   }
-  const staffAccesses = allStaffAccesses.filter(access => access.active && !access.revokedAt
-    && access.business.kind === 'CLUB' && !access.business.legacyReadOnly);
-  const staffAccess = membership ? null : staffAccesses.find(access => access.id === session.activeStaffAccessId
-    && access.userId === user.id && access.businessId === access.business.id) ?? null;
-  if (session.activeStaffAccessId && !staffAccess) {
-    await prisma.authSession.update({ where: { id: session.id }, data: { activeStaffAccessId: null } });
-    session.activeStaffAccessId = null;
-  }
-  const business = membership?.business ?? staffAccess?.business ?? null;
-  const policy = await loadAccountPolicy(user, { sessionCreatedAt: session.createdAt });
-  (req as AccountRequest).auth = {
-    user,
-    session,
-    membership,
-    staffAccess,
-    business,
-    memberships,
-    staffAccesses,
-    accessMode: staffAccess ? 'STAFF' : membership ? user.accountType === 'CLUB' ? 'CLUB_ACCOUNT' : 'COACH' : 'NONE',
-    permissions: staffAccess?.permissions ?? [],
-    policy,
-  };
   next();
 });
 
-export const requireWorkspace: RequestHandler = (req, _res, next) => {
-  const auth = (req as AccountRequest).auth;
-  if (!auth) return next(new HttpError(401, 'Please sign in to continue'));
-  const { user, membership, business } = auth;
-  const validMembership = Boolean(membership?.active && membership.userId === user.id && membership.businessId === business?.id);
-  const validStaff = Boolean(auth.staffAccess?.active && !auth.staffAccess.revokedAt
-    && auth.staffAccess.userId === user.id && auth.staffAccess.businessId === business?.id);
-  if (!auth.policy.capabilities.workspace || !user.passwordHash || !business || (!validMembership && !validStaff)
-    || business.kind !== 'CLUB' || business.legacyReadOnly) {
-    return next(new HttpError(403, 'Select a business workspace to continue'));
-  }
+/** For public pages that show a little more to someone signed in. `req.auth`
+ * may be undefined afterwards. */
+export const optionalAuth: RequestHandler = asyncRoute(async (req, _res, next) => {
+  const auth = req.auth ?? await readSession(req);
+  if (auth) req.auth = auth;
   next();
-};
+});
 
-export const requireStudent: RequestHandler = (req, _res, next) => {
-  const auth = (req as AccountRequest).auth;
-  if (!auth) return next(new HttpError(401, 'Please sign in to continue'));
-  if (!auth.policy.capabilities.ordinaryAccess) {
-    return next(new HttpError(403, 'Account action is required before continuing', {
-      code: 'ACCOUNT_ACTION_REQUIRED', reason: auth.policy.reason,
-    }));
-  }
-  if (!auth.user.passwordHash || auth.user.accountType !== 'STUDENT') {
-    return next(new HttpError(403, 'A student account is required to book or manage personal bookings'));
-  }
-  next();
-};
+export async function meJson(userId: string): Promise<Me> {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, include: {
+    clubMemberships: {
+      where: { active: true }, orderBy: [{ isOwner: 'desc' }, { createdAt: 'asc' }],
+      include: { business: { include: { images: { where: { kind: 'LOGO' }, select: { id: true } } } } },
+    },
+    _count: { select: { notifications: { where: { readAt: null } } } },
+  } });
+  return {
+    user: { id: user.id, name: user.name, email: user.email, phone: user.phone, emailVerified: Boolean(user.emailVerifiedAt) },
+    clubs: user.clubMemberships.map(member => ({
+      slug: member.business.slug, name: member.business.name, status: member.business.status,
+      logoUrl: clubImageUrl(member.business.images[0]?.id), memberId: member.id,
+      isOwner: member.isOwner, isCoach: member.isCoach, permissions: effectivePermissions(member),
+    })),
+    unreadNotifications: user._count.notifications,
+  };
+}
 
-const authRouter = Router();
+export const authRouter = Router();
 const registrationLimit = sharedRateLimit({
   name: 'auth-register',
   windowMs: 15 * 60_000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false,
@@ -187,10 +113,17 @@ const loginLimit = sharedRateLimit({
   skipSuccessfulRequests: true,
   message: { error: 'Too many attempts. Please try again later.' },
 });
-const emailVerificationLimit = sharedRateLimit({
-  name: 'auth-verification-resend',
-  windowMs: 60 * 60_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false,
-  skip: skipRateLimits,
+// The limit above is per network address, and an attacker can have thousands.
+// This one belongs to the account. It is high enough that a stranger cannot
+// easily lock someone out, and far too low to guess a password.
+const accountLoginLimit = sharedRateLimit({
+  name: 'auth-login-account',
+  windowMs: 60 * 60_000, limit: 50, skipSuccessfulRequests: true,
+  keyGenerator: accountKey,
+  message: { error: 'Too many wrong passwords for this account. Please try again in an hour, or reset your password.' },
+});
+const emailVerificationLimit = personRateLimit({
+  name: 'auth-verification-resend', windowMs: 60 * 60_000, limit: 5,
   message: { error: 'Too many verification emails requested. Please try again later.' },
 });
 const emailVerificationAttemptLimit = sharedRateLimit({
@@ -203,42 +136,18 @@ const credentials = z.object({
   email: z.string().trim().max(254).email().transform(value => value.toLowerCase()),
   password: z.string().min(8).max(72).refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Password must fit within 72 UTF-8 bytes'),
 }).strict();
-const dateOfBirthSchema = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date of birth must use YYYY-MM-DD')
-  .refine(value => {
-    try { ageOnSingaporeDate(parseDateOfBirth(value)); return true; }
-    catch { return false; }
-  }, 'Date of birth must be a valid date and cannot be in the future');
+const personName = z.string().trim().min(2, 'Enter your name').max(120);
+const phoneNumber = z.string().trim().min(6, 'Enter your phone number').max(40).regex(/^[+()\d\s-]+$/, 'Enter a phone number using digits');
 const registration = z.object({
-  // Account type must always be an explicit choice. Silently creating an
-  // club workspace when an older or custom client omits this field is both
-  // surprising and difficult for the user to undo.
-  accountType: z.enum(['STUDENT', 'COACH', 'CLUB']),
-  businessName: z.string().trim().min(2).max(120).optional(),
-  name: z.string().trim().min(2).max(120),
-  username: usernameSchema,
+  name: personName,
   email: z.string().trim().max(254).email().transform(value => value.toLowerCase()),
-  password: z.string().min(12, 'Use a password with at least 12 characters').max(72)
-    .refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Password must fit within 72 UTF-8 bytes'),
-  phone: z.string().trim().max(40).optional(),
-  parentName: z.string().trim().max(120).optional(),
-  sports: sportsSchema.optional().default([]),
-  dateOfBirth: dateOfBirthSchema.optional(),
-  termsAccepted: z.literal(true),
-  privacyNoticeAcknowledged: z.literal(true),
+  phone: phoneNumber,
+  password: newPassword,
+  accepted: z.literal(true, { errorMap: () => ({ message: 'Tick the box to confirm your age and agree to the Terms' }) }),
   termsVersion: z.string().trim().min(1).max(120),
   privacyPolicyVersion: z.string().trim().min(1).max(120),
   policySetHash: z.string().trim().toLowerCase().regex(/^[0-9a-f]{64}$/),
-}).strict().superRefine((value, context) => {
-  if (value.accountType === 'CLUB' && !value.businessName) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['businessName'], message: 'A club or academy name is required' });
-  }
-  if (value.accountType === 'CLUB' && value.dateOfBirth !== undefined) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['dateOfBirth'], message: 'Club accounts do not have a date of birth' });
-  }
-  if (value.accountType !== 'CLUB' && value.dateOfBirth === undefined) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['dateOfBirth'], message: 'Date of birth is required' });
-  }
-});
+}).strict();
 
 function assertCurrentSignupDocuments(input: {
   termsVersion: string; privacyPolicyVersion: string; policySetHash: string;
@@ -272,10 +181,9 @@ export function assertSignupEmailVerificationAvailable(
 
 async function createEmailVerification(
   tx: Prisma.TransactionClient,
-  user: { id: string; email: string | null; name: string },
+  user: { id: string; email: string; name: string },
   issuedAt: Date,
 ) {
-  if (!user.email) throw new HttpError(500, 'Credentialed account is missing an email address');
   const claimId = randomUUID();
   const expiresAt = new Date(issuedAt.getTime() + EMAIL_VERIFICATION_LIFETIME_MS);
   const { keyId: tokenKeyId, token } = activeEmailVerificationToken(claimId);
@@ -295,84 +203,31 @@ async function createEmailVerification(
   }
   return { claim, delivery };
 }
-const clubProfile = z.object({
-  name: z.string().trim().min(2).max(120),
-  ownerName: z.string().trim().min(2).max(120),
-  email: z.string().trim().max(254).email().transform(value => value.toLowerCase()),
-  tagline: z.string().trim().max(500),
-  color: z.string().trim().min(1).max(40),
-  cancellationHours: z.number().int().min(0).max(720),
-  username: usernameSchema,
-  sports: sportsSchema,
-}).strict();
-
 authRouter.post('/register', registrationLimit, asyncRoute(async (req, res) => {
   const body = registration.parse(req.body);
   assertCurrentSignupDocuments(body);
   assertSignupEmailVerificationAvailable();
-  const dateOfBirth = body.accountType === 'CLUB' ? null : parseDateOfBirth(body.dateOfBirth!);
-  const age = ageOnSingaporeDate(dateOfBirth);
-  if (age !== null && age < CHILD_AGE) {
-    throw new HttpError(400, 'A parent or guardian must create and manage this child account', {
-      code: 'PARENT_ACCOUNT_REQUIRED',
-    });
-  }
   const passwordHash = await bcrypt.hash(body.password, 12);
-  const result = await serializableTransaction(async tx => {
-    const emailClaim = await lockAccountEmailClaim(tx, body.email);
-    if (emailClaim.pendingHandover) {
-      throw new HttpError(409, 'This record already exists. Please use a different email or username.');
+  const user = await serializableTransaction(async tx => {
+    if (await tx.user.findUnique({ where: { email: body.email }, select: { id: true } })) {
+      throw new HttpError(409, 'An account with this email already exists. Sign in instead.');
     }
-    const accountName = body.accountType === 'CLUB' ? body.businessName! : body.name;
     const acceptedAt = new Date();
-    const userData = {
-      name: accountName, legalName: accountName, dateOfBirth,
-      username: body.username, email: body.email, passwordHash, accountType: body.accountType,
-      sports: body.sports,
-      // Self-managed teens start private. Public discovery requires a later
-      // deliberate profile choice rather than a signup default.
-      profileVisibility: age !== null && age < 18 ? 'PRIVATE' : 'PUBLIC',
+    const created = await tx.user.create({ data: {
+      name: body.name, email: body.email, phone: body.phone, passwordHash, ageConfirmedAt: acceptedAt,
       termsAcceptedVersion: body.termsVersion, termsAcceptedAt: acceptedAt,
       privacyNoticeAcceptedVersion: body.privacyPolicyVersion, privacyNoticeAcceptedAt: acceptedAt,
       signupPolicySetHash: CURRENT_LEGAL_POLICY_SET_HASH,
-      phone: body.phone ?? '', parentName: body.parentName ?? '',
-    };
-    if (body.accountType !== 'CLUB') {
-      const user = await tx.user.create({ data: userData });
-      await tx.signupAcceptanceEvidence.create({ data: {
-        id: randomUUID(), userId: user.id, termsVersion: body.termsVersion,
-        privacyNoticeVersion: body.privacyPolicyVersion,
-        policySetHash: CURRENT_LEGAL_POLICY_SET_HASH, acceptedAt, createdAt: acceptedAt,
-      } });
-      await createEmailVerification(tx, user, acceptedAt);
-      return { user, membershipId: null as string | null };
-    }
-    const businessName = body.businessName!;
-    const business = await tx.business.create({
-      data: {
-        name: businessName, ownerName: body.name, email: body.email, kind: 'CLUB',
-        slug: `${businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 45) || 'courtly'}-${randomBytes(4).toString('hex')}`,
-      },
-    });
-    const user = await tx.user.create({ data: userData });
+    } });
     await tx.signupAcceptanceEvidence.create({ data: {
-      id: randomUUID(), userId: user.id, termsVersion: body.termsVersion,
-      privacyNoticeVersion: body.privacyPolicyVersion,
+      id: randomUUID(), userId: created.id, termsVersion: body.termsVersion, privacyNoticeVersion: body.privacyPolicyVersion,
       policySetHash: CURRENT_LEGAL_POLICY_SET_HASH, acceptedAt, createdAt: acceptedAt,
     } });
-    await createEmailVerification(tx, user, acceptedAt);
-    // A club account is the club, not a person, so it gets no roster entry of
-    // its own. Whoever coaches here — including the founder — registers a coach
-    // account and is added to the roster like anyone else.
-    const membership = await tx.membership.create({
-      data: { userId: user.id, businessId: business.id },
-    });
-    return { user, membershipId: membership.id };
+    await createEmailVerification(tx, created, acceptedAt);
+    return created;
   });
-  await issueSession(result.user.id, res, result.membershipId, null, req.cookies?.[config.sessionCookie], {
-    recentAuthAt: new Date(), userAgent: req.get('user-agent') ?? null,
-  });
-  res.status(201).json(await authState(result.user.id, result.membershipId));
+  await issueSession(user.id, res, req.cookies?.[config.sessionCookie], { recentAuthAt: new Date(), userAgent: req.get('user-agent') });
+  res.status(201).json(await meJson(user.id));
 }));
 
 const verificationToken = z.string().trim().min(20).max(200)
@@ -438,113 +293,31 @@ authRouter.post('/email-verification/resend', requireAuth, emailVerificationLimi
   });
 }));
 
-authRouter.post('/login', loginLimit, asyncRoute(async (req, res) => {
+authRouter.post('/login', loginLimit, accountLoginLimit, asyncRoute(async (req, res) => {
   const body = credentials.parse(req.body);
-  const user = await prisma.user.findUnique({
-    where: { email: body.email },
-    include: { memberships: { include: { business: true }, orderBy: membershipOrder } },
-  });
-  const usableHash = typeof user?.passwordHash === 'string' && bcryptHash.test(user.passwordHash);
-  let valid = false;
-  try { valid = await bcrypt.compare(body.password, usableHash ? user.passwordHash! : dummyPasswordHash); }
-  catch { valid = false; }
-  if (!user || !usableHash || !valid) throw new HttpError(401, 'Email or password is incorrect');
-
-  const previousToken = req.cookies?.[config.sessionCookie];
-  const previousSession = typeof previousToken === 'string'
-    ? await prisma.authSession.findUnique({ where: { id: digest(previousToken) } })
-    : null;
-  const currentId = previousSession?.userId === user.id && previousSession.expiresAt > new Date()
-    ? previousSession.activeMembershipId
-    : null;
-  const membership = selectedMembership(user.accountType, user.memberships, currentId);
-  const activeStaffAccessId = membership ? null : previousSession?.userId === user.id ? previousSession.activeStaffAccessId : null;
-  const mfa = await prisma.accountMfaCredential.findUnique({
-    where: { userId: user.id }, select: { enabledAt: true },
-  });
-  if (mfa?.enabledAt) {
+  const user = await prisma.user.findUnique({ where: { email: body.email }, include: { mfaCredential: { select: { enabledAt: true } } } });
+  // Compare against a real hash either way, so timing does not reveal accounts.
+  const valid = await bcrypt.compare(body.password, user?.passwordHash ?? dummyPasswordHash).catch(() => false);
+  if (!user || !valid) throw new HttpError(401, 'Email or password is incorrect');
+  if (user.mfaCredential?.enabledAt) {
     const challenge = await createMfaLoginChallenge(user.id);
     res.status(202).json({
-      mfaRequired: true, challengeId: challenge.challengeToken,
-      methods: ['TOTP', 'RECOVERY_CODE'],
-      expiresAt: challenge.expiresAt.toISOString(),
+      mfaRequired: true, challengeId: challenge.challengeToken, methods: ['TOTP', 'RECOVERY_CODE'], expiresAt: challenge.expiresAt.toISOString(),
     });
     return;
   }
-  await issueSession(user.id, res, membership?.id ?? null, activeStaffAccessId, previousToken, {
-    recentAuthAt: new Date(), userAgent: req.get('user-agent') ?? null,
-  });
-  res.json(await authState(user.id, membership?.id ?? null));
+  await issueSession(user.id, res, req.cookies?.[config.sessionCookie], { recentAuthAt: new Date(), userAgent: req.get('user-agent') });
+  res.json(await meJson(user.id));
 }));
 
 authRouter.post('/mfa/challenge', loginLimit, asyncRoute(async (req, res) => {
   const { challengeId, method, code } = z.object({
     challengeId: z.string().trim().min(32).max(200).regex(/^[A-Za-z0-9_-]+$/),
-    method: z.enum(['TOTP', 'RECOVERY_CODE']),
-    code: z.string().trim().min(6).max(32),
+    method: z.enum(['TOTP', 'RECOVERY_CODE']), code: z.string().trim().min(6).max(32),
   }).strict().parse(req.body);
   const completed = await consumeMfaLoginChallenge(challengeId, method, code);
-  const user = await prisma.user.findUnique({
-    where: { id: completed.userId },
-    include: { memberships: { include: { business: true }, orderBy: membershipOrder } },
-  });
-  if (!user) throw new HttpError(401, 'MFA challenge is invalid or expired');
-  const previousToken = req.cookies?.[config.sessionCookie];
-  const previousSession = typeof previousToken === 'string'
-    ? await prisma.authSession.findUnique({ where: { id: digest(previousToken) } }) : null;
-  const currentId = previousSession?.userId === user.id && previousSession.expiresAt > new Date()
-    ? previousSession.activeMembershipId : null;
-  const membership = selectedMembership(user.accountType, user.memberships, currentId);
-  const activeStaffAccessId = membership ? null
-    : previousSession?.userId === user.id ? previousSession.activeStaffAccessId : null;
-  await issueSession(user.id, res, membership?.id ?? null, activeStaffAccessId, previousToken, {
-    recentAuthAt: completed.authenticatedAt, userAgent: req.get('user-agent') ?? null,
-  });
-  res.json(await authState(user.id, membership?.id ?? null));
-}));
-
-authRouter.post('/demo', sharedRateLimit({
-  name: 'auth-demo',
-  windowMs: 60 * 60_000, limit: 40, standardHeaders: 'draft-8', legacyHeaders: false,
-  skip: skipRateLimits,
-  message: { error: 'Demo limit reached. Try again later.' },
-}), asyncRoute(async (req, res) => {
-  if (!config.demoEnabled) throw new HttpError(403, 'Demo mode is disabled');
-  const previous = req.cookies?.[config.sessionCookie];
-  if (typeof previous === 'string') {
-    const existing = await prisma.authSession.findUnique({
-      where: { id: digest(previous) },
-      include: { user: { include: { memberships: { include: { business: true }, orderBy: membershipOrder } } } },
-    });
-    if (existing && existing.expiresAt > new Date()) {
-      const membership = selectedMembership(existing.user.accountType, existing.user.memberships, existing.activeMembershipId);
-      if (membership) {
-        // Demo accounts have intentionally unshared random passwords. Treat
-        // the explicit demo-entry action as fresh authentication so the
-        // disposable workspace can exercise protected product flows without
-        // inventing a reusable credential.
-        await prisma.authSession.update({
-          where: { id: existing.id },
-          data: {
-            activeMembershipId: membership.id,
-            ...(membership.business.isDemo ? { recentAuthAt: new Date() } : {}),
-          },
-        });
-        res.json(await authState(existing.userId, membership.id));
-        return;
-      }
-    }
-  }
-  // Concurrent demo seeds write the same shared tables and can deadlock;
-  // each attempt draws a fresh slug, so a retry never collides with itself.
-  const result = await retryingTransaction(
-    tx => seedBusiness(tx, { isDemo: true, slug: `marcus-tan-${randomBytes(6).toString('hex')}` }),
-    { timeout: 60_000 },
-  );
-  await issueSession(result.clubAccount.id, res, result.clubMembership.id, null, typeof previous === 'string' ? previous : undefined, {
-    recentAuthAt: new Date(), userAgent: req.get('user-agent') ?? null,
-  });
-  res.status(201).json(await authState(result.clubAccount.id, result.clubMembership.id));
+  await issueSession(completed.userId, res, req.cookies?.[config.sessionCookie], { recentAuthAt: completed.authenticatedAt, userAgent: req.get('user-agent') });
+  res.json(await meJson(completed.userId));
 }));
 
 authRouter.post('/logout', asyncRoute(async (req, res) => {
@@ -558,107 +331,10 @@ authRouter.post('/logout', asyncRoute(async (req, res) => {
   res.json({ ok: true });
 }));
 
-authRouter.get('/me', requireAuth, asyncRoute(async (req, res) => {
-  res.json(await authState(req.auth.user.id, req.auth.membership?.id ?? null, req.auth.staffAccess?.id ?? null));
+authRouter.get('/me', requireAuth, asyncRoute(async (req, res) => { res.json(await meJson(req.auth.user.id)); }));
+
+authRouter.patch('/me', requireAuth, asyncRoute(async (req, res) => {
+  const input = z.object({ name: personName.optional(), phone: phoneNumber.optional() }).strict().parse(req.body);
+  await prisma.user.update({ where: { id: req.auth.user.id }, data: input });
+  res.json(await meJson(req.auth.user.id));
 }));
-
-authRouter.patch('/me', requireAuth, requireAccountCapability('profileEdit'), asyncRoute(async (req, res) => {
-  const { accountType } = req.auth.user;
-  // A coaching profile describes a person who teaches. Clubs and students get
-  // a sentence rather than a generic unknown-field error.
-  if (accountType !== 'COACH' && req.body && typeof req.body === 'object'
-    && Object.prototype.hasOwnProperty.call(req.body, 'coachProfile')) {
-    throw new HttpError(400, 'Only coach accounts have a coaching profile');
-  }
-  const input = accountType === 'CLUB'
-    ? editableClubAccountProfile.parse(req.body)
-    : accountType === 'COACH'
-      ? editableCoachAccountProfile.parse(req.body)
-      : editablePersonalProfile.parse(req.body);
-  await updatePersonalProfile(req.auth.user.id, input);
-  res.json(await authState(req.auth.user.id, req.auth.membership?.id ?? null, req.auth.staffAccess?.id ?? null));
-}));
-
-authRouter.patch('/club-profile', requireAuth, requireAccountCapability('workspace'), asyncRoute(async (req, res) => {
-  const { user, membership, business } = req.auth;
-  if (!user.passwordHash || user.accountType !== 'CLUB' || !membership || !business
-    || !isAccessibleWorkspaceMembership(membership) || membership.instructorId !== null
-    || membership.userId !== user.id || membership.businessId !== business.id) {
-    throw new HttpError(403, 'Only the club account can edit this club profile');
-  }
-  const input = clubProfile.parse(req.body);
-  await prisma.$transaction(async tx => {
-    await tx.business.update({
-      where: { id: business.id },
-      data: {
-        name: input.name, ownerName: input.ownerName, email: input.email, tagline: input.tagline,
-        color: input.color, cancellationHours: input.cancellationHours,
-      },
-    });
-    await tx.user.update({
-      where: { id: user.id },
-      data: { name: input.name, username: input.username, sports: input.sports },
-    });
-  });
-  res.json(await authState(user.id, membership.id));
-}));
-
-const switchWorkspace = asyncRoute(async (req, res) => {
-  const { membershipId } = z.object({ membershipId: z.string().trim().min(1).max(200).nullable() }).strict().parse(req.body);
-  if (req.auth.user.accountType === 'CLUB') {
-    throw new HttpError(403, 'A club account belongs to one club and cannot switch workspaces');
-  }
-  if (membershipId === null) {
-    await prisma.authSession.update({
-      where: { id: req.auth.session.id, userId: req.auth.user.id },
-      data: { activeMembershipId: null, activeStaffAccessId: null },
-    });
-    res.json(await authState(req.auth.user.id, null, null));
-    return;
-  }
-  if (req.auth.user.accountType === 'STUDENT') throw new HttpError(403, 'This account cannot access business workspaces');
-  const membership = await prisma.membership.findUnique({
-    where: { id: membershipId },
-    include: { business: true },
-  });
-  if (!membership || membership.userId !== req.auth.user.id || !isAccessibleWorkspaceMembership(membership)) {
-    throw new HttpError(403, 'Workspace membership is not available to this account');
-  }
-  await prisma.authSession.update({
-    where: { id: req.auth.session.id, userId: req.auth.user.id },
-    data: { activeMembershipId: membership.id, activeStaffAccessId: null },
-  });
-  res.json(await authState(req.auth.user.id, membership.id));
-});
-authRouter.post(['/switch-workspace', '/workspace'], requireAuth, requireAccountCapability('workspace'), switchWorkspace);
-
-authRouter.post('/workspace-access', requireAuth, requireAccountCapability('workspace'), asyncRoute(async (req, res) => {
-  const input = z.object({
-    source: z.enum(['MEMBERSHIP', 'STAFF']),
-    id: z.string().trim().min(1).max(200).nullable(),
-  }).strict().parse(req.body);
-  if (input.id === null) {
-    if (req.auth.user.accountType === 'CLUB') throw new HttpError(403, 'A club account belongs to one club and cannot leave its workspace');
-    await prisma.authSession.update({ where: { id: req.auth.session.id }, data: { activeMembershipId: null, activeStaffAccessId: null } });
-    res.json(await authState(req.auth.user.id, null, null));
-    return;
-  }
-  if (input.source === 'MEMBERSHIP') {
-    const membership = await prisma.membership.findFirst({
-      where: { id: input.id, userId: req.auth.user.id, active: true, business: { kind: 'CLUB', legacyReadOnly: false } },
-      include: { business: true },
-    });
-    if (!membership) throw new HttpError(403, 'Workspace membership is not available to this account');
-    await prisma.authSession.update({ where: { id: req.auth.session.id }, data: { activeMembershipId: membership.id, activeStaffAccessId: null } });
-    res.json(await authState(req.auth.user.id, membership.id, null));
-    return;
-  }
-  const access = await prisma.clubStaffAccess.findFirst({
-    where: { id: input.id, userId: req.auth.user.id, active: true, revokedAt: null, business: { kind: 'CLUB', legacyReadOnly: false } },
-  });
-  if (!access) throw new HttpError(403, 'Staff workspace access is not available to this account');
-  await prisma.authSession.update({ where: { id: req.auth.session.id }, data: { activeMembershipId: null, activeStaffAccessId: access.id } });
-  res.json(await authState(req.auth.user.id, null, access.id));
-}));
-
-export { authRouter };

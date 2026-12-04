@@ -1,21 +1,16 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { AuthShell, textLink } from '@/components/auth/auth-shell';
+import { Notice } from '@/components/ui/surface';
 import { COURTLY_CONTACT_EMAIL } from '@/lib/policies';
 
-export const metadata: Metadata = {
-  title: 'Report a security issue',
-  description: 'How to report a potential Courtly security issue.',
-};
+export const metadata: Metadata = { title: 'Report a security issue', description: 'How to tell Courtly about a possible security problem.' };
 
 export default function SecurityPage() {
-  return <main className="min-h-screen bg-[#f7f8f5] px-5 py-12 text-[#263a30] sm:px-8">
-    <article className="mx-auto max-w-2xl rounded-3xl border border-[#dfe6da] bg-white p-7 shadow-[0_16px_45px_rgba(31,69,51,0.06)] sm:p-10">
-      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#596f4f]">Courtly</p>
-      <h1 className="mt-2 text-3xl font-semibold tracking-[-0.5px] text-[#183c2e]">Report a security issue</h1>
-      <p className="mt-5 leading-7 text-[#58675d]">If you believe you found a security issue affecting Courtly, email <a className="font-semibold text-[#365c43] underline underline-offset-2" href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a>. This is the existing privacy/DPO contact and is being used as the public security contact until a dedicated channel is approved.</p>
-      <p className="mt-4 leading-7 text-[#58675d]">Include a concise description, the affected page or feature, and safe steps to reproduce. Do not include passwords, complete payment-card details, access tokens, or personal data that is not necessary to explain the issue. Do not disrupt the service or access another person's data while testing.</p>
-      <aside className="mt-6 rounded-2xl border border-[#eadccf] bg-[#fff8f1] p-5 text-sm leading-6 text-[#76523d]"><strong>This mailbox is not an emergency service.</strong> No response time is promised. If anyone is in immediate danger, contact the appropriate local emergency service.</aside>
-      <p className="mt-7 text-sm"><Link className="font-semibold text-[#45673c] underline underline-offset-2" href="/legal">Read Courtly's legal and privacy documents</Link></p>
-    </article>
-  </main>;
+  return <AuthShell title="Report a security issue">
+    <div className="space-y-4 leading-relaxed">
+      <p>If you think you found a security problem in Courtly, email <a className={textLink} href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a>.</p>
+      <p>Say which page or feature it affects and how to see it safely. Leave out passwords, full card numbers, access tokens and other people’s personal data. Don’t disrupt the service or open other people’s data while testing.</p>
+      <Notice tone="warning">This is not an emergency service, and we can’t promise how quickly we answer. If anyone is in danger, call the emergency services.</Notice>
+    </div>
+  </AuthShell>;
 }

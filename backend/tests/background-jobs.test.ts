@@ -34,6 +34,15 @@ describe('background jobs', () => {
     expect((await request(bad.app).get('/jobs').set('Authorization', `Bearer ${secret}`)).status).toBe(500);
   });
 
+  it('gives a slow provider its share of the pass and the next job the rest', async () => {
+    vi.useFakeTimers();
+    const given: number[] = [];
+    const slow = { name: 'slow', run: async (until: number) => { given.push(until - Date.now()); vi.setSystemTime(until + 5000); } };
+    await runBackgroundJobs([slow, slow, slow, slow]);
+    vi.useRealTimers();
+    expect(given).toEqual([10_000, 10_000, 5000, -5000]);
+  });
+
   it('continues past a failing job', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const last = vi.fn(async () => {});

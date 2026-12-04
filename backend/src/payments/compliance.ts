@@ -1,29 +1,30 @@
 import { createHash, createHmac } from 'node:crypto';
-import type { Prisma } from '@prisma/client';
+import type { Business } from '@prisma/client';
 import { z } from 'zod';
 import { config, production } from '../config.js';
+import type { CheckoutReview } from '../contract.js';
 import { HttpError } from '../http.js';
 import { assertLegalAcceptanceEnabled } from '../legal-policy-gate.js';
 import { legalAcceptanceEnabled } from '../legal-policy.js';
 
-export const CHECKOUT_POLICY_VERSION = '2026-12-04' as const;
+export const CHECKOUT_POLICY_VERSION = '2026-12-04.3' as const;
 export const PAYMENT_COMMERCIAL_APPROVAL_VERSION = CHECKOUT_POLICY_VERSION;
 
 export const CHECKOUT_POLICIES = Object.freeze({
   terms: {
     kind: 'TERMS' as const, label: 'Terms of Service', version: CHECKOUT_POLICY_VERSION,
-    hash: 'adb66b31fc554319edb50005839fbe053871301b2dbe9c1a958768aecc88d127',
+    hash: '4b0e87a8541816780e54955a404c790723c3426dcc7b51e2de258a59c82a09f7',
     path: '/legal/terms',
   },
   cancellationRefunds: {
     kind: 'CANCELLATION_REFUNDS' as const, label: 'Cancellation & Refund Policy',
     version: CHECKOUT_POLICY_VERSION,
-    hash: '0c914a7c4b0fa36055518784fc4aa6d0eb43ca764ebe9a9b9371baa34ecba735',
+    hash: '9e3051f45f881547ab578ab7983732021e52cfee2d25d246090b4e4f46d549ce',
     path: '/legal/cancellation-refunds',
   },
   packageTerms: {
-    kind: 'PACKAGE_TERMS' as const, label: 'Package Terms', version: CHECKOUT_POLICY_VERSION,
-    hash: 'ad306362c8c54679b227f126dd5c866e465ac78177bdafdc696bc7b087c262b2',
+    kind: 'PACKAGE_TERMS' as const, label: 'Package & Membership Terms', version: CHECKOUT_POLICY_VERSION,
+    hash: 'a68b18cdc53b52c21089c93813c1d2c589b8a1a6e40e09552dec21d83b2e043c',
     path: '/legal/package-terms',
   },
 });
@@ -31,161 +32,82 @@ export const CHECKOUT_POLICIES = Object.freeze({
 export const checkoutAcceptanceSchema = z.object({
   accepted: z.literal(true),
   reviewHash: z.string().regex(/^[a-f0-9]{64}$/u),
-  termsVersion: z.literal(CHECKOUT_POLICY_VERSION),
-  cancellationRefundPolicyVersion: z.literal(CHECKOUT_POLICY_VERSION),
-  packageTermsVersion: z.literal(CHECKOUT_POLICY_VERSION).nullable(),
+  termsVersion: z.string().max(40),
+  cancellationPolicyVersion: z.string().max(40),
+  packageTermsVersion: z.string().max(40).nullable(),
 }).strict();
-
 export type CheckoutAcceptance = z.infer<typeof checkoutAcceptanceSchema>;
-export type CheckoutKind = 'PACKAGE' | 'BOOKING';
-export type MerchantBusiness = {
-  id: string; name: string; legalName: string; registrationNumber: string | null;
-  supportEmail: string; supportAddress: string; gstRegistrationStatus: string;
-  gstRegistrationNumber: string | null; pricesIncludeGst: boolean | null;
-};
 
-export type CheckoutReview = {
-  reviewHash: string;
-  kind: CheckoutKind;
-  merchant: {
-    businessId: string; tradingName: string; legalName: string; registrationNumber: string | null;
-    supportEmail: string; supportAddress: string;
-    gstRegistrationStatus: 'NOT_DECLARED' | 'NOT_REGISTERED' | 'REGISTERED';
-    gstRegistrationNumber: string | null; pricesIncludeGst: boolean | null;
-    identityReady: boolean; missingFields: string[];
-  };
-  platform: { name: 'Courtly'; role: string };
+export type MerchantBusiness = Pick<Business, 'id' | 'name' | 'legalName' | 'registrationNumber' | 'supportEmail' | 'supportAddress'
+  | 'gstRegistrationStatus' | 'gstRegistrationNumber' | 'pricesIncludeGst'>;
+
+/**
+ * Exactly what the buyer was shown and accepted, kept with the payment attempt
+ * and copied to the receipt. The browser gets publicReview(); the rest is
+ * evidence of who bought, under which documents.
+ */
+export type AcceptedReview = CheckoutReview & {
+  kind: 'PACKAGE' | 'PASS' | 'PLACE';
+  merchant: CheckoutReview['merchant'] & { businessId: string; gstRegistrationStatus: string };
   purchaser: { name: string; email: string };
-  item: {
-    label: string; description: string | null; serviceName: string | null; coachName: string | null;
-    venueName: string | null; venueAddress: string | null; startAt: string | null; endAt: string | null;
-    timezone: string | null; totalCredits: number | null; validityDays: number | null; scopeNames: string[];
-  };
-  amount: number;
-  currency: string;
-  cancellation: { deadline: string | null; rule: string };
+  platform: { name: 'Courtly'; role: string };
   policies: Array<(typeof CHECKOUT_POLICIES)[keyof typeof CHECKOUT_POLICIES]>;
 };
 
-type ReviewBody = Omit<CheckoutReview, 'reviewHash'>;
-
-function declaredGstStatus(business: MerchantBusiness) {
-  return ['NOT_REGISTERED', 'REGISTERED'].includes(business.gstRegistrationStatus)
-    ? business.gstRegistrationStatus as 'NOT_REGISTERED' | 'REGISTERED'
-    : 'NOT_DECLARED';
-}
+const PLATFORM_ROLE = 'Courtly provides the booking platform and uses that club’s configured connected-account payment route. The club sells and delivers the activity and is responsible for refunds and taxes; Courtly is not a party to the sale.';
 
 /** Business details a club must still declare before any online checkout. */
 export function merchantMissingFields(business: MerchantBusiness) {
-  const gstRegistrationStatus = declaredGstStatus(business);
-  const missingFields: string[] = [];
-  if (!business.legalName.trim()) missingFields.push('legal business name');
-  if (!business.supportEmail.trim()) missingFields.push('support email');
-  if (!business.supportAddress.trim()) missingFields.push('business/support address');
-  if (gstRegistrationStatus === 'NOT_DECLARED') missingFields.push('GST registration status');
-  if (gstRegistrationStatus === 'REGISTERED' && !business.gstRegistrationNumber?.trim()) {
-    missingFields.push('GST registration number');
+  const missing: string[] = [];
+  if (!business.legalName.trim()) missing.push('legal business name');
+  if (!business.supportEmail.trim()) missing.push('support email');
+  if (!business.supportAddress.trim()) missing.push('business/support address');
+  if (!['REGISTERED', 'NOT_REGISTERED'].includes(business.gstRegistrationStatus)) missing.push('GST registration status');
+  if (business.gstRegistrationStatus === 'REGISTERED') {
+    if (!business.gstRegistrationNumber?.trim()) missing.push('GST registration number');
+    if (business.pricesIncludeGst !== true) missing.push('GST-inclusive displayed prices');
   }
-  if (gstRegistrationStatus === 'REGISTERED' && business.pricesIncludeGst !== true) {
-    missingFields.push('GST-inclusive displayed prices');
-  }
-  return missingFields;
+  return missing;
 }
 
-function merchantReview(business: MerchantBusiness): CheckoutReview['merchant'] {
-  const gstRegistrationStatus = declaredGstStatus(business);
-  const missingFields = merchantMissingFields(business);
+const merchantReview = (business: MerchantBusiness): AcceptedReview['merchant'] => ({
+  name: business.name, legalName: business.legalName, registrationNumber: business.registrationNumber,
+  supportEmail: business.supportEmail, supportAddress: business.supportAddress,
+  gstRegistrationNumber: business.gstRegistrationStatus === 'REGISTERED' ? business.gstRegistrationNumber : null,
+  pricesIncludeGst: business.pricesIncludeGst, businessId: business.id, gstRegistrationStatus: business.gstRegistrationStatus,
+});
+
+export function sealReview(input: {
+  kind: AcceptedReview['kind']; business: MerchantBusiness; purchaser: AcceptedReview['purchaser'];
+  item: CheckoutReview['item']; amount: number; currency: string; cancellationSummary: string;
+}): AcceptedReview {
+  // A membership is prepaid access, so the same terms as a package apply.
+  const prepaid = input.kind !== 'PLACE';
+  const body: Omit<AcceptedReview, 'reviewHash'> = {
+    kind: input.kind, amount: input.amount, currency: input.currency, merchant: merchantReview(input.business),
+    purchaser: input.purchaser, item: input.item, platform: { name: 'Courtly', role: PLATFORM_ROLE },
+    cancellation: { summary: input.cancellationSummary, version: CHECKOUT_POLICIES.cancellationRefunds.version },
+    termsVersion: CHECKOUT_POLICIES.terms.version, packageTermsVersion: prepaid ? CHECKOUT_POLICIES.packageTerms.version : null,
+    policies: [CHECKOUT_POLICIES.terms, CHECKOUT_POLICIES.cancellationRefunds, ...(prepaid ? [CHECKOUT_POLICIES.packageTerms] : [])],
+  };
+  return { reviewHash: createHash('sha256').update(JSON.stringify(body)).digest('hex'), ...body };
+}
+
+export function publicReview(review: AcceptedReview): CheckoutReview {
+  const { businessId: _id, gstRegistrationStatus: _gst, ...merchant } = review.merchant;
   return {
-    businessId: business.id, tradingName: business.name, legalName: business.legalName,
-    registrationNumber: business.registrationNumber, supportEmail: business.supportEmail,
-    supportAddress: business.supportAddress, gstRegistrationStatus,
-    gstRegistrationNumber: business.gstRegistrationNumber, pricesIncludeGst: business.pricesIncludeGst,
-    identityReady: missingFields.length === 0, missingFields,
+    reviewHash: review.reviewHash, amount: review.amount, currency: review.currency, merchant, item: review.item,
+    cancellation: review.cancellation, termsVersion: review.termsVersion, packageTermsVersion: review.packageTermsVersion,
   };
 }
 
-function sealReview(body: ReviewBody): CheckoutReview {
-  const reviewHash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
-  return { reviewHash, ...body };
-}
+const reviewChanged = () => new HttpError(409, 'Something about this purchase changed. Please check it again before you pay.', { code: 'CHECKOUT_REVIEW_CHANGED' });
 
-function policySet(kind: CheckoutKind) {
-  return kind === 'PACKAGE'
-    ? [CHECKOUT_POLICIES.terms, CHECKOUT_POLICIES.cancellationRefunds, CHECKOUT_POLICIES.packageTerms]
-    : [CHECKOUT_POLICIES.terms, CHECKOUT_POLICIES.cancellationRefunds];
-}
-
-export function packageCheckoutReview(input: {
-  purchaser: { name: string; email: string };
-  business: MerchantBusiness & { currency: string };
-  offer: { name: string; description: string; price: number; totalCredits: number; validityDays: number };
-  scopeNames: string[];
-}): CheckoutReview {
-  return sealReview({
-    kind: 'PACKAGE', merchant: merchantReview(input.business),
-    platform: {
-      name: 'Courtly',
-      role: 'Courtly provides the booking platform and uses that club’s configured connected-account payment route. The club sells and delivers the activity and is responsible for refunds and taxes; Courtly is not a party to the sale.',
-    },
-    purchaser: input.purchaser,
-    item: {
-      label: input.offer.name, description: input.offer.description || null, serviceName: null, coachName: null,
-      venueName: null, venueAddress: null, startAt: null, endAt: null, timezone: null,
-      totalCredits: input.offer.totalCredits, validityDays: input.offer.validityDays, scopeNames: input.scopeNames,
-    },
-    amount: input.offer.price, currency: input.business.currency,
-    cancellation: {
-      deadline: null,
-      rule: 'Package purchases are not automatically refunded by Courtly. Contact the identified club as the first operational contact. Courtly’s supported full-Package reversal requires that no credit has been used and no live activity relies on the Package. Any refund is owed by the club, not Courtly. This rule does not limit mandatory consumer rights.',
-    },
-    policies: policySet('PACKAGE'),
-  });
-}
-
-export function bookingCheckoutReview(input: {
-  purchaser: { name: string; email: string };
-  business: MerchantBusiness & { currency: string; timezone: string; cancellationHours: number };
-  booking: { startAt: Date; endAt: Date };
-  participant: { price: number };
-  amount: number;
-  service: { name: string; description: string };
-  instructor: { name: string };
-  location: { name: string; address: string };
-}): CheckoutReview {
-  const deadline = new Date(input.booking.startAt.getTime() - input.business.cancellationHours * 3_600_000);
-  return sealReview({
-    kind: 'BOOKING', merchant: merchantReview(input.business),
-    platform: {
-      name: 'Courtly',
-      role: 'Courtly provides the booking platform and uses that club’s configured connected-account payment route. The club sells and delivers the activity and is responsible for refunds and taxes; Courtly is not a party to the sale.',
-    },
-    purchaser: input.purchaser,
-    item: {
-      label: input.service.name, description: input.service.description || null, serviceName: input.service.name,
-      coachName: input.instructor.name, venueName: input.location.name, venueAddress: input.location.address || null,
-      startAt: input.booking.startAt.toISOString(), endAt: input.booking.endAt.toISOString(),
-      timezone: input.business.timezone, totalCredits: null, validityDays: null, scopeNames: [],
-    },
-    amount: input.amount, currency: input.business.currency,
-    cancellation: {
-      deadline: deadline.toISOString(),
-      rule: `Self-service cancellation closes ${input.business.cancellationHours} hours before the Class. Cancelling does not automatically trigger a money refund. Contact the identified club as the first operational contact; any legal entitlement depends on the applicable contract and law.`,
-    },
-    policies: policySet('BOOKING'),
-  });
-}
-
-export function assertCheckoutAcceptance(review: CheckoutReview, acceptance: CheckoutAcceptance) {
+export function assertCheckoutAcceptance(review: AcceptedReview, acceptance: CheckoutAcceptance) {
   assertLegalAcceptanceEnabled();
-  const packageVersion = review.kind === 'PACKAGE' ? CHECKOUT_POLICY_VERSION : null;
-  if (acceptance.reviewHash !== review.reviewHash
-    || acceptance.termsVersion !== CHECKOUT_POLICY_VERSION
-    || acceptance.cancellationRefundPolicyVersion !== CHECKOUT_POLICY_VERSION
-    || acceptance.packageTermsVersion !== packageVersion) {
-    throw new HttpError(409, 'Checkout details or terms changed. Review and accept them again.', {
-      code: 'CHECKOUT_REVIEW_CHANGED', review,
-    });
-  }
+  if (acceptance.reviewHash !== review.reviewHash || acceptance.termsVersion !== review.termsVersion
+    || acceptance.cancellationPolicyVersion !== review.cancellation.version
+    || acceptance.packageTermsVersion !== review.packageTermsVersion) throw reviewChanged();
 }
 
 export function paymentCommercialApproved(input: { version: string }) {
@@ -211,8 +133,8 @@ export type LiveCheckoutBlockReason =
   | 'LEGAL_DOCUMENTS_NOT_APPROVED'
   | 'PAYMENT_COMMERCIAL_NOT_APPROVED';
 
-/** Configuration-derived launch gates shared by health and the authenticated
- * payment-capabilities response. Club-specific merchant/account checks happen
+/** Configuration-derived launch gates shared by health and every
+ * checkout. Club-specific merchant/account checks happen
  * only after a purchase target has been selected. */
 export function liveCheckoutBlockReasons(isProduction = production): LiveCheckoutBlockReason[] {
   if (!isProduction) return [];
@@ -224,41 +146,23 @@ export function liveCheckoutBlockReasons(isProduction = production): LiveCheckou
   return reasons;
 }
 
-/** Real-money collection is unavailable until the selected club has supplied
- * the business and GST declarations shown to the purchaser. Completeness is
- * not independent verification or a seller, supplier, or tax determination. */
-export function assertCheckoutBusinessDetailsReady(review: CheckoutReview) {
-  if (review.merchant.identityReady) return;
-  throw new HttpError(409, 'This club must complete its merchant identity before accepting online payments.', {
-    code: 'MERCHANT_IDENTITY_REQUIRED', missingFields: review.merchant.missingFields, review,
-  });
+/** Real-money collection is unavailable until the club has supplied the
+ * business and GST declarations shown to the buyer. Completeness is not
+ * independent verification or a seller, supplier, or tax determination. */
+export function assertBusinessDetailsReady(business: MerchantBusiness) {
+  if (!merchantMissingFields(business).length) return;
+  throw new HttpError(409, 'This club isn’t ready to take online payments yet. Please ask the club.', { code: 'ONLINE_PAYMENT_UNAVAILABLE' });
 }
 
-/**
- * An idempotency key preserves the accepted transaction evidence; it must not
- * preserve stale merchant disclosures. Rebuild only the merchant portion from
- * current declarations, then require a fresh review/key if any purchaser-
- * visible merchant fact has changed.
- */
-export function assertCurrentCheckoutMerchant(
-  acceptedReview: CheckoutReview, business: MerchantBusiness,
-): CheckoutReview {
-  const { reviewHash: _acceptedReviewHash, ...acceptedBody } = acceptedReview;
-  const currentReview = sealReview({ ...acceptedBody, merchant: merchantReview(business) });
-  assertCheckoutBusinessDetailsReady(currentReview);
+/** Who is being paid must still be who the buyer accepted, right up to the
+ * call to Stripe. */
+export function assertCurrentMerchant(accepted: AcceptedReview, business: MerchantBusiness) {
+  assertBusinessDetailsReady(business);
   // Compare the facts, not a recomputed hash: a review read back from JSONB has
   // its keys in another order, so hashing it again never matches.
-  const facts = (merchant: CheckoutReview['merchant']) => JSON.stringify(Object.entries(merchant).sort(([a], [b]) => a < b ? -1 : 1));
-  if (facts(currentReview.merchant) !== facts(acceptedReview.merchant)) {
-    throw new HttpError(409, 'Checkout details or terms changed. Review and accept them again.', {
-      code: 'CHECKOUT_REVIEW_CHANGED', review: currentReview,
-    });
-  }
-  return acceptedReview;
+  const facts = (merchant: AcceptedReview['merchant']) => JSON.stringify(Object.entries(merchant).sort(([a], [b]) => a < b ? -1 : 1));
+  if (facts(merchantReview(business)) !== facts(accepted.merchant)) throw reviewChanged();
 }
-
-/** @deprecated Use assertCheckoutBusinessDetailsReady; completeness does not establish a merchant role. */
-export const assertMerchantIdentityReady = assertCheckoutBusinessDetailsReady;
 
 /**
  * Retain correlation evidence without retaining the raw IP address or browser
@@ -275,32 +179,15 @@ export function checkoutAcceptanceEvidence(input: { sessionId: string; ip?: stri
 }
 
 export function acceptedCheckoutData(
-  review: CheckoutReview, acceptance: CheckoutAcceptance,
-  evidence: { sessionFingerprint: string; requestFingerprint: string }, acceptedAt = new Date(),
+  review: AcceptedReview, evidence: { sessionFingerprint: string; requestFingerprint: string }, acceptedAt = new Date(),
 ) {
-  const packagePolicy = review.kind === 'PACKAGE' ? CHECKOUT_POLICIES.packageTerms : null;
+  const packageTerms = review.packageTermsVersion ? CHECKOUT_POLICIES.packageTerms : null;
   return {
-    acceptedAt, acceptedTermsVersion: acceptance.termsVersion, acceptedTermsHash: CHECKOUT_POLICIES.terms.hash,
-    acceptedCancellationPolicyVersion: acceptance.cancellationRefundPolicyVersion,
+    acceptedAt, acceptedTermsVersion: CHECKOUT_POLICIES.terms.version, acceptedTermsHash: CHECKOUT_POLICIES.terms.hash,
+    acceptedCancellationPolicyVersion: CHECKOUT_POLICIES.cancellationRefunds.version,
     acceptedCancellationPolicyHash: CHECKOUT_POLICIES.cancellationRefunds.hash,
-    acceptedPackageTermsVersion: packagePolicy?.version ?? null, acceptedPackageTermsHash: packagePolicy?.hash ?? null,
+    acceptedPackageTermsVersion: packageTerms?.version ?? null, acceptedPackageTermsHash: packageTerms?.hash ?? null,
     acceptedReviewHash: review.reviewHash, acceptanceSessionFingerprint: evidence.sessionFingerprint,
     acceptanceRequestFingerprint: evidence.requestFingerprint, acceptanceEvidenceVersion: 1,
   };
 }
-
-export function assertStoredCheckoutAcceptance(intent: {
-  acceptedReviewHash: string | null; acceptedTermsVersion: string | null;
-  acceptedCancellationPolicyVersion: string | null; acceptedPackageTermsVersion: string | null;
-}, acceptance: CheckoutAcceptance) {
-  if (intent.acceptedReviewHash !== acceptance.reviewHash
-    || intent.acceptedTermsVersion !== acceptance.termsVersion
-    || intent.acceptedCancellationPolicyVersion !== acceptance.cancellationRefundPolicyVersion
-    || intent.acceptedPackageTermsVersion !== acceptance.packageTermsVersion) {
-    throw new HttpError(409, 'This checkout attempt was created from different terms or transaction details.', {
-      code: 'CHECKOUT_ACCEPTANCE_MISMATCH',
-    });
-  }
-}
-
-export type ComplianceTx = Prisma.TransactionClient;

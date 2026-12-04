@@ -1,0 +1,106 @@
+'use client';
+
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { useState, type ReactNode } from 'react';
+import { ArrowLeft, CalendarPlus, CheckCircle2, Hourglass, MapPin, MessageCircle, MoveRight } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Badge, Card, Loading, LoadError, Notice } from '@/components/ui/surface';
+import { apiPost, errorMessage } from '@/lib/api';
+import { bookingCalendarFile } from '@/lib/booking/calendar-file';
+import { bookingStatus, cancelOutcome, freeCancelText, moment, paidText, sessionLength, tableText, timeLeft } from '@/lib/booking/words';
+import { directionsUrl, whatsappUrl } from '@/lib/club-page';
+import type { MyBooking } from '@/lib/contract';
+import { useSession } from '@/lib/session';
+import { useApi } from '@/lib/use-api';
+import { useNow } from '@/lib/use-now';
+import { money, shortDate, timeRange } from '@/lib/utils';
+
+const classLink = (booking: MyBooking) => `/c/${booking.club.slug}${booking.kind === 'TABLE' ? '/tables' : booking.kind === 'CLASS' ? '/classes' : '/coaching'}`;
+
+/** One booking: the result page right after booking, and everything about it later. */
+export function BookingDetail({ placeId }: { placeId: string }) {
+  const { data: booking, error, loading, reload, setData } = useApi<MyBooking>(`/me/bookings/${encodeURIComponent(placeId)}`);
+  const fresh = useSearchParams().get('new') === '1';
+  if (loading) return <Loading label="Loading your booking…" />;
+  if (!booking) return <LoadError message={error ?? ''} retry={() => void reload()} />;
+  return <Detail booking={booking} fresh={fresh} onChange={setData} />;
+}
+
+function Detail({ booking, fresh, onChange }: { booking: MyBooking; fresh: boolean; onChange: (booking: MyBooking) => void }) {
+  const [cancelling, setCancelling] = useState(false);
+  const now = useNow(booking.holdExpiresAt ? 1000 : 60_000);
+  const zone = booking.club.timezone;
+  const status = bookingStatus(booking, now ?? undefined);
+  const over = Date.parse(booking.endAt) <= (now ?? 0);
+  const active = booking.status !== 'CANCELLED' && !over;
+  const held = booking.holdExpiresAt && now !== null && Date.parse(booking.holdExpiresAt) > now;
+  const whatsapp = whatsappUrl(booking.club.whatsapp, `Hi, about my booking on ${moment(booking.startAt, zone)}: `);
+
+  function addToCalendar() {
+    const url = URL.createObjectURL(new Blob([bookingCalendarFile(booking, window.location.origin)], { type: 'text/calendar;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url; link.download = 'courtly-booking.ics'; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  return <>
+    <Link href="/bookings" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-muted hover:text-ink"><ArrowLeft size={17} aria-hidden />My bookings</Link>
+    {fresh && booking.status === 'CONFIRMED' && <Banner icon={<CheckCircle2 size={28} aria-hidden />} title="You’re booked">See you {shortDate(booking.startAt, zone)} at {timeRange(booking.startAt, booking.endAt, zone).split(' – ')[0]}.</Banner>}
+    {fresh && booking.status === 'REQUESTED' && <Banner icon={<Hourglass size={28} aria-hidden />} title="Request sent">We’ll tell you as soon as there’s an answer.</Banner>}
+    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2"><h1 className="text-3xl font-semibold tracking-tight">{booking.kind === 'TABLE' ? tableText(booking.tables) ?? booking.title : booking.title}</h1><Badge tone={status.tone}>{status.label}</Badge></div>
+    {status.detail && <p className="mt-2 max-w-2xl text-muted">{status.detail}</p>}
+
+    {booking.status === 'AWAITING_PAYMENT' && <Notice tone="warning" className="mt-5 flex flex-wrap items-center justify-between gap-4">
+      <p className="text-base font-semibold">{held ? <span role="timer">{timeLeft(booking.holdExpiresAt!, now!)} to pay</span> : 'Pay now to keep your place'}</p>
+      {booking.orderId && <Button asChild><Link href={`/orders/${booking.orderId}`}>Pay {money(booking.price)}</Link></Button>}
+    </Notice>}
+
+    <Card className="mt-6 p-0"><dl className="divide-y divide-line [&>div]:grid [&>div]:gap-x-6 [&>div]:px-5 [&>div]:py-4 sm:[&>div]:grid-cols-[8rem_1fr] [&_dt]:text-muted">
+      <div><dt>When</dt><dd className="font-semibold">{shortDate(booking.startAt, zone)}, {timeRange(booking.startAt, booking.endAt, zone)}<span className="block font-normal text-muted">{sessionLength(booking.startAt, booking.endAt)}</span></dd></div>
+      <div><dt>Where</dt><dd><Link href={`/c/${booking.club.slug}`} className="font-semibold underline underline-offset-4">{booking.club.name}</Link><span className="block">{booking.outlet.name}</span>{booking.outlet.address && <span className="block text-muted">{booking.outlet.address}</span>}</dd></div>
+      {booking.kind !== 'TABLE' && booking.tables.length > 0 && <div><dt>Table</dt><dd>{tableText(booking.tables)}</dd></div>}
+      {booking.coachName && <div><dt>Coach</dt><dd>{booking.coachName}</dd></div>}
+      {booking.guestName && <div><dt>For</dt><dd>{booking.guestName}</dd></div>}
+      <div><dt>Price</dt><dd>{paidText(booking)}</dd></div>
+      {active && booking.status === 'CONFIRMED' && booking.canCancel && now !== null && <div><dt>Plans change?</dt><dd>{freeCancelText(booking.freeCancelUntil, zone, now)}</dd></div>}
+    </dl></Card>
+
+    <div className="mt-5 grid gap-2.5 sm:flex sm:flex-wrap">
+      {active && <><Button asChild variant="outline"><a href={directionsUrl(booking.outlet)} target="_blank" rel="noopener noreferrer"><MapPin size={18} aria-hidden />Get directions</a></Button>
+        <Button variant="outline" onClick={addToCalendar}><CalendarPlus size={18} aria-hidden />Add to calendar</Button></>}
+      {whatsapp && <Button asChild variant="outline"><a href={whatsapp} target="_blank" rel="noopener noreferrer"><MessageCircle size={18} aria-hidden />Message the club</a></Button>}
+      {active && booking.canMove && <Button asChild variant="outline"><Link href={`/bookings/${booking.placeId}/move`}><MoveRight size={18} aria-hidden />{booking.kind === 'COACHING' ? 'Ask to move' : 'Move'}</Link></Button>}
+      {active && booking.canCancel && <Button variant="destructive" onClick={() => setCancelling(true)}>Cancel booking</Button>}
+      {!active && <Button asChild><Link href={classLink(booking)}>Book again</Link></Button>}
+    </div>
+    <CancelDialog booking={booking} open={cancelling} onOpenChange={setCancelling} onCancelled={onChange} />
+  </>;
+}
+
+const Banner = ({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) =>
+  <div role="status" className="my-4 flex items-center gap-4 rounded-2xl bg-brand px-5 py-5 text-brand-ink">{icon}<div><p className="text-xl font-semibold tracking-tight">{title}</p><p>{children}</p></div></div>;
+
+function CancelDialog({ booking, open, onOpenChange, onCancelled }: { booking: MyBooking; open: boolean; onOpenChange: (open: boolean) => void; onCancelled: (booking: MyBooking) => void }) {
+  const { refresh } = useSession();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const outcome = cancelOutcome(booking);
+  async function cancel() {
+    setBusy(true); setError(null);
+    try {
+      onCancelled(await apiPost<MyBooking>(`/me/bookings/${encodeURIComponent(booking.placeId)}/cancel`));
+      onOpenChange(false); toast.success('Booking cancelled'); void refresh();
+    } catch (cause) { setError(errorMessage(cause)); }
+    finally { setBusy(false); }
+  }
+  return <Dialog open={open} onOpenChange={next => { if (!busy) { setError(null); onOpenChange(next); } }}><DialogContent>
+    <DialogTitle className="text-xl font-semibold tracking-tight">Cancel this booking?</DialogTitle>
+    <DialogDescription className="mt-2 text-muted">{moment(booking.startAt, booking.club.timezone)} at {booking.club.name}.</DialogDescription>
+    <Notice tone={outcome.losesMoney ? 'warning' : 'neutral'} title="What you get back" className="mt-4">{outcome.text}</Notice>
+    {error && <Notice tone="danger" className="mt-3">{error}</Notice>}
+    <div className="mt-6 grid gap-2 sm:flex sm:justify-end"><Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>Keep booking</Button><Button variant="destructive" busy={busy} onClick={() => void cancel()}>Cancel booking</Button></div>
+  </DialogContent></Dialog>;
+}

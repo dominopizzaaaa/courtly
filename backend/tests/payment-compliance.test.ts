@@ -2,54 +2,31 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  CHECKOUT_POLICIES, CHECKOUT_POLICY_VERSION, acceptedCheckoutData, assertCheckoutAcceptance,
-  assertCheckoutBusinessDetailsReady, assertCurrentCheckoutMerchant,
-  assertPaymentCommercialApprovalEnabled, bookingCheckoutReview, checkoutAcceptanceEvidence,
-  checkoutAcceptanceSchema, packageCheckoutReview, paymentCommercialApproved,
-  liveCheckoutBlockReasons, PAYMENT_COMMERCIAL_APPROVAL_VERSION, type CheckoutAcceptance, type CheckoutReview,
+  CHECKOUT_POLICIES, CHECKOUT_POLICY_VERSION, acceptedCheckoutData, assertBusinessDetailsReady, assertCheckoutAcceptance, assertCurrentMerchant,
+  assertPaymentCommercialApprovalEnabled, checkoutAcceptanceEvidence, liveCheckoutBlockReasons, merchantMissingFields, paymentCommercialApproved,
+  PAYMENT_COMMERCIAL_APPROVAL_VERSION, publicReview, sealReview, type AcceptedReview, type CheckoutAcceptance, type MerchantBusiness,
 } from '../src/payments/compliance.js';
 import { CURRENT_LEGAL_POLICY_SET_HASH, legalAcceptanceEnabled, legalDocumentsApproved } from '../src/legal-policy.js';
 import { config } from '../src/config.js';
-
-type PackageReviewInput = Parameters<typeof packageCheckoutReview>[0];
 
 const canonicalPolicies = JSON.parse(readFileSync(
   new URL('../../frontend/src/content/policies.json', import.meta.url), 'utf8',
 )) as Record<string, { version: string; effectiveDate: string; [key: string]: unknown }>;
 
-const readyBusiness: PackageReviewInput['business'] = {
-  id: 'club_1', name: 'Baseline Racket Club', legalName: 'Baseline Racket Club Pte. Ltd.',
-  registrationNumber: '202612345N', supportEmail: 'payments@baseline.example',
-  supportAddress: '1 Court Lane, Singapore 123456', gstRegistrationStatus: 'NOT_REGISTERED',
-  gstRegistrationNumber: null, pricesIncludeGst: null, currency: 'SGD',
+const readyBusiness: MerchantBusiness = {
+  id: 'club_1', name: 'Baseline Table Tennis', legalName: 'Baseline Table Tennis Pte. Ltd.', registrationNumber: '202612345N',
+  supportEmail: 'payments@baseline.example', supportAddress: '1 Court Lane, Singapore 123456', gstRegistrationStatus: 'NOT_REGISTERED', gstRegistrationNumber: null, pricesIncludeGst: null,
 };
-
-const offer: PackageReviewInput['offer'] = {
-  name: 'Five Class Pack', description: 'Five eligible group Classes', price: 12_500,
-  totalCredits: 5, validityDays: 90,
-};
-
-function packageReview(overrides: {
-  purchaser?: Partial<PackageReviewInput['purchaser']>;
-  business?: Partial<PackageReviewInput['business']>;
-  offer?: Partial<PackageReviewInput['offer']>;
-  scopeNames?: string[];
-} = {}) {
-  return packageCheckoutReview({
-    purchaser: { name: 'Alex Player', email: 'alex@example.test', ...overrides.purchaser },
-    business: { ...readyBusiness, ...overrides.business },
-    offer: { ...offer, ...overrides.offer },
-    scopeNames: overrides.scopeNames ?? ['Class: Group tennis', 'Court rental: Court 1'],
+const review = (overrides: Partial<Parameters<typeof sealReview>[0]> & { merchant?: Partial<MerchantBusiness> } = {}) => {
+  const { merchant, ...rest } = overrides;
+  return sealReview({
+    kind: 'PACKAGE', business: { ...readyBusiness, ...merchant }, purchaser: { name: 'Alex Player', email: 'alex@example.test' },
+    item: { name: 'Ten hours', details: ['144 credits', 'For tables only'] }, amount: 12_000, currency: 'SGD', cancellationSummary: 'Ask the club.', ...rest,
   });
-}
-
-function acceptanceFor(review: CheckoutReview): CheckoutAcceptance {
-  return {
-    accepted: true, reviewHash: review.reviewHash, termsVersion: CHECKOUT_POLICY_VERSION,
-    cancellationRefundPolicyVersion: CHECKOUT_POLICY_VERSION,
-    packageTermsVersion: review.kind === 'PACKAGE' ? CHECKOUT_POLICY_VERSION : null,
-  };
-}
+};
+const acceptanceFor = (shown: AcceptedReview): CheckoutAcceptance => ({
+  accepted: true, reviewHash: shown.reviewHash, termsVersion: CHECKOUT_POLICY_VERSION, cancellationPolicyVersion: CHECKOUT_POLICY_VERSION, packageTermsVersion: shown.packageTermsVersion,
+});
 
 describe('payment checkout compliance', () => {
   it('pins checkout policy versions and hashes to the canonical policy documents', () => {
@@ -59,11 +36,11 @@ describe('payment checkout compliance', () => {
       ['packageTerms', CHECKOUT_POLICIES.packageTerms],
     ] as const;
 
-    expect(CHECKOUT_POLICY_VERSION).toBe('2026-12-04');
+    expect(CHECKOUT_POLICY_VERSION).toBe('2026-12-04.3');
     for (const [key, policy] of policies) {
       const canonical = canonicalPolicies[key]!;
       expect(policy.version).toBe(canonical.version);
-      expect(policy.version).toBe(canonical.effectiveDate);
+      expect(policy.version.startsWith(canonical.effectiveDate)).toBe(true);
       expect(policy.hash).toBe(createHash('sha256').update(JSON.stringify(canonical)).digest('hex'));
       expect(policy.hash).toMatch(/^[a-f0-9]{64}$/u);
     }
@@ -113,7 +90,7 @@ describe('payment checkout compliance', () => {
   });
 
   it('requires an independent exact commercial approval for production live checkout', () => {
-    expect(PAYMENT_COMMERCIAL_APPROVAL_VERSION).toBe('2026-12-04');
+    expect(PAYMENT_COMMERCIAL_APPROVAL_VERSION).toBe('2026-12-04.3');
     expect(paymentCommercialApproved({ version: PAYMENT_COMMERCIAL_APPROVAL_VERSION })).toBe(true);
     expect(paymentCommercialApproved({ version: '' })).toBe(false);
     expect(paymentCommercialApproved({ version: '2026-09-28' })).toBe(false);
@@ -159,172 +136,67 @@ describe('payment checkout compliance', () => {
     }
   });
 
-  it('names the club, not Courtly, as the seller in transaction reviews', () => {
-    const packageResult = packageReview();
-    const bookingResult = bookingCheckoutReview({
-      purchaser: { name: 'Alex Player', email: 'alex@example.test' },
-      business: { ...readyBusiness, timezone: 'Asia/Singapore', cancellationHours: 24 },
-      booking: { startAt: new Date('2026-10-10T02:00:00.000Z'), endAt: new Date('2026-10-10T03:00:00.000Z') },
-      participant: { price: 8_000 }, amount: 8_000,
-      service: { name: 'Private tennis', description: 'One-hour Class' },
-      instructor: { name: 'Casey Coach' }, location: { name: 'Court 1', address: '1 Court Lane' },
-    });
-    for (const review of [packageResult, bookingResult]) {
-      expect(review.platform.role).toContain('configured connected-account payment route');
-      expect(review.platform.role).toContain('The club sells and delivers the activity');
-      expect(review.platform.role).toContain('Courtly is not a party to the sale');
-      expect(review.cancellation.rule).toContain('first operational contact');
-      expect(review.cancellation.rule).not.toContain('selling club');
+  it('names the club, not Courtly, as the seller, and shows the browser no internal evidence', () => {
+    for (const kind of ['PACKAGE', 'PASS', 'PLACE'] as const) {
+      const sealed = review({ kind });
+      expect(sealed.platform.role).toContain('The club sells and delivers the activity');
+      expect(sealed.platform.role).toContain('Courtly is not a party to the sale');
+      expect(sealed.packageTermsVersion).toBe(kind === 'PLACE' ? null : CHECKOUT_POLICY_VERSION);
+      const shown = publicReview(sealed);
+      expect(Object.keys(shown).sort()).toEqual(['amount', 'cancellation', 'currency', 'item', 'merchant', 'packageTermsVersion', 'reviewHash', 'termsVersion']);
+      expect(shown.merchant).not.toHaveProperty('businessId');
     }
   });
 
-  it('produces a stable review hash and changes it with purchaser-visible transaction facts', () => {
-    const baseline = packageReview();
-    expect(packageReview().reviewHash).toBe(baseline.reviewHash);
-
-    const changedReviews = [
-      packageReview({ purchaser: { email: 'other@example.test' } }),
-      packageReview({ business: { legalName: 'Another Seller Pte. Ltd.' } }),
-      packageReview({ offer: { price: offer.price + 1 } }),
-      packageReview({ scopeNames: ['Class: Group tennis'] }),
-    ];
-    for (const changed of changedReviews) expect(changed.reviewHash).not.toBe(baseline.reviewHash);
+  it('changes the hash with every fact the buyer sees, and only then', () => {
+    const baseline = review();
+    expect(review().reviewHash).toBe(baseline.reviewHash);
+    for (const changed of [
+      review({ purchaser: { name: 'Alex Player', email: 'other@example.test' } }), review({ merchant: { legalName: 'Another Seller' } }), review({ amount: 12_001 }),
+      review({ item: { name: 'Ten hours', details: ['144 credits'] } }), review({ cancellationSummary: 'Different.' }), review({ kind: 'PASS' }),
+    ]) expect(changed.reviewHash).not.toBe(baseline.reviewHash);
   });
 
-  it('includes booking timing and cancellation facts in the stable review hash', () => {
-    const input = {
-      purchaser: { name: 'Alex Player', email: 'alex@example.test' },
-      business: { ...readyBusiness, timezone: 'Asia/Singapore', cancellationHours: 24 },
-      booking: {
-        startAt: new Date('2026-10-10T02:00:00.000Z'),
-        endAt: new Date('2026-10-10T03:00:00.000Z'),
-      },
-      participant: { price: 8_000 }, amount: 8_000,
-      service: { name: 'Private tennis', description: 'One-hour Class' },
-      instructor: { name: 'Casey Coach' },
-      location: { name: 'Court 1', address: '1 Court Lane' },
-    };
-    const baseline = bookingCheckoutReview(input);
-
-    expect(bookingCheckoutReview({ ...input, booking: { ...input.booking } }).reviewHash)
-      .toBe(baseline.reviewHash);
-    expect(bookingCheckoutReview({
-      ...input, business: { ...input.business, cancellationHours: 48 },
-    }).reviewHash).not.toBe(baseline.reviewHash);
-    expect(bookingCheckoutReview({ ...input, amount: 7_500 }).reviewHash).not.toBe(baseline.reviewHash);
-  });
-
-  it('rejects acceptance after the review or a policy version becomes stale', () => {
-    const review = packageReview();
-    const acceptance = acceptanceFor(review);
-    expect(() => assertCheckoutAcceptance(review, acceptance)).not.toThrow();
-
-    const changedReview = packageReview({ offer: { price: offer.price + 1 } });
-    expect(() => assertCheckoutAcceptance(changedReview, acceptance)).toThrowError(expect.objectContaining({
-      status: 409, details: expect.objectContaining({ code: 'CHECKOUT_REVIEW_CHANGED', review: changedReview }),
-    }));
-
-    const staleVersion = { ...acceptance, termsVersion: '2026-01-01' };
-    expect(checkoutAcceptanceSchema.safeParse(staleVersion).success).toBe(false);
-    expect(() => assertCheckoutAcceptance(
-      review, staleVersion as unknown as CheckoutAcceptance,
-    )).toThrowError(expect.objectContaining({
-      status: 409, details: expect.objectContaining({ code: 'CHECKOUT_REVIEW_CHANGED' }),
-    }));
+  it('rejects acceptance of another review or another policy version', () => {
+    const shown = review();
+    const accepted = acceptanceFor(shown);
+    expect(() => assertCheckoutAcceptance(shown, accepted)).not.toThrow();
+    const changed = expect.objectContaining({ status: 409, details: { code: 'CHECKOUT_REVIEW_CHANGED' } });
+    expect(() => assertCheckoutAcceptance(review({ amount: 1 }), accepted)).toThrowError(changed);
+    for (const stale of [{ termsVersion: '2026-01-01' }, { cancellationPolicyVersion: '2026-01-01' }, { packageTermsVersion: null }]) {
+      expect(() => assertCheckoutAcceptance(shown, { ...accepted, ...stale })).toThrowError(changed);
+    }
   });
 
   it('requires an identified merchant and an explicit GST position', () => {
-    const incomplete = packageReview({ business: {
-      legalName: ' ', supportEmail: '', supportAddress: '', gstRegistrationStatus: 'NOT_DECLARED',
-    } });
-    expect(incomplete.merchant).toMatchObject({
-      identityReady: false,
-      missingFields: [
-        'legal business name', 'support email', 'business/support address', 'GST registration status',
-      ],
-    });
-    expect(() => assertCheckoutBusinessDetailsReady(incomplete)).toThrowError(expect.objectContaining({
-      status: 409, details: expect.objectContaining({
-        code: 'MERCHANT_IDENTITY_REQUIRED', missingFields: incomplete.merchant.missingFields,
-      }),
-    }));
-
-    const nonRegistered = packageReview();
-    expect(nonRegistered.merchant.identityReady).toBe(true);
-    expect(() => assertCheckoutBusinessDetailsReady(nonRegistered)).not.toThrow();
+    const missing = (merchant: Partial<MerchantBusiness>) => merchantMissingFields({ ...readyBusiness, ...merchant });
+    expect(missing({})).toEqual([]);
+    expect(missing({ legalName: ' ', supportEmail: '', supportAddress: '', gstRegistrationStatus: 'NOT_DECLARED' }))
+      .toEqual(['legal business name', 'support email', 'business/support address', 'GST registration status']);
+    const registered = { gstRegistrationStatus: 'REGISTERED' };
+    expect(missing(registered)).toEqual(['GST registration number', 'GST-inclusive displayed prices']);
+    expect(missing({ ...registered, gstRegistrationNumber: 'M91234567X', pricesIncludeGst: false })).toEqual(['GST-inclusive displayed prices']);
+    expect(missing({ ...registered, gstRegistrationNumber: 'M91234567X', pricesIncludeGst: true })).toEqual([]);
+    expect(() => assertBusinessDetailsReady({ ...readyBusiness, legalName: '' })).toThrowError(expect.objectContaining({ status: 409, details: { code: 'ONLINE_PAYMENT_UNAVAILABLE' } }));
   });
 
-  it('requires a registered merchant to supply its GST number and GST-inclusive displayed prices', () => {
-    const incomplete = packageReview({ business: {
-      gstRegistrationStatus: 'REGISTERED', gstRegistrationNumber: null, pricesIncludeGst: null,
-    } });
-    expect(incomplete.merchant).toMatchObject({
-      identityReady: false, missingFields: ['GST registration number', 'GST-inclusive displayed prices'],
-    });
-    expect(() => assertCheckoutBusinessDetailsReady(incomplete))
-      .toThrowError(expect.objectContaining({ status: 409 }));
-
-    const exclusive = packageReview({ business: {
-      gstRegistrationStatus: 'REGISTERED', gstRegistrationNumber: 'M91234567X', pricesIncludeGst: false,
-    } });
-    expect(exclusive.merchant).toMatchObject({
-      identityReady: false, missingFields: ['GST-inclusive displayed prices'],
-    });
-    expect(() => assertCheckoutBusinessDetailsReady(exclusive))
-      .toThrowError(expect.objectContaining({ status: 409 }));
-
-    const ready = packageReview({ business: {
-      gstRegistrationStatus: 'REGISTERED', gstRegistrationNumber: 'M91234567X', pricesIncludeGst: true,
-    } });
-    expect(ready.merchant.identityReady).toBe(true);
-    expect(() => assertCheckoutBusinessDetailsReady(ready)).not.toThrow();
+  it('checks the merchant again right before Stripe, even for a review read back from the database', () => {
+    const accepted = review();
+    // JSONB stores keys in another order.
+    const stored = { ...accepted, merchant: Object.fromEntries(Object.entries(accepted.merchant).reverse()) as AcceptedReview['merchant'] };
+    expect(() => assertCurrentMerchant(stored, readyBusiness)).not.toThrow();
+    expect(() => assertCurrentMerchant(stored, { ...readyBusiness, supportEmail: 'new@baseline.example' })).toThrowError(expect.objectContaining({ details: { code: 'CHECKOUT_REVIEW_CHANGED' } }));
+    expect(() => assertCurrentMerchant(stored, { ...readyBusiness, gstRegistrationStatus: 'REGISTERED' })).toThrowError(expect.objectContaining({ details: { code: 'ONLINE_PAYMENT_UNAVAILABLE' } }));
   });
 
-  it('requires renewed review when current purchaser-visible merchant details changed', () => {
-    const accepted = packageReview();
-    expect(assertCurrentCheckoutMerchant(accepted, readyBusiness)).toEqual(accepted);
-
-    const changedBusiness = { ...readyBusiness, supportEmail: 'new-payments@baseline.example' };
-    expect(() => assertCurrentCheckoutMerchant(accepted, changedBusiness))
-      .toThrowError(expect.objectContaining({
-        status: 409, details: expect.objectContaining({
-          code: 'CHECKOUT_REVIEW_CHANGED',
-          review: expect.objectContaining({
-            merchant: expect.objectContaining({ supportEmail: changedBusiness.supportEmail }),
-          }),
-        }),
-      }));
-
-    const unsafeTaxChange = {
-      ...readyBusiness, gstRegistrationStatus: 'REGISTERED',
-      gstRegistrationNumber: 'M91234567X', pricesIncludeGst: false,
-    };
-    expect(() => assertCurrentCheckoutMerchant(accepted, unsafeTaxChange))
-      .toThrowError(expect.objectContaining({
-        status: 409, details: expect.objectContaining({
-          code: 'MERCHANT_IDENTITY_REQUIRED',
-          missingFields: ['GST-inclusive displayed prices'],
-        }),
-      }));
-  });
-
-  it('stores the canonical policy evidence accepted for each checkout kind', () => {
-    const review = packageReview();
-    const acceptance = acceptanceFor(review);
-    const acceptedAt = new Date('2026-09-29T12:00:00.000Z');
-    const data = acceptedCheckoutData(review, acceptance, {
-      sessionFingerprint: 'a'.repeat(64), requestFingerprint: 'b'.repeat(64),
-    }, acceptedAt);
-
-    expect(data).toMatchObject({
-      acceptedAt, acceptedTermsVersion: CHECKOUT_POLICIES.terms.version,
-      acceptedTermsHash: CHECKOUT_POLICIES.terms.hash,
-      acceptedCancellationPolicyVersion: CHECKOUT_POLICIES.cancellationRefunds.version,
-      acceptedCancellationPolicyHash: CHECKOUT_POLICIES.cancellationRefunds.hash,
-      acceptedPackageTermsVersion: CHECKOUT_POLICIES.packageTerms.version,
-      acceptedPackageTermsHash: CHECKOUT_POLICIES.packageTerms.hash,
-      acceptedReviewHash: review.reviewHash, acceptanceEvidenceVersion: 1,
+  it('stores the canonical policy evidence that was accepted', () => {
+    const acceptedAt = new Date('2026-12-04T12:00:00.000Z');
+    const evidence = { sessionFingerprint: 'a'.repeat(64), requestFingerprint: 'b'.repeat(64) };
+    expect(acceptedCheckoutData(review(), evidence, acceptedAt)).toMatchObject({
+      acceptedAt, acceptedTermsHash: CHECKOUT_POLICIES.terms.hash, acceptedCancellationPolicyHash: CHECKOUT_POLICIES.cancellationRefunds.hash,
+      acceptedPackageTermsHash: CHECKOUT_POLICIES.packageTerms.hash, acceptedReviewHash: review().reviewHash, acceptanceEvidenceVersion: 1,
     });
+    expect(acceptedCheckoutData(review({ kind: 'PLACE' }), evidence)).toMatchObject({ acceptedPackageTermsVersion: null, acceptedPackageTermsHash: null });
   });
 
   it('creates deterministic session-scoped fingerprints without retaining raw request identifiers', () => {

@@ -1,11 +1,10 @@
 import { Prisma } from '@prisma/client';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { app } from '../src/app.js';
-import { isTransactionConflict, isTransactionTimeout, retryingTransaction, serializableTransaction } from '../src/db.js';
-import { prisma, verifyTestDatabase } from './fixtures.js';
+import { createPerson } from '../src/sample-club.js';
+import { isTransactionConflict, isTransactionTimeout, prisma, retryingTransaction, serializableTransaction } from '../src/db.js';
 
-beforeAll(verifyTestDatabase, 15_000);
 afterAll(async () => { await prisma.$disconnect(); });
 
 const conflict = (code = 'P2034', meta: Record<string, unknown> = {}) =>
@@ -23,6 +22,20 @@ describe('transaction conflict retries', () => {
     expect(isTransactionConflict(new Error('P2034'))).toBe(false);
   });
 
+  it('runs both again when two real transactions block each other', async () => {
+    const [one, two] = [await createPerson(prisma, 'Dead Lock'), await createPerson(prisma, 'Lock Dead')];
+    let starts = 0;
+    const rename = (first: string, second: string, name: string) => retryingTransaction(async tx => {
+      starts += 1;
+      await tx.user.update({ where: { id: first }, data: { name } });
+      if (starts <= 2) await new Promise(resolve => setTimeout(resolve, 200));
+      await tx.user.update({ where: { id: second }, data: { name } });
+    });
+    await Promise.all([rename(one.id, two.id, 'A'), rename(two.id, one.id, 'B')]);
+    expect(starts).toBeGreaterThan(2);
+    const names = (await prisma.user.findMany({ where: { id: { in: [one.id, two.id] } } })).map(person => person.name);
+    expect(new Set(names).size).toBe(1);
+  }, 15_000);
   it('runs a conflicted transaction again and returns the committed attempt', async () => {
     let attempts = 0;
     const isolation: string[] = [];
@@ -77,7 +90,7 @@ describe('transaction time limits', () => {
       vi.spyOn(prisma.business, 'findFirst').mockRejectedValue(timeout),
     ];
     try {
-      const response = await request(app).get('/api/public/any-club');
+      const response = await request(app).get('/api/public/clubs/any-club');
       expect(response.status).toBe(503);
       expect(response.headers['retry-after']).toBe('5');
       expect(response.body).toEqual({

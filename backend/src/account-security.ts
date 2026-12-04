@@ -5,8 +5,11 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
 import { config, skipRateLimits } from './config.js';
-import { sharedRateLimit } from './rate-limit.js';
-import { asyncRoute, HttpError, requireRecentAuth, type AccountRequest } from './http.js';
+import { newPassword } from './password.js';
+import { disconnectCalendarInTransaction } from './calendar-sync.js';
+import { accountKey, sharedRateLimit } from './rate-limit.js';
+import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from './http.js';
+import { DATA_PROTECTION_OFFICER } from './legal-policy.js';
 import { lockAccountEmailClaim, normalizedAccountEmail } from './account-email-claim.js';
 import {
   activeSecurityClaimToken, decryptMfaSecret, deriveSecurityClaimToken, encryptMfaSecret,
@@ -18,15 +21,22 @@ import {
 
 const RESET_LIFETIME_MS = 30 * 60_000;
 const EMAIL_CHANGE_LIFETIME_MS = 30 * 60_000;
+const NOT_YOU = `If this wasn’t you, write to ${DATA_PROTECTION_OFFICER.email} right away.`;
 const MFA_CHALLENGE_LIFETIME_MS = 5 * 60_000;
+/** Wrong codes a day, over every sign-in. Whoever gets here knows the password. */
+const MFA_WRONG_CODES_A_DAY = 20;
 const tokenSchema = z.string().trim().min(32).max(200).regex(/^[A-Za-z0-9_-]+$/);
-const passwordSchema = z.string().min(12, 'Use a password with at least 12 characters').max(72)
-  .refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Password must fit within 72 UTF-8 bytes');
 const otpSchema = z.string().trim().min(6).max(32);
 const passwordResetRequestLimit = sharedRateLimit({
   name: 'password-reset-request',
   windowMs: 60 * 60_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false,
   skip: skipRateLimits, message: { error: 'Too many security requests. Please try again later.' },
+});
+/** Keeps one mailbox from being flooded from many network addresses. It counts
+ * for addresses without an account too, so it says nothing about who has one. */
+const passwordResetAccountLimit = sharedRateLimit({
+  name: 'password-reset-account', windowMs: 60 * 60_000, limit: 5, keyGenerator: accountKey,
+  message: { error: 'Too many reset emails for this address. Please check your inbox and spam folder, or try again in an hour.' },
 });
 const passwordResetConfirmLimit = sharedRateLimit({
   name: 'password-reset-confirm',
@@ -39,12 +49,12 @@ const emailChangeConfirmLimit = sharedRateLimit({
   skip: skipRateLimits, message: { error: 'Too many security attempts. Please try again later.' },
 });
 const recentAuthAttemptLimit = sharedRateLimit({
-  name: 'recent-auth-attempt', keyGenerator: request => (request as AccountRequest).auth.user.id,
+  name: 'recent-auth-attempt', keyGenerator: request => (request as AuthRequest).auth.user.id,
   windowMs: 15 * 60_000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false,
   skip: skipRateLimits, message: { error: 'Too many identity confirmation attempts. Please try again later.' },
 });
 const emailChangeRequestLimit = sharedRateLimit({
-  name: 'email-change-request', keyGenerator: request => (request as AccountRequest).auth.user.id,
+  name: 'email-change-request', keyGenerator: request => (request as AuthRequest).auth.user.id,
   windowMs: 60 * 60_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false,
   skip: skipRateLimits, message: { error: 'Too many email-change requests. Please try again later.' },
 });
@@ -127,6 +137,8 @@ export async function createMfaLoginChallenge(userId: string) {
   const expiresAt = new Date(now.getTime() + MFA_CHALLENGE_LIFETIME_MS);
   await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:mfa-challenge:${userId}`}, 0))`;
+    const wrong = await tx.mfaLoginChallenge.aggregate({ where: { userId, createdAt: { gt: new Date(now.getTime() - 24 * 60 * 60_000) } }, _sum: { attempts: true } });
+    if ((wrong._sum.attempts ?? 0) >= MFA_WRONG_CODES_A_DAY) throw new HttpError(429, 'Too many wrong codes today. Please try again tomorrow.', { code: 'MFA_TOO_MANY_ATTEMPTS' });
     await tx.mfaLoginChallenge.updateMany({
       where: { userId, consumedAt: null, revokedAt: null }, data: { revokedAt: now },
     });
@@ -145,7 +157,7 @@ export async function consumeMfaLoginChallenge(
     const challenge = await tx.mfaLoginChallenge.findUnique({ where: { tokenHash } });
     const now = new Date();
     if (!challenge || challenge.consumedAt || challenge.revokedAt || challenge.expiresAt <= now || challenge.attempts >= 5) {
-      throw new HttpError(401, 'MFA challenge is invalid or expired', { code: 'MFA_CHALLENGE_INVALID' });
+      throw new HttpError(401, 'This step has expired. Please sign in again.', { code: 'MFA_CHALLENGE_INVALID' });
     }
     const valid = await verifySecondFactor(tx, challenge.userId, code, now, method);
     if (!valid) {
@@ -158,23 +170,23 @@ export async function consumeMfaLoginChallenge(
     await tx.mfaLoginChallenge.update({ where: { id: challenge.id }, data: { consumedAt: now } });
     return { valid: true as const, userId: challenge.userId, authenticatedAt: now };
   });
-  if (!result.valid) throw new HttpError(401, 'MFA code is incorrect', { code: 'MFA_CODE_INVALID' });
+  if (!result.valid) throw new HttpError(401, 'That code isn’t right. Type the newest one.', { code: 'MFA_CODE_INVALID' });
   return result;
 }
 
 export const accountSecurityPublicRouter = Router();
 export const accountSecurityRouter = Router();
 
-accountSecurityPublicRouter.post('/password-reset/request', passwordResetRequestLimit, asyncRoute(async (req, res) => {
+accountSecurityPublicRouter.post('/password-reset/request', passwordResetRequestLimit, passwordResetAccountLimit, asyncRoute(async (req, res) => {
   const { email } = z.object({ email: z.string().trim().max(254).email().transform(normalizedAccountEmail) }).strict().parse(req.body);
   // Always return the same result, including when delivery or the keyring is
   // unavailable. Recovery requests must not disclose account existence.
   try {
     if (config.email.enabled && securityAvailable()) {
       const user = await prisma.user.findUnique({
-        where: { email }, select: { id: true, name: true, email: true, passwordHash: true, accountControl: true },
+        where: { email }, select: { id: true, name: true, email: true, passwordHash: true },
       });
-      if (user?.email && user.passwordHash && user.accountControl === 'SELF') {
+      if (user) {
         const now = new Date();
         await prisma.$transaction(async tx => {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:password-reset:${user.id}`}, 0))`;
@@ -205,19 +217,26 @@ accountSecurityPublicRouter.post('/password-reset/request', passwordResetRequest
 
 accountSecurityPublicRouter.post('/password-reset/confirm', passwordResetConfirmLimit, asyncRoute(async (req, res) => {
   assertSecurityAvailable();
-  const { token, password } = z.object({ token: tokenSchema, password: passwordSchema }).strict().parse(req.body);
+  const { token, password } = z.object({ token: tokenSchema, password: newPassword }).strict().parse(req.body);
   const tokenHash = securityTokenDigest(token);
   const passwordHash = await bcrypt.hash(password, 12);
   await serializableTransaction(async tx => {
     await tx.$queryRaw`SELECT "id" FROM "PasswordResetClaim" WHERE "tokenHash" = ${tokenHash} FOR UPDATE`;
     const claim = await tx.passwordResetClaim.findUnique({ where: { tokenHash }, include: { user: true } });
     if (!claim || claim.consumedAt || claim.revokedAt || claim.expiresAt <= new Date()
-      || claim.user.email !== claim.email || claim.user.accountControl !== 'SELF'
+      || claim.user.email !== claim.email
       || !claimTokenMatches('password-reset', claim.id, claim.tokenKeyId, token)) {
       throw new HttpError(410, 'This password reset link is invalid or expired', { code: 'PASSWORD_RESET_EXPIRED' });
     }
     const now = new Date();
-    await tx.user.update({ where: { id: claim.userId }, data: { passwordHash } });
+    await tx.user.update({ where: { id: claim.userId }, data: { passwordHash, emailVerifiedAt: claim.user.emailVerifiedAt ?? now } });
+    // Anyone can sign up with an address that isn't theirs. Its real owner has
+    // now proved it, so nothing the other person attached may stay.
+    if (!claim.user.emailVerifiedAt) {
+      await tx.accountMfaCredential.deleteMany({ where: { userId: claim.userId } });
+      await tx.accountMfaRecoveryCode.deleteMany({ where: { userId: claim.userId } });
+      await disconnectCalendarInTransaction(tx, claim.userId);
+    }
     await tx.passwordResetClaim.update({ where: { id: claim.id }, data: { consumedAt: now } });
     await Promise.all([
       tx.passwordResetClaim.updateMany({ where: { userId: claim.userId, consumedAt: null, revokedAt: null }, data: { revokedAt: now } }),
@@ -232,7 +251,7 @@ accountSecurityPublicRouter.post('/password-reset/confirm', passwordResetConfirm
       dedupeKey: `password-reset:${claim.id}:completed`,
       recipientEmail: claim.email, recipientName: claim.user.name, recipientUserId: claim.userId,
       title: 'Your Courtly password was reset',
-      message: 'Your Courtly password was changed and all signed-in devices were signed out. If you did not make this change, contact support immediately.',
+      message: `Your Courtly password was changed and every device was signed out. ${NOT_YOU}`,
     });
   });
   res.json({ ok: true });
@@ -251,13 +270,10 @@ accountSecurityPublicRouter.post('/email-change/confirm', emailChangeConfirmLimi
       throw new HttpError(410, 'This email change link is invalid or expired', { code: 'EMAIL_CHANGE_INVALID' });
     }
     const now = new Date();
-    const emailClaim = await lockAccountEmailClaim(tx, claim.newEmail, { now });
-    if (emailClaim.pendingHandover) throw new HttpError(409, 'This email address is not available');
+    await lockAccountEmailClaim(tx, claim.newEmail);
     const collision = await tx.user.findFirst({ where: { email: claim.newEmail, id: { not: claim.userId } }, select: { id: true } });
     if (collision) throw new HttpError(409, 'This email address is not available');
     await tx.user.update({ where: { id: claim.userId }, data: { email: claim.newEmail, emailVerifiedAt: now } });
-    await tx.student.updateMany({ where: { userId: claim.userId }, data: { email: claim.newEmail } });
-    await tx.instructor.updateMany({ where: { membership: { userId: claim.userId } }, data: { email: claim.newEmail } });
     await tx.emailChangeClaim.update({ where: { id: claim.id }, data: { consumedAt: now } });
     await Promise.all([
       tx.emailChangeClaim.updateMany({ where: { userId: claim.userId, consumedAt: null, revokedAt: null }, data: { revokedAt: now } }),
@@ -272,14 +288,14 @@ accountSecurityPublicRouter.post('/email-change/confirm', emailChangeConfirmLimi
       dedupeKey: `email-change:${claim.id}:old-address-notice`,
       recipientEmail: claim.oldEmail, recipientName: claim.user.name, recipientUserId: claim.userId,
       title: 'Your Courtly email address changed',
-      message: `Your Courtly sign-in email was changed to ${claim.newEmail}. If you did not make this change, contact support immediately.`,
+      message: `Your Courtly sign-in email was changed to ${claim.newEmail}. ${NOT_YOU}`,
     });
     await queueOutboundEmail(tx, {
       eventType: 'ACCOUNT_SECURITY_NOTICE', category: 'SECURITY',
       dedupeKey: `email-change:${claim.id}:new-address-notice`,
       recipientEmail: claim.newEmail, recipientName: claim.user.name, recipientUserId: claim.userId,
       title: 'Your new Courtly email address is active',
-      message: 'This address is now your verified Courtly sign-in email. All earlier sessions were signed out.',
+      message: 'You now sign in to Courtly with this address. Every device was signed out, so sign in again.',
     });
     return claim.newEmail;
   });
@@ -326,12 +342,12 @@ accountSecurityRouter.post('/recent-auth', recentAuthAttemptLimit, asyncRoute(as
   }).strict().parse(req.body);
   const hash = req.auth.user.passwordHash;
   const passwordValid = await bcrypt.compare(password, hash || dummyPasswordHash);
-  if (!hash || !passwordValid) throw new HttpError(401, 'Password or MFA code is incorrect');
+  if (!hash || !passwordValid) throw new HttpError(401, 'That password or code isn’t right.');
   const enabled = await prisma.accountMfaCredential.findUnique({
     where: { userId: req.auth.user.id }, select: { enabledAt: true },
   });
   if (enabled?.enabledAt) {
-    if (!code) throw new HttpError(401, 'MFA code is required', { code: 'MFA_CODE_REQUIRED' });
+    if (!code) throw new HttpError(401, 'Type the code from your authenticator app.', { code: 'MFA_CODE_REQUIRED' });
     const valid = await prisma.$transaction(async tx => {
       const recentAuthAt = new Date();
       const accepted = await verifySecondFactor(tx, req.auth.user.id, code, new Date(), method);
@@ -346,7 +362,7 @@ accountSecurityRouter.post('/recent-auth', recentAuthAttemptLimit, asyncRoute(as
       }
       return accepted;
     });
-    if (!valid) throw new HttpError(401, 'Password or MFA code is incorrect');
+    if (!valid) throw new HttpError(401, 'That password or code isn’t right.');
   } else {
     await prisma.$transaction(async tx => {
       await tx.authSession.update({ where: { id: req.auth.session.id }, data: { recentAuthAt: new Date() } });
@@ -364,13 +380,11 @@ accountSecurityRouter.post('/email-change', emailChangeRequestLimit, requireRece
   if (!config.email.enabled) throw new HttpError(503, 'Email change is temporarily unavailable', { code: 'EMAIL_CHANGE_UNAVAILABLE' });
   const { email } = z.object({ email: z.string().trim().max(254).email().transform(normalizedAccountEmail) }).strict().parse(req.body);
   const user = req.auth.user;
-  if (!user.email || user.accountControl !== 'SELF') throw new HttpError(403, 'This account cannot change its sign-in email');
   if (email === user.email) throw new HttpError(400, 'Choose a different email address');
   const now = new Date();
   const expiresAt = new Date(now.getTime() + EMAIL_CHANGE_LIFETIME_MS);
   await prisma.$transaction(async tx => {
-    const destination = await lockAccountEmailClaim(tx, email, { now });
-    if (destination.pendingHandover) throw new HttpError(409, 'This email address is not available');
+    await lockAccountEmailClaim(tx, email);
     const collision = await tx.user.findUnique({ where: { email }, select: { id: true } });
     if (collision) throw new HttpError(409, 'This email address is not available');
     await tx.emailChangeClaim.updateMany({
@@ -400,7 +414,6 @@ accountSecurityRouter.post('/email-change', emailChangeRequestLimit, requireRece
 accountSecurityRouter.post('/mfa/enrollment', requireRecentAuth, asyncRoute(async (req, res) => {
   z.object({}).strict().parse(req.body ?? {});
   assertSecurityAvailable();
-  if (!req.auth.user.email || req.auth.user.accountControl !== 'SELF') throw new HttpError(403, 'This account cannot enable MFA');
   const existing = await prisma.accountMfaCredential.findUnique({
     where: { userId: req.auth.user.id }, select: { enabledAt: true },
   });
@@ -414,7 +427,7 @@ accountSecurityRouter.post('/mfa/enrollment', requireRecentAuth, asyncRoute(asyn
   await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:mfa-enrollment:${req.auth.user.id}`}, 0))`;
     const existing = await tx.accountMfaCredential.findUnique({ where: { userId: req.auth.user.id } });
-    if (existing?.enabledAt) throw new HttpError(409, 'MFA is already enabled');
+    if (existing?.enabledAt) throw new HttpError(409, 'Two-step sign-in is already on.');
     await tx.accountMfaEnrollment.updateMany({
       where: { userId: req.auth.user.id, consumedAt: null, revokedAt: null }, data: { revokedAt: new Date() },
     });
@@ -439,7 +452,7 @@ accountSecurityRouter.post('/mfa/enable', requireRecentAuth, asyncRoute(async (r
     await tx.$queryRaw`SELECT "id" FROM "AccountMfaEnrollment" WHERE "id" = ${enrollmentId} FOR UPDATE`;
     const enrollment = await tx.accountMfaEnrollment.findFirst({ where: { id: enrollmentId, userId: req.auth.user.id } });
     if (!enrollment || enrollment.consumedAt || enrollment.revokedAt || enrollment.expiresAt <= enabledAt || enrollment.attempts >= 5) {
-      throw new HttpError(409, 'No pending MFA enrollment is available');
+      throw new HttpError(409, 'This took too long. Please start setting it up again.');
     }
     const step = verifyTotp(decryptMfaSecret(enrollment.secretCiphertext, req.auth.user.id), code, { now: enabledAt.getTime() });
     if (step === null) {
@@ -467,7 +480,7 @@ accountSecurityRouter.post('/mfa/enable', requireRecentAuth, asyncRoute(async (r
     await recordSecurityEvent(tx, req.auth.user.id, 'MFA_ENABLED', { sessionPublicId: req.auth.session.publicId });
     return true;
   });
-  if (!enabled) throw new HttpError(400, 'MFA code is incorrect', { code: 'MFA_CODE_INVALID' });
+  if (!enabled) throw new HttpError(400, 'That code isn’t right. Type the newest one.', { code: 'MFA_CODE_INVALID' });
   res.json({ ok: true, enabledAt: enabledAt.toISOString(), recoveryCodes });
 }));
 
@@ -475,7 +488,7 @@ accountSecurityRouter.post('/mfa/recovery-codes', requireRecentAuth, asyncRoute(
   z.object({}).strict().parse(req.body ?? {});
   assertSecurityAvailable();
   const credential = await prisma.accountMfaCredential.findUnique({ where: { userId: req.auth.user.id } });
-  if (!credential?.enabledAt) throw new HttpError(409, 'MFA is not enabled');
+  if (!credential?.enabledAt) throw new HttpError(409, 'Two-step sign-in is off.');
   const recoveryCodes = generateRecoveryCodes();
   const keyId = config.accountSecurityKeys.activeKeyId;
   await prisma.$transaction(async tx => {

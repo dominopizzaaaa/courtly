@@ -1,0 +1,139 @@
+'use client';
+
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { useClubRole } from '@/components/shell/manage-shell';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { CheckRow, Field, Segmented } from '@/components/ui/form';
+import { Notice } from '@/components/ui/surface';
+import { apiPost, errorMessage, query } from '@/lib/api';
+import type { BookingOptions, CalendarBooking, CalendarRange, StaffBookingInput, StaffBookingPreview } from '@/lib/contract';
+import { may } from '@/lib/session';
+import { useApi } from '@/lib/use-api';
+import { atClubMinute, credits, dateKey, duration, money, shortDate, time } from '@/lib/utils';
+import { tablesOf, type NewBooking } from './shared';
+import { TablePicker } from './table-picker';
+import { usePreview } from './use-preview';
+import { WhenFields } from './when-fields';
+import { nobody, whoInput, WhoFields, withoutPass, type Who } from './who-fields';
+
+type Kind = StaffBookingInput['kind'];
+const kinds: Array<{ value: Kind; label: string }> = [{ value: 'TABLE', label: 'Table' }, { value: 'CLASS', label: 'Class' }, { value: 'COACHING', label: '1-1' }, { value: 'BLOCK', label: 'Block' }];
+
+const count = ({ length }: { length: number }, one: string, many: string) => `${length} ${length === 1 ? one : many}`;
+const isWeekOf = (first: string, date: string, weeks: number) => { const week = (Date.parse(date) - Date.parse(first)) / 604_800_000; return Number.isInteger(week) && week >= 0 && week < weeks; };
+/** Dates with something to know about, and a way past them in a weekly booking. */
+function Dates({ tone, title, dates, onLeaveOut }: { tone: 'danger' | 'warning'; title: string; dates: StaffBookingPreview['clashes']; onLeaveOut?: (dates: StaffBookingPreview['clashes']) => void }) {
+  return <Notice tone={tone} title={title}><ul className="mt-1 list-disc pl-5">{dates.map(date => <li key={date.startAt}>{date.reason}</li>)}</ul>
+    {onLeaveOut && <Button size="sm" variant="outline" className="mt-3 text-ink" onClick={() => onLeaveOut(dates)}>Leave {dates.length > 1 ? 'them' : 'it'} out</Button>}</Notice>;
+}
+
+/** Book anything for anyone. A coach without the booking desk's access gets the
+ * same form with only their own 1-1 sessions in it. Mount it to open it. */
+export function BookingDialog({ options, start, onClose, onBooked }: { options: BookingOptions; start: NewBooking; onClose: () => void; onBooked: (bookings: CalendarBooking[]) => void }) {
+  const role = useClubRole();
+  const desk = may(role, 'BOOKINGS');
+  const { timezone, currency } = options;
+  const [kind, setKind] = useState<Kind>(desk ? start.kind ?? 'TABLE' : 'COACHING');
+  const [outletId, setOutletId] = useState(start.outletId);
+  const [date, setDate] = useState(start.date);
+  const [minute, setMinute] = useState(start.minute);
+  const [minutes, setMinutes] = useState(60);
+  const [tableIds, setTableIds] = useState(start.tableIds);
+  const [classTypeId, setClassTypeId] = useState(options.classTypes[0]?.id ?? '');
+  const [coachingTypeId, setCoachingTypeId] = useState(options.coachingTypes[0]?.id ?? '');
+  const [memberId, setMemberId] = useState(desk ? '' : role.memberId);
+  const [who, setWho] = useState<Who>(nobody);
+  const [title, setTitle] = useState('');
+  const [notes, setNotes] = useState('');
+  const [weekly, setWeekly] = useState(false);
+  const [weeks, setWeeks] = useState(4);
+  const [leftOut, setLeftOut] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const classType = options.classTypes.find(type => type.id === classTypeId);
+  const coachingType = options.coachingTypes.find(type => type.id === coachingTypeId);
+  const length = kind === 'CLASS' ? classType?.minutes ?? 60 : kind === 'COACHING' ? coachingType?.minutes ?? 60 : minutes;
+  const startAt = atClubMinute(date, minute, timezone);
+  const endAt = new Date(startAt.getTime() + length * 60_000);
+
+  // Show which tables are taken before anyone presses Book.
+  const day = useApi<CalendarRange>(`/clubs/${role.slug}/manage/calendar${query({ from: date, to: date, outletId })}`);
+  const taken = new Set((day.data?.bookings ?? []).filter(booking => Date.parse(booking.startAt) < endAt.getTime() && Date.parse(booking.endAt) > startAt.getTime()).flatMap(booking => booking.tables.map(table => table.id)));
+
+  // Only dates of the series as it now stands, so another time or day starts afresh.
+  const skipped = weekly ? leftOut.filter(at => atClubMinute(dateKey(at, timezone), minute, timezone).getTime() === Date.parse(at) && isWeekOf(date, dateKey(at, timezone), weeks)) : [];
+  const common = { outletId, startAt: startAt.toISOString(), tableIds, weeks: weekly ? weeks : 1, notes, ...(skipped.length ? { leaveOut: skipped } : {}) };
+  const payer = kind === 'TABLE' ? who : withoutPass(who);
+  const person = whoInput(payer);
+  const input = ((): StaffBookingInput | { missing: string } => {
+    if (kind !== 'COACHING' && !tableIds.length) return { missing: 'Choose at least one table.' };
+    if (kind === 'BLOCK') return { ...common, kind, minutes, title: title.trim() };
+    if (kind === 'CLASS') return classTypeId ? { ...common, kind, classTypeId, memberId: memberId || null } : { missing: 'Choose a class.' };
+    if (kind === 'COACHING' && !coachingTypeId) return { missing: 'Choose a kind of session.' };
+    if (kind === 'COACHING' && !memberId) return { missing: 'Choose a coach.' };
+    if ('missing' in person) return person;
+    if (kind === 'TABLE') return { ...common, kind, minutes, ...person };
+    const session = whoInput(withoutPass(who));
+    return 'missing' in session ? session : { ...common, kind, coachingTypeId, memberId, ...session };
+  })();
+  const complete = 'missing' in input ? null : input;
+  const { preview, error: previewError, checking } = usePreview(role.slug, complete);
+  const blocked = !complete || Boolean(preview?.clashes.length) || preview?.enough === false || Boolean(previewError);
+
+  const leaveOut = (dates: StaffBookingPreview['clashes']) => setLeftOut([...skipped, ...dates.map(one => one.startAt)]);
+
+  async function submit() {
+    if (!complete) return;
+    setBusy(true); setFailure(null);
+    try {
+      const { bookings } = await apiPost<{ bookings: CalendarBooking[] }>(`/clubs/${role.slug}/manage/bookings`, complete);
+      toast.success(bookings.length > 1 ? `Booked ${bookings.length} dates` : `Booked for ${shortDate(startAt, timezone)}, ${time(startAt, timezone)}`);
+      onBooked(bookings);
+    } catch (cause) {
+      setFailure(errorMessage(cause));
+      void day.reload();
+    } finally { setBusy(false); }
+  }
+
+  const noSessions = kind === 'CLASS' ? !options.classTypes.length && 'Add a class under “Classes and 1-1” first.' : kind === 'COACHING' ? !options.coachingTypes.length && 'Add a 1-1 session under “Classes and 1-1” first.' : false;
+  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="sm:max-w-xl">
+    <DialogTitle className="text-xl font-semibold">{desk ? 'New booking' : 'Book a 1-1 session'}</DialogTitle>
+    <DialogDescription className="mt-1 text-sm text-muted">{desk ? 'You can book outside opening hours and any time ahead.' : 'You can book outside opening hours. The table is included.'}</DialogDescription>
+    <form className="mt-5 space-y-5" onSubmit={event => { event.preventDefault(); void submit(); }}>
+      {desk && <Segmented label="What to book" value={kind} options={kinds} onChange={setKind} />}
+      {options.outlets.length > 1 && <Field label="Outlet"><select value={outletId} onChange={event => { setOutletId(event.target.value); setTableIds([]); }}>{options.outlets.map(outlet => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></Field>}
+      {noSessions ? <Notice tone="warning">{noSessions}</Notice> : <>
+        {kind === 'CLASS' && <Field label="Class"><select value={classTypeId} onChange={event => setClassTypeId(event.target.value)}>{options.classTypes.map(type => <option key={type.id} value={type.id}>{type.name} ({duration(type.minutes)}, {type.capacity} places)</option>)}</select></Field>}
+        {kind === 'COACHING' && <Field label="Session"><select value={coachingTypeId} onChange={event => setCoachingTypeId(event.target.value)}>{options.coachingTypes.map(type => <option key={type.id} value={type.id}>{type.name} ({duration(type.minutes)})</option>)}</select></Field>}
+        {desk && (kind === 'CLASS' || kind === 'COACHING') && <Field label="Coach" optional={kind === 'CLASS'}><select value={memberId} onChange={event => setMemberId(event.target.value)}>
+          <option value="">{kind === 'CLASS' ? 'No coach yet' : 'Choose a coach'}</option>{options.coaches.map(coach => <option key={coach.memberId} value={coach.memberId}>{coach.name}</option>)}</select></Field>}
+        <WhenFields date={date} minute={minute} minutes={length} onDate={setDate} onMinute={setMinute} onMinutes={kind === 'TABLE' || kind === 'BLOCK' ? setMinutes : undefined} />
+        <TablePicker tables={tablesOf(options, outletId)} value={tableIds} taken={taken} onChange={setTableIds} hint={kind === 'COACHING' ? 'Leave it empty for any free table.' : undefined} />
+        {(kind === 'TABLE' || kind === 'COACHING') && <WhoFields slug={role.slug} desk={desk} membership={kind === 'TABLE'} value={payer} onChange={setWho} each={weekly} />}
+        {kind === 'BLOCK' && <Field label="Reason" hint="Only your team sees this." optional><input value={title} maxLength={120} placeholder="Repairs, private event…" onChange={event => setTitle(event.target.value)} /></Field>}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><CheckRow label="Repeat every week" checked={weekly} onChange={event => setWeekly(event.target.checked)} />
+          {weekly && <label className="flex items-center gap-2">for<select className="!w-auto" value={weeks} aria-label="Number of weeks" onChange={event => setWeeks(Number(event.target.value))}>{Array.from({ length: 51 }, (_, index) => index + 2).map(count => <option key={count} value={count}>{count} weeks</option>)}</select></label>}</div>
+        <Field label="Notes for your team" optional><textarea rows={2} maxLength={2000} value={notes} onChange={event => setNotes(event.target.value)} /></Field>
+      </>}
+      <div aria-live="polite" className="space-y-3">
+        {failure && <Notice tone="danger">{failure}</Notice>}
+        {!failure && previewError && <Notice tone="danger">{previewError}</Notice>}
+        {preview && preview.clashes.length > 0 && <Dates tone="danger" title={!weekly ? 'This time clashes' : `${count(preview.clashes, 'date clashes', 'dates clash')}, so nothing can be booked yet`} dates={preview.clashes} onLeaveOut={weekly ? leaveOut : undefined} />}
+        {preview && preview.closed.length > 0 && <Dates tone="warning" title={!weekly ? 'The club is closed then. You can still book it.' : `The club is closed on ${count(preview.closed, 'date', 'dates')}. You can still book.`} dates={preview.closed} onLeaveOut={weekly ? leaveOut : undefined} />}
+        {skipped.length > 0 && <Notice><div className="flex flex-wrap items-center justify-between gap-2"><span>Left out: {skipped.map(at => shortDate(at, timezone)).join('; ')}</span><Button size="sm" variant="outline" onClick={() => setLeftOut([])}>Put back</Button></div></Notice>}
+        {preview && preview.enough !== null && <Notice tone={preview.enough ? 'success' : 'warning'}>{preview.enough ? 'This player has enough credits.' : 'This player does not have enough credits for this.'}</Notice>}
+      </div>
+      <div className="sticky -bottom-6 -mx-6 -mb-6 flex items-center justify-between gap-3 border-t border-line bg-surface px-6 py-4">
+        <p className="text-sm">{'missing' in input ? <span className="text-muted">{input.missing}</span> : checking ? <span className="text-muted">Checking…</span>
+          // The whole story is above, perhaps out of view.
+          : preview?.clashes.length ? <span className="font-medium text-danger">{weekly ? count(preview.clashes, 'date clashes', 'dates clash') : 'This time clashes'}</span>
+          : preview?.enough === false ? <span className="font-medium text-danger">Not enough credits</span>
+          : preview && <><strong>{time(startAt, timezone)} – {time(endAt, timezone)}</strong>{preview.total > 0 && <>, {kind !== 'CLASS' && payer.method === 'CREDITS' ? credits(preview.total) : money(preview.total, currency)}{preview.each.length > 1 && ' in all'}</>}</>}</p>
+        <Button type="submit" busy={busy} disabled={blocked || checking || Boolean(noSessions)}>{kind === 'BLOCK' ? 'Block' : 'Book'}{weekly ? ` ${count({ length: weeks - skipped.length }, 'date', 'dates')}` : ''}</Button>
+      </div>
+    </form>
+  </DialogContent></Dialog>;
+}

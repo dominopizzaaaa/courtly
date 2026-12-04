@@ -1,0 +1,202 @@
+# Courtly club platform: product and engineering contract
+
+Agreed with the owner on 2026-12-04. Reference for behaviour (not for copying
+text or artwork): https://xiaobaiqiu.rezerv.co. When code and this file
+disagree, investigate before changing either.
+
+## 1. What it is
+
+A booking site for table tennis clubs. One Courtly, many clubs. Each live club
+has its own page (`/c/<slug>`: Home, Pricing, Book tables, Classes, 1-1
+coaching) with its logo, photos and colour. Players use one login everywhere
+and can browse clubs.
+
+Removed on purpose: separate student/coach/club account types, chat, coach
+feedback, waiting lists, Family accounts, training groups, saved clubs, demo
+workspaces, the off-platform "club safeguard", and every sport except table
+tennis. Do not bring them back without an owner decision.
+
+## 2. People
+
+- Every account is a person who can play. Sign-up asks for name, email, phone,
+  password and one tick box: "I'm 13 or older and I agree to the Terms and
+  Privacy Notice". No username, birthday or role.
+- A club is created by a person, who becomes its **owner**. `ClubMember` links a
+  person to a club: owner, coach (`isCoach`) and/or staff (`permissions`).
+  A coach keeps playing and booking with the same login.
+- A club is `DRAFT` until its owner submits it, `PENDING` until the Courtly
+  operator approves it, then `LIVE`. Only `LIVE` clubs are public or can take
+  bookings and money from players. `SUSPENDED` hides it again.
+- To be submitted, a club needs an address, opening hours and tables at every
+  outlet, a description with one way to contact it, and its business details.
+  Online payment and things to sell are optional. Its team can look at the page
+  before it is live, except to book. The operator sees its words, addresses and
+  pictures before deciding.
+- Staff can add a player by email only once the club is live, because the answer
+  shows who that person is.
+- The club's history is for whoever runs the page. Its parts about bookings,
+  players, money and the team also need that permission.
+- Only the owner gives or takes access to the team, and nobody changes the
+  owner's access. Others can only give access they have. The owner can also be a
+  coach. Someone with sessions ahead cannot stop coaching until those are given
+  to another coach or cancelled.
+- An invitation is for one email address, works once and lasts 14 days. It is
+  accepted from its link, or from the alert in Courtly when the account's address
+  is verified. A new invitation replaces the old one.
+- Nothing a club sells is deleted. It is archived, and can be brought back.
+- Booking for a child: tick "This is for someone else" and type name and age.
+  The booker's account pays and gets the emails. The child has no account.
+
+## 3. Money and credits
+
+- All money is integer cents. **One credit is S$1 of list price**, so credits
+  are also integer cents and every bookable thing has one `price`. Discounts
+  come from packages granting more credits than they cost (S$120 → 144).
+- Credits belong to one player at one club and never work at another. A package
+  works for tables, classes and 1-1 unless the club limits it to some of those
+  (`usableFor`; empty means everything). Screens show one total, and what can be
+  spent on the thing being booked when limited credits make that different. A
+  package says what it works for before it is bought.
+- `CreditLot` is one grant with its own expiry; `CreditEntry` is the append-only
+  history. Spending uses the lot that
+  expires soonest, then limited credits before flexible ones. Only `credits.ts` writes
+  either table.
+- Ways to pay: `CREDITS`, `CARD` (card or PayNow through the club's own Stripe
+  account), `PASS` (a membership covers the table), `COUNTER` (an admin took
+  cash or a transfer) and `FREE` (admin only).
+- Buying packages and passes online through Stripe is the main path. An admin
+  can also give a player a package, pass or credits after payment at the
+  counter.
+- Passes (shown to people as "memberships") cover chosen tiers inside chosen
+  weekday/time windows for one fixed period, with an optional limit on bookings
+  per day. One membership holds one table at a time. Its
+  owner may use it to book for someone else. No auto-renewal.
+- Every package has its own validity in days, or none. Admins can extend a
+  player's credits. Players are emailed before credits expire.
+- Buying the same pass again before it ends starts the new one when the old one
+  ends. Owners are reminded 3 days before a pass ends, and 14 days before credits
+  expire.
+- A refund takes back all the credits still unused, or ends the pass, even when
+  only part of the money goes back. Credits already spent stay spent, and an
+  existing booking stays until someone cancels it. Cancelling then returns
+  nothing for credits whose purchase was refunded in full, because that money has
+  already gone back. If Stripe refuses the refund, the buyer gets everything back. A partial refund made in the Stripe Dashboard
+  only changes the money.
+- A payment that arrives when nothing can be delivered is refunded in full by
+  itself.
+- Today and Sales show money paid less refunds, counted on the day it was paid.
+- `Order` is what someone bought and whether it was paid. `PaymentIntent` is
+  one attempt to pay an order at Stripe. Reversals and refunds never delete.
+
+## 4. Tables
+
+- A club has one or more **outlets** (addresses), each with one or more
+  **floors** (rooms). Each floor is a canvas holding tables plus walls, doors
+  and labels. Table numbers are unique within an outlet.
+- A **tier** (Normal, Premium, Private, …) has one hourly price and optional
+  peak prices for chosen weekdays and hours. Price is worked out per half hour
+  by `pricing.ts`, the only place that does so.
+- Players choose date, start, length (1 to 3 hours in half hours by default),
+  then choose a free table on the map or from a list of names ("Normal Table 4"),
+  whichever they prefer, or take "any free table": the one that costs least at
+  that time, peak prices included, which is the price shown.
+  Table bookings confirm at once.
+- Admin bookings: for a player or a typed walk-in name; free, the
+  player's credits or membership (one table, on dates it covers), or paid at the
+  counter; block tables; repeat weekly; several tables at once.
+  A weekly booking is made for all its dates or none. Dates that clash are named
+  and can be left out; dates when the outlet is closed are pointed out too.
+  Admins may ignore opening hours, notice, length and advance limits. Nobody can
+  double-book a table or a coach: PostgreSQL exclusion constraints enforce it.
+- Paying by card holds the table (or class place) for 15 minutes. One person may
+  have at most 5 unpaid card bookings at a club.
+
+## 5. Classes
+
+- A class type has price, length, level, age text, capacity and a switch for
+  "club approves each booking" (off by default). An admin schedules dates with a
+  coach and tables, once or weekly. Players book single dates; a "10 sessions"
+  deal is simply a package. Classes can be booked until they start: notice and
+  advance limits are for tables and 1-1. One place per person, plus one for each
+  named guest, so a parent with a place can still add a child. A class that needs
+  approval follows the 1-1 rules below.
+
+## 6. 1-1 coaching
+
+- A coaching type has a length, a price that **includes the table**, and the
+  tier its table comes from. A club can set another price for one coach.
+- A player picks a coach and any time the club is open, the coach is free at
+  every club, and a suitable table is free. The table and coach are held.
+  The coach (or an admin) accepts or declines. Unanswered requests end after 24
+  hours or 2 hours before the start, whichever is sooner.
+- With credits: taken at the request, returned in full on decline or expiry.
+  By card: paid after acceptance, within 24 hours and before the start; the
+  place is released if unpaid.
+- A coach or admin can book a session for a player directly, outside opening
+  hours too. A coach may only do this when the player has enough credits; the
+  coach sees only "enough" or "not enough". The table costs the coach nothing.
+  A coach's own practice is an ordinary paid table booking.
+- Without the booking desk's access a coach's own session uses one table and keeps
+  its length. Nobody moves a session to more than a day ago.
+- A coach with a clashing commitment cannot be booked, and the clash is shown.
+  Their own play counts, a booking for their guest does not. Another club's clash
+  shows only as "busy elsewhere". Google Calendar times, when fresh, hide times
+  from players but never stop staff.
+
+## 7. Paying coaches
+
+Players never pay coaches. Each coaching or class type has a default coach pay
+per session, which a club can override per coach. It is snapshotted on the
+booking. The club dashboard shows what is owed to each coach: sessions that have
+ended, were not cancelled, and are not yet in a payout. An admin pays outside
+Courtly and records the payout. The club chooses whether a late cancellation or
+no-show still pays the coach (default: yes). That rule is applied when it
+happens and kept on the booking (`coachPayDue`), so changing the setting later
+does not rewrite the past, and staff can decide either way for one session. A
+class that ran always pays. Coaches see their own pay only.
+
+## 8. Cancelling and moving
+
+Separate limits in hours for tables, classes and 1-1 (defaults 72, 24, 24).
+Before the limit: credits return to where they came from; a card payment
+becomes club credits that do not expire; a pass booking is simply released.
+After it: nothing is returned, and a pass booking still counts for that day.
+Admins can always return credits or refund a card.
+Returned credits whose lot has expired get 30 more days.
+Before the limit a player can move a table booking (the price difference is
+taken or returned in credits) or ask to move a 1-1, which the coach must accept
+again. Classes are cancelled and rebooked. If the club or coach cancels, the
+player always gets everything back.
+
+A 1-1 keeps its old time until the coach accepts the move; an unanswered move
+lapses like a request. A request nobody has accepted can always be withdrawn for
+everything back. A booking never blocks its own move, so it can shift by half an
+hour. When staff move a booking, what was paid stays the same. Staff
+can give a late cancellation back afterwards: the calendar lists what was
+cancelled that day. A walk-in who paid has no account, so staff hand the money
+back and record the refund under Sales. A coach may move and cancel their
+own 1-1 sessions; classes and tables belong to the booking desk.
+
+When a player cancels an agreed booking, staff with BOOKINGS get an alert, and an
+email too if it was to start within 24 hours. Coaches are always emailed about
+their own 1-1s. Coaches edit their own photo, title and description; photos are
+shrunk in the browser and the API refuses more than 600 KB.
+
+## 9. Engineering rules
+
+- One owner per fact: `pricing.ts` (price), `bookings/availability.ts` (what is free),
+  `bookings/engine.ts` (create/move/cancel), `money/credits.ts` (balances),
+  `money/passes.ts` (what a membership covers), `money/orders.ts` (purchases), `notify.ts` (alert + email), `access.ts` (who may do what).
+  Routes parse, authorise, call one of these and serialise.
+- `backend/src/contract.ts` is the only definition of API shapes. It has types
+  only, and the frontend re-exports it. Change it first, then both sides.
+- A `Booking` occupies tables and perhaps a coach; a `Place` is one person in it
+  and holds their payment state. Tables and 1-1 have exactly one place, a class
+  has up to its capacity, a block has none.
+- Every club query filters by `businessId`. `requireClub()` resolves the club
+  from the URL; there is no "selected workspace" in the session.
+- Times are stored in UTC. People see the club's time zone. Weekday 0 is Sunday.
+- Transactions that read then write a schedule or a balance take the advisory
+  locks in `locks.ts`, in this order:
+  order, outlet, coach, player credits.
+- Provider calls (Stripe, Google, Resend) never run inside a transaction.

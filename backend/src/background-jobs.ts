@@ -1,13 +1,12 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { RequestHandler } from 'express';
-import { runCalendarWorkerOnce } from './calendar-sync.js';
-import { sendDueSessionReminders } from './chat.js';
+import { bookingsJobs } from './bookings/jobs.js';
+import { clubsJobs } from './clubs/jobs.js';
 import { config } from './config.js';
 import { createEmailProvider } from './email-provider.js';
+import type { Job } from './jobs.js';
+import { moneyJobs } from './money/jobs.js';
 import { processOutboundDeliveries } from './outbound-worker.js';
-import { sendPackageAlerts } from './package-activity.js';
-import { sweepStripePayments } from './payments/sweep.js';
-import { sweepWaitlists } from './waitlist.js';
 
 export function outboundWorkerOptions() {
   return {
@@ -17,27 +16,32 @@ export function outboundWorkerOptions() {
   };
 }
 
-type Job = { name: string; run: () => Promise<unknown> };
+/** A cancelled class can queue hundreds of messages, so keep going while there is time. */
+async function sendQueuedEmail(until: number) {
+  while (Date.now() < until && await processOutboundDeliveries({ ...outboundWorkerOptions(), until }) > 0);
+}
 
-// Email runs last so anything the earlier sweeps queued leaves in this pass.
-const sweepJobs: Job[] = [
-  { name: 'calendar', run: () => runCalendarWorkerOnce() },
-  { name: 'chat-reminders', run: () => sendDueSessionReminders() },
-  { name: 'waitlists', run: () => sweepWaitlists() },
-  { name: 'package-alerts', run: () => sendPackageAlerts() },
-  { name: 'stripe-payments', run: () => sweepStripePayments() },
-  { name: 'email', run: () => processOutboundDeliveries(outboundWorkerOptions()) },
+// Email runs last so anything the earlier jobs queued leaves in this pass.
+export const allJobs: Job[] = [
+  ...bookingsJobs, ...moneyJobs, ...clubsJobs,
+  { name: 'email', run: sendQueuedEmail, afterWrites: () => config.email.enabled },
 ];
+
+/** Vercel ends a function after 60 seconds. One call to a provider can still take
+ * 20 when a pass stops, and a slow provider must leave time for the next job. */
+const PASS_MS = 35_000;
+const JOB_MS = 10_000;
 
 /**
  * One bounded pass of every background worker, for hosts that cannot keep a
  * process alive. The jobs lease or lock their own rows, so a pass may safely
  * overlap another pass or the long-running workers in index.ts.
  */
-export async function runBackgroundJobs(jobs: Job[] = sweepJobs) {
+export async function runBackgroundJobs(jobs: Job[] = allJobs) {
   const failed: string[] = [];
+  const passEnds = Date.now() + PASS_MS;
   for (const job of jobs) {
-    try { await job.run(); }
+    try { await job.run(Math.min(Date.now() + JOB_MS, passEnds)); }
     catch (error) {
       // One failing worker must not starve the others.
       failed.push(job.name);
@@ -48,14 +52,7 @@ export async function runBackgroundJobs(jobs: Job[] = sweepJobs) {
 }
 
 /** Deliver work a request just queued instead of waiting for the next sweep. */
-export async function runPostRequestJobs() {
-  const jobs: Job[] = [];
-  if (config.googleCalendar.enabled) jobs.push(sweepJobs.find(job => job.name === 'calendar')!);
-  // Cancelling a class is a write, so this also closes its open checkout.
-  if (config.payments.mode === 'stripe') jobs.push(sweepJobs.find(job => job.name === 'stripe-payments')!);
-  if (config.email.enabled) jobs.push(sweepJobs.find(job => job.name === 'email')!);
-  return runBackgroundJobs(jobs);
-}
+export const runPostRequestJobs = () => runBackgroundJobs(allJobs.filter(job => job.afterWrites?.()));
 
 /** Hidden unless CRON_SECRET is configured and presented as a bearer token. */
 export function backgroundJobsHandler(secret: string, run = runBackgroundJobs): RequestHandler {
@@ -69,4 +66,18 @@ export function backgroundJobsHandler(secret: string, run = runBackgroundJobs): 
     const { failed } = await run();
     res.status(failed.length ? 500 : 200).json({ ok: !failed.length, failed });
   };
+}
+
+/** Hosts that keep a process alive run the same jobs on a timer. */
+export function startBackgroundJobs(intervalMs = 60_000) {
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try { await runBackgroundJobs(); } finally { running = false; }
+  };
+  const timer = setInterval(() => { void tick(); }, intervalMs);
+  timer.unref();
+  void tick();
+  return () => clearInterval(timer);
 }

@@ -62,10 +62,11 @@ async function loadAuthHarness() {
         name: 'Rate Limit User',
         email: loginEmail,
         phone: '',
-        parentName: '',
-        accountType: 'STUDENT',
         passwordHash: validPasswordHash,
-        memberships: [],
+        mfaCredential: null,
+      })),
+      findUniqueOrThrow: vi.fn(async () => ({
+        id: 'rate-limit-user', name: 'Rate Limit User', email: loginEmail, phone: '', emailVerifiedAt: null, clubMemberships: [], _count: { notifications: 0 },
       })),
     },
     authSession: {
@@ -91,22 +92,6 @@ async function loadAuthHarness() {
       isTransactionConflict: () => false,
     };
   });
-  vi.doMock('../src/seed.js', () => ({ seedBusiness: vi.fn() }));
-  vi.doMock('../src/serializers.js', () => ({
-    authState: vi.fn(async () => ({
-      user: {
-        id: 'rate-limit-user',
-        name: 'Rate Limit User',
-        email: loginEmail,
-        phone: '',
-        parentName: '',
-        accountType: 'STUDENT',
-      },
-      membership: null,
-      business: null,
-      memberships: [],
-    })),
-  }));
 
   const { authRouter } = await import('../src/auth.js');
   const app = express();

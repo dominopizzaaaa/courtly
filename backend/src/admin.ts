@@ -1,14 +1,16 @@
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from './db.js';
 import { config, production, skipRateLimits } from './config.js';
 import { sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError } from './http.js';
-import { adminChatListQuery, chatThreadForAdmin, listChatThreadsForAdmin, threadQuery } from './chat.js';
-import { adminSafeguardingRouter } from './safeguarding.js';
+import type { AdminClub, AdminOverview } from './contract.js';
+import { recordAudit } from './audit.js';
+import { byOrder, imageFields, imageJson } from './clubs/json.js';
+import { notify } from './notify.js';
 import { verifyTotp } from './account-security-crypto.js';
 
 // The platform admin console is separate from provider (business) logins.
@@ -23,10 +25,6 @@ const adminLimit = sharedRateLimit({
   skip: skipRateLimits,
   message: { error: 'Too many attempts. Please try again later.' },
 });
-
-function businessDeletionMode(): 'all' | 'demo-only' {
-  return config.realBusinessDeletionEnabled ? 'all' : 'demo-only';
-}
 
 function safeEqual(a: string, b: string) {
   const left = Buffer.from(a);
@@ -125,15 +123,12 @@ export const requireNamedAdmin: RequestHandler = asyncRoute(async (req, _res, ne
   (req as unknown as AdminRequest).admin = session;
   next();
 });
-adminRouter.use('/admin/safeguarding', requireAdmin, requireNamedAdmin, adminSafeguardingRouter);
-
 adminRouter.get('/admin/session', asyncRoute(async (req, res) => {
   const mode = adminAuthMode();
   const session = mode === 'disabled' ? null : readAdminSession(req.cookies?.[config.adminCookie]);
   res.json({
     configured: mode !== 'disabled', authMode: mode, authenticated: !!session,
     operator: session?.operator ?? null, sensitiveAccess: session?.mode === 'named',
-    businessDeletionMode: businessDeletionMode(),
   });
 }));
 adminRouter.post('/admin/login', adminLimit, asyncRoute(async (req, res) => {
@@ -162,217 +157,78 @@ adminRouter.post('/admin/logout', asyncRoute(async (_req, res) => {
 }));
 
 adminRouter.get('/admin/overview', requireAdmin, asyncRoute(async (_req, res) => {
-  const now = new Date();
-  const weekAgo = new Date(now.getTime() - 7 * 86400_000);
-  const [businesses, demoBusinesses, users, memberships, students, bookings, upcoming, weekBookings, payments, packages, chatThreads, chatMessages] = await Promise.all([
-    prisma.business.count(),
-    prisma.business.count({ where: { isDemo: true } }),
-    prisma.user.count(),
-    prisma.membership.count(),
-    prisma.student.count(),
-    prisma.booking.count(),
-    prisma.booking.count({ where: { startAt: { gte: now }, status: { not: 'CANCELLED' } } }),
-    prisma.booking.count({ where: { createdAt: { gte: weekAgo } } }),
-    prisma.payment.aggregate({
-      where: {
-        kind: { in: ['STUDENT_TO_CLUB', 'STUDENT_TO_COACH'] },
-        reversedAt: null,
-      },
-      _sum: { amount: true },
-      _count: true,
-    }),
-    prisma.lessonPackage.count(),
-    prisma.chatThread.count(),
-    prisma.chatMessage.count({ where: { kind: { not: 'SYSTEM' } } }),
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000);
+  const monthAgo = new Date(Date.now() - 30 * 86_400_000);
+  const [byStatus, people, bookingsThisWeek, paidOrdersThisMonth] = await Promise.all([
+    prisma.business.groupBy({ by: ['status'], _count: true }), prisma.user.count(),
+    prisma.booking.count({ where: { createdAt: { gte: weekAgo }, kind: { not: 'BLOCK' } } }),
+    prisma.order.count({ where: { paidAt: { gte: monthAgo } } }),
   ]);
-  res.json({
-    generatedAt: now.toISOString(),
-    totals: {
-      businesses, demoBusinesses, realBusinesses: businesses - demoBusinesses,
-      users, memberships, students, bookings, upcomingBookings: upcoming,
-      bookingsLast7Days: weekBookings, packages,
-      paymentsCount: payments._count, paymentsTotal: payments._sum.amount ?? 0,
-      chatThreads, chatMessages,
-    },
-  });
+  const clubs: AdminOverview['clubs'] = { DRAFT: 0, PENDING: 0, LIVE: 0, SUSPENDED: 0 };
+  for (const row of byStatus) clubs[row.status] = row._count;
+  res.json({ clubs, people, bookingsThisWeek, paidOrdersThisMonth } satisfies AdminOverview);
 }));
 
-adminRouter.get('/admin/businesses', requireAdmin, asyncRoute(async (req, res) => {
-  const { search, filter } = z.object({
-    search: z.string().trim().max(120).optional(),
-    filter: z.enum(['all', 'real', 'demo']).default('all'),
-  }).parse(req.query);
-  const where = {
-    ...(filter === 'demo' ? { isDemo: true } : filter === 'real' ? { isDemo: false } : {}),
-    ...(search ? { OR: [
-      { name: { contains: search, mode: 'insensitive' as const } },
-      { ownerName: { contains: search, mode: 'insensitive' as const } },
-      { email: { contains: search, mode: 'insensitive' as const } },
-      { slug: { contains: search, mode: 'insensitive' as const } },
-    ] } : {}),
-  };
-  const businesses = await prisma.business.findMany({
-    where, orderBy: { createdAt: 'desc' }, take: 200,
-    select: {
-      id: true, name: true, slug: true, ownerName: true, email: true, currency: true,
-      timezone: true, isDemo: true, createdAt: true,
-      _count: { select: { memberships: true, students: true, bookings: true, locations: true, services: true, instructors: true } },
-    },
-  });
-  res.json({ businesses: businesses.map(b => ({
-    ...b,
-    createdAt: b.createdAt.toISOString(),
-    counts: { ...b._count, users: b._count.memberships },
-    _count: undefined,
-  })) });
-}));
-
-// Several foreign keys are intentionally onDelete: Restrict (a booking pins its
-// service/instructor/location; a participant pins its student/package). Delete
-// the owned rows in dependency order first, then let the remaining relations
-// cascade from Business. This mirrors the integration fixture teardown.
-async function deleteBusinessDeep(tx: Prisma.TransactionClient, businessId: string) {
-  const institutionalUserIds = (await tx.membership.findMany({
-    where: { businessId, user: { accountType: 'CLUB' } },
-    select: { userId: true },
-  })).map(membership => membership.userId);
-  const disposableUserIds = (await tx.user.findMany({
-    where: {
-      OR: [
-        { id: { startsWith: 'seed-instructor-' } },
-        { id: { startsWith: 'seed-student-' } },
-      ],
-      email: { endsWith: '@sample.courtly.invalid' },
-      AND: [{ OR: [
-        { memberships: { some: { businessId } } },
-        { students: { some: { businessId } } },
-      ] }],
-    },
-    select: { id: true },
-  })).map(user => user.id);
-  const placeholderUserIds = (await tx.membership.findMany({
-    where: { businessId, user: {
-      passwordHash: null, accountType: 'COACH', email: { endsWith: '@unclaimed.courtly.invalid' },
-    } },
-    select: { userId: true },
-  })).map(membership => membership.userId);
-  const conditionalUserIds = [...new Set([...disposableUserIds, ...placeholderUserIds])].sort();
-  const deletionCandidateUserIds = [...new Set([...institutionalUserIds, ...conditionalUserIds])].sort();
-  if (deletionCandidateUserIds.length) {
-    // OAuth completion takes a foreign-key lock on its user. Locking the same
-    // rows closes the gap between checking for a connection and deleting the
-    // account, so a concurrent callback cannot lose newly stored credentials.
-    await tx.$queryRaw(Prisma.sql`
-      SELECT "id" FROM "User"
-      WHERE "id" IN (${Prisma.join(deletionCandidateUserIds)})
-      ORDER BY "id"
-      FOR UPDATE
-    `);
-    const conditionallyRemovableUserIds = conditionalUserIds.length
-      ? (await tx.user.findMany({
-        where: {
-          id: { in: conditionalUserIds },
-          memberships: { none: { businessId: { not: businessId } } },
-          students: { none: { businessId: { not: businessId } } },
-        },
-        select: { id: true },
-      })).map(user => user.id)
-      : [];
-    const userIdsToDelete = [...new Set([...institutionalUserIds, ...conditionallyRemovableUserIds])];
-    const connected = userIdsToDelete.length
-      ? await tx.calendarConnection.findFirst({
-        where: { userId: { in: userIdsToDelete } },
-        select: { id: true },
-      })
-      : null;
-    if (connected) {
-      throw new HttpError(409, 'This business cannot be deleted while an account that would be removed still has a Google Calendar connection. Disconnect the calendar and wait for cleanup to finish, then try again.');
-    }
-  }
-  // Provider reconciliation and the shared venue ledger use restrictive links
-  // so history cannot disappear accidentally. Explicit whole-business teardown
-  // removes those children first, in dependency order. Payment receipts reject
-  // independent deletion and cascade from the payment removed below.
-  await tx.paymentRefund.deleteMany({ where: { businessId } });
-  await tx.paymentSettlement.deleteMany({ where: { paymentIntent: { businessId } } });
-  await tx.payment.deleteMany({ where: { businessId } });
-  // Online checkout history pins its target rows with RESTRICT relations.
-  // Remove intents first, then reservations, before clearing lesson/package
-  // records during an explicit whole-business teardown.
-  await tx.paymentIntent.deleteMany({ where: { businessId } });
-  await tx.venueUnitAllocation.deleteMany({ where: { businessId } });
-  await tx.venueReservation.deleteMany({ where: { businessId } });
-  await tx.participant.deleteMany({ where: { booking: { businessId } } });
-  await tx.booking.deleteMany({ where: { businessId } });
-  await tx.lessonPackage.deleteMany({ where: { businessId } });
-  await tx.student.deleteMany({ where: { businessId } });
-  await tx.business.delete({ where: { id: businessId } });
-  // A CLUB login is the deleted business itself, not a portable person. Both
-  // halves must disappear in this transaction so the deferred shape invariant
-  // never observes an orphaned institutional account.
-  if (institutionalUserIds.length) {
-    await tx.user.deleteMany({ where: { id: { in: institutionalUserIds } } });
-  }
-  if (conditionalUserIds.length) {
-    await tx.user.deleteMany({
-      where: {
-        id: { in: conditionalUserIds },
-        memberships: { none: {} },
-        students: { none: {} },
-      },
-    });
-  }
+async function adminClub(slug: string): Promise<AdminClub> {
+  const [club] = await adminClubs({ slug });
+  if (!club) throw new HttpError(404, 'Club not found');
+  return club;
 }
-
-adminRouter.delete('/admin/businesses/:id', requireAdmin, requireNamedAdmin, asyncRoute(async (req, res) => {
-  const id = z.string().trim().min(1).max(200).parse(req.params.id);
-  await prisma.$transaction(async tx => {
-    // Lock the target while applying the destructive-action policy so its demo
-    // classification cannot change between authorization and deletion.
-    const [business] = await tx.$queryRaw<Array<{ id: string; isDemo: boolean }>>`
-      SELECT "id", "isDemo"
-      FROM "Business"
-      WHERE "id" = ${id}
-      FOR UPDATE
-    `;
-    if (!business) throw new HttpError(404, 'Business not found');
-    if (!business.isDemo && !config.realBusinessDeletionEnabled) {
-      throw new HttpError(403, 'Only demo businesses can be deleted in this environment');
-    }
-    await deleteBusinessDeep(tx, id);
-  }, { timeout: 30_000 });
-  res.json({ ok: true });
+async function adminClubs(where: Prisma.BusinessWhereInput): Promise<AdminClub[]> {
+  const clubs = await prisma.business.findMany({
+    where, orderBy: [{ submittedAt: 'asc' }, { createdAt: 'desc' }], take: 200,
+    include: {
+      members: { where: { isOwner: true }, include: { user: { select: { name: true, email: true } } } },
+      outlets: { where: { active: true }, select: { name: true, address: true }, orderBy: byOrder },
+      images: { select: imageFields, orderBy: byOrder },
+      _count: { select: { outlets: { where: { active: true } }, tables: { where: { active: true } }, players: true, bookings: true } },
+    },
+  });
+  return clubs.map(club => ({
+    slug: club.slug, name: club.name, status: club.status, statusNote: club.statusNote,
+    ownerName: club.members[0]?.user.name ?? '', ownerEmail: club.members[0]?.user.email ?? '',
+    legalName: club.legalName, registrationNumber: club.registrationNumber,
+    submittedAt: club.submittedAt?.toISOString() ?? null, createdAt: club.createdAt.toISOString(), counts: club._count,
+    page: {
+      tagline: club.tagline, description: club.description, contact: [club.whatsapp && `WhatsApp +${club.whatsapp}`, club.publicPhone, club.publicEmail, club.websiteUrl].filter(Boolean),
+      addresses: club.outlets.map(outlet => `${outlet.name}: ${outlet.address}`), pictures: club.images.map(imageJson).map(({ url, alt }) => ({ url, alt })),
+    },
+  }));
+}
+const clubStatus = z.enum(['DRAFT', 'PENDING', 'LIVE', 'SUSPENDED']);
+adminRouter.get('/admin/clubs', requireAdmin, asyncRoute(async (req, res) => {
+  const { status } = z.object({ status: clubStatus.optional() }).parse(req.query);
+  res.json(await adminClubs(status ? { status } : {}));
 }));
 
-adminRouter.post('/admin/purge-demos', requireAdmin, requireNamedAdmin, asyncRoute(async (_req, res) => {
-  // Purging is one platform operation. Keeping every demo in the same
-  // transaction avoids per-workspace commit overhead and cannot leave a
-  // half-purged platform if a later workspace fails its teardown.
-  const deleted = await prisma.$transaction(async tx => {
-    // Hold each selected row through teardown so a concurrent reclassification
-    // cannot turn a demo into a real business after the purge has selected it.
-    const demos = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT "id"
-      FROM "Business"
-      WHERE "isDemo" = true
-      ORDER BY "id"
-      FOR UPDATE
-    `;
-    for (const demo of demos) await deleteBusinessDeep(tx, demo.id);
-    return demos.length;
-  }, { timeout: 30_000 });
-  res.json({ ok: true, deleted });
-}));
-
-// Every conversation is readable here for safety review when the generalized
-// contract is requested. Legacy clients continue receiving SESSION rows. The console only
-// reads: it has no account identity to post as and exposes no actions.
-adminRouter.get('/admin/chats', requireAdmin, requireNamedAdmin, asyncRoute(async (req, res) => {
-  res.json(await listChatThreadsForAdmin(adminChatListQuery.parse(req.query)));
-}));
-
-adminRouter.get('/admin/chats/:threadId', requireAdmin, requireNamedAdmin, asyncRoute(async (req, res) => {
-  const { before, contract } = threadQuery.parse(req.query);
-  const threadId = z.string().trim().min(1).max(200).parse(req.params.threadId);
-  res.json(await chatThreadForAdmin(threadId, { before, includeAccountChats: contract === 'accounts' }));
-}));
+/** Clubs reach players and money only through one of these decisions. */
+const decisions = {
+  approve: { from: ['PENDING', 'SUSPENDED'], to: 'LIVE', title: 'Your club is live', body: (name: string, note: string) => note || `${name} is approved. Players can now find it and book.` },
+  'send-back': { from: ['PENDING'], to: 'DRAFT', title: 'Your club needs a change before it can go live', body: (_name: string, note: string) => note },
+  suspend: { from: ['LIVE'], to: 'SUSPENDED', title: 'Your club is hidden for now', body: (_name: string, note: string) => note },
+} as const;
+for (const [action, decision] of Object.entries(decisions)) {
+  adminRouter.post(`/admin/clubs/:slug/${action}`, requireAdmin, requireNamedAdmin, asyncRoute(async (req, res) => {
+    const slug = String(req.params.slug);
+    const { note } = z.object({ note: z.string().trim().max(1000).default('') }).strict().parse(req.body);
+    if (action !== 'approve' && !note) throw new HttpError(400, 'Tell the club what to change');
+    await prisma.$transaction(async tx => {
+      const club = await tx.business.findUnique({ where: { slug }, include: { members: { where: { isOwner: true } } } });
+      if (!club) throw new HttpError(404, 'Club not found');
+      const changed = await tx.business.updateMany({
+        where: { id: club.id, status: { in: [...decision.from] } },
+        data: { status: decision.to, statusNote: note, ...(decision.to === 'LIVE' ? { approvedAt: new Date() } : {}) },
+      });
+      if (!changed.count) throw new HttpError(409, `This club is ${club.status.toLowerCase()}, so it cannot be changed this way.`);
+      const operator = (req as unknown as AdminRequest).admin.operator;
+      await recordAudit(tx, operator ? { id: `operator:${operator.id}`, name: 'Courtly' } : null, {
+        businessId: club.id, action: `club.${action}`, resourceType: 'club', resourceId: club.id, summary: decision.title,
+      });
+      await notify(tx, club.members.map(member => member.userId), {
+        type: 'CLUB_STATUS', businessId: club.id, title: decision.title, body: decision.body(club.name, note), href: `/manage/${club.slug}`,
+        email: { key: `club-status:${club.id}:${Date.now()}`, essential: true, actionLabel: 'Open your club' },
+      });
+    });
+    res.json(await adminClub(slug));
+  }));
+}

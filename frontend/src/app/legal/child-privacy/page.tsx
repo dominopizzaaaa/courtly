@@ -1,5 +1,4 @@
-import type { Metadata } from 'next';
-import { PolicyDocument } from '@/components/legal/policy-document';
+import { permanentRedirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'Child Privacy Notice', description: 'How Courtly handles child data, explained for children, young people, and guardians.' };
-export default function ChildPrivacyPage() { return <PolicyDocument policyKey="childPrivacy" />; }
+/** This was its own document until 4 December 2026. It is now part of the Privacy Notice. */
+export default function ChildPrivacyPage() { permanentRedirect('/legal/privacy#children'); }

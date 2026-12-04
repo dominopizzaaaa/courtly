@@ -10,9 +10,7 @@ const requests = new Map<MetricKey, RequestMetric>();
 const startedAt = Date.now();
 const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ROUTE_GROUPS = new Set([
-  'account', 'admin', 'audit-events', 'auth', 'bookings', 'calendar', 'chats', 'classes',
-  'commerce', 'family', 'health', 'integrity', 'live', 'locations', 'metrics', 'payments',
-  'privacy', 'public', 'rentals', 'safeguarding', 'staff', 'students', 'workspace',
+  'account', 'admin', 'auth', 'calendar', 'clubs', 'health', 'live', 'me', 'metrics', 'payments', 'privacy', 'public',
 ]);
 const METHODS = new Set(['DELETE', 'GET', 'HEAD', 'OPTIONS', 'PATCH', 'POST', 'PUT']);
 

@@ -2,7 +2,7 @@
 
 Status: proposed schedule requiring DPO, finance, legal, security, and service-owner approval
 
-Owner contact: `domksj23@gmail.com` (DPO public contact)
+Owner contact: `courtly.sg@gmail.com` (DPO public contact)
 
 Appointment evidence, named individual, alternate, and approval record: not recorded in this repository
 Last reviewed: 2026-09-29

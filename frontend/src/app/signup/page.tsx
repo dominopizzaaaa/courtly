@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
-import { AuthForm } from '@/components/auth-form';
+import { Suspense } from 'react';
+import { AuthShell } from '@/components/auth/auth-shell';
+import { SignupForm } from '@/components/auth/signup-form';
 
-export const metadata: Metadata = {
-  title: 'Create an account', description: 'Create a Courtly account for your club, your coaching, or your own and your family’s classes.', alternates: { canonical: '/signup' },
-};
+export const metadata: Metadata = { title: 'Create an account', description: 'One Courtly account books at every table tennis club here.' };
 
-export default function SignupPage() {
-  return <AuthForm mode="signup" />;
+export default function Page() {
+  return <Suspense fallback={<AuthShell title="Create your account" />}><SignupForm /></Suspense>;
 }

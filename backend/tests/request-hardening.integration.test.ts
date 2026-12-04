@@ -1,25 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../src/app.js';
 import { config } from '../src/config.js';
-import { TestTenants, createAccount, createSession, prisma, verifyTestDatabase, type Fixture } from './fixtures.js';
+import { prisma } from '../src/db.js';
+import { createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { currentSignupAcceptance } from './helpers/legal.js';
+import { signIn } from './helpers/session.js';
 
-beforeAll(verifyTestDatabase, 15_000);
 afterAll(async () => { await prisma.$disconnect(); });
 
 describe.sequential('The HTTP request envelope', () => {
-  let tenants: TestTenants;
-  let f: Fixture;
+  let sample: SampleClub;
 
-  beforeEach(async () => {
-    tenants = new TestTenants();
-    f = await tenants.fixture();
-  });
-
-  afterEach(async () => { await tenants.cleanup(); });
+  beforeAll(async () => { config.e2eRateLimitBypass = false; sample = await prisma.$transaction(tx => createSampleClub(tx)); });
 
   describe('request size', () => {
     // A body larger than the parser accepts is the caller sending too much,
@@ -56,7 +51,7 @@ describe.sequential('The HTTP request envelope', () => {
 
   describe('response headers', () => {
     it('never lets an API response be cached', async () => {
-      for (const path of ['/api/health', '/api/auth/me', `/api/public/${f.business.slug}`]) {
+      for (const path of ['/api/health', '/api/auth/me', `/api/public/clubs/${sample.club.slug}`]) {
         const response = await request(app).get(path);
         expect(response.headers['cache-control']).toBe('no-store');
       }
@@ -118,8 +113,8 @@ describe.sequential('The HTTP request envelope', () => {
     it('issues an http-only, lax, root-path session cookie', async () => {
       const email = `${randomUUID()}@example.test`;
       const response = await request(app).post('/api/auth/register').send({
-        accountType: 'STUDENT', name: 'Cookie Student', username: `cookie_${randomUUID().slice(0, 8)}`,
-        email, password: 'Courtly-cookie-test-1', dateOfBirth: '1990-01-01', ...currentSignupAcceptance,
+        name: 'Cookie Student', phone: '+65 8123 4567',
+        email, password: 'Courtly-cookie-test-1', ...currentSignupAcceptance,
       });
       expect(response.status).toBe(201);
       const [cookie] = response.headers['set-cookie'] as unknown as string[];
@@ -137,7 +132,7 @@ describe.sequential('The HTTP request envelope', () => {
         const response = await request(app)
           .get('/api/auth/me').set('Cookie', `${config.sessionCookie}=${value}`);
         expect(response.status).toBe(401);
-        expect(response.body.error).toBe('Session expired. Please sign in again');
+        expect(response.body.error).toBe('Please sign in to continue');
       }
     });
 
@@ -152,24 +147,24 @@ describe.sequential('The HTTP request envelope', () => {
     it('turns a duplicate account into a conflict a person can act on', async () => {
       const email = `${randomUUID()}@example.test`;
       const body = {
-        accountType: 'STUDENT' as const, name: 'Twice Over', username: `twice_${randomUUID().slice(0, 8)}`,
-        email, password: 'Courtly-duplicate-1', dateOfBirth: '1990-01-01', ...currentSignupAcceptance,
+        name: 'Twice Over', phone: '+65 8123 4567',
+        email, password: 'Courtly-duplicate-1', ...currentSignupAcceptance,
       };
       expect((await request(app).post('/api/auth/register').send(body)).status).toBe(201);
       const duplicate = await request(app).post('/api/auth/register').send(body);
       expect(duplicate.status).toBe(409);
-      expect(duplicate.body.error).toBe('This record already exists. Please use a different email or username.');
+      expect(duplicate.body.error).toBe('An account with this email already exists. Sign in instead.');
       await prisma.user.deleteMany({ where: { email } });
     });
 
     it('names the first problem when a body fails validation', async () => {
       const response = await request(app).post('/api/auth/register').send({
-        accountType: 'STUDENT', name: 'Short Password', username: `short_${randomUUID().slice(0, 8)}`,
-        email: `${randomUUID()}@example.test`, password: 'short', dateOfBirth: '1990-01-01',
+        name: 'Short Password', phone: '+65 8123 4567',
+        email: `${randomUUID()}@example.test`, password: 'short',
         ...currentSignupAcceptance,
       });
       expect(response.status).toBe(400);
-      expect(response.body.error).toBe('Use a password with at least 12 characters');
+      expect(response.body.error).toBe('Use a password with at least 8 characters');
       expect(response.body.issues).toBeDefined();
     });
 
@@ -187,45 +182,24 @@ describe.sequential('The HTTP request envelope', () => {
       const response = await request(app).get(`/api/${randomUUID()}`);
       expect(response.status).toBe(401);
 
-      const authenticated = await request(app)
-        .get(`/api/${randomUUID()}`).set('Cookie', f.cookie);
+      const authenticated = await (await signIn(sample.player)).get(`/api/${randomUUID()}`);
       expect(authenticated.status).toBe(404);
       expect(authenticated.body).toEqual({ error: 'Route not found' });
     });
 
     it('rejects an unknown field rather than ignoring it', async () => {
-      const account = await createAccount(f, { name: 'Strict Student' });
-      const { cookie } = await createSession(f, account.id);
-      const response = await request(app)
-        .patch('/api/account/profile')
-        .set('Cookie', cookie)
-        .send({ name: 'Strict Student', accountType: 'CLUB' });
+      const response = await (await signIn(sample.player)).patch('/api/auth/me').send({ name: 'Strict Player', emailVerifiedAt: new Date().toISOString() });
       expect(response.status).toBe(400);
     });
   });
 
-  describe('route mounting order', () => {
-    // The student router sits in front of every provider guard, so a student
-    // account reaches its own routes and stops at the workspace boundary.
-    it('sends a student to their own routes and refuses the provider ones', async () => {
-      const account = await createAccount(f, { name: 'Mounted Student' });
-      const { cookie } = await createSession(f, account.id);
-      expect((await request(app).get('/api/account/notifications').set('Cookie', cookie)).status).toBe(200);
-      const workspace = await request(app).get('/api/workspace').set('Cookie', cookie);
-      expect(workspace.status).toBe(403);
-      expect(workspace.body.error).toBe('Select a business workspace to continue');
-    });
-
-    it('refuses a provider account the student self-service routes', async () => {
-      const response = await request(app).get('/api/account/notifications').set('Cookie', f.coachCookie);
-      expect(response.status).toBe(403);
-      expect(response.body.error)
-        .toBe('A student account is required to book or manage personal bookings');
-    });
-
-    it('requires a session before either side of the boundary', async () => {
-      expect((await request(app).get('/api/account/notifications')).status).toBe(401);
-      expect((await request(app).get('/api/workspace')).status).toBe(401);
+  describe('club boundary', () => {
+    it('hides a club’s tools from everyone outside its team', async () => {
+      const path = `/api/clubs/${sample.club.slug}/manage/settings`;
+      expect((await request(app).get(path)).status).toBe(401);
+      const outsider = await (await signIn(sample.player)).get(path);
+      expect(outsider.status).toBe(404);
+      expect(outsider.body.error).toBe('Club not found');
     });
   });
 });

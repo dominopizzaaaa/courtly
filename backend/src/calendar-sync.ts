@@ -46,13 +46,8 @@ export async function enqueueCalendarSync(tx: DbTransaction, bookingId: string) 
       OR: [
         { calendarSyncJob: { isNot: null } },
         { calendarProjections: { some: {} } },
-        { instructor: { membership: { user: { calendarConnection: { isNot: null } } } } },
-        { participants: {
-          some: {
-            cancelledAt: null,
-            student: { user: { calendarConnection: { isNot: null } } },
-          },
-        } },
+        { coachUser: { calendarConnection: { isNot: null } } },
+        { places: { some: { status: 'CONFIRMED', user: { calendarConnection: { isNot: null } } } } },
       ],
     },
     select: { id: true },
@@ -79,11 +74,13 @@ export async function enqueueCalendarSync(tx: DbTransaction, bookingId: string) 
 }
 
 function bookingIdsForUser(db: CalendarDb, userId: string) {
+  // Past bookings are never added late, so only those already copied matter.
+  const upcoming = { status: 'ACTIVE', endAt: { gt: new Date() } } satisfies Prisma.BookingWhereInput;
   return db.booking.findMany({
     where: {
       OR: [
-        { instructor: { membership: { userId } } },
-        { participants: { some: { cancelledAt: null, student: { userId } } } },
+        { ...upcoming, coachUserId: userId },
+        { ...upcoming, places: { some: { status: 'CONFIRMED', userId } } },
         { calendarProjections: { some: { connection: { userId } } } },
       ],
     },
@@ -299,34 +296,29 @@ async function withGoogleAccess<T>(
   }
 }
 
-type BookingGraph = Prisma.BookingGetPayload<{
-  include: {
-    business: { select: { name: true; timezone: true } };
-    service: { select: { name: true } };
-    instructor: { include: { membership: { select: { userId: true } } } };
-    location: { select: { name: true; address: true } };
-    participants: { include: { student: { select: { userId: true } } } };
-    calendarProjections: { include: { connection: true } };
-  };
-}>;
-
 const bookingGraph = {
   business: { select: { name: true, timezone: true } },
-  service: { select: { name: true } },
-  instructor: { include: { membership: { select: { userId: true } } } },
-  location: { select: { name: true, address: true } },
-  participants: { include: { student: { select: { userId: true } } } },
+  classType: { select: { name: true } },
+  coachingType: { select: { name: true } },
+  outlet: { select: { name: true, address: true } },
+  tables: { select: { table: { select: { number: true } } }, orderBy: { table: { number: 'asc' } } },
+  places: { where: { status: 'CONFIRMED' }, select: { userId: true } },
   calendarProjections: { include: { connection: true } },
 } satisfies Prisma.BookingInclude;
+type BookingGraph = Prisma.BookingGetPayload<{ include: typeof bookingGraph }>;
 
+/** Everyone with a confirmed place, and the coach: of a class from the day it
+ * is scheduled, of a 1-1 once it is confirmed. */
 function desiredUsers(booking: BookingGraph) {
-  const ids = new Set<string>();
-  const coachUserId = booking.instructor.membership?.userId;
-  if (coachUserId) ids.add(coachUserId);
-  for (const participant of booking.participants) {
-    if (!participant.cancelledAt && participant.student.userId) ids.add(participant.student.userId);
-  }
+  const ids = new Set(booking.places.flatMap(place => place.userId ?? []));
+  if (booking.coachUserId && (booking.kind === 'CLASS' || booking.places.length)) ids.add(booking.coachUserId);
   return ids;
+}
+/** Never names another person: the event lands in a calendar others may read. */
+function eventSummary(booking: BookingGraph) {
+  const tables = booking.tables.map(({ table }) => table.number);
+  const what = booking.classType?.name ?? booking.coachingType?.name ?? `${tables.length > 1 ? 'Tables' : 'Table'} ${tables.join(', ')}`;
+  return `${what} at ${booking.business.name}`;
 }
 
 type ClaimedJob = { id: string; bookingId: string; requestedRevision: number; attempts: number; leaseToken: string };
@@ -442,12 +434,9 @@ async function synchronizeBooking(job: ClaimedJob) {
   if (!currentJob || currentJob.requestedRevision !== requestedRevision) return;
   const booking = await prisma.booking.findUnique({ where: { id: bookingId }, include: bookingGraph });
   if (!booking || booking.calendarRevision !== requestedRevision) return;
-  // Completion freezes an existing enabled projection as historical truth.
-  // It never creates a late event, but disabling/disconnecting still removes
-  // the user's remote copy as explicitly requested.
-  const desiredUserIds = ['CONFIRMED', 'COMPLETED'].includes(booking.status)
-    ? desiredUsers(booking)
-    : new Set<string>();
+  // Once it has ended, an existing copy stays as history and none is added,
+  // but disabling or disconnecting still removes the person's copy.
+  const desiredUserIds = booking.status === 'ACTIVE' ? desiredUsers(booking) : new Set<string>();
   const connections = desiredUserIds.size ? await prisma.calendarConnection.findMany({
     where: { userId: { in: [...desiredUserIds] }, status: 'ACTIVE', syncEnabled: true },
   }) : [];
@@ -519,7 +508,7 @@ async function synchronizeBooking(job: ClaimedJob) {
       },
     });
   }
-  if (booking.status === 'COMPLETED') return;
+  if (booking.endAt <= new Date()) return;
 
   for (const connection of desiredConnections.values()) {
     const reserved = await reserveProjection(connection, job);
@@ -532,8 +521,8 @@ async function synchronizeBooking(job: ClaimedJob) {
       const result = await withGoogleAccess(reserved.connection, token =>
         writeGoogleCalendarEvent(token, reserved.projection.providerEventId, {
           bookingId: booking.id, revision: booking.calendarRevision,
-          summary: `${booking.service.name} at ${booking.business.name}`,
-          location: [booking.location.name, booking.location.address].filter(Boolean).join(' — '),
+          summary: eventSummary(booking),
+          location: [booking.outlet.name, booking.outlet.address].filter(Boolean).join(' — '),
           startAt: booking.startAt, endAt: booking.endAt, timeZone: booking.business.timezone,
         }, reserved.knownToExist));
       await prisma.calendarEventProjection.updateMany({
@@ -620,10 +609,11 @@ async function failJob(job: ClaimedJob, error: unknown) {
   }
 }
 
-export async function processCalendarSyncJobs() {
+export async function processCalendarSyncJobs(until = Infinity) {
   if (!config.googleCalendar.enabled) return 0;
   const jobs = await claimSyncJobs();
   for (const job of jobs) {
+    if (Date.now() >= until) break;
     try {
       await synchronizeBooking(job);
       await finishJob(job);
@@ -733,10 +723,11 @@ async function failBusyRefresh(connection: ClaimedConnection, error: unknown) {
   });
 }
 
-export async function refreshDueCalendarBusyIntervals() {
+export async function refreshDueCalendarBusyIntervals(until = Infinity) {
   if (!config.googleCalendar.enabled) return 0;
   const connections = await claimBusyConnections();
   for (const connection of connections) {
+    if (Date.now() >= until) break;
     try { await refreshBusyConnection(connection); }
     catch (error) { await failBusyRefresh(connection, error); }
   }
@@ -748,7 +739,7 @@ type ClaimedRevocation = {
   id: string; tokenCiphertext: string; attempts: number; leaseToken: string;
 };
 
-export async function processCalendarRevocations() {
+export async function processCalendarRevocations(until = Infinity) {
   const leaseToken = randomUUID();
   const jobs = await prisma.$queryRaw<Array<Omit<ClaimedRevocation, 'leaseToken'>>>(Prisma.sql`
     WITH candidates AS (
@@ -770,6 +761,7 @@ export async function processCalendarRevocations() {
   `);
   const claimed = jobs.map(job => ({ ...job, leaseToken }));
   for (const job of claimed) {
+    if (Date.now() >= until) break;
     try {
       const token = decryptCalendarSecret(
         job.tokenCiphertext, calendarSecretAad('revocation-job', job.id, 'token'),
@@ -805,7 +797,7 @@ export async function processCalendarRevocations() {
   return claimed.length;
 }
 
-export async function processCalendarDisconnects() {
+export async function processCalendarDisconnects(until = Infinity) {
   if (!config.googleCalendar.enabled) {
     const connections = await prisma.calendarConnection.findMany({
       where: {
@@ -888,6 +880,7 @@ export async function processCalendarDisconnects() {
     ...connection, busyRefreshLeaseToken: leaseToken,
   })) as ClaimedDisconnect[];
   for (const connection of connections) {
+    if (Date.now() >= until) break;
     try {
       const token = connection.refreshTokenCiphertext
         ? decryptCalendarSecret(
@@ -936,7 +929,7 @@ export async function processCalendarDisconnects() {
  * cleanup fields provide a retry deadline and cross-process lease; no
  * user-facing transaction ever waits for this provider call.
  */
-export async function processOrphanCalendarProjections() {
+export async function processOrphanCalendarProjections(until = Infinity) {
   if (!config.googleCalendar.enabled) return 0;
   const leaseToken = randomUUID();
   const candidates = await prisma.$queryRaw<Array<{
@@ -960,6 +953,7 @@ export async function processOrphanCalendarProjections() {
     RETURNING projection."id", projection."cleanupAttempts", projection."cleanupLeaseToken"
   `);
   for (const candidate of candidates) {
+    if (Date.now() >= until) break;
     try {
       const projection = await prisma.calendarEventProjection.findFirst({
         where: { id: candidate.id, bookingId: null, cleanupLeaseToken: candidate.cleanupLeaseToken },
@@ -1014,55 +1008,38 @@ export async function processOrphanCalendarProjections() {
   return candidates.length;
 }
 
-export async function disconnectCalendarConnection(userId: string) {
-  return prisma.$transaction(async tx => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`calendar-user:${userId}`}, 0))`;
-    await tx.calendarOAuthAttempt.deleteMany({ where: { userId } });
-    const connection = await tx.calendarConnection.findUnique({ where: { userId } });
-    if (!connection) return null;
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`calendar-connection:${connection.id}`}, 0))`;
-    const current = await tx.calendarConnection.findUniqueOrThrow({ where: { id: connection.id } });
-    const updated = await tx.calendarConnection.update({
-      where: { id: current.id },
-      data: {
-        status: 'DISCONNECTING', syncEnabled: false, busyCheckEnabled: false,
-        disconnectRequestedAt: current.disconnectRequestedAt ?? new Date(),
-        busyRefreshAfter: new Date(),
-        busyRefreshFailures: 0, lastErrorCode: null,
-      },
-    });
-    await tx.calendarBusyInterval.deleteMany({ where: { connectionId: current.id } });
-    await queueCalendarBookingsForUserInTransaction(tx, userId);
-    return updated;
-  }, { timeout: 30_000 });
+export const disconnectCalendarConnection = (userId: string) => prisma.$transaction(tx => disconnectCalendarInTransaction(tx, userId), { timeout: 30_000 });
+
+export async function disconnectCalendarInTransaction(tx: DbTransaction, userId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`calendar-user:${userId}`}, 0))`;
+  await tx.calendarOAuthAttempt.deleteMany({ where: { userId } });
+  const connection = await tx.calendarConnection.findUnique({ where: { userId } });
+  if (!connection) return null;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`calendar-connection:${connection.id}`}, 0))`;
+  const current = await tx.calendarConnection.findUniqueOrThrow({ where: { id: connection.id } });
+  const updated = await tx.calendarConnection.update({
+    where: { id: current.id },
+    data: {
+      status: 'DISCONNECTING', syncEnabled: false, busyCheckEnabled: false,
+      disconnectRequestedAt: current.disconnectRequestedAt ?? new Date(),
+      busyRefreshAfter: new Date(),
+      busyRefreshFailures: 0, lastErrorCode: null,
+    },
+  });
+  await tx.calendarBusyInterval.deleteMany({ where: { connectionId: current.id } });
+  await queueCalendarBookingsForUserInTransaction(tx, userId);
+  return updated;
 }
 
-export async function runCalendarWorkerOnce() {
-  await processCalendarSyncJobs();
-  await processOrphanCalendarProjections();
-  await processCalendarDisconnects();
-  await processCalendarRevocations();
-  await refreshDueCalendarBusyIntervals();
+/** Whatever is claimed but not reached by `until` waits for its lease to end. */
+export async function runCalendarWorkerOnce(until = Infinity) {
+  for (const step of [processCalendarSyncJobs, processOrphanCalendarProjections, processCalendarDisconnects, processCalendarRevocations, refreshDueCalendarBusyIntervals]) {
+    if (Date.now() < until) await step(until);
+  }
   await prisma.calendarOAuthAttempt.deleteMany({
     where: { OR: [
       { expiresAt: { lt: new Date() } },
       { consumedAt: { lt: new Date(Date.now() - 24 * 60 * 60_000) } },
     ] },
   });
-}
-
-export function startCalendarWorker() {
-  let running = false;
-  let stopped = false;
-  const tick = async () => {
-    if (running || stopped) return;
-    running = true;
-    try { await runCalendarWorkerOnce(); }
-    catch (error) { console.error('Calendar worker tick failed', error); }
-    finally { running = false; }
-  };
-  const timer = setInterval(() => { void tick(); }, config.googleCalendar.workerIntervalMs);
-  timer.unref();
-  void tick();
-  return () => { stopped = true; clearInterval(timer); };
 }

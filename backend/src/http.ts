@@ -1,212 +1,43 @@
-import type { Request, Response, NextFunction, RequestHandler } from 'express';
-import type { AuthSession, Business, ClubStaffAccess, Membership, User } from '@prisma/client';
-import type { AccountCapability, AccountPolicyDecision } from './children-policy.js';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import type { AuthSession, User } from '@prisma/client';
+import type { ApiErrorCode } from './contract.js';
 import { config } from './config.js';
 
-export type MembershipWithBusiness = Membership & { business: Business };
-export type AuthContext = {
-  user: User;
-  session: AuthSession;
-  // Runtime authentication permits a global account with no workspace. The
-  // provider router is mounted behind requireWorkspace, so its handlers can
-  // rely on these fields; public account routes use only the global user.
-  membership: MembershipWithBusiness | null;
-  business: Business | null;
-  memberships: MembershipWithBusiness[];
-  staffAccess: (ClubStaffAccess & { business: Business }) | null;
-  staffAccesses: Array<ClubStaffAccess & { business: Business }>;
-  accessMode: 'NONE' | 'CLUB_ACCOUNT' | 'COACH' | 'STAFF';
-  permissions: readonly string[];
-  /** Current server-authored account policy, recomputed on every authenticated request. */
-  policy: AccountPolicyDecision;
-};
+export type AuthContext = { user: User; session: AuthSession };
 export type AuthRequest = Request & { auth: AuthContext };
-export type AccountRequest = AuthRequest;
-export type WorkspaceRequest = Request & {
-  auth: AuthContext & { business: Business };
-};
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string, public details: Record<string, unknown> = {}) { super(message); }
+  constructor(public status: number, message: string, public details: Record<string, unknown> & { code?: ApiErrorCode | (string & {}) } = {}) { super(message); }
 }
 
-export const requireAccountReady: RequestHandler = (req, _res, next) => {
-  const auth = (req as AccountRequest).auth;
-  if (!auth) return next(new HttpError(401, 'Please sign in to continue'));
-  if (!auth.policy.capabilities.ordinaryAccess) {
-    return next(new HttpError(403, 'Account action is required before continuing', {
-      code: 'ACCOUNT_ACTION_REQUIRED',
-      reason: auth.policy.reason,
-    }));
-  }
-  next();
-};
+/** Someone else got there first. The browser reloads the free times. */
+export const slotTaken = (message = 'That time was just taken. Please pick another.') => new HttpError(409, message, { code: 'SLOT_TAKEN' });
 
-export const requireAccountCapability = (capability: AccountCapability): RequestHandler => (req, _res, next) => {
-  const auth = (req as AccountRequest).auth;
-  if (!auth) return next(new HttpError(401, 'Please sign in to continue'));
-  if (!auth.policy.capabilities[capability]) {
-    return next(new HttpError(403, 'This account cannot perform that action', {
-      code: auth.policy.accountActionRequired ? 'ACCOUNT_ACTION_REQUIRED' : 'CAPABILITY_REQUIRED',
-      reason: auth.policy.reason,
-      capability,
-    }));
-  }
-  next();
-};
-
-/** Reusable step-up guard for high-impact credential, staff, ledger, merchant,
- * guardian, cancellation/refund, checkout, integration, and export actions.
- * Creating a privacy-rights request intentionally remains reachable without
- * this extra gate so the control cannot obstruct exercise of those rights. */
+/** Step-up guard for actions that move money, change credentials or hand out access. */
 export const requireRecentAuth: RequestHandler = (req, _res, next) => {
-  const auth = (req as AccountRequest).auth;
+  const auth = (req as AuthRequest).auth;
   if (!auth) return next(new HttpError(401, 'Please sign in to continue'));
-  const authenticatedAt = auth.session.recentAuthAt;
-  if (!authenticatedAt || Date.now() - authenticatedAt.getTime() > config.recentAuthMinutes * 60_000) {
-    return next(new HttpError(428, 'Confirm your identity to continue', {
-      code: 'RECENT_AUTH_REQUIRED',
-    }));
+  const at = auth.session.recentAuthAt;
+  if (!at || Date.now() - at.getTime() > config.recentAuthMinutes * 60_000) {
+    return next(new HttpError(428, 'Confirm your identity to continue', { code: 'RECENT_AUTH_REQUIRED' }));
   }
   next();
 };
 
-/** An invitation is addressed to an email, so matching that email proves
- * nothing until the account has verified it. The secret link is separate
- * proof, which also keeps invitations usable where email is disabled. */
-export const INVITATION_EMAIL_UNVERIFIED =
-  'Verify your email address to see and accept invitations sent to it, or open the invitation link the club shared with you.';
-export function assertInvitationEmailVerified(user: Pick<User, 'emailVerifiedAt'>) {
-  if (user.emailVerifiedAt) return;
-  throw new HttpError(403, INVITATION_EMAIL_UNVERIFIED, { code: 'EMAIL_VERIFICATION_REQUIRED' });
-}
-
-/** Adding a coach by email is the same claim made by the club: the address
- * only identifies the person once the account has proved it owns it. Courtly
- * allows unverified accounts, so the two other ways in must stay open. */
-export function assertCoachEmailVerified(user: Pick<User, 'emailVerifiedAt'>) {
-  if (user.emailVerifiedAt) return;
-  throw new HttpError(409, 'This coach has not verified that email address, so it cannot be used to add them. Use “Invite coach” and send them the invitation link, or add them by their exact username.', {
-    code: 'COACH_EMAIL_UNVERIFIED',
-  });
-}
-
-// Provider routers are installed after requireWorkspace. Express cannot carry
-// that middleware refinement through its RequestHandler generic, so callbacks
-// use the narrowed request while AuthRequest remains truthful for account-only
-// routes and direct middleware consumers.
-export const asyncRoute = (fn: (req: WorkspaceRequest, res: Response, next: NextFunction) => unknown): RequestHandler =>
-  (req, res, next) => { Promise.resolve(fn(req as WorkspaceRequest, res, next)).catch(next); };
-
-export type AccountType = 'STUDENT' | 'COACH' | 'CLUB';
-
-/**
- * Who runs this business.
- *
- * There is no stored role to consult: what an account may do follows from what
- * it is. A club account runs its club. Coaches operate only inside active
- * club affiliations; retained solo-practice rows are historical and cannot
- * reach workspace routes.
- */
-export function managesBusiness(auth: Pick<AuthContext, 'user' | 'business' | 'staffAccess'>) {
-  if (!auth.business) return false;
-  if (auth.business.kind !== 'CLUB' || auth.business.legacyReadOnly) return false;
-  return auth.user.accountType === 'CLUB';
-}
-
-/**
- * Whether this request should be narrowed to one coach's own schedule, hiding
- * the rest of the club's roster, students and money from them.
- */
-export function coachScoped(auth: Pick<AuthContext, 'user' | 'business' | 'staffAccess'>) {
-  return !auth.staffAccess && auth.user.accountType === 'COACH' && auth.business?.kind === 'CLUB';
-}
-
-/**
- * Write authority carries the matching read authority. Keep this graph in one
- * place so route guards and serialized effective permissions cannot disagree.
- * Payment and integrity use action-specific names rather than `*_MANAGE`, but
- * their mutating actions follow the same rule.
- */
-export const CLUB_PERMISSION_IMPLICATIONS: Readonly<Record<string, readonly string[]>> = {
-  BOOKINGS_MANAGE: ['BOOKINGS_VIEW'],
-  STUDENTS_MANAGE: ['STUDENTS_VIEW'],
-  CATALOG_MANAGE: ['CATALOG_VIEW'],
-  ROSTER_MANAGE: ['ROSTER_VIEW'],
-  PACKAGES_MANAGE: ['PACKAGES_VIEW'],
-  PAYMENTS_RECORD: ['PAYMENTS_VIEW'],
-  PAYMENTS_REVERSE: ['PAYMENTS_VIEW'],
-  PAYOUTS_RECORD: ['PAYMENTS_VIEW'],
-  INTEGRITY_REVIEW: ['INTEGRITY_VIEW'],
-  SAFEGUARDING_REVIEW: ['SAFEGUARDING_VIEW'],
-  RENTALS_MANAGE: ['RENTALS_VIEW', 'CATALOG_MANAGE'],
+/** PostgreSQL text holds neither a zero byte nor half a character. Such text only
+ * comes from tampering, and refusing it here keeps it from failing deep inside. */
+const unstorable = (value: unknown): boolean => typeof value === 'string' ? /\0|\p{Surrogate}/u.test(value)
+  : value !== null && typeof value === 'object' && Object.entries(value).some(([key, inner]) => unstorable(key) || unstorable(inner));
+export const refuseUnstorableText: RequestHandler = (req, _res, next) => {
+  let path: string;
+  try { path = decodeURIComponent(req.path); } catch { return next(new HttpError(400, 'That address is not valid.')); }
+  next(unstorable(path) || unstorable(req.query) || (!Buffer.isBuffer(req.body) && unstorable(req.body)) ? new HttpError(400, 'That has a character Courtly can’t read. Please type it again.') : undefined);
 };
 
-export function effectiveClubPermissions(permissions: readonly string[]) {
-  const effective = new Set(permissions);
-  const pending = [...permissions];
-  for (let index = 0; index < pending.length; index += 1) {
-    for (const implied of CLUB_PERMISSION_IMPLICATIONS[pending[index]!] ?? []) {
-      if (effective.has(implied)) continue;
-      effective.add(implied);
-      pending.push(implied);
-    }
-  }
-  return [...effective];
-}
-
-export function hasClubPermission(auth: Pick<AuthContext, 'user' | 'business' | 'staffAccess'>, permission: string) {
-  if (!auth.business || auth.business.kind !== 'CLUB' || auth.business.legacyReadOnly) return false;
-  if (auth.user.accountType === 'CLUB') return true;
-  return Boolean(auth.staffAccess?.active && auth.staffAccess.businessId === auth.business.id
-    && effectiveClubPermissions(auth.staffAccess.permissions).includes(permission));
-}
-
-export const requireClubPermission = (permission: string): RequestHandler => (req, _res, next) => {
-  const auth = (req as AuthRequest).auth;
-  if (!auth?.business || !hasClubPermission(auth, permission)) {
-    return next(new HttpError(403, `This workspace requires ${permission.toLowerCase().replaceAll('_', ' ')} permission`));
-  }
-  next();
-};
-
-/** Coach self-service stays scoped to its roster row; office users need the
- * explicit named permission. This is the common guard for shared routes. */
-export const requireCoachOrClubPermission = (permission: string): RequestHandler => (req, _res, next) => {
-  const auth = (req as AuthRequest).auth;
-  if (!auth?.business) return next(new HttpError(403, 'Select a business workspace to continue'));
-  if (!coachScoped(auth) && !hasClubPermission(auth, permission)) {
-    return next(new HttpError(403, `This workspace requires ${permission.toLowerCase().replaceAll('_', ' ')} permission`));
-  }
-  next();
-};
-
-export const requireBusinessManager: RequestHandler = (req, _res, next) => {
-  const auth = (req as AuthRequest).auth;
-  if (!auth?.business) return next(new HttpError(403, 'Select a business workspace to continue'));
-  if (!managesBusiness(auth)) return next(new HttpError(403, 'Club management access is required'));
-  next();
-};
-
-/**
- * Staff belongs to a club. Only the institutional club account may change its
- * roster; a coach affiliation never grants that authority.
- */
-export const requireClubAccount: RequestHandler = (req, _res, next) => {
-  const auth = (req as AuthRequest).auth;
-  if (!auth?.business) return next(new HttpError(403, 'Select a business workspace to continue'));
-  if (!hasClubPermission(auth, 'ROSTER_MANAGE')) {
-    return next(new HttpError(403, 'Coach roster management permission is required'));
-  }
-  next();
-};
-
-export function coachScope(req: AuthRequest, instructorId: string) {
-  const membership = req.auth.membership;
-  if (coachScoped(req.auth) && membership?.instructorId !== instructorId) {
-    throw new HttpError(403, 'Coaches can only access their own schedule');
-  }
-}
+/** Express cannot carry middleware refinements through RequestHandler, so the
+ * callback names the request type its guards established. */
+export const asyncRoute = <R extends Request = AuthRequest>(fn: (req: R, res: Response, next: NextFunction) => unknown): RequestHandler =>
+  (req, res, next) => { Promise.resolve(fn(req as R, res, next)).catch(next); };
 
 // Parenthesized text is descriptive rather than part of a person's name (for
 // example, "Dominic (Coach)"). Remove complete and unfinished qualifiers

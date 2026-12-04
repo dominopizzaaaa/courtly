@@ -1,31 +1,16 @@
 import { app } from './app.js';
-import { prisma } from './db.js';
-import { outboundWorkerOptions } from './background-jobs.js';
+import { startBackgroundJobs } from './background-jobs.js';
 import { config } from './config.js';
-import { startCalendarWorker } from './calendar-sync.js';
-import { startChatReminderWorker } from './chat.js';
+import { prisma } from './db.js';
 import { assertSchemaReady } from './schema-health.js';
-import { startOutboundWorker } from './outbound-worker.js';
-import { startWaitlistWorker } from './waitlist.js';
-import { startPackageAlertWorker } from './package-activity.js';
-import { startStripePaymentWorker } from './payments/sweep.js';
 import { logClosedOptionalGates } from './startup-gates.js';
+
 await prisma.$connect();
 await assertSchemaReady(prisma);
 logClosedOptionalGates();
-const stopCalendarWorker = startCalendarWorker();
-const stopChatReminderWorker = startChatReminderWorker();
-const stopWaitlistWorker = startWaitlistWorker();
-const stopPackageAlertWorker = startPackageAlertWorker();
-const stopStripePaymentWorker = startStripePaymentWorker();
-const stopOutboundWorker = startOutboundWorker(outboundWorkerOptions());
+const stopJobs = startBackgroundJobs();
 const server = app.listen(config.port, () => console.log(`Courtly API listening on http://localhost:${config.port}`));
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
-  stopCalendarWorker();
-  stopChatReminderWorker();
-  stopWaitlistWorker();
-  stopPackageAlertWorker();
-  stopStripePaymentWorker();
-  stopOutboundWorker();
+  stopJobs();
   server.close(() => { void prisma.$disconnect().then(() => process.exit(0)); });
 });

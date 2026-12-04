@@ -1,0 +1,269 @@
+import type { Server } from 'node:http';
+import { expect, test, type Page } from '@playwright/test';
+import { CLUB_SLUG } from './fixtures/club';
+import type { FakeApi } from './fixtures/fake-api';
+import { ensureClassDates, installFakeApi, serveRenderedPages, usesFixtures } from './fixtures';
+import { clubDay, expectGoodPage, fillSignIn, signIn } from './fixtures/pages';
+
+const home = `/c/${CLUB_SLUG}`;
+// Colours are judged once they have settled, not halfway through a fade.
+test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
+let server: Server | null = null;
+let fake: FakeApi | null = null;
+test.beforeAll(async ({ baseURL }) => { server = await serveRenderedPages(); await ensureClassDates(baseURL!); });
+test.afterAll(() => { server?.closeAllConnections(); server?.close(); });
+test.beforeEach(async ({ page }) => { fake = await installFakeApi(page); });
+
+/** A day far enough ahead that cancelling is still free. */
+const day = clubDay(6);
+const times = (page: Page) => page.getByRole('group', { name: 'Start time' }).getByRole('radio', { disabled: false });
+const isPhone = (page: Page) => page.viewportSize()!.width < 768;
+const summary = (page: Page) => page.locator('dl').first();
+
+test('anyone can read a club’s pages, and search engines get the facts', async ({ page }) => {
+  expect((await page.goto(home))!.status()).toBe(200);
+  const html = await (await page.request.get(home)).text();
+  expect(html).toContain('<script type="application/ld+json">');
+  expect(html).toContain('SportsActivityLocation');
+  await expect(page).toHaveTitle(/Bukit Merah Table Tennis/u);
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', new RegExp(`${home}$`, 'u'));
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Get directions' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'WhatsApp' }).first()).toHaveAttribute('href', 'https://wa.me/6580000000');
+  await expectGoodPage(page, 'club home');
+  for (const [link, heading] of [[/Pricing/u, 'Prices'], [/^(Book a table|Tables)$/u, 'Book a table'], [/^Classes$/u, 'Classes'], [/1-1/u, '1-1 coaching']] as const) {
+    await page.getByRole('navigation', { name: 'Bukit Merah Table Tennis' }).getByRole('link', { name: link }).click();
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+    await expect(page.getByRole('status')).toHaveCount(0);
+    await expectGoodPage(page, `club ${heading}`);
+  }
+  expect((await page.goto('/c/no-such-club'))!.status()).toBe(404);
+  await expect(page.getByRole('heading', { name: 'We couldn’t find that club' })).toBeVisible();
+});
+
+test('a visitor finds a club by name', async ({ page }) => {
+  await page.goto('/');
+  await expectGoodPage(page, 'home');
+  await page.getByRole('searchbox').fill('merah');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await page.waitForURL(/\/clubs\?search=merah/u);
+  await expect(page.locator(`a[href="${home}"]`)).toContainText('Bukit Merah Table Tennis');
+  await expectGoodPage(page, 'clubs');
+  await page.getByRole('searchbox').fill('zzzz');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.getByText('No club matches “zzzz”')).toBeVisible();
+});
+
+test('table: choose signed out, sign in without losing it, book for a child, then cancel', async ({ page }) => {
+  await page.goto(`${home}/tables?date=${day}`);
+  await page.getByText('1.5 hours', { exact: true }).click();
+  await times(page).first().waitFor();
+  await page.getByText('10:00 am', { exact: true }).click();
+
+  // The map and the list are two ways to the same choice.
+  const pick = page.getByRole('group', { name: 'Table', exact: true });
+  await expect(pick.getByRole('radio', { name: /Any free table/u })).toBeChecked();
+  const onMap = page.getByRole('button', { name: /^Normal Table 3,/u });
+  const inList = pick.getByRole('radio', { name: /^Normal Table 3\b/u });
+  await onMap.focus(); await page.keyboard.press('Enter');
+  await expect(onMap).toHaveAttribute('aria-pressed', 'true');
+  if (isPhone(page)) {
+    await expect(inList).toBeHidden();
+    await page.getByText('List', { exact: true }).click();
+    await expect(onMap).toBeHidden();
+  }
+  await expect(inList).toBeChecked();
+  await pick.getByRole('radio', { name: /^Normal Table 4\b/u }).check({ force: true });
+  if (isPhone(page)) {
+    await page.reload();
+    await expect(pick.getByRole('radio', { name: /^Normal Table 4\b/u })).toBeChecked(); // the choice and the view are both kept
+    await page.getByText('Map', { exact: true }).click();
+  }
+  await expect(page.getByRole('button', { name: /^Normal Table 4,/u })).toHaveAttribute('aria-pressed', 'true');
+  await expectGoodPage(page, 'choose a table');
+
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Normal Table 4' })).toBeVisible();
+  await expect(summary(page)).toContainText('10:00 am – 11:30 am');
+  await expect(summary(page)).toContainText('$18');
+  await expectGoodPage(page, 'confirm signed out');
+  await page.getByRole('main').getByRole('link', { name: 'Sign in' }).click();
+  await fillSignIn(page);
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Normal Table 4' })).toBeVisible();
+  if (usesFixtures) await expect(page.getByText('You have 232 credits you can use for tables. 214 credits left after this.').or(page.getByText('You have 232 credits. 214 credits left after this.'))).toBeVisible();
+  await page.getByLabel(/This is for someone else/u).check();
+  await page.getByRole('button', { name: /^Book for/u }).click();
+  await expect(page.getByText('Type their name.')).toBeVisible();
+  await page.getByLabel('Their name').fill('Ann Tan');
+  await page.getByLabel('Their age').fill('9');
+  expect(page.url()).not.toContain('Ann');
+  await expect(page.getByText(/^Free to cancel until/u)).toBeVisible();
+  await expectGoodPage(page, 'confirm signed in');
+  await page.getByRole('button', { name: 'Book for 18 credits' }).click();
+
+  await expect(page.getByText('You’re booked')).toBeVisible();
+  await expect(page.getByText('Ann Tan')).toBeVisible();
+  const file = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Add to calendar' }).click();
+  expect((await file).suggestedFilename()).toBe('courtly-booking.ics');
+  await expectGoodPage(page, 'booked');
+
+  await page.goto('/bookings');
+  await expectGoodPage(page, 'my bookings');
+  await page.getByRole('link', { name: /Normal Table 4/u }).first().click();
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByRole('dialog')).toContainText('You get 18 credits back at Bukit Merah Table Tennis.');
+  await expectGoodPage(page, 'cancel dialog');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+  await page.goto('/bookings?when=past');
+  await expect(page.getByRole('link', { name: /Normal Table 4.*Cancelled/u }).first()).toBeVisible();
+});
+
+test('table: move it, and see the price difference first', async ({ page }) => {
+  await signIn(page, `${home}/tables?date=${day}`);
+  await page.getByText('11:00 am', { exact: true }).click();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: /^Book for/u }).click();
+  await page.getByRole('link', { name: 'Move', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Move booking' })).toBeVisible();
+  await page.getByText(/^Premium (?:from )?S\$/u).first().click();
+  await page.getByText('3:00 pm', { exact: true }).click();
+  await expect(page.getByText('The new time costs 2 credits more, taken from your credits.')).toBeVisible();
+  await expectGoodPage(page, 'move a table');
+  await page.getByRole('button', { name: 'Move booking' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Premium Table/u })).toBeVisible();
+  await expect(page.locator('dl')).toContainText('3:00 pm – 4:00 pm');
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+});
+
+test('table: going back from payment says it is yours, not that someone took it', async ({ page }) => {
+  test.skip(!usesFixtures && !process.env.E2E_CARDS, 'needs a club that takes cards');
+  await signIn(page, `${home}/tables?date=${day}`);
+  await page.getByText('4:00 pm', { exact: true }).click();
+  await page.getByRole('button', { name: 'Choose a table' }).click();
+  await page.getByRole('button', { name: /^Normal Table 2,/u }).click();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByText(/^Card or PayNow/u).click();
+  await page.getByRole('button', { name: /^Go to payment/u }).click();
+  await page.waitForURL(/\/orders\//u);
+  await page.goBack();
+  await expect(page.getByText('You already have this')).toBeVisible();
+  await page.getByRole('link', { name: 'See your booking' }).click();
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+});
+
+test('class: book a date from the timetable', async ({ page }) => {
+  await signIn(page, `${home}/classes`);
+  await page.getByRole('link', { name: /^Book Beginner class/u }).last().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Beginner class' })).toBeVisible();
+  await expect(summary(page)).toContainText('With Chen Coach');
+  await expectGoodPage(page, 'confirm a class');
+  await page.getByRole('button', { name: 'Book for 70 credits' }).click();
+  await expect(page.getByText('You’re booked')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Move', exact: true })).toHaveCount(0);
+  await page.goto(`${home}/classes`);
+  await expect(page.getByText('You’re booked').first()).toBeVisible();
+  // A parent who plays too can still add their child.
+  await page.getByRole('link', { name: /^Add someone to Beginner class/u }).first().click();
+  await expect(page.getByText('You have a place in this class yourself.')).toBeVisible();
+  await expect(page.getByLabel('Their name')).toBeVisible();
+  await expectGoodPage(page, 'add someone to a class');
+  await page.goto('/bookings');
+  await page.getByRole('link', { name: /Beginner class/u }).first().click();
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+});
+
+test('1-1: ask a coach for a time, then ask to move it', async ({ page }) => {
+  await signIn(page, `${home}/coaching?date=${day}`);
+  const coach = page.getByRole('radio', { name: /Chen Coach/u });
+  if (!await coach.isChecked()) await page.getByText('Head coach', { exact: true }).click();
+  await times(page).first().waitFor();
+  await page.getByText('10:00 am', { exact: true }).click();
+  await expectGoodPage(page, 'choose a 1-1');
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await expect(page.getByText(/Chen Coach has to say yes first\./u)).toBeVisible();
+  await expectGoodPage(page, 'confirm a 1-1');
+  await page.getByRole('button', { name: 'Send request for 80 credits' }).click();
+  await expect(page.getByText('Request sent')).toBeVisible();
+  await expect(page.getByText('Waiting for the coach')).toBeVisible();
+  await expectGoodPage(page, 'request sent');
+  if (usesFixtures) { // with the real API a coach must accept before it can be moved
+    await page.getByRole('link', { name: 'Ask to move' }).click();
+    await page.getByText('3:00 pm', { exact: true }).click();
+    await expect(page.getByText('Chen Coach has to say yes. The price stays the same.')).toBeVisible();
+    await page.getByRole('button', { name: 'Ask to move' }).click();
+    await expect(page.getByText('Move requested')).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByRole('dialog')).toContainText('You get 80 credits back');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+});
+
+test.describe('when something changes while booking', () => {
+  test.skip(!usesFixtures, 'needs an API that can be told to fail');
+  const address = (table?: string) => `${home}/confirm?${new URLSearchParams({ kind: 'table', date: day, outlet: 'outlet-bm', start: `${day}T02:00:00.000Z`, minutes: '60', ...(table && { table }) })}`;
+
+  test('someone takes the table first', async ({ page }) => {
+    await signIn(page, address('table-3'));
+    fake!.nextBooking = 'taken';
+    await page.getByRole('button', { name: /^Book for/u }).click();
+    await expect(page.getByText('Someone took that time')).toBeVisible();
+    await page.getByRole('link', { name: 'Pick another time' }).click();
+    await expect(page.getByRole('radio', { name: /^10:00 am/u })).toBeChecked();
+  });
+  test('“any free table” offers the next one', async ({ page }) => {
+    await signIn(page, address());
+    await expect(page.getByRole('heading', { level: 1, name: 'Normal Table 1' })).toBeVisible();
+    fake!.nextBooking = 'taken';
+    await page.getByRole('button', { name: /^Book for/u }).click();
+    await expect(page.getByText('Normal Table 1 was just taken. Normal Table 2 is free instead. Check it, then book.')).toBeVisible();
+    await page.getByRole('button', { name: /^Book for/u }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Normal Table 2' })).toBeVisible();
+    await expect(page.getByText('You’re booked')).toBeVisible();
+  });
+  test('the price changes', async ({ page }) => {
+    await signIn(page, address('table-3'));
+    fake!.nextBooking = 'price';
+    await page.getByRole('button', { name: /^Book for/u }).click();
+    await expect(page.getByText('The details of this booking changed. Check them, then book.')).toBeVisible();
+  });
+  test('credits run out, and only packages that help are offered', async ({ page }) => {
+    await signIn(page, address('table-3'));
+    fake!.nextBooking = 'credits';
+    await page.getByRole('button', { name: /^Book for/u }).click();
+    await expect(page.getByText('You have 0 credits. That isn’t enough.')).toBeVisible();
+    const offers = page.getByRole('region', { name: 'Buy credits for tables' });
+    await expect(offers.getByRole('listitem')).toHaveCount(2);
+    await expect(offers).toContainText('For tables only');
+    await expect(offers).not.toContainText('beginner classes');
+    await expectGoodPage(page, 'not enough credits');
+    await expect(page.getByRole('button', { name: /^Go to payment/u })).toBeVisible();
+    await offers.getByRole('button', { name: /^Buy 100 credits/u }).click();
+    await page.waitForURL(/\/orders\/order-9\?next=/u);
+  });
+  test('limited credits are explained for a class', async ({ page }) => {
+    await signIn(page, `${home}/classes`);
+    await page.getByRole('link', { name: /^Book Beginner class/u }).first().click();
+    await expect(page.getByText('You have 200 credits you can use for classes, out of 232 credits in all. 130 credits left after this.')).toBeVisible();
+  });
+  test('paying by card goes to checkout, and the booking counts down', async ({ page }) => {
+    await signIn(page, address('table-3'));
+    await page.getByText(/^Card or PayNow/u).click();
+    await page.getByRole('button', { name: /^Go to payment/u }).click();
+    await page.waitForURL(/\/orders\/order-1$/u);
+    await page.goto('/bookings/place-1');
+    await expect(page.getByRole('timer')).toContainText(/14:\d\d left to pay/u);
+    await expect(page.getByRole('link', { name: 'Pay S$12' })).toHaveAttribute('href', '/orders/order-1');
+    await expectGoodPage(page, 'not paid yet');
+  });
+});

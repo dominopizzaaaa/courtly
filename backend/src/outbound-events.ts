@@ -14,7 +14,7 @@ export type OutboundTransaction = {
 type QueueEmailBase = {
   dedupeKey: string; recipientEmail: string; recipientName: string;
   recipientUserId?: string | null; businessId?: string | null; bookingId?: string | null;
-  notificationId?: string | null; accountNotificationId?: string | null; title: string; message: string;
+  notificationId?: string | null; title: string; message: string;
   actionUrl?: string; actionLabel?: string; actionNeeded?: boolean;
   /** Facts the worker rechecks immediately before sending optional mail. */
   guard?: Omit<DeliveryGuard, 'category' | 'actionNeeded'>;
@@ -23,15 +23,6 @@ type QueueEmailBase = {
 export type QueueEmailInput = QueueEmailBase & {
   eventType: TransactionalEmailEvent;
   category?: 'TRANSACTIONAL' | 'REMINDER' | 'MARKETING' | 'SECURITY';
-};
-
-export type FamilyHandoverSecurityEmailInput = {
-  handoverId: string;
-  tokenKeyId: string;
-  recipientEmail: string;
-  recipientName: string;
-  expiresAt: Date;
-  recipientUserId?: string | null;
 };
 
 export type EmailVerificationSecurityEmailInput = {
@@ -55,9 +46,6 @@ export function isDeliverableEmail(email: string) {
 }
 
 export async function queueOutboundEmail(tx: OutboundTransaction, input: QueueEmailInput) {
-  if ((input.eventType as TransactionalEmailEvent) === 'FAMILY_HANDOVER_SECURITY') {
-    throw new TypeError('Family handover security mail must use its non-secret queue helper');
-  }
   if (['PASSWORD_RESET', 'EMAIL_CHANGE_VERIFICATION'].includes(input.eventType)) {
     throw new TypeError('Bearer-bearing account security mail must use its non-secret queue helper');
   }
@@ -93,7 +81,7 @@ export async function queueOutboundEmail(tx: OutboundTransaction, input: QueueEm
     channel: 'EMAIL', eventType: input.eventType, eventVersion: 1, dedupeKey: input.dedupeKey,
     recipientKey: email, recipientUserId: input.recipientUserId ?? null, recipientEmail: email,
     recipientName: input.recipientName.trim(), businessId: input.businessId ?? null, bookingId: input.bookingId ?? null,
-    notificationId: input.notificationId ?? null, accountNotificationId: input.accountNotificationId ?? null,
+    notificationId: input.notificationId ?? null,
     template: 'transactional-v1',
     payload: {
       title: input.title, message: input.message, actionUrl: input.actionUrl, actionLabel: input.actionLabel,
@@ -103,36 +91,6 @@ export async function queueOutboundEmail(tx: OutboundTransaction, input: QueueEm
       } } : {}),
     },
     status: suppressed ? 'SUPPRESSED' : 'QUEUED', ...(suppressionCode ? { lastErrorCode: suppressionCode } : {}),
-  } });
-}
-
-export async function enqueueFamilyHandoverSecurityEmail(
-  tx: OutboundTransaction,
-  input: FamilyHandoverSecurityEmailInput,
-) {
-  if (!config.email.enabled) return null;
-  const expiresAt = input.expiresAt.toISOString();
-  const email = normalizedRecipient(input.recipientEmail);
-  let suppressed = !isDeliverableEmail(email);
-  let suppressionCode = suppressed ? 'INVALID_RECIPIENT' : null;
-  if (!suppressed && input.recipientUserId) {
-    const preference = await tx.notificationPreference.findUnique({ where: { userId: input.recipientUserId } });
-    if (preference?.emailSuppressedAt) {
-      suppressed = true;
-      suppressionCode = 'HARD_SUPPRESSION';
-    }
-  }
-  return tx.outboundDelivery.create({ data: {
-    channel: 'EMAIL', eventType: 'FAMILY_HANDOVER_SECURITY', eventVersion: 1,
-    dedupeKey: `family-handover:${input.handoverId}:security-claim`,
-    recipientKey: email, recipientUserId: input.recipientUserId ?? null, recipientEmail: email,
-    recipientName: input.recipientName.trim(), businessId: null, bookingId: null,
-    notificationId: null, accountNotificationId: null, template: 'family-handover-security-v1',
-    // Only non-secret derivation inputs are durable. The worker reconstructs
-    // the bearer link in memory immediately before provider dispatch.
-    payload: { handoverId: input.handoverId, tokenKeyId: input.tokenKeyId, expiresAt },
-    status: suppressed ? 'SUPPRESSED' : 'QUEUED',
-    ...(suppressionCode ? { lastErrorCode: suppressionCode } : {}),
   } });
 }
 
@@ -156,7 +114,7 @@ export async function enqueueEmailVerificationSecurityEmail(
     dedupeKey: `email-verification:${input.claimId}`,
     recipientKey: email, recipientUserId: input.recipientUserId, recipientEmail: email,
     recipientName: input.recipientName.trim(), businessId: null, bookingId: null,
-    notificationId: null, accountNotificationId: null, template: 'email-verification-v1',
+    notificationId: null, template: 'email-verification-v1',
     // The worker derives the bearer from this non-secret claim ID immediately
     // before sending. No verification token is stored in the database.
     payload: { claimId: input.claimId, tokenKeyId: input.tokenKeyId, expiresAt: input.expiresAt.toISOString() },
@@ -184,7 +142,7 @@ async function enqueueAccountSecurityClaimEmail(
     dedupeKey: `${kind}:${input.claimId}`, recipientKey: email,
     recipientUserId: input.recipientUserId, recipientEmail: email,
     recipientName: input.recipientName.trim(), businessId: null, bookingId: null,
-    notificationId: null, accountNotificationId: null, template: `${kind}-v1`,
+    notificationId: null, template: `${kind}-v1`,
     payload: { claimId: input.claimId, tokenKeyId: input.tokenKeyId, expiresAt: input.expiresAt.toISOString() },
     status: suppressed ? 'SUPPRESSED' : 'QUEUED',
     ...(suppressionCode ? { lastErrorCode: suppressionCode } : {}),
@@ -199,7 +157,7 @@ export const enqueueEmailChangeSecurityEmail = (tx: OutboundTransaction, input: 
 
 
 export type ClubInvitationEmailInput = {
-  kind: 'COACH' | 'STAFF'; invitationId: string; tokenKeyId: string; recipientEmail: string;
+  invitationId: string; tokenKeyId: string; recipientEmail: string;
   /** Set only when a verified account already owns this address. */
   recipientUserId: string | null; recipientName: string; businessId: string; expiresAt: Date;
 };
@@ -221,12 +179,12 @@ export async function enqueueClubInvitationEmail(tx: OutboundTransaction, input:
   }
   await tx.outboundDelivery.create({ data: {
     channel: 'EMAIL', eventType: 'CLUB_INVITATION', eventVersion: 1,
-    dedupeKey: `club-invitation:${input.kind}:${input.invitationId}`,
+    dedupeKey: `club-invitation:${input.invitationId}`,
     recipientKey: email, recipientUserId: input.recipientUserId, recipientEmail: email,
     recipientName: input.recipientName.trim(), businessId: input.businessId, bookingId: null,
-    notificationId: null, accountNotificationId: null, template: 'club-invitation-v1',
+    notificationId: null, template: 'club-invitation-v1',
     payload: {
-      kind: input.kind, invitationId: input.invitationId, tokenKeyId: input.tokenKeyId,
+      invitationId: input.invitationId, tokenKeyId: input.tokenKeyId,
       expiresAt: input.expiresAt.toISOString(),
     },
     status: suppressionCode ? 'SUPPRESSED' : 'QUEUED',

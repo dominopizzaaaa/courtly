@@ -2,7 +2,7 @@
 
 Status: operational control draft, not legal advice
 
-DPO public contact: `domksj23@gmail.com`
+DPO public contact: `courtly.sg@gmail.com`
 
 Appointment evidence, named individual, alternate, and monitoring coverage: not recorded in this repository
 Last reviewed: 2026-09-29

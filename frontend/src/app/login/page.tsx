@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
-import { AuthForm } from '@/components/auth-form';
+import { Suspense } from 'react';
+import { AuthShell } from '@/components/auth/auth-shell';
+import { LoginForm } from '@/components/auth/login-form';
 
-export const metadata: Metadata = {
-  title: 'Sign in', description: 'Sign in to Courtly as a club, coach, player or parent.', alternates: { canonical: '/login' },
-};
+export const metadata: Metadata = { title: 'Sign in', description: 'Sign in to book tables, classes and coaching.' };
 
-export default function LoginPage() {
-  return <AuthForm mode="login" />;
+export default function Page() {
+  return <Suspense fallback={<AuthShell title="Sign in" />}><LoginForm /></Suspense>;
 }

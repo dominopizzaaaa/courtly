@@ -48,6 +48,13 @@ export type ResendEmailProviderOptions = {
   timeoutMs?: number;
 };
 
+/** People type their own name, and an address line has a grammar: a comma or an
+ * angle bracket would break the message or send it to someone else as well. */
+const mailbox = ({ email, name }: { email: string; name?: string }) => {
+  const plain = name?.replace(/[^\p{L}\p{M}\p{N} .'’&-]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+  return plain ? `${plain} <${email}>` : email;
+};
+
 function retryAfterMs(response: Response) {
   const value = response.headers.get('retry-after');
   if (!value) return undefined;
@@ -81,10 +88,10 @@ export class ResendEmailProvider implements EmailProvider {
           'idempotency-key': message.deliveryId,
         },
         body: JSON.stringify({
-          from: `${message.from.name} <${message.from.email}>`,
-          to: [message.to.name ? `${message.to.name} <${message.to.email}>` : message.to.email],
+          from: mailbox(message.from),
+          to: [mailbox(message.to)],
           ...(message.replyTo ? { reply_to: message.replyTo } : {}),
-          subject: message.subject, text: message.text, html: message.html,
+          subject: message.subject.replace(/\s+/gu, ' '), text: message.text, html: message.html,
           headers: { 'X-Courtly-Delivery-ID': message.deliveryId, ...(message.headers ?? {}) },
         }),
         signal: AbortSignal.timeout(this.timeoutMs),
