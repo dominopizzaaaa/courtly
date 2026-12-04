@@ -22,7 +22,7 @@ type Kind = StaffBookingInput['kind'];
 const kinds: Array<{ value: Kind; label: string }> = [{ value: 'TABLE', label: 'Table' }, { value: 'CLASS', label: 'Class' }, { value: 'COACHING', label: '1-1' }, { value: 'BLOCK', label: 'Block' }];
 
 const count = ({ length }: { length: number }, one: string, many: string) => `${length} ${length === 1 ? one : many}`;
-const weeksBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 604_800_000);
+const isWeekOf = (first: string, date: string, weeks: number) => { const week = (Date.parse(date) - Date.parse(first)) / 604_800_000; return Number.isInteger(week) && week >= 0 && week < weeks; };
 /** Dates with something to know about, and a way past them in a weekly booking. */
 function Dates({ tone, title, dates, onLeaveOut }: { tone: 'danger' | 'warning'; title: string; dates: StaffBookingPreview['clashes']; onLeaveOut?: (dates: StaffBookingPreview['clashes']) => void }) {
   return <Notice tone={tone} title={title}><ul className="mt-1 list-disc pl-5">{dates.map(date => <li key={date.startAt}>{date.reason}</li>)}</ul>
@@ -64,7 +64,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
   const taken = new Set((day.data?.bookings ?? []).filter(booking => Date.parse(booking.startAt) < endAt.getTime() && Date.parse(booking.endAt) > startAt.getTime()).flatMap(booking => booking.tables.map(table => table.id)));
 
   // Only dates of the series as it now stands, so another time or day starts afresh.
-  const skipped = weekly ? leftOut.filter(at => atClubMinute(dateKey(at, timezone), minute, timezone).getTime() === Date.parse(at) && weeksBetween(date, dateKey(at, timezone)) < weeks) : [];
+  const skipped = weekly ? leftOut.filter(at => atClubMinute(dateKey(at, timezone), minute, timezone).getTime() === Date.parse(at) && isWeekOf(date, dateKey(at, timezone), weeks)) : [];
   const common = { outletId, startAt: startAt.toISOString(), tableIds, weeks: weekly ? weeks : 1, notes, ...(skipped.length ? { leaveOut: skipped } : {}) };
   const person = whoInput(who);
   const input = ((): StaffBookingInput | { missing: string } => {

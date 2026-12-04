@@ -69,6 +69,9 @@ test('the booking desk books, moves and cancels from the calendar', async ({ pag
   await dialog.getByRole('button', { name: 'Leave it out' }).click();
   await expect(dialog.getByText(/^Left out: /)).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Block 3 dates' })).toBeEnabled();
+  // Another first day is another series, so nothing is left out of it.
+  await dialog.getByLabel('Date').fill(new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10));
+  await expect(dialog.getByRole('button', { name: 'Block 4 dates' })).toBeEnabled();
   await page.getByRole('button', { name: 'Close dialog' }).click();
 
   await page.getByRole('button', { name: /^Pat Player, Table booking, Table 2, 8:00 PM/ }).click();
