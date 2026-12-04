@@ -71,7 +71,7 @@ describe('a new club', () => {
     expect(outlet.floors).toHaveLength(1);
     expect((await owner.patch(`${base}/outlets/${outlet.id}`).send({ openingHours: everyDay })).body.openingHours).toHaveLength(7);
     const tier = (await owner.post(`${base}/tiers`).send({ name: 'Normal', description: '', color: '#2F7D5B', hourlyPrice: 1200, peakPrices: [] })).body;
-    await owner.put(`${base}/outlets/${outlet.id}/map`).send({ floors: [{ ...outlet.floors[0], tables: [{ number: 1, tierId: tier.id, x: 500, y: 500, rotation: 0 }] }] }).expect(200);
+    await owner.put(`${base}/outlets/${outlet.id}/map`).send({ version: outlet.mapVersion, floors: [{ ...outlet.floors[0], tables: [{ number: 1, tierId: tier.id, x: 500, y: 500, rotation: 0 }] }] }).expect(200);
     const updated = await owner.patch(`${base}/settings`).send({
       description: 'Friendly tables.', whatsapp: '8123 4567', websiteUrl: 'www.example.com',
       business: { legalName: 'Toa Payoh TT', supportEmail: 'Help@Example.com', supportAddress: '1 Lorong 1', gstRegistrationStatus: 'NOT_REGISTERED' },
@@ -117,6 +117,38 @@ describe('a new club', () => {
     await admin.post(`/api/admin/clubs/${slug}/suspend`).send({ note: 'Checking a report.' }).expect(200);
     expect((await request(app).get(`/api/public/clubs/${slug}`)).status).toBe(404);
   });
+});
+
+it('keeps what two people changed at once, and a working WhatsApp number', async () => {
+  const club = await prisma.$transaction(tx => createSampleClub(tx));
+  const owner = await signIn(club.owner); const path = `/api/clubs/${club.club.slug}/manage/settings`;
+  const patch = (input: object) => owner.patch(path).send(input);
+  await patch({ description: 'From one window', rules: { advanceDays: 30 }, business: { legalName: 'One Pte. Ltd.' }, whatsapp: '+65 8123 4567' }).expect(200);
+  await patch({ tagline: 'From the other', rules: { noticeMinutes: 60 }, business: { supportAddress: '2 Other Road' } }).expect(200);
+  for (const whatsapp of ['hello', '+', '00', '12']) {
+    const refused = await patch({ whatsapp });
+    expect([refused.status, refused.body.error]).toEqual([400, 'Enter a WhatsApp number with its country code, such as +65 8123 4567']);
+  }
+  expect((await owner.get(path)).body).toMatchObject({
+    description: 'From one window', tagline: 'From the other', whatsapp: '6581234567', rules: { advanceDays: 30, noticeMinutes: 60 }, business: { legalName: 'One Pte. Ltd.', supportAddress: '2 Other Road' },
+  });
+  expect((await patch({ whatsapp: ' ' })).body.whatsapp).toBe('');
+});
+
+it('says how many bookings are still on closed days', async () => {
+  const club = await prisma.$transaction(tx => createSampleClub(tx));
+  const owner = await signIn(club.owner); const base = `/api/clubs/${club.club.slug}/manage`;
+  const day = 86_400_000; const from = Date.now() + 10 * day; const at = (hours: number) => new Date(from + hours * 3_600_000);
+  const book = (kind: 'TABLE' | 'CLASS' | 'BLOCK', start: number, status: 'ACTIVE' | 'CANCELLED' = 'ACTIVE') => prisma.booking.create({ data: {
+    businessId: club.club.id, outletId: club.outlet.id, kind, startAt: at(start), endAt: at(start + 1), status, ...(status === 'CANCELLED' ? { cancelledAt: new Date() } : {}),
+    ...(kind === 'CLASS' ? { classTypeId: club.classType.id, capacity: 4 } : {}),
+  } });
+  // Two that are on it; then before, after, cancelled and a block.
+  for (const booking of [['TABLE', 1], ['CLASS', 23.5], ['TABLE', -1], ['TABLE', 24], ['TABLE', 2, 'CANCELLED'], ['BLOCK', 3]] as const) await book(...booking);
+  const closed = await owner.post(`${base}/outlets/${club.outlet.id}/closures`).send({ startAt: at(0).toISOString(), endAt: at(24).toISOString(), reason: 'New floor' });
+  expect(closed.status).toBe(201);
+  expect(closed.body.closures).toEqual([expect.objectContaining({ reason: 'New floor', bookings: 2 })]);
+  expect((await owner.get(`${base}/outlets`)).body[0].closures[0].bookings).toBe(2);
 });
 
 it('changes its web address without losing the page that did it', async () => {

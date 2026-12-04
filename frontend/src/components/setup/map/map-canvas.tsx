@@ -12,7 +12,7 @@ type Begin =
   /** `offset` is how far the handle sits from the item's own "up". */
   | { kind: 'turn'; id: string; centre: Point; offset: number }
   | { kind: 'wallEnd'; id: string; end: 1 | 2 } | { kind: 'box'; add: boolean } | { kind: 'tap' };
-type Gesture = Begin & { startX: number; startY: number; start: Point; moved: boolean };
+type Gesture = Begin & { pointerId: number; startX: number; startY: number; start: Point; moved: boolean };
 
 /** Pixels a finger may wobble before a press becomes a drag. */
 const WOBBLE = 4;
@@ -30,6 +30,8 @@ export function MapCanvas({ state, dispatch, tiers, zoom, onZoom, several }: {
   const gesture = useRef<Gesture | null>(null);
   // A press also ends in a click, which must not toggle what it just selected.
   const pressed = useRef(false);
+  /** Two fingers on the map: how far apart they began, and the zoom then. */
+  const pinch = useRef<{ apart: number; zoom: number } | null>(null);
   const [view, setView] = useState({ width: 0, height: 0 });
   const [box, setBox] = useState<{ from: Point; to: Point } | null>(null);
 
@@ -45,13 +47,34 @@ export function MapCanvas({ state, dispatch, tiers, zoom, onZoom, several }: {
   /** Screen pixels per centimetre, so handles stay finger-sized at any zoom. */
   const scale = width / room.width;
 
+  // Zooming keeps the middle of what is on screen in the middle.
+  const drawn = useRef(width);
+  useLayoutEffect(() => {
+    const element = frame.current!; const by = width / drawn.current;
+    drawn.current = width;
+    element.scrollLeft = (element.scrollLeft + element.clientWidth / 2) * by - element.clientWidth / 2;
+    element.scrollTop = (element.scrollTop + element.clientHeight / 2) * by - element.clientHeight / 2;
+  }, [width]);
+
   useEffect(() => {
     const element = frame.current!;
     // React's own wheel and touch listeners cannot stop the page from moving.
     const wheel = (event: WheelEvent) => { if (event.ctrlKey || event.metaKey) { event.preventDefault(); onZoom(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1)); } };
-    const touch = (event: TouchEvent) => { if (gesture.current && gesture.current.kind !== 'tap' && event.cancelable) event.preventDefault(); };
+    const touch = (event: TouchEvent) => {
+      const [one, two] = event.touches;
+      if (event.cancelable && (two || (gesture.current && gesture.current.kind !== 'tap'))) event.preventDefault();
+      if (!one || !two) return;
+      const apart = Math.max(Math.hypot(one.clientX - two.clientX, one.clientY - two.clientY), 1);
+      pinch.current ??= { apart, zoom };
+      onZoom(pinch.current.zoom * apart / pinch.current.apart);
+    };
+    const lifted = (event: TouchEvent) => { if (event.touches.length < 2) pinch.current = null; };
     element.addEventListener('wheel', wheel, { passive: false }); element.addEventListener('touchmove', touch, { passive: false });
-    return () => { element.removeEventListener('wheel', wheel); element.removeEventListener('touchmove', touch); };
+    element.addEventListener('touchend', lifted); element.addEventListener('touchcancel', lifted);
+    return () => {
+      element.removeEventListener('wheel', wheel); element.removeEventListener('touchmove', touch);
+      element.removeEventListener('touchend', lifted); element.removeEventListener('touchcancel', lifted);
+    };
   }, [onZoom, zoom]);
 
   const at = useCallback((event: { clientX: number; clientY: number }): Point => {
@@ -59,10 +82,21 @@ export function MapCanvas({ state, dispatch, tiers, zoom, onZoom, several }: {
     return { x: ((event.clientX - bounds.left) / bounds.width) * room.width, y: ((event.clientY - bounds.top) / bounds.height) * room.height };
   }, [room.width, room.height]);
 
+  /** Two fingers mean "zoom", never "turn this table". The second one puts back
+   * what the first had begun to move. */
+  function oneFingerOnly(event: PointerEvent) {
+    const current = gesture.current;
+    const dragging = current && current.kind !== 'tap' && current.pointerId !== event.pointerId;
+    if (event.isPrimary && !dragging) return;
+    event.stopPropagation();
+    gesture.current = null;
+    setBox(null);
+    dispatch({ type: 'dragCancel' });
+  }
   function begin(event: PointerEvent, next: Begin) {
     event.stopPropagation();
     pressed.current = true;
-    gesture.current = { ...next, startX: event.clientX, startY: event.clientY, start: at(event), moved: false };
+    gesture.current = { ...next, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, start: at(event), moved: false };
     if (next.kind !== 'tap') frame.current!.setPointerCapture(event.pointerId);
     frame.current!.focus({ preventScroll: true });
     if (next.kind !== 'box' && next.kind !== 'tap') dispatch({ type: 'dragStart' });
@@ -75,7 +109,7 @@ export function MapCanvas({ state, dispatch, tiers, zoom, onZoom, several }: {
   }
   function move(event: PointerEvent) {
     const current = gesture.current;
-    if (!current) return;
+    if (current?.pointerId !== event.pointerId) return;
     if (!current.moved && Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < WOBBLE) return;
     current.moved = true;
     const point = at(event);
@@ -98,8 +132,8 @@ export function MapCanvas({ state, dispatch, tiers, zoom, onZoom, several }: {
   function finish(event: PointerEvent, cancelled = false) {
     setTimeout(() => { pressed.current = false; }, 0);
     const current = gesture.current;
+    if (current?.pointerId !== event.pointerId) return;
     gesture.current = null;
-    if (!current) return;
     if (current.kind === 'box') {
       setBox(null);
       const end = at(event);
@@ -136,7 +170,7 @@ export function MapCanvas({ state, dispatch, tiers, zoom, onZoom, several }: {
   const only = state.selected.length === 1 ? itemsOf(room).find(item => item.id === state.selected[0]) : undefined;
 
   return <div ref={frame} tabIndex={0} role="group" aria-label={`Map of ${room.name}. Press Tab to reach a table, arrow keys to move it, R to turn it and Delete to remove it. The list of tables does the same.`}
-    onKeyDown={keys} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => finish(event, true)}
+    onKeyDown={keys} onPointerDownCapture={oneFingerOnly} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => finish(event, true)}
     onPointerDown={event => { if (event.button === 0 && (event.target as Element).closest('svg')) begin(event, event.pointerType === 'touch' ? { kind: 'tap' } : { kind: 'box', add: event.shiftKey }); }}
     className="relative grid h-full min-h-0 w-full overflow-auto bg-sunken outline-offset-[-3px] [&_[data-drawing]]:touch-none [&_[data-handle]]:touch-none [&_[data-table]]:cursor-move [&_[data-table]]:touch-none">
     <div style={{ width, margin: 'auto', padding: 0 }} className="shrink-0">
