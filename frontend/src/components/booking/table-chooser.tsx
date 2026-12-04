@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { List, Map } from 'lucide-react';
 import { DayPicker, useWeek } from './day-picker';
 import { Step } from './step';
@@ -18,23 +18,25 @@ import { useApi } from '@/lib/use-api';
 import { cn, duration, money, shortDateKey } from '@/lib/utils';
 
 /** What the page around the chooser needs to know about the choice. */
-export type TableChoice = { startAt: string; table: MapTable | null; tableName: string | null; price: number | null };
+export type TableChoice = { startAt: string; table: MapTable | null; tableName: string | null; price: number | null; /** There is more than one free table to pick from. */ canPick: boolean };
+export const TABLE_STEP = 'which-table';
 
 /**
  * Where, how long, which day, what kind, what time, which table. Booking and
  * moving use the same one; moving fixes the place and the length.
  */
-export function TableChooser({ club, today, choices, onChange, fixed = false, children }: {
+export function TableChooser({ club, today, choices, onChange, moving, children }: {
   club: ClubSite; today: string; choices: TableChoices;
   onChange: (changes: Partial<Record<'outlet' | 'minutes' | 'date' | 'tier' | 'start' | 'table', string | number | null>>) => void;
-  fixed?: boolean; children: (choice: TableChoice | null) => ReactNode;
+  /** The place being moved. */
+  moving?: string; children: (choice: TableChoice | null) => ReactNode;
 }) {
   const outlets = outletsWithTables(club);
   const outlet = outlets.find(item => item.id === choices.outletId) ?? outlets[0];
   const [week, setWeek] = useWeek(today, choices.date);
   const base = `/public/clubs/${club.slug}`;
-  const open = useApi<OpenDates>(outlet ? `${base}/open-dates${query({ outletId: outlet.id, minutes: choices.minutes, tierId: choices.tierId, from: week, days: 7 })}` : null);
-  const slots = useApi<TableSlots>(outlet ? `${base}/outlets/${outlet.id}/table-slots${query({ date: choices.date, minutes: choices.minutes })}` : null, { refreshMs: 60_000 });
+  const open = useApi<OpenDates>(outlet ? `${base}/open-dates${query({ outletId: outlet.id, minutes: choices.minutes, tierId: choices.tierId, from: week, days: 7, moving })}` : null);
+  const slots = useApi<TableSlots>(outlet ? `${base}/outlets/${outlet.id}/table-slots${query({ date: choices.date, minutes: choices.minutes, moving })}` : null, { refreshMs: 60_000 });
   const closed = useMemo(() => new Set(open.data?.dates.filter(day => !day.open).map(day => day.date)), [open.data]);
   const tables = useMemo(() => new globalThis.Map(outlet?.floors.flatMap(floor => floor.tables).map(table => [table.id, table])), [outlet]);
   const tierIds = new Set([...tables.values()].map(table => table.tierId));
@@ -51,16 +53,16 @@ export function TableChooser({ club, today, choices, onChange, fixed = false, ch
   };
   const prices = chosen ? chosen.free.map(id => price(tables.get(id)!, chosen.startAt)).filter(value => value !== null) : [];
   const cheapest = prices.length ? Math.min(...prices) : null;
-  const choice: TableChoice | null = chosen ? { startAt: chosen.startAt, table, tableName: table && tableName(table, club.tiers.find(tier => tier.id === table.tierId)?.name), price: table ? price(table, chosen.startAt) : cheapest === Math.max(...prices) ? cheapest : null } : null;
+  const choice: TableChoice | null = chosen ? { startAt: chosen.startAt, table, tableName: table && tableName(table, club.tiers.find(tier => tier.id === table.tierId)?.name), price: table ? price(table, chosen.startAt) : cheapest, canPick: chosen.free.length > 1 } : null;
   const nextOpen = open.data?.dates.find(day => day.open && day.date > choices.date)?.date;
 
   return <div>
     <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-14"><div>
-    {!fixed && outlets.length > 1 && <Step title="Where"><Segmented label="Where" value={outlet.id} options={outlets.map(item => ({ value: item.id, label: item.name }))} onChange={id => onChange({ outlet: id, start: null, table: null })} /></Step>}
-    {!fixed && <Step title="How long"><Segmented label="How long" value={choices.minutes} options={bookingLengths(club.rules).map(minutes => ({ value: minutes, label: duration(minutes) }))} onChange={minutes => onChange({ minutes })} /></Step>}
+    {!moving && outlets.length > 1 && <Step title="Where"><Segmented label="Where" value={outlet.id} options={outlets.map(item => ({ value: item.id, label: item.name }))} onChange={id => onChange({ outlet: id, start: null, table: null })} /></Step>}
+    {!moving && <Step title="How long"><Segmented label="How long" value={choices.minutes} options={bookingLengths(club.rules).map(minutes => ({ value: minutes, label: duration(minutes) }))} onChange={minutes => onChange({ minutes })} /></Step>}
     <Step title="Which day"><DayPicker value={choices.date} min={today} max={lastDate(club, today)} week={week} onWeek={setWeek} closed={closed} onChange={date => onChange({ date, start: null, table: null })} /></Step>
-    {tiers.length > 1 && <Step title="What kind of table"><Segmented label="What kind of table" value={choices.tierId ?? ''} onChange={tier => onChange({ tier: tier || null, table: null })}
-      options={[{ value: '', label: 'Any' }, ...tiers.map(tier => ({ value: tier.id, label: <span className="flex items-center gap-2"><TierDot color={tier.color} />{tier.name}</span> }))]} /></Step>}
+    {tiers.length > 1 && <Step title="What kind of table" hint="Prices are for one hour."><Segmented label="What kind of table" value={choices.tierId ?? ''} onChange={tier => onChange({ tier: tier || null, table: null })}
+      options={[{ value: '', label: 'Any' }, ...tiers.map(tier => ({ value: tier.id, label: <span className="flex items-center gap-2"><TierDot color={tier.color} /><span>{tier.name} <span className="font-normal text-muted">{hourPrice(tier, club.currency)}</span></span></span> }))]} /></Step>}
     </div>
     <Step className="lg:border-t-0 lg:pt-0" title="What time" hint={`${shortDateKey(choices.date)}, ${duration(choices.minutes)}`}>
       {slots.loading ? <Loading label="Looking for free tables…" /> : slots.error && !slots.data ? <LoadError message={slots.error} retry={() => void slots.reload()} />
@@ -70,8 +72,8 @@ export function TableChooser({ club, today, choices, onChange, fixed = false, ch
             {choices.tierId ? 'Try another kind of table, a shorter time or another day.' : 'Try a shorter time or another day.'}</EmptyState>}
       {choices.startAt && !chosen && slots.data && <Notice tone="warning" className="mt-4">That time isn’t free any more. Pick another one.</Notice>}
     </Step></div>
-    {chosen && <Step title="Which table" hint="Choose it on the map or by name, or let us pick.">
-      <TablePick key={outlet.id} outlet={outlet} tiers={tiers} free={new Set(chosen.free)} selected={table} cheapest={cheapest} samePrice={cheapest === Math.max(...prices)}
+    {chosen && <Step id={TABLE_STEP} title="Which table" hint="Choose it on the map or by name, or take any and we’ll pick the cheapest.">
+      <TablePick key={outlet.id} outlet={outlet} tiers={tiers} free={new Set(chosen.free)} selected={table} cheapest={cheapest}
         tierFilter={choices.tierId} price={item => price(item, chosen.startAt)} currency={club.currency} onSelect={item => onChange({ table: item?.id ?? null })} />
       {choices.tableId && !table && <Notice tone="warning" className="mt-4">The table you picked isn’t free at this time. Pick another, or we’ll choose one.</Notice>}
     </Step>}
@@ -79,19 +81,26 @@ export function TableChooser({ club, today, choices, onChange, fixed = false, ch
   </div>;
 }
 
+/** "S$12", or "from S$12" when some hours cost something else. */
+const hourPrice = (tier: ClubSite['tiers'][number], currency: string) => {
+  const prices = [tier.hourlyPrice, ...tier.peakPrices.map(peak => peak.hourlyPrice)];
+  const lowest = Math.min(...prices);
+  return `${prices.some(value => value !== lowest) ? 'from ' : ''}${money(lowest, currency)}`;
+};
+
 const VIEW_KEY = 'courtly:table-view';
 type View = 'map' | 'list';
 /** Map or list on a phone, remembered on this device. */
 function useTableView() {
-  const [view, setView] = useState<View>('map');
-  useEffect(() => { try { if (localStorage.getItem(VIEW_KEY) === 'list') setView('list'); } catch { /* Storage can be switched off. */ } }, []);
+  // Free tables are only known in the browser, so this never renders on the server.
+  const [view, setView] = useState<View>(() => { try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'map'; } catch { /* Storage can be switched off. */ return 'map'; } });
   return [view, (next: View) => { setView(next); try { localStorage.setItem(VIEW_KEY, next); } catch { /* It just isn't remembered. */ } }] as const;
 }
 
 /** The map and the list do the same job and always show the same choice. A
  * computer has both side by side; a phone switches between them. */
-function TablePick({ outlet, tiers, free, selected, cheapest, samePrice, tierFilter, price, currency, onSelect }: {
-  outlet: ClubSite['outlets'][number]; tiers: ClubSite['tiers']; free: ReadonlySet<string>; selected: MapTable | null; cheapest: number | null; samePrice: boolean;
+function TablePick({ outlet, tiers, free, selected, cheapest, tierFilter, price, currency, onSelect }: {
+  outlet: ClubSite['outlets'][number]; tiers: ClubSite['tiers']; free: ReadonlySet<string>; selected: MapTable | null; cheapest: number | null;
   tierFilter: string | null; price: (table: MapTable) => number | null; currency: string; onSelect: (table: MapTable | null) => void;
 }) {
   const name = useId();
@@ -113,7 +122,7 @@ function TablePick({ outlet, tiers, free, selected, cheapest, samePrice, tierFil
   const row = (active: boolean) => cn('relative flex min-h-12 items-center gap-3 rounded-xl border px-3.5 py-2 text-base font-medium transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand', active ? 'border-brand bg-brand-soft' : 'border-line bg-surface hover:bg-sunken');
   const listed = floors.flatMap(item => item.tables).filter(table => free.has(table.id)).sort((a, b) => a.number - b.number);
   return <fieldset className="min-w-0"><legend className="sr-only">Table</legend>
-    <label className={row(!selected)}><input type="radio" name={name} checked={!selected} onChange={() => onSelect(null)} /><span className="flex-1">Any free table</span>{cheapest !== null && <span className="text-sm font-normal text-muted">{samePrice ? '' : 'from '}{money(cheapest, currency)}</span>}</label>
+    <label className={row(!selected)}><input type="radio" name={name} checked={!selected} onChange={() => onSelect(null)} /><span className="flex-1">Any free table</span>{cheapest !== null && <span className="text-sm font-normal text-muted">{money(cheapest, currency)}</span>}</label>
     <Segmented label="Show tables as" className="mt-4 md:hidden [&>div]:grid [&>div]:grid-cols-2 [&_label]:justify-center" value={view} onChange={setView} options={[
       { value: 'map', label: <span className="flex items-center gap-2"><Map size={18} aria-hidden />Map</span> }, { value: 'list', label: <span className="flex items-center gap-2"><List size={18} aria-hidden />List</span> },
     ]} />

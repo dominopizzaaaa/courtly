@@ -15,7 +15,7 @@ export function BookingBar({ title, detail, href, action = 'Continue', empty }: 
   const { me } = useSession();
   return <div className={cn('sticky z-30 -mx-4 mt-6 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:mx-0 sm:mb-6 sm:rounded-2xl sm:border sm:px-5 sm:shadow-lg sm:shadow-ink/5', me ? 'bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-4' : 'bottom-0 sm:bottom-4')}>
     <div className="flex items-center justify-between gap-4">
-      <div aria-live="polite" className="min-w-0 text-sm">{href ? <><p className="font-semibold">{title}</p>{detail && <p className="text-muted">{detail}</p>}</> : <p className="text-muted">{empty}</p>}</div>
+      <div aria-live="polite" className="min-w-0 text-sm">{href ? <><p className="font-semibold">{title}</p>{detail && <div className="text-muted">{detail}</div>}</> : <p className="text-muted">{empty}</p>}</div>
       {href ? <Button asChild size="lg" className="shrink-0"><Link href={href}>{action}<ArrowRight size={18} aria-hidden /></Link></Button>
         : <Button size="lg" className="shrink-0" disabled>{action}</Button>}
     </div>

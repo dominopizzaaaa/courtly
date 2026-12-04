@@ -95,7 +95,7 @@ export class FakeApi {
       const mine = this.bookings.find(booking => booking.kind === 'CLASS' && booking.startAt === startAt && booking.status !== 'CANCELLED');
       return {
         bookingId: `session-${date}`, classTypeId: 'class-beginner', startAt, endAt: new Date(Date.parse(startAt) + 2 * HOUR).toISOString(), outletId: 'outlet-bm', outletName: 'Bukit Merah', tableNumbers: [1, 2],
-        coach: { memberId: 'coach-chen', name: 'Chen Coach' }, price: 7000, capacity: 4, placesLeft: new Date(`${date}T00:00:00Z`).getUTCDay() === 3 ? 0 : 3 - Number(Boolean(mine)), requiresApproval: false, myPlaceStatus: mine?.status ?? null,
+        coach: { memberId: 'coach-chen', name: 'Chen Coach' }, price: 7000, capacity: 4, placesLeft: new Date(`${date}T00:00:00Z`).getUTCDay() === 3 ? 0 : 3 - Number(Boolean(mine)), requiresApproval: false, myPlaceStatus: mine?.status ?? null, myGuests: [],
       };
     });
   }

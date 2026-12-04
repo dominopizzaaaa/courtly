@@ -1,5 +1,6 @@
-import type { CreditUse, MyBooking, PackageOffer, Quote } from '../contract';
+import type { ClubSite, CreditUse, MyBooking, PackageOffer, PassSummary, Quote } from '../contract';
 import type { Tone } from '@/components/ui/surface';
+import { windowText } from '../money-text';
 import { credits, duration, money, shortDate, time } from '../utils';
 
 /** The words for a booking's state and for what cancelling gives back. Pages
@@ -10,7 +11,7 @@ const ended = (booking: Pick<MyBooking, 'endAt'>, now: number) => Date.parse(boo
 
 export function bookingStatus(booking: MyBooking, now = Date.now()): { label: string; tone: Tone; detail: string | null } {
   const zone = booking.club.timezone;
-  if (booking.status === 'CANCELLED') return { label: 'Cancelled', tone: 'neutral', detail: booking.cancelReason || (booking.lateCancel ? 'Cancelled after the free cancellation time, so nothing came back.' : null) };
+  if (booking.status === 'CANCELLED') return { label: 'Cancelled', tone: 'neutral', detail: cancelledText(booking) };
   if (booking.status === 'REQUESTED') {
     const who = booking.kind === 'COACHING' ? booking.coachName ?? 'the coach' : 'the club';
     return {
@@ -24,6 +25,17 @@ export function bookingStatus(booking: MyBooking, now = Date.now()): { label: st
   if (booking.moveToStartAt) return { label: 'Move requested', tone: 'warning', detail: `You asked to move to ${moment(booking.moveToStartAt, zone)}. Your place at the current time stays until ${booking.coachName ?? 'the coach'} says yes.` };
   if (ended(booking, now)) return booking.attendance === 'ABSENT' ? { label: 'Missed', tone: 'neutral', detail: null } : { label: 'Finished', tone: 'neutral', detail: null };
   return { label: 'Booked', tone: 'success', detail: null };
+}
+
+/** Who ended it, why, and where the credits went. */
+function cancelledText(booking: MyBooking) {
+  const reason = booking.cancelReason.trim().replace(/[.!?]$/u, '');
+  const back = booking.lateCancel ? 'It was after the free cancellation time, so nothing came back.'
+    : booking.method === 'CREDITS' && booking.price > 0 ? `${credits(booking.price)} came back to your balance.` : null;
+  // Staff can also cancel for someone who called, and then they give a reason.
+  const who = booking.cancelledBy === 'SYSTEM' ? `${reason || 'It ran out of time'}, so it was released.`
+    : [booking.cancelledBy === 'CLUB' ? 'Cancelled by the club.' : !reason && 'You cancelled this.', reason && `Reason: ${reason}.`].filter(Boolean).join(' ');
+  return [who, back].filter(Boolean).join(' ');
 }
 
 /** What a table is called everywhere: "Normal Table 4". */
@@ -79,13 +91,28 @@ export function approvalText(needs: NonNullable<Quote['needsApproval']>, coachNa
   return `${who} has to say yes first. ${held}${ending} ${method === 'CARD' ? 'You pay only after a yes.' : 'If the answer is no, you get everything back.'}`;
 }
 
+/** Why a membership someone has isn't offered for this table. */
+export const passNotCovering = (pass: PassSummary, tiers: ClubSite['tiers']) =>
+  `Your ${pass.name} doesn’t cover this booking. It works for ${[
+    `${tiers.filter(tier => pass.tierIds.includes(tier.id)).map(tier => tier.name).join(' and ') || 'chosen'} tables`,
+    ...(pass.windows.length ? pass.windows.map(windowText) : ['any opening time']), ...(pass.maxBookingsPerDay ? [`up to ${pass.maxBookingsPerDay} a day`] : []),
+  ].join(', ')}.`;
+
 /** What moving a paid booking does to someone's credits. */
 export function moveDifference(booking: Pick<MyBooking, 'method' | 'price'>, newPrice: number) {
-  if (booking.method === 'PASS') return 'Moving costs nothing, as long as your membership covers the new time.';
-  if (booking.method === 'FREE') return 'Moving costs nothing.';
+  if (booking.method === 'PASS' || booking.method === 'FREE') return 'Moving costs nothing.';
   const difference = newPrice - booking.price;
   if (!difference) return 'The price is the same.';
   return difference > 0 ? `The new time costs ${credits(difference)} more, taken from your credits.` : `The new time costs less. You get ${credits(-difference)} back.`;
+}
+
+/** Why this booking can't move there, when the quote already says so. */
+export function moveProblem(booking: Pick<MyBooking, 'method' | 'price'>, quote: Pick<Quote, 'price' | 'methods'>) {
+  if (booking.method === 'PASS') return quote.methods.some(method => method.method === 'PASS') ? null : 'Your membership doesn’t cover that time or table. Pick another, or cancel and book again.';
+  if (booking.method === 'FREE') return null;
+  const balance = quote.methods.find(method => method.method === 'CREDITS')?.balance ?? 0;
+  const extra = quote.price - booking.price;
+  return extra > balance ? `The new time costs ${credits(extra)} more, and you have ${credits(balance)} for tables. Buy more, or pick a time that costs less.` : null;
 }
 
 /** "4 min left", for a place that is held. */

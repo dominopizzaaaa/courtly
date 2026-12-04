@@ -12,7 +12,7 @@ import { Card, EmptyState, Loading, LoadError, Notice, PageHeader } from '@/comp
 import { apiPost, errorCode, errorMessage } from '@/lib/api';
 import { readCoachingChoices, readTableChoices } from '@/lib/booking/choices';
 import { useChoices } from '@/lib/booking/use-choices';
-import { moment, moveDifference, tableText } from '@/lib/booking/words';
+import { moment, moveDifference, moveProblem, tableText } from '@/lib/booking/words';
 import type { ClubSite, MoveBookingInput, MyBooking, Quote } from '@/lib/contract';
 import { useSession } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
@@ -43,7 +43,7 @@ function MoveTable({ booking, club }: { booking: MyBooking; club: ClubSite }) {
   // Start from the same kind of table. "Any" is then something they asked for.
   if (!params.has('tier')) choices.tierId = club.outlets.flatMap(outlet => outlet.floors).flatMap(floor => floor.tables).find(table => table.id === booking.tables[0]?.id)?.tierId ?? null;
   const change = (changes: Parameters<typeof set>[0]) => set('tier' in changes && !changes.tier ? { ...changes, tier: 'any' } : changes);
-  return <TableChooser fixed club={club} today={today} choices={choices} onChange={change}>{choice => choice
+  return <TableChooser moving={booking.placeId} club={club} today={today} choices={choices} onChange={change}>{choice => choice
     ? <MoveTableConfirm key={`${choice.startAt}:${choice.table?.id ?? choices.tierId}`} booking={booking} club={club} minutes={minutes} startAt={choice.startAt} tableId={choice.table?.id ?? null} tierId={choices.tierId} />
     : <p className="border-t border-line py-6 text-muted">Pick a new time to see what changes.</p>}</TableChooser>;
 }
@@ -56,14 +56,15 @@ function MoveTableConfirm({ booking, club, startAt, minutes, tableId, tierId }: 
   const turn = useRef(0);
   useEffect(() => {
     const current = ++turn.current;
-    apiPost<Quote>(`/clubs/${club.slug}/quote`, { target: { kind: 'TABLE', outletId: booking.outlet.id, startAt, minutes, tableId, tierId } })
+    apiPost<Quote>(`/clubs/${club.slug}/quote`, { moving: booking.placeId, target: { kind: 'TABLE', outletId: booking.outlet.id, startAt, minutes, tableId, tierId } })
       .then(value => { if (current === turn.current) { setQuote(value); setError(null); } }, cause => { if (current === turn.current) setError(errorMessage(cause)); });
-  }, [club.slug, booking.outlet.id, startAt, minutes, tableId, tierId, round]);
+  }, [club.slug, booking.placeId, booking.outlet.id, startAt, minutes, tableId, tierId, round]);
   if (error) return <Notice tone="warning" className="mb-6">{error}</Notice>;
   if (!quote) return <Loading label="Checking the price…" />;
+  if (startAt === booking.startAt && quote.table?.id === booking.tables[0]?.id) return <p className="border-t border-line py-6 text-muted">That is the time and table you have now. Pick another.</p>;
   const tier = club.tiers.find(item => item.id === quote.table?.tierId)?.name ?? '';
   const name = quote.table ? tableText([{ ...quote.table, tierName: tier }]) : null;
-  return <MoveSubmit booking={booking} to={[moment(startAt, club.timezone), name].filter(Boolean).join(', ')} note={moveDifference(booking, quote.price)} action="Move booking"
+  return <MoveSubmit booking={booking} to={[moment(startAt, club.timezone), name].filter(Boolean).join(', ')} note={moveDifference(booking, quote.price)} problem={moveProblem(booking, quote)} action="Move booking"
     body={{ startAt, tableId: quote.table?.id ?? tableId, expectedPrice: quote.price }} onStale={() => { setQuote(null); setRound(round + 1); }} />;
 }
 
@@ -72,13 +73,13 @@ function MoveCoaching({ booking, club }: { booking: MyBooking; club: ClubSite })
   const today = dateKey(new Date(), club.timezone);
   const choices = { ...readCoachingChoices(params, club, today), ...booking.coaching!, outletId: booking.outlet.id };
   if (!params.get('date')) { const date = dateKey(booking.startAt, club.timezone); if (date >= today) choices.date = date; }
-  return <CoachingChooser fixed club={club} today={today} choices={choices} onChange={set}>{choice => choice
+  return <CoachingChooser moving={booking.placeId} club={club} today={today} choices={choices} onChange={set}>{choice => choice && choice.startAt !== booking.startAt
     ? <MoveSubmit key={choice.startAt} booking={booking} to={`${moment(choice.startAt, club.timezone)}, ${booking.coachName ?? ''}`} note={`${booking.coachName ?? 'The coach'} has to say yes. The price stays the same.`} action="Ask to move"
       body={{ startAt: choice.startAt, expectedPrice: booking.price }} onStale={() => set({ start: null })} />
-    : <p className="border-t border-line py-6 text-muted">Pick a new time to ask for.</p>}</CoachingChooser>;
+    : <p className="border-t border-line py-6 text-muted">{choice ? 'That is the time you have now. Pick another.' : 'Pick a new time to ask for.'}</p>}</CoachingChooser>;
 }
 
-function MoveSubmit({ booking, to, note, action, body, onStale }: { booking: MyBooking; to: string; note: string; action: string; body: MoveBookingInput; onStale: () => void }) {
+function MoveSubmit({ booking, to, note, problem = null, action, body, onStale }: { booking: MyBooking; to: string; note: string; /** Why this can't be done, known before asking. */ problem?: string | null; action: string; body: MoveBookingInput; onStale: () => void }) {
   const router = useRouter();
   const { refresh } = useSession();
   const [busy, setBusy] = useState(false);
@@ -94,7 +95,7 @@ function MoveSubmit({ booking, to, note, action, body, onStale }: { booking: MyB
       if (errorCode(cause) === 'QUOTE_CHANGED') { toast.error('The price changed. Check it and try again.'); onStale(); }
     }
   }
-  return <Card className="mb-6 border-brand"><h2 className="text-lg font-semibold tracking-tight">New time: {to}</h2><p className="mt-1 text-muted">{note}</p>
+  return <Card className="mb-6 border-brand"><h2 className="text-lg font-semibold tracking-tight">New time: {to}</h2>{problem ? <Notice tone="warning" className="mt-3">{problem}</Notice> : <p className="mt-1 text-muted">{note}</p>}
     {error && <Notice tone="danger" className="mt-4">{error}</Notice>}
-    <Button size="lg" className="mt-5 w-full sm:w-auto" busy={busy} onClick={() => void move()}>{action}</Button></Card>;
+    <Button size="lg" className="mt-5 w-full sm:w-auto" busy={busy} disabled={problem !== null} onClick={() => void move()}>{action}</Button></Card>;
 }
