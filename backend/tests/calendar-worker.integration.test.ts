@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { app } from '../src/app.js';
 import { calendarSecretAad, decryptCalendarSecret, encryptCalendarSecret } from '../src/calendar-crypto.js';
 import {
   disconnectCalendarConnection,
@@ -12,10 +10,11 @@ import {
   refreshDueCalendarBusyIntervals,
 } from '../src/calendar-sync.js';
 import { config } from '../src/config.js';
-import { createBookings } from '../src/scheduling.js';
-import {
-  createStudent, inputFor, prisma, TestTenants, verifyTestDatabase, type Fixture,
-} from './fixtures.js';
+import { prisma } from '../src/db.js';
+import { grantCredits } from '../src/money/credits.js';
+import { createSampleClub, type SampleClub } from '../src/sample-club.js';
+import { clubHour, coachingTarget, newPerson, retryKey } from './helpers/bookings.js';
+import { signIn } from './helpers/session.js';
 
 type EventPayload = {
   id: string;
@@ -177,11 +176,27 @@ function mockGoogleCalendar() {
 type FakeGoogle = ReturnType<typeof mockGoogleCalendar>;
 
 describe.sequential('Calendar projection worker', () => {
-  let tenants: TestTenants;
-  let fixture: Fixture;
+  let sample: SampleClub;
   let google: FakeGoogle;
+  let day = 0;
 
-  beforeAll(verifyTestDatabase, 15_000);
+  /** Ask for a 1-1 and, unless told not to, have the coach accept it. */
+  async function coachingBooking(user: { id: string; email: string }, options: { accept?: boolean } = {}) {
+    day += 1;
+    await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: user.id }, { amount: 8000, source: 'ADMIN', label: 'Test', usableFor: [], expiresAt: null }));
+    const { body } = await (await signIn(user)).post(`/api/clubs/${sample.club.slug}/bookings`)
+      .send({ target: coachingTarget(sample, clubHour(sample, 5 + day, 10).at), method: 'CREDITS', expectedPrice: 8000, idempotencyKey: retryKey() }).expect(201);
+    const { bookingId } = await prisma.place.findUniqueOrThrow({ where: { id: body.placeId } });
+    if (options.accept !== false) await accept(bookingId);
+    return bookingId;
+  }
+  async function accept(bookingId: string) {
+    const place = await prisma.place.findFirstOrThrow({ where: { bookingId } });
+    await (await signIn(sample.coach)).post(`/api/clubs/${sample.club.slug}/manage/places/${place.id}/accept`).send({}).expect(200);
+  }
+  const cancelBooking = async (bookingId: string) => (await signIn(sample.owner))
+    .post(`/api/clubs/${sample.club.slug}/manage/bookings/${bookingId}/cancel`).send({ reason: '', series: false }).expect(200);
+  const revisionOf = async (bookingId: string) => (await prisma.booking.findUniqueOrThrow({ where: { id: bookingId } })).calendarRevision;
 
   beforeEach(async () => {
     Object.assign(config.googleCalendar, {
@@ -196,16 +211,18 @@ describe.sequential('Calendar projection worker', () => {
       busyRefreshMinutes: 10,
       busyCacheMinutes: 30,
     });
-    tenants = new TestTenants();
-    fixture = await tenants.fixture();
+    // The outbox is shared, so work left by another file would be counted here.
+    await prisma.calendarSyncJob.deleteMany();
+    sample = await prisma.$transaction(tx => createSampleClub(tx));
     google = mockGoogleCalendar();
   });
 
   afterEach(async () => {
     google?.releaseAll();
     vi.restoreAllMocks();
-    try { await tenants?.cleanup(); }
-    finally { Object.assign(config.googleCalendar, originalCalendarConfig); }
+    await prisma.calendarEventProjection.deleteMany();
+    await prisma.calendarConnection.deleteMany();
+    Object.assign(config.googleCalendar, originalCalendarConfig);
   });
 
   afterAll(async () => {
@@ -236,28 +253,22 @@ describe.sequential('Calendar projection worker', () => {
   }
 
   async function confirmedBooking() {
-    const student = await createStudent(fixture, { name: 'Calendar Worker Student' });
-    if (!student.userId) throw new Error('Calendar worker fixture requires a linked student');
-    const coach = await connection(fixture.coachUser.id, 'coach');
-    const learner = await connection(student.userId, 'student');
-    const result = await createBookings(fixture.business.id, inputFor(fixture, {
-      studentId: student.id, student: undefined,
-    }));
-    return { student, coach, learner, bookingId: result.bookings[0]!.id };
+    const player = await newPerson('Calendar Player');
+    const coach = await connection(sample.coach.id, 'coach');
+    const learner = await connection(player.id, 'player');
+    return { player, coach, learner, bookingId: await coachingBooking(player) };
   }
 
-  it('materializes the coalesced revision for coach and student, then updates without duplicates', async () => {
-    const { student, coach, learner, bookingId } = await confirmedBooking();
+  it('materializes the coalesced revision for coach and player, then updates without duplicates', async () => {
+    const { player, coach, learner, bookingId } = await confirmedBooking();
     const initialJob = await prisma.calendarSyncJob.findUniqueOrThrow({ where: { bookingId } });
-    expect(await prisma.booking.findUniqueOrThrow({ where: { id: bookingId } }))
-      .toMatchObject({ status: 'CONFIRMED', calendarRevision: 1 });
+    const first = await revisionOf(bookingId);
 
-    expect(await queueCalendarBookingsForUser(fixture.coachUser.id)).toBe(1);
-    expect(await queueCalendarBookingsForUser(student.userId!)).toBe(1);
-    expect(await prisma.booking.findUniqueOrThrow({ where: { id: bookingId } }))
-      .toMatchObject({ calendarRevision: 3 });
+    expect(await queueCalendarBookingsForUser(sample.coach.id)).toBe(1);
+    expect(await queueCalendarBookingsForUser(player.id)).toBe(1);
+    expect(await revisionOf(bookingId)).toBe(first + 2);
     expect(await prisma.calendarSyncJob.findUniqueOrThrow({ where: { bookingId } }))
-      .toMatchObject({ id: initialJob.id, requestedRevision: 3, attempts: 0 });
+      .toMatchObject({ id: initialJob.id, requestedRevision: first + 2, attempts: 0 });
     expect(await prisma.calendarSyncJob.count({ where: { bookingId } })).toBe(1);
 
     await processCalendarSyncJobs();
@@ -267,16 +278,19 @@ describe.sequential('Calendar projection worker', () => {
     });
     expect(firstProjections).toHaveLength(2);
     expect(new Set(firstProjections.map(projection => projection.connection.userId))).toEqual(
-      new Set([fixture.coachUser.id, student.userId]),
+      new Set([sample.coach.id, player.id]),
     );
-    expect(firstProjections.every(projection => projection.syncedRevision === 3)).toBe(true);
+    expect(firstProjections.every(projection => projection.syncedRevision === first + 2)).toBe(true);
     expect(google.writesFor(bookingId).map(call => call.method)).toEqual(['POST', 'POST']);
+    // The other person is never named in someone's calendar.
+    expect(google.writesFor(bookingId)[0]!.body).toMatchObject({ summary: '1-1 coaching at Bukit Merah Table Tennis' });
+    expect(JSON.stringify(google.writesFor(bookingId).map(call => call.body))).not.toMatch(/Calendar Player|Chen Coach/);
     expect(new Set(google.writesFor(bookingId).map(call => call.accessToken))).toEqual(
       new Set([coach.accessToken, learner.accessToken]),
     );
     expect(await prisma.calendarSyncJob.findUnique({ where: { bookingId } })).toBeNull();
 
-    await queueCalendarBookingsForUser(student.userId!);
+    await queueCalendarBookingsForUser(player.id);
     await processCalendarSyncJobs();
     const updatedProjections = await prisma.calendarEventProjection.findMany({
       where: { bookingId }, include: { connection: { select: { userId: true } } },
@@ -287,31 +301,24 @@ describe.sequential('Calendar projection worker', () => {
     }))).toEqual(firstProjections.map(projection => ({
       id: projection.id, eventId: projection.providerEventId, userId: projection.connection.userId,
     })));
-    expect(updatedProjections.every(projection => projection.syncedRevision === 4)).toBe(true);
+    expect(updatedProjections.every(projection => projection.syncedRevision === first + 3)).toBe(true);
     expect(google.writesFor(bookingId).map(call => call.method)).toEqual(['POST', 'POST', 'PUT', 'PUT']);
     expect([...google.events.values()].filter(event => bookingIdFrom(event.body) === bookingId)).toHaveLength(2);
   });
 
-  it('does not project a pending lesson and creates both events after confirmation queues a revision', async () => {
-    await prisma.location.update({ where: { id: fixture.location.id }, data: { requiresApproval: true } });
-    const student = await createStudent(fixture, { name: 'Pending Calendar Student' });
-    if (!student.userId) throw new Error('Calendar worker fixture requires a linked student');
-    await connection(fixture.coachUser.id, 'pending-coach');
-    await connection(student.userId, 'pending-student');
-    const bookingId = (await createBookings(fixture.business.id, inputFor(fixture, {
-      studentId: student.id, student: undefined,
-    }))).bookings[0]!.id;
+  it('does not project a request and creates both events once the coach accepts', async () => {
+    const player = await newPerson('Pending Calendar Player');
+    await connection(sample.coach.id, 'pending-coach');
+    await connection(player.id, 'pending-player');
+    const bookingId = await coachingBooking(player, { accept: false });
 
-    expect(await prisma.booking.findUniqueOrThrow({ where: { id: bookingId } }))
-      .toMatchObject({ status: 'PENDING', calendarRevision: 1 });
     await processCalendarSyncJobs();
     expect(google.writesFor(bookingId)).toHaveLength(0);
     expect(await prisma.calendarEventProjection.count({ where: { bookingId } })).toBe(0);
 
-    await request(app).patch(`/api/bookings/${bookingId}`).set('Cookie', fixture.cookie)
-      .send({ status: 'CONFIRMED' }).expect(200);
+    await accept(bookingId);
     expect(await prisma.calendarSyncJob.findUniqueOrThrow({ where: { bookingId } }))
-      .toMatchObject({ requestedRevision: 2 });
+      .toMatchObject({ requestedRevision: await revisionOf(bookingId) });
     await processCalendarSyncJobs();
 
     expect(await prisma.calendarEventProjection.count({ where: { bookingId } })).toBe(2);
@@ -324,8 +331,7 @@ describe.sequential('Calendar projection worker', () => {
     const projected = await prisma.calendarEventProjection.findMany({ where: { bookingId } });
     expect(projected).toHaveLength(2);
 
-    await request(app).patch(`/api/bookings/${bookingId}`).set('Cookie', fixture.cookie)
-      .send({ status: 'CANCELLED' }).expect(200);
+    await cancelBooking(bookingId);
     await processCalendarSyncJobs();
 
     expect(await prisma.calendarEventProjection.count({ where: { bookingId } })).toBe(0);
@@ -335,7 +341,7 @@ describe.sequential('Calendar projection worker', () => {
     expect(new Set(deletedIds)).toEqual(new Set(projected.map(projection => projection.providerEventId)));
   });
 
-  it('keeps existing historical events and projections when a lesson is completed', async () => {
+  it('keeps existing historical events and projections once a session has ended', async () => {
     const { bookingId } = await confirmedBooking();
     await processCalendarSyncJobs();
     const projected = await prisma.calendarEventProjection.findMany({ where: { bookingId } });
@@ -348,12 +354,9 @@ describe.sequential('Calendar projection worker', () => {
         endAt: new Date(Date.now() - 60 * 60_000),
       },
     });
-    await request(app).patch(`/api/bookings/${bookingId}`).set('Cookie', fixture.cookie)
-      .send({ status: 'COMPLETED' }).expect(200);
+    expect(await queueCalendarBookingsForUser(sample.coach.id)).toBe(1);
     await processCalendarSyncJobs();
 
-    expect(await prisma.booking.findUniqueOrThrow({ where: { id: bookingId } }))
-      .toMatchObject({ status: 'COMPLETED', calendarRevision: 2 });
     const retained = await prisma.calendarEventProjection.findMany({ where: { bookingId } });
     expect(retained.map(projection => ({
       id: projection.id, eventId: projection.providerEventId, revision: projection.syncedRevision,
@@ -374,8 +377,7 @@ describe.sequential('Calendar projection worker', () => {
       where: { id: coach.connection.id }, data: { status: 'REAUTH_REQUIRED' },
     });
 
-    await request(app).patch(`/api/bookings/${bookingId}`).set('Cookie', fixture.cookie)
-      .send({ status: 'CANCELLED' }).expect(200);
+    await cancelBooking(bookingId);
     await processCalendarSyncJobs();
 
     expect(await prisma.calendarEventProjection.findUnique({ where: { id: coachProjection.id } }))
@@ -386,20 +388,18 @@ describe.sequential('Calendar projection worker', () => {
   });
 
   it('preserves a newer revision queued while an older leased revision is writing', async () => {
-    const student = await createStudent(fixture, { name: 'Concurrent Calendar Student' });
-    if (!student.userId) throw new Error('Calendar worker fixture requires a linked student');
-    await connection(student.userId, 'concurrent-student');
-    const bookingId = (await createBookings(fixture.business.id, inputFor(fixture, {
-      studentId: student.id, student: undefined,
-    }))).bookings[0]!.id;
+    const player = await newPerson('Concurrent Calendar Player');
+    await connection(player.id, 'concurrent-player');
+    const bookingId = await coachingBooking(player);
+    const first = await revisionOf(bookingId);
     const gate = google.pauseNextWrite(bookingId);
     const firstWorker = processCalendarSyncJobs();
 
     await gate.reached;
     try {
-      await queueCalendarBookingsForUser(student.userId);
+      await queueCalendarBookingsForUser(player.id);
       const leasedNewRevision = await prisma.calendarSyncJob.findUniqueOrThrow({ where: { bookingId } });
-      expect(leasedNewRevision).toMatchObject({ requestedRevision: 2, attempts: 0 });
+      expect(leasedNewRevision).toMatchObject({ requestedRevision: first + 1, attempts: 0 });
       expect(leasedNewRevision.leaseToken).not.toBeNull();
       expect(leasedNewRevision.leasedUntil).not.toBeNull();
     } finally {
@@ -408,28 +408,25 @@ describe.sequential('Calendar projection worker', () => {
     await firstWorker;
 
     expect(await prisma.calendarEventProjection.findFirstOrThrow({ where: { bookingId } }))
-      .toMatchObject({ syncedRevision: 1 });
+      .toMatchObject({ syncedRevision: first });
     expect(await prisma.calendarSyncJob.findUniqueOrThrow({ where: { bookingId } }))
-      .toMatchObject({ requestedRevision: 2, attempts: 0, leaseToken: null, leasedUntil: null });
+      .toMatchObject({ requestedRevision: first + 1, attempts: 0, leaseToken: null, leasedUntil: null });
 
     await processCalendarSyncJobs();
     expect(await prisma.calendarEventProjection.findFirstOrThrow({ where: { bookingId } }))
-      .toMatchObject({ syncedRevision: 2 });
+      .toMatchObject({ syncedRevision: first + 1 });
     expect(await prisma.calendarSyncJob.findUnique({ where: { bookingId } })).toBeNull();
     expect(google.writesFor(bookingId).map(call => call.method)).toEqual(['POST', 'PUT']);
   }, 20_000);
 
   it('serializes concurrent refreshes and preserves the rotated refresh token', async () => {
-    const student = await createStudent(fixture, { name: 'Rotating Calendar Student' });
-    if (!student.userId) throw new Error('Calendar worker fixture requires a linked student');
-    const learner = await connection(student.userId, 'rotating-student');
+    const player = await newPerson('Rotating Calendar Player');
+    const learner = await connection(player.id, 'rotating-player');
     await prisma.calendarConnection.update({
       where: { id: learner.connection.id },
       data: { accessTokenExpiresAt: new Date(Date.now() - 60_000) },
     });
-    const firstBookingId = (await createBookings(fixture.business.id, inputFor(fixture, {
-      studentId: student.id, student: undefined,
-    }))).bookings[0]!.id;
+    const firstBookingId = await coachingBooking(player);
     const rotatedAccessToken = `rotated-access-${randomUUID()}`;
     const rotatedRefreshToken = `rotated-refresh-${randomUUID()}`;
     const gate = google.pauseNextRefresh(rotatedAccessToken, rotatedRefreshToken);
@@ -437,9 +434,7 @@ describe.sequential('Calendar projection worker', () => {
 
     await gate.reached;
     try {
-      const secondBookingId = (await createBookings(fixture.business.id, inputFor(fixture, {
-        studentId: student.id, student: undefined, startAt: fixture.starts.plus({ days: 1 }).toISO()!,
-      }))).bookings[0]!.id;
+      const secondBookingId = await coachingBooking(player);
       const secondWorker = processCalendarSyncJobs();
       await expect.poll(async () => (await prisma.calendarSyncJob.findUnique({
         where: { bookingId: secondBookingId }, select: { leaseToken: true },
@@ -467,9 +462,8 @@ describe.sequential('Calendar projection worker', () => {
   }, 20_000);
 
   it('persists a rotated token during disconnect and revokes that generation', async () => {
-    const student = await createStudent(fixture, { name: 'Disconnecting Refresh Student' });
-    if (!student.userId) throw new Error('Calendar worker fixture requires a linked student');
-    const learner = await connection(student.userId, 'disconnecting-refresh');
+    const player = await newPerson('Disconnecting Refresh Player');
+    const learner = await connection(player.id, 'disconnecting-refresh');
     await prisma.calendarConnection.update({
       where: { id: learner.connection.id },
       data: {
@@ -484,7 +478,7 @@ describe.sequential('Calendar projection worker', () => {
 
     await gate.reached;
     try {
-      await disconnectCalendarConnection(student.userId);
+      await disconnectCalendarConnection(player.id);
       const leasedDisconnect = await prisma.calendarConnection.findUniqueOrThrow({
         where: { id: learner.connection.id },
       });
@@ -520,21 +514,21 @@ describe.sequential('Calendar projection worker', () => {
   }, 20_000);
 
   it('deletes projected events before revoking and removing a disconnected connection', async () => {
-    const { student, learner, bookingId } = await confirmedBooking();
+    const { player, learner, bookingId } = await confirmedBooking();
     await processCalendarSyncJobs();
-    const studentProjection = await prisma.calendarEventProjection.findUniqueOrThrow({
+    const playerProjection = await prisma.calendarEventProjection.findUniqueOrThrow({
       where: { connectionId_bookingId: { connectionId: learner.connection.id, bookingId } },
     });
 
-    expect(await disconnectCalendarConnection(student.userId!)).toMatchObject({
+    expect(await disconnectCalendarConnection(player.id)).toMatchObject({
       id: learner.connection.id, status: 'DISCONNECTING', syncEnabled: false, busyCheckEnabled: false,
     });
     await processCalendarSyncJobs();
     await processCalendarDisconnects();
 
     expect(await prisma.calendarConnection.findUnique({ where: { id: learner.connection.id } })).toBeNull();
-    expect(await prisma.calendarEventProjection.findUnique({ where: { id: studentProjection.id } })).toBeNull();
-    expect(google.events.has(studentProjection.providerEventId)).toBe(false);
+    expect(await prisma.calendarEventProjection.findUnique({ where: { id: playerProjection.id } })).toBeNull();
+    expect(google.events.has(playerProjection.providerEventId)).toBe(false);
     const revocations = google.calls.filter(call =>
       call.url.origin === 'https://oauth2.googleapis.com' && call.url.pathname === '/revoke');
     expect(revocations).toHaveLength(1);
@@ -542,9 +536,9 @@ describe.sequential('Calendar projection worker', () => {
   });
 
   it('completes explicit local cleanup when a disconnect token can no longer be decrypted', async () => {
-    const { student, learner, bookingId } = await confirmedBooking();
+    const { player, learner, bookingId } = await confirmedBooking();
     await processCalendarSyncJobs();
-    await disconnectCalendarConnection(student.userId!);
+    await disconnectCalendarConnection(player.id);
     await prisma.calendarConnection.update({
       where: { id: learner.connection.id },
       data: { accessTokenCiphertext: 'v1.removed-key.invalid.invalid.invalid', refreshTokenCiphertext: null },
@@ -562,16 +556,17 @@ describe.sequential('Calendar projection worker', () => {
   });
 
   it('uses an orphan projection to delete a remote event after its booking is removed', async () => {
-    const student = await createStudent(fixture, { name: 'Orphan Projection Student' });
-    await connection(fixture.coachUser.id, 'orphan-coach');
-    const bookingId = (await createBookings(fixture.business.id, inputFor(fixture, {
-      studentId: student.id, student: undefined,
-    }))).bookings[0]!.id;
+    await connection(sample.coach.id, 'orphan-coach');
+    const { at } = clubHour(sample, 5, 10);
+    const { id: bookingId } = await prisma.booking.create({ data: {
+      businessId: sample.club.id, outletId: sample.outlet.id, kind: 'CLASS', classTypeId: sample.classType.id, capacity: 4,
+      coachMemberId: sample.coachMember.id, coachUserId: sample.coach.id, startAt: at, endAt: new Date(Date.parse(at) + 7_200_000),
+    } });
+    expect(await queueCalendarBookingsForUser(sample.coach.id)).toBe(1);
     await processCalendarSyncJobs();
     const projection = await prisma.calendarEventProjection.findFirstOrThrow({ where: { bookingId } });
     expect(google.events.has(projection.providerEventId)).toBe(true);
 
-    await prisma.participant.deleteMany({ where: { bookingId } });
     await prisma.booking.delete({ where: { id: bookingId } });
     expect(await prisma.calendarEventProjection.findUniqueOrThrow({ where: { id: projection.id } }))
       .toMatchObject({ bookingId: null });

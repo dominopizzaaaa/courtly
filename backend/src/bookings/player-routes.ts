@@ -1,0 +1,63 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { requireLiveClub, type ClubRequest } from '../access.js';
+import type { BookingTarget, CreateBookingInput, MoveBookingInput, MyBooking } from '../contract.js';
+import { prisma } from '../db.js';
+import { asyncRoute } from '../http.js';
+import { pageOf, pageQuery } from '../paging.js';
+import { bookForPlayer, cancelMyPlace, moveMyPlace, myPlace } from './engine.js';
+import { cents, guest, id, instant, minutes, nothing } from './input.js';
+import { bookingInclude, myBookingJson } from './json.js';
+import { quote } from './target.js';
+
+/** A signed-in player booking at a club, and their own bookings everywhere. */
+export const bookingsAccountRouter = Router();
+
+const target = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('TABLE'), outletId: id, startAt: instant, minutes, tableId: id.nullable(), tierId: id.nullable() }).strict(),
+  z.object({ kind: z.literal('CLASS'), bookingId: id }).strict(),
+  z.object({ kind: z.literal('COACHING'), coachingTypeId: id, memberId: id, outletId: id, startAt: instant }).strict(),
+]) satisfies z.ZodType<BookingTarget, z.ZodTypeDef, unknown>;
+
+const create = z.object({
+  target, method: z.enum(['CREDITS', 'CARD', 'PASS']), passId: id.optional(), expectedPrice: cents, guest: guest.optional(), idempotencyKey: z.string().min(8).max(100),
+}).strict() satisfies z.ZodType<CreateBookingInput, z.ZodTypeDef, unknown>;
+const move = z.object({ startAt: instant, tableId: id.nullable().optional(), expectedPrice: cents }).strict() satisfies z.ZodType<MoveBookingInput, z.ZodTypeDef, unknown>;
+
+const mine = async (userId: string, placeId: string): Promise<MyBooking> => {
+  const { booking, place } = await myPlace(userId, placeId);
+  return myBookingJson(booking, place, new Date());
+};
+
+bookingsAccountRouter.post('/clubs/:slug/quote', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
+  const input = z.object({ target }).strict().parse(req.body);
+  res.json(await quote(prisma, req.club, req.auth.user, input.target, new Date()));
+}));
+bookingsAccountRouter.post('/clubs/:slug/bookings', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
+  const placeId = await bookForPlayer(req.club, req.auth.user, create.parse(req.body));
+  res.status(201).json(await mine(req.auth.user.id, placeId));
+}));
+
+bookingsAccountRouter.get('/me/bookings', asyncRoute(async (req, res) => {
+  const { when, cursor, take } = pageQuery.extend({ when: z.enum(['upcoming', 'past']).default('upcoming') }).parse(req.query);
+  const now = new Date();
+  const upcoming = when === 'upcoming';
+  const rows = await prisma.place.findMany({
+    where: { userId: req.auth.user.id, ...(upcoming ? { status: { not: 'CANCELLED' }, booking: { endAt: { gt: now } } } : { OR: [{ status: 'CANCELLED' }, { booking: { endAt: { lte: now } } }] }) },
+    include: { booking: { include: bookingInclude } },
+    orderBy: [{ booking: { startAt: upcoming ? 'asc' : 'desc' } }, { id: 'asc' }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+  });
+  res.json(pageOf(rows, take, row => myBookingJson(row.booking, row.booking.places.find(place => place.id === row.id)!, now)));
+}));
+bookingsAccountRouter.get('/me/bookings/:placeId', asyncRoute(async (req, res) => { res.json(await mine(req.auth.user.id, String(req.params.placeId))); }));
+bookingsAccountRouter.post('/me/bookings/:placeId/cancel', asyncRoute(async (req, res) => {
+  nothing.parse(req.body ?? {});
+  const placeId = String(req.params.placeId);
+  await cancelMyPlace(req.auth.user, placeId);
+  res.json(await mine(req.auth.user.id, placeId));
+}));
+bookingsAccountRouter.post('/me/bookings/:placeId/move', asyncRoute(async (req, res) => {
+  const placeId = String(req.params.placeId);
+  await moveMyPlace(req.auth.user, placeId, move.parse(req.body));
+  res.json(await mine(req.auth.user.id, placeId));
+}));

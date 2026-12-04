@@ -13,9 +13,5 @@
   },
   "include": [
     "src/**/*.ts"
-  ],
-  "exclude": [
-    "src/calendar-sync.ts",
-    "src/calendar.ts"
   ]
 }

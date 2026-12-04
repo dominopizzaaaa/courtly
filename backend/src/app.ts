@@ -11,6 +11,7 @@ import { accountSecurityPublicRouter, accountSecurityRouter } from './account-se
 import { adminRouter } from './admin.js';
 import { backgroundJobsHandler } from './background-jobs.js';
 import { bookingsAccountRouter, bookingsPublicRouter, bookingsTeamRouter } from './bookings/routes.js';
+import { calendarRouter } from './calendar.js';
 import { clubsAccountRouter, clubsPublicRouter, clubsTeamRouter } from './clubs/routes.js';
 import { isTransactionTimeout, prisma } from './db.js';
 import { HttpError } from './http.js';
@@ -88,7 +89,7 @@ app.use('/api', adminRouter, privacyAdminRouter);
 app.use('/api', requireAuth);
 app.use('/api/privacy', privacyRouter);
 app.use('/api/account/security', accountSecurityRouter);
-// The booking slice mounts calendarRouter at /api/calendar once calendar-sync uses Place.
+app.use('/api/calendar', calendarRouter);
 app.use('/api/me/notifications', notificationsRouter);
 app.use('/api/clubs/:slug/manage', requireTeam, clubsTeamRouter, bookingsTeamRouter, moneyTeamRouter);
 app.use('/api', clubsAccountRouter, bookingsAccountRouter, moneyAccountRouter);

@@ -11,7 +11,6 @@ import type { StripeWebhookEvent } from '../src/payments/webhooks.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { acceptCards, acceptance, heldPlace, releasePlace, useFakeStripe, type FakeStripe } from './helpers/payments.js';
 
-vi.mock('../src/bookings/places.js', async () => (await import('./helpers/places.js')).fakePlaces());
 
 let sample: SampleClub;
 let stripe: FakeStripe;
