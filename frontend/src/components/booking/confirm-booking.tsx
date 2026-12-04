@@ -1,0 +1,205 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { BadgeCheck, Coins, CreditCard } from 'lucide-react';
+import { coachingPrice } from './coaching-chooser';
+import { Button } from '@/components/ui/button';
+import { CheckRow, Field } from '@/components/ui/form';
+import { Card, EmptyState, Loading, LoadError, Notice } from '@/components/ui/surface';
+import { signInHref } from '@/lib/account-security';
+import { apiPost, errorCode, errorMessage, query } from '@/lib/api';
+import { chooseAgainHref, readConfirmTarget } from '@/lib/booking/choices';
+import { previewTablePrice } from '@/lib/booking/price-preview';
+import { approvalText, freeCancelText } from '@/lib/booking/words';
+import type { BookingTarget, ClassSession, ClubSite, CreateBookingInput, MyBooking, Quote } from '@/lib/contract';
+import { useSession } from '@/lib/session';
+import { useApi } from '@/lib/use-api';
+import { cn, credits, duration, money, shortDate, timeRange } from '@/lib/utils';
+
+type Method = Quote['methods'][number];
+const methodKey = (method: Method) => method.method === 'PASS' ? `PASS:${method.passId}` : method.method;
+const usable = (method: Method) => method.method !== 'CREDITS' || method.enough;
+
+/** The one last step for a table, a class and a 1-1: everything that was chosen,
+ * what it costs, how to pay, and what happens if plans change. */
+export function ConfirmBooking({ club }: { club: ClubSite }) {
+  const params = useSearchParams();
+  const address = params.toString();
+  const choice = useMemo(() => readConfirmTarget(new URLSearchParams(address), club), [address, club]);
+  if (!choice) return <EmptyState title="This link is missing something" action={<Button asChild><Link href={`/c/${club.slug}`}>Go to {club.name}</Link></Button>}>Start again from the club’s page.</EmptyState>;
+  return choice.target.kind === 'CLASS' ? <ConfirmClass club={club} date={choice.date} target={choice.target} /> : <Confirm key={address} club={club} date={choice.date} target={choice.target} session={null} />;
+}
+
+function ConfirmClass({ club, date, target }: { club: ClubSite; date: string; target: Extract<BookingTarget, { kind: 'CLASS' }> }) {
+  const sessions = useApi<ClassSession[]>(`/public/clubs/${club.slug}/classes${query({ from: date, days: 1 })}`);
+  if (sessions.loading) return <Loading />;
+  if (!sessions.data) return <LoadError message={sessions.error ?? ''} retry={() => void sessions.reload()} />;
+  const session = sessions.data.find(item => item.bookingId === target.bookingId);
+  if (!session) return <EmptyState title="This class date isn’t on any more" action={<Button asChild><Link href={chooseAgainHref(club.slug, target, date)}>See the timetable</Link></Button>}>The club may have moved or cancelled it.</EmptyState>;
+  return <Confirm key={session.bookingId} club={club} date={date} target={target} session={session} />;
+}
+
+/** What the browser already knows, so a signed-out person sees the whole choice. */
+function describe(club: ClubSite, target: BookingTarget, session: ClassSession | null) {
+  if (target.kind === 'CLASS') {
+    const type = club.classTypes.find(item => item.id === session!.classTypeId);
+    return { title: type?.name ?? 'Class', lines: [[type?.level, type?.ageGroup].filter(Boolean).join(', '), session!.coach && `With ${session!.coach.name}`].filter(Boolean) as string[], startAt: session!.startAt, endAt: session!.endAt, outletId: session!.outletId, price: session!.price, coachName: session!.coach?.name ?? null };
+  }
+  const type = target.kind === 'COACHING' ? club.coachingTypes.find(item => item.id === target.coachingTypeId)! : null;
+  const coach = target.kind === 'COACHING' ? club.coaches.find(item => item.memberId === target.memberId)! : null;
+  const minutes = type?.minutes ?? (target as Extract<BookingTarget, { kind: 'TABLE' }>).minutes;
+  const shared = { startAt: target.startAt, endAt: new Date(Date.parse(target.startAt) + minutes * 60_000).toISOString(), outletId: target.outletId };
+  if (type && coach) return { ...shared, title: type.name, lines: [`With ${coach.name}`, 'Table included'], price: coachingPrice(type, coach.memberId), coachName: coach.name };
+  const { tableId, tierId } = target as Extract<BookingTarget, { kind: 'TABLE' }>;
+  const table = club.outlets.flatMap(outlet => outlet.floors).flatMap(floor => floor.tables).find(item => item.id === tableId);
+  const tier = club.tiers.find(item => item.id === (table?.tierId ?? tierId));
+  return { ...shared, title: table ? `Table ${table.number}` : 'Any free table', lines: [tier?.name, duration(minutes)].filter(Boolean) as string[], price: tier ? previewTablePrice(tier, target.startAt, minutes, club.timezone) : null, coachName: null };
+}
+
+function Confirm({ club, date, target, session }: { club: ClubSite; date: string; target: BookingTarget; session: ClassSession | null }) {
+  const { me, refresh } = useSession();
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const here = `${pathname}?${params}`;
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [failure, setFailure] = useState<{ message: string; taken: boolean } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [forOther, setForOther] = useState(false);
+  const [guestName, setGuestName] = useState('');
+  const [guestAge, setGuestAge] = useState('');
+  const [guestError, setGuestError] = useState<{ name?: string; age?: string }>({});
+  const [busy, setBusy] = useState(false);
+  // One key per exact request: a retry after a lost answer can never book twice.
+  const attempt = useRef<{ body: string; key: string } | null>(null);
+  const turn = useRef(0);
+
+  const loadQuote = useCallback(async () => {
+    const current = ++turn.current;
+    try {
+      const next = await apiPost<Quote>(`/clubs/${club.slug}/quote`, { target });
+      if (current === turn.current) { setQuote(next); setFailure(null); }
+      return next;
+    } catch (cause) {
+      if (current === turn.current) { setQuote(null); setFailure({ message: errorMessage(cause), taken: errorCode(cause) === 'SLOT_TAKEN' }); }
+      return null;
+    }
+  }, [club.slug, target]);
+  const userId = me?.user.id;
+  useEffect(() => { if (userId) void loadQuote(); }, [userId, loadQuote]);
+
+  const known = describe(club, target, session);
+  const outlet = club.outlets.find(item => item.id === known.outletId);
+  const startAt = quote?.startAt ?? known.startAt;
+  const endAt = quote?.endAt ?? known.endAt;
+  const price = quote?.price ?? known.price;
+  const quotedTier = quote?.table && club.tiers.find(tier => tier.id === quote.table!.tierId);
+  const methods = quote?.methods ?? [];
+  const method = methods.find(item => methodKey(item) === picked && usable(item)) ?? methods.find(usable) ?? null;
+  const creditsMethod = methods.find(item => item.method === 'CREDITS');
+  const again = chooseAgainHref(club.slug, target, date);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!quote || !method || busy) return;
+    const age = guestAge.trim() ? Number(guestAge) : null;
+    const errors = forOther ? {
+      ...(guestName.trim().length < 2 && { name: 'Type their name.' }),
+      ...(age !== null && !(Number.isInteger(age) && age >= 1 && age <= 120) && { age: 'Type their age in years, or leave it empty.' }),
+    } : {};
+    setGuestError(errors);
+    if (Object.keys(errors).length) return;
+    const request: Omit<CreateBookingInput, 'idempotencyKey'> = {
+      // Book the very table that was shown, even when it was picked for them.
+      target: target.kind === 'TABLE' && quote.table ? { ...target, tableId: quote.table.id } : target,
+      method: method.method, ...(method.method === 'PASS' && { passId: method.passId }), expectedPrice: quote.price,
+      ...(forOther && { guest: { name: guestName.trim(), age } }),
+    };
+    const body = JSON.stringify(request);
+    if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() };
+    setBusy(true); setNotice(null);
+    try {
+      const booking = await apiPost<MyBooking>(`/clubs/${club.slug}/bookings`, { ...request, idempotencyKey: attempt.current.key } satisfies CreateBookingInput);
+      void refresh();
+      router.push(booking.status === 'AWAITING_PAYMENT' && booking.orderId ? `/orders/${booking.orderId}` : `/bookings/${booking.placeId}?new=1`);
+    } catch (cause) {
+      setBusy(false);
+      const code = errorCode(cause);
+      if (code === 'SLOT_TAKEN') {
+        const next = target.kind === 'TABLE' && !target.tableId ? await loadQuote() : null;
+        if (next?.table) setNotice(`Table ${quote.table?.number ?? ''} was just taken. Table ${next.table.number} is free instead. Check it, then book.`.replace('  ', ' '));
+        else setFailure({ message: errorMessage(cause), taken: true });
+      } else if (code === 'QUOTE_CHANGED' || code === 'NOT_ENOUGH_CREDITS') {
+        const next = await loadQuote();
+        if (next) setNotice(code === 'NOT_ENOUGH_CREDITS' ? 'You don’t have enough credits for this any more. Buy more or pay another way.'
+          : next.price === quote.price ? 'The details of this booking changed. Check them, then book.' : `The price changed from ${money(quote.price, club.currency)} to ${money(next.price, club.currency)}. Check it, then book.`);
+      } else setNotice(errorMessage(cause));
+    }
+  }
+
+  const summary = <Card className="h-fit p-0">
+    <div className="rounded-t-2xl bg-brand px-5 py-4 text-brand-ink"><p className="text-sm">{club.name}</p><h1 className="text-2xl font-semibold tracking-tight">{quote?.table ? `Table ${quote.table.number}` : known.title}</h1></div>
+    <dl className="divide-y divide-line px-5 text-sm [&_dd]:mt-0.5 [&_dd]:text-base [&_dt]:text-muted [&>div]:py-3.5">
+      {(quotedTier || known.lines.length > 0) && <div><dt>What</dt><dd>{quotedTier ? `${quotedTier.name} table${target.kind === 'TABLE' ? `, ${duration(target.minutes)}` : ''}` : known.lines[0]}</dd>{known.lines.slice(1).filter(() => !quotedTier).map(line => <dd key={line}>{line}</dd>)}</div>}
+      <div><dt>When</dt><dd className="font-semibold">{shortDate(startAt, club.timezone)}</dd><dd>{timeRange(startAt, endAt, club.timezone)}</dd></div>
+      {outlet && <div><dt>Where</dt><dd>{outlet.name}</dd>{outlet.address && <dd className="text-muted">{outlet.address}</dd>}</div>}
+      {price !== null && <div className="flex items-baseline justify-between"><dt>Price</dt><dd className="text-xl font-semibold">{money(price, club.currency)}</dd></div>}
+    </dl>
+    {!failure && <p className="border-t border-line px-5 py-3.5 text-sm"><Link href={again} className="inline-flex min-h-9 items-center font-semibold underline underline-offset-4">Change</Link></p>}
+  </Card>;
+
+  return <div className="grid items-start gap-6 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] md:gap-10">
+    {summary}
+    {failure ? <Notice tone="warning" title={failure.taken ? 'Someone took that time' : 'This can’t be booked right now'}>
+      <p>{failure.message}</p><div className="mt-4 flex flex-wrap gap-2"><Button asChild><Link href={again}>{failure.taken ? 'Pick another time' : 'Go back'}</Link></Button>{!failure.taken && <Button variant="outline" onClick={() => void loadQuote()}>Try again</Button>}</div>
+    </Notice>
+      : me === undefined ? <Loading /> : me === null ? <section aria-labelledby="sign-in-first">
+        <h2 id="sign-in-first" className="text-xl font-semibold tracking-tight">Sign in to book</h2>
+        <p className="mt-1.5 text-muted">Your choice is kept. You’ll come straight back here to pay and confirm.</p>
+        <div className="mt-5 grid gap-2 sm:flex"><Button asChild size="lg"><Link href={signInHref(here)}>Sign in</Link></Button><Button asChild size="lg" variant="outline"><Link href={signInHref(here, '/signup')}>Create an account</Link></Button></div>
+      </section>
+        : !quote ? <Loading label="Checking the price…" /> : <form onSubmit={event => void submit(event)} noValidate className="space-y-7">
+          <div aria-live="polite">{notice && <Notice tone="warning">{notice}</Notice>}</div>
+          <section aria-labelledby="who"><h2 id="who" className="mb-3 text-lg font-semibold tracking-tight">Who is it for</h2>
+            <CheckRow label="This is for someone else" hint="For example your child. You still pay and get the messages." checked={forOther} onChange={event => setForOther(event.target.checked)} />
+            {forOther && <div className="mt-4 space-y-3 rounded-2xl border border-line bg-surface p-4"><div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
+              <Field label="Their name" error={guestError.name}><input value={guestName} onChange={event => setGuestName(event.target.value)} maxLength={120} autoComplete="off" /></Field>
+              <Field label="Their age" hint="Empty for an adult" error={guestError.age} className="flex flex-col"><input value={guestAge} onChange={event => setGuestAge(event.target.value)} inputMode="numeric" maxLength={3} autoComplete="off" /></Field>
+            </div><p className="text-sm text-muted">The club and coach see this. By booking, you confirm that you may share it and, for a child, that you are their parent or guardian or have that person’s permission.</p></div>}
+          </section>
+          <fieldset><legend className="mb-3 text-lg font-semibold tracking-tight">How to pay</legend><div className="space-y-2">
+            {methods.map(item => <MethodRow key={methodKey(item)} method={item} club={club} price={quote.price} checked={item === method} onPick={() => setPicked(methodKey(item))} />)}
+          </div>
+            {creditsMethod && !creditsMethod.enough && <p className="mt-3 text-sm">You’re short of {credits(quote.price - creditsMethod.balance)}. <Link href={`/c/${club.slug}/pricing?${new URLSearchParams({ next: here })}`} className="font-semibold underline underline-offset-4">Buy credits</Link></p>}
+            {!method && !creditsMethod && <p className="text-sm text-muted">This club isn’t taking online payment, and you have no credits or membership here. Ask the club how to pay.</p>}
+          </fieldset>
+          {quote.needsApproval && <Notice title="This is a request">{approvalText(quote.needsApproval, known.coachName, method?.method ?? null)}</Notice>}
+          <div className="border-t border-line pt-5">
+            <p className="mb-4 text-sm text-muted">{freeCancelText(quote.freeCancelUntil, club.timezone)}</p>
+            <Button type="submit" size="lg" className="w-full sm:w-auto" busy={busy} disabled={!method}>{submitLabel(quote, method, club.currency)}</Button>
+          </div>
+        </form>}
+  </div>;
+}
+
+function submitLabel(quote: Quote, method: Method | null, currency: string) {
+  if (!method) return quote.needsApproval ? 'Send request' : 'Book';
+  if (method.method === 'CARD') return quote.needsApproval ? 'Send request' : `Go to payment, ${money(quote.price, currency)}`;
+  const verb = quote.needsApproval ? 'Send request' : 'Book';
+  return method.method === 'PASS' ? `${verb} with membership` : `${verb} for ${credits(quote.price)}`;
+}
+
+function MethodRow({ method, club, price, checked, onPick }: { method: Method; club: ClubSite; price: number; checked: boolean; onPick: () => void }) {
+  const enough = usable(method);
+  const { icon: Icon, label, detail } = method.method === 'CREDITS' ? {
+    icon: Coins, label: `Credits, ${credits(price)}`, detail: enough ? `You have ${credits(method.balance)}. ${credits(method.balance - price)} left after this.` : `You have ${credits(method.balance)}, which isn’t enough.`,
+  } : method.method === 'PASS' ? { icon: BadgeCheck, label: method.name, detail: 'Your membership covers this. Nothing to pay.' }
+    : { icon: CreditCard, label: `Card or PayNow, ${money(price, club.currency)}`, detail: `You pay ${club.name} on the next page.` };
+  return <label className={cn('flex items-center gap-3.5 rounded-2xl border p-4 font-normal transition-colors', checked ? 'border-brand bg-brand-soft' : enough ? 'border-line bg-surface hover:bg-sunken' : 'cursor-not-allowed border-line bg-sunken')}>
+    <input type="radio" name="method" checked={checked} disabled={!enough} onChange={onPick} />
+    <span className="min-w-0 flex-1"><span className="block text-base font-semibold">{label}</span><span className="block text-muted">{detail}</span></span><Icon size={20} aria-hidden className="shrink-0 text-muted" />
+  </label>;
+}

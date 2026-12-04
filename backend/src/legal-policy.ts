@@ -1,14 +1,12 @@
 import { config, production } from './config.js';
 
-export const CURRENT_TERMS_VERSION = '2026-12-04' as const;
-export const CURRENT_PRIVACY_NOTICE_VERSION = '2026-12-04' as const;
-export const CURRENT_CHILD_PRIVACY_POLICY_VERSION = '2026-12-04' as const;
-export const CURRENT_LEGAL_POLICY_SET_HASH = 'c135a94567fa240e1c52136114c6ee434bb0672598812627c27373075c3d85d8' as const;
+export const CURRENT_TERMS_VERSION = '2026-12-04.2' as const;
+export const CURRENT_PRIVACY_NOTICE_VERSION = '2026-12-04.2' as const;
+export const CURRENT_LEGAL_POLICY_SET_HASH = '543dfdeb44e05e2d6a9e5d3e9c197ccd2c035521205ad6ab31dde420b75cac8a' as const;
 
 export const LEGAL_ROUTES = Object.freeze({
   terms: '/legal/terms',
   privacy: '/legal/privacy',
-  childPrivacy: '/legal/child-privacy',
   acceptableUse: '/legal/acceptable-use',
   cancellationRefunds: '/legal/cancellation-refunds',
   packageTerms: '/legal/package-terms',

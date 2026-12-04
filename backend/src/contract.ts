@@ -217,6 +217,8 @@ export type MyBooking = {
   outlet: { id: string; name: string; address: string; mapsUrl: string };
   tables: Array<{ id: string; number: number; tierName: string }>;
   coachName: string | null;
+  /** 1-1 only: what the browser asks `coaching-slots` for when moving it. */
+  coaching: { coachingTypeId: string; memberId: string } | null;
   guestName: string;
   method: PaymentMethod; price: number;
   holdExpiresAt: string | null;

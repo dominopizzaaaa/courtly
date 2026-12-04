@@ -2,8 +2,8 @@
   "privacy": {
     "key": "privacy",
     "title": "Privacy Notice",
-    "summary": "How Courtly handles personal data, how clubs use information through the service, and the choices available to you.",
-    "version": "2026-12-04",
+    "summary": "What Courtly knows about you, why, who sees it, and the choices you have. It includes a short version for anyone under 18.",
+    "version": "2026-12-04.2",
     "effectiveDate": "2026-12-04",
     "sections": [
       {
@@ -12,14 +12,14 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Courtly is operated by RallyOne Pte. Ltd. This notice applies when you use the Courtly website, create a Courtly account, communicate through Courtly, or use Courtly to find, book, manage, or pay for a club activity. ‘Courtly’, ‘we’, and ‘us’ in this notice mean that company."
+            "text": "Courtly is operated by RallyOne Pte. Ltd. This notice applies when you use the Courtly website, have a Courtly account, or use Courtly to find, book, manage, or pay for something at a table tennis club. ‘Courtly’, ‘we’, and ‘us’ in this notice mean that company."
           },
           {
             "kind": "roles"
           },
           {
             "kind": "paragraph",
-            "text": "A club may handle your information for its own service-delivery, safety, financial, legal, and customer-management purposes. That club should explain its own practices. Contact the club about those practices and Courtly about the platform practices in this notice."
+            "text": "Each club decides how it uses information about its own players, for example to run sessions, keep people safe, and keep its accounts. Ask the club about its own practices, and Courtly about the practices in this notice."
           }
         ]
       },
@@ -30,13 +30,17 @@
           {
             "kind": "list",
             "items": [
-              "Account and profile data, such as your name, username, email, password hash, account type, date of birth for personal accounts, optional phone and sports, profile visibility, and account status.",
-              "Club and professional data, such as a club profile, roster affiliation, staff-access grant, permissions, services, availability, venues, and audit records.",
-              "Activity data, such as Classes, attendance, reschedule and cancellation requests, facility reservations, Packages and credits, notifications, and the people or clubs involved.",
-              "Communications, including account and Class chat messages, proposals, support correspondence, and system notices.",
-              "Payment records, such as the club, amount, currency, payment status, provider references, refunds, and entitlements. Stripe collects card details in its payment form; Courtly does not receive your complete card number or security code.",
-              "Calendar data when you choose to connect Google Calendar, including encrypted authorization credentials, connection settings, Courtly event references, and privacy-minimised free/busy intervals. Courtly does not import your external event titles, descriptions, attendees, or locations for conflict checks.",
-              "Technical and security data needed to deliver and protect the service, such as essential session identifiers, request timing, device or browser information provided with requests, and network address data used for security and rate limiting."
+              "Your account: name, email address, phone number, a protected form of your password, the time you confirmed that you are 13 or older and agreed to our documents, and whether your email address is confirmed. We do not ask for your date of birth.",
+              "Your bookings: tables, classes, and 1-1 coaching, with the club, place, time, coach, table, payment method, price, attendance, changes, and cancellations.",
+              "The name and, if given, the age of another person you book for.",
+              "Your credits, packages, memberships, and purchases at each club, and their history.",
+              "Notes a club keeps about you as its player. Only people the club allows can see them, and they are part of what you can ask for in an access request.",
+              "If you work with a club: your role, permissions, coach profile and photo, sessions, what the club records as owed or paid to you, and a record of important changes you made.",
+              "Club details supplied by its owner, such as business name, registration number, contact details, addresses, photos, and prices.",
+              "Payment records, such as the club, amount, currency, status, provider references, and refunds. Stripe collects card and PayNow details in its own form. Courtly does not receive your complete card number or security code.",
+              "Calendar data if you choose to connect Google Calendar: protected access credentials, your settings, references to the events we create, and, if you turn it on, the times you are busy. We do not import the titles, descriptions, guests, or locations of your other events.",
+              "Emails and notices we send you, and messages you send us.",
+              "Technical and security data needed to run and protect the service, such as sign-in sessions, request times, device or browser information, and network addresses."
             ]
           }
         ]
@@ -47,7 +51,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "We receive data from you; from a parent or guardian acting through Family; from clubs, coaches, and authorised club staff using Courtly; from your use of the service; and from providers you choose to connect, such as Stripe or Google Calendar. A club may create a local student record or record an offline payment relating to its own operations."
+            "text": "From you; from an adult who books for you; from clubs and their staff and coaches, for example when they book for you or record a payment at the counter; from your use of Courtly; and from services you use through Courtly, such as Stripe or Google Calendar."
           }
         ]
       },
@@ -58,16 +62,17 @@
           {
             "kind": "list",
             "items": [
-              "Create and secure accounts, apply age-appropriate protections, and maintain sessions.",
-              "Show suitable clubs and profiles, operate booking and rental workflows, manage Packages, and keep contractual and financial records.",
-              "Deliver account and Class chat, notifications, requested transactional email, Calendar sync, and support.",
-              "Prevent misuse, enforce permissions, investigate safety or integrity concerns, maintain audit history, and protect Courtly, clubs, coaches, and players.",
-              "Debug and improve reliability, comply with law, respond to lawful requests, and establish or defend legal claims."
+              "To create and protect accounts and keep you signed in.",
+              "To show clubs, take and change bookings, and keep track of credits, memberships, purchases, and refunds.",
+              "To let a club run its day: who is coming, who has paid, which coach is teaching, and what it owes its coaches.",
+              "To send booking messages, reminders, and security messages, and to copy bookings to your calendar if you ask.",
+              "To prevent misuse, investigate problems, keep records of important changes, and protect Courtly, clubs, coaches, and players.",
+              "To fix and improve the service, comply with law, respond to lawful requests, and establish or defend legal claims."
             ]
           },
           {
             "kind": "paragraph",
-            "text": "We collect, use, or disclose personal data with consent, as needed to provide a service you request, and where otherwise permitted or required by applicable law. If we ask for optional data, you may leave it blank unless the product explains that it is needed for a specific feature."
+            "text": "We collect, use, or disclose personal data with consent, as needed to provide a service you request, and where otherwise permitted or required by law. We do not sell personal data, and we do not send marketing email."
           }
         ]
       },
@@ -78,17 +83,16 @@
           {
             "kind": "list",
             "items": [
-              "The club, coach, and authorised club staff involved in an enquiry, Class, facility rental, Package, payment, or operational issue, limited by their Courtly access.",
-              "Other conversation or Class participants where the feature requires it. Courtly does not expose internal account IDs through account search.",
-              "An authorised guardian for a managed child, according to the guardian link and permissions held for that child.",
-              "Service providers used to operate a configured feature, including Stripe for supported card payments, Google for optional Calendar and venue services, Resend for configured transactional email, and hosting or database providers.",
-              "Professional advisers, regulators, courts, law enforcement, or another party where disclosure is lawfully required or reasonably necessary to protect rights, safety, and service integrity.",
-              "A successor involved in a genuine reorganisation, financing, merger, or sale, subject to appropriate confidentiality and legal safeguards."
+              "The club you book with or buy from. Its owner and the staff it allows can see your name, email address, phone number, bookings, the person you booked for, purchases, and your credits at that club. They cannot see your credits or bookings at other clubs.",
+              "The coach of your session, who sees who is coming and the details needed to teach. A coach who books a session for you sees only whether you have enough credits, not your balance.",
+              "Companies that run parts of Courtly for us, including Stripe for online payment, Google for optional Calendar sync, Resend for email, and our hosting and database providers.",
+              "Professional advisers, regulators, courts, law enforcement, or another party where disclosure is lawfully required or reasonably necessary to protect rights, safety, and the service.",
+              "A successor in a genuine reorganisation, financing, merger, or sale, subject to appropriate confidentiality and legal safeguards."
             ]
           },
           {
             "kind": "paragraph",
-            "text": "A profile marked PUBLIC may be discoverable by authenticated Courtly accounts using bounded name or username search. Exact email may be used to find the matching account, but search results do not display email addresses. Guardian-managed children are not public directory results."
+            "text": "Club pages are public. A coach’s name, title, description, and photo appear there when the club adds them. Players are never listed publicly, and players cannot search for each other."
           }
         ]
       },
@@ -98,7 +102,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Courtly uses HTTP-only cookies that are necessary to authenticate ordinary account sessions and, for authorised support or administration users, the separate administration console. An ordinary account session expires after 14 days and may end sooner when you sign out or when Courtly revokes it for security. Courtly also uses first-party local storage to remember whether an account has completed a product tour and session storage to start a newly requested tour. These tour records are not advertising identifiers. Courtly does not currently use advertising cookies in its own app. A provider page or embedded payment or Calendar flow may use that provider’s technologies under its own notice."
+            "text": "Courtly uses a cookie that keeps you signed in. It lasts up to 14 days and ends sooner if you sign out, have not used Courtly for a while, or if we end it for security. Courtly support staff use a separate cookie for the administration console. During two-step sign-in, your browser briefly remembers that the first step is done. We do not use advertising or tracking cookies. Stripe and Google may use their own technologies, under their own notices, in the forms and pages they provide."
           }
         ]
       },
@@ -108,7 +112,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Courtly and its service providers may process data outside Singapore. If Courtly transfers personal data outside Singapore, the transfer must follow applicable law, including any requirement to ensure a standard of protection comparable to Singapore’s requirements. Configured providers, processing locations, and transfer arrangements may change; contact us for current information."
+            "text": "Courtly and its providers may process data outside Singapore. When Courtly transfers personal data outside Singapore, we must follow applicable law, including any requirement to ensure a standard of protection comparable to Singapore’s. Providers and locations may change; contact us for current information."
           }
         ]
       },
@@ -118,11 +122,11 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "We keep personal data only while it is reasonably needed for the purposes above, including an active account or service, booking and package history, financial and tax records, consent and permission evidence, security, dispute handling, and legal obligations. Different records therefore have different retention periods."
+            "text": "We keep personal data only while it is reasonably needed for the purposes above, including your account, booking and credit history, financial and tax records, proof of what was agreed, security, disputes, and legal obligations. Different records therefore have different periods. Payment, credit, and audit records are corrected by adding to them, not by deleting them."
           },
           {
             "kind": "paragraph",
-            "text": "A deletion request restricts a managed child profile immediately but does not instantly erase it. Account and child deletion requests are reviewed against legal, financial, safety, dispute, backup, and integrity-retention needs. Data no longer needed is deleted or anonymised through the applicable process."
+            "text": "Asking us to delete your data does not erase it at once. We check it against legal, financial, safety, dispute, and backup needs. Data that is no longer needed is deleted or made anonymous."
           }
         ]
       },
@@ -133,17 +137,17 @@
           {
             "kind": "list",
             "items": [
-              "Review or correct editable account information in Courtly, and ask us to correct other inaccurate personal data.",
-              "Ask for access to personal data in Courtly’s possession or control and information about how it was used or disclosed during the one-year period before the request, subject to applicable exceptions.",
-              "Withdraw consent for future collection, use, or disclosure by contacting us. We will explain likely consequences; some services may then be unavailable, and lawful prior processing is unaffected.",
-              "Disconnect Google Calendar, change optional notification preferences, or change profile visibility where the account supports it.",
-              "Use Family’s child export, consent withdrawal, and deletion-request tools when you hold the required guardian permission.",
+              "See and correct your name and phone number in your account, and ask us to correct anything else that is wrong.",
+              "Ask for the personal data we hold or control about you and how it was used or disclosed during the one-year period before the request, subject to exceptions in law.",
+              "Withdraw consent for future collection, use, or disclosure. We will explain the likely consequences. Some services may then be unavailable, and what was lawfully done before is unaffected.",
+              "Disconnect Google Calendar or change which emails you receive.",
+              "Make a privacy request from your account page, or email us. If someone else booked for you, you or your parent or guardian can ask about your details in the same way.",
               "Complain to Courtly’s Data Protection contact. You may also contact Singapore’s Personal Data Protection Commission at [pdpc.gov.sg](https://www.pdpc.gov.sg/)."
             ]
           },
           {
             "kind": "paragraph",
-            "text": "We may need to verify identity and authority before acting. Contact the relevant club directly for data that it controls outside Courtly or uses for its own service operations."
+            "text": "We may need to check who you are and whether you may act for someone else. Contact the club directly about data it keeps outside Courtly."
           }
         ]
       },
@@ -153,17 +157,34 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Courtly uses technical and organisational safeguards designed for the sensitivity of the data, including access controls, hashed passwords, encrypted Calendar credentials, scoped permissions, expiring token digests, and audit records for selected actions. No online service can promise absolute security. Keep credentials private and tell us promptly if you suspect unauthorised access."
+            "text": "We protect data with measures suited to how sensitive it is, including access controls, protected passwords, encrypted calendar credentials, limited permissions for club staff, links that expire, and records of important changes. No online service can promise perfect security. Keep your password private and tell us quickly if you think someone else has used your account."
           }
         ]
       },
       {
         "id": "children",
-        "title": "Children and guardians",
+        "title": "Children and young people",
         "blocks": [
           {
+            "kind": "callout",
+            "title": "If you are under 18: the short version",
+            "paragraphs": [
+              "You need to be 13 or older to have your own Courtly account. If you are under 18, ask a parent or guardian before you buy anything, including a paid booking.",
+              "If an adult books for you, we keep your name and, if they give it, your age, so the club and coach know who is coming. We do not show them on public pages.",
+              "You can ask the adult, the club, or Courtly what we know about you and ask us to fix it. If something worries you, tell an adult you trust."
+            ]
+          },
+          {
             "kind": "paragraph",
-            "text": "Under Courtly’s current product rules, a person under 13 cannot create a direct login, an eligible adult may create a separate guardian-managed child profile through Family, and people aged 13 to 17 receive age-limited direct capabilities. At 18, a still-managed profile requires handover action. These thresholds control Courtly features using the Singapore calendar date; they are not statements of legal capacity or a universal age of consent. See the [Child Privacy Notice](/legal/child-privacy)."
+            "text": "Children under 13 cannot have an account. An adult may book for a child by typing the child’s name and age. The child does not get an account or profile, and we do not ask for the child’s contact details or date of birth."
+          },
+          {
+            "kind": "paragraph",
+            "text": "By giving a child’s details, the adult confirms that they are the child’s parent or guardian, or have that person’s permission, and that they may give the details to Courtly and the club. We use them only to arrange and run that booking, keep people safe, and keep the records described above. They are kept with the booking."
+          },
+          {
+            "kind": "paragraph",
+            "text": "A parent or guardian can ask to see, correct, or delete a child’s details, or withdraw consent. Withdrawing consent can mean that a booking for the child cannot go ahead. If you think a child under 13 has an account, tell us and we will review and close it."
           }
         ]
       },
@@ -177,165 +198,7 @@
           },
           {
             "kind": "paragraph",
-            "text": "Please use the subject “Privacy request” and explain the account or club involved. We may update this notice when the service or law changes. The version, date, and publication status at the top identify the text presented. Production acceptance opens only after the backend confirms its exact version and content hash. Where an approved change materially affects choices, we will provide an appropriate additional notice or request renewed consent when required."
-          }
-        ]
-      }
-    ]
-  },
-  "childPrivacy": {
-    "key": "childPrivacy",
-    "title": "Child Privacy Notice",
-    "summary": "A simple first layer for children and young people, followed by fuller details for them and their guardians.",
-    "version": "2026-12-04",
-    "effectiveDate": "2026-12-04",
-    "sections": [
-      {
-        "id": "short-version",
-        "title": "The short version—for children and young people",
-        "blocks": [
-          {
-            "kind": "callout",
-            "title": "You have your own profile",
-            "paragraphs": [
-              "Your Courtly profile is about you, even when a parent or guardian manages it. It has its own name, username, birthday, sports, and activity history."
-            ]
-          },
-          {
-            "kind": "list",
-            "items": [
-              "We use your information to protect your profile and help arrange Classes you are allowed to join.",
-              "Your parent or guardian can see and manage information only when Courtly records that they have permission.",
-              "A club and the coach can see the information they need for a Class, such as your display name and booking details.",
-              "We do not put a guardian-managed child in account search. We do not show your birthday, exact age, contact details, guardian details, or whether you are online to the public.",
-              "A guardian-managed profile has no email, password, or sign-in. It cannot buy Packages, pay, rent courts, connect Calendar, or use chat.",
-              "You can ask your guardian or Courtly what information we hold. You can also tell a trusted adult if something on Courtly makes you worried or uncomfortable."
-            ]
-          },
-          {
-            "kind": "callout",
-            "tone": "safety",
-            "title": "If you feel unsafe",
-            "paragraphs": [
-              "Stop the conversation or activity and tell a trusted adult. For immediate danger, contact local emergency services. Courtly’s email is not an emergency service.",
-              "For a Courtly concern, you or a trusted adult can email [domksj23@gmail.com](mailto:domksj23@gmail.com). Share only what is needed to explain the concern."
-            ]
-          }
-        ]
-      },
-      {
-        "id": "who-does-what",
-        "title": "Who does what",
-        "blocks": [
-          {
-            "kind": "roles"
-          },
-          {
-            "kind": "paragraph",
-            "text": "Courtly software manages profiles and booking records. The selected club configures its Classes, facilities, and coach roster. The club, not Courtly, supplies the activity and is responsible for its coaches, supervision, and safety. Courtly does not promise that it has independently screened or approved every club or coach."
-          }
-        ]
-      },
-      {
-        "id": "managed-profile",
-        "title": "How a managed child profile works",
-        "blocks": [
-          {
-            "kind": "paragraph",
-            "text": "An eligible adult signs in to their own account, confirms that they are the child’s parent or legal guardian, and creates a separate child profile. Courtly records their relationship, permissions, and the privacy-notice version they accepted. More than one guardian can be linked in the underlying account model, although co-guardian invitation screens are not currently available."
-          },
-          {
-            "kind": "paragraph",
-            "text": "The guardian chooses PRIVATE or CLUBS_ONLY visibility. CLUBS_ONLY allows clubs involved in the child’s Courtly activity to see permitted details. It does not make the child publicly searchable."
-          }
-        ]
-      },
-      {
-        "id": "information",
-        "title": "Information about a child",
-        "blocks": [
-          {
-            "kind": "list",
-            "items": [
-              "Legal name, display name, username, full date of birth, sports, and visibility choice.",
-              "Guardian relationship, permission, consent, export, deletion-request, and handover evidence.",
-              "Class and participation records, including club, coach, venue, time, status, attendance, and package-credit status where applicable.",
-              "Security, support, and audit information needed to operate and protect the profile."
-            ]
-          },
-          {
-            "kind": "paragraph",
-            "text": "Courtly does not use the guardian’s email as the child’s identity. A guardian-managed child has no stored login email, verified email, password, or phone number."
-          }
-        ]
-      },
-      {
-        "id": "booking",
-        "title": "Booking a Class for a child",
-        "blocks": [
-          {
-            "kind": "paragraph",
-            "text": "An authorised adult may book a public club Class for an eligible managed child. Courtly checks the adult’s current link, booking permission, consent, and the child’s age and account state again when booking. The child—not the guardian—becomes the participant. The club and coach receive the information needed to deliver that Class."
-          },
-          {
-            "kind": "paragraph",
-            "text": "Courtly does not collect payment in this guardian-booking flow. Payment is arranged with the club. The guardian does not become a chat member and does not receive child cancellation or reschedule powers through this feature."
-          }
-        ]
-      },
-      {
-        "id": "guardian-choices",
-        "title": "Guardian choices and a child’s voice",
-        "blocks": [
-          {
-            "kind": "paragraph",
-            "text": "A guardian with the right permission can update permitted profile fields, export child data, withdraw or renew consent, request deletion, and start an eligible handover. Withdrawing consent stops future consent-dependent use under that link; it does not undo lawful earlier use or necessarily erase records immediately. Another authorised guardian’s separate rights may continue."
-          },
-          {
-            "kind": "paragraph",
-            "text": "Children and young people should be included in privacy decisions in a way they can understand. They can ask their guardian or Courtly to explain, correct, or review information. Courtly may need to verify the requester’s identity and authority before responding."
-          }
-        ]
-      },
-      {
-        "id": "growing-up",
-        "title": "Growing up and account handover",
-        "blocks": [
-          {
-            "kind": "paragraph",
-            "text": "Under Courtly’s product rules, a managed child becomes eligible for guardian-initiated handover at 13. The young person receives a one-use, seven-day email link at the destination address chosen for handover and sets a password. Only successful completion changes the same profile to a self-managed account; its identity and history stay with it. The age threshold controls this feature and is not a statement of legal capacity or a universal age of consent."
-          },
-          {
-            "kind": "paragraph",
-            "text": "Under Courtly’s product rules, at 18 a still-managed profile requires handover action. Courtly does not automatically transfer the account or promise automatic reminders. Handover is available only when secure transactional email is configured."
-          }
-        ]
-      },
-      {
-        "id": "retention-rights",
-        "title": "Keeping data and making a request",
-        "blocks": [
-          {
-            "kind": "paragraph",
-            "text": "Courtly keeps child data while needed for the profile, guardian authority and consent evidence, Classes, safety, disputes, legal duties, and secure handover. A deletion request restricts the profile immediately and starts human review; it is not instant erasure. Some booking, consent, financial, safety, backup, or legal records may need to be retained."
-          },
-          {
-            "kind": "paragraph",
-            "text": "For the complete account-level explanation, read the [Privacy Notice](/legal/privacy). A guardian may use Family tools where available or contact the Data Protection contact below."
-          },
-          {
-            "kind": "contact",
-            "privacy": true
-          }
-        ]
-      },
-      {
-        "id": "changes",
-        "title": "Changes to this notice",
-        "blocks": [
-          {
-            "kind": "paragraph",
-            "text": "The version, date, and publication status at the top identify the text presented. Production Family consent opens only after the backend confirms the exact policy-set version and content hash. If approved child-data practices later change in a way that requires a new guardian decision, Family will require consent to the new approved version before affected features continue."
+            "text": "Please use the subject “Privacy request” and tell us which account or club it is about. We may update this notice when the service or the law changes. The version, date, and publication status at the top identify the text you are reading. Where a change materially affects your choices, we will tell you and ask for consent again when required."
           }
         ]
       }
@@ -344,8 +207,8 @@
   "terms": {
     "key": "terms",
     "title": "Terms of Service",
-    "summary": "The agreement for using Courtly: what Courtly provides, what clubs and coaches are responsible for, and the limits on Courtly’s liability.",
-    "version": "2026-12-04",
+    "summary": "The agreement for using Courtly: what Courtly provides, what clubs are responsible for, and the limits on Courtly’s liability.",
+    "version": "2026-12-04.2",
     "effectiveDate": "2026-12-04",
     "sections": [
       {
@@ -354,7 +217,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "These Terms govern your use of Courtly. By creating an account or using the service, you agree to these Terms and the policies they incorporate: the [Acceptable Use & Safeguarding Policy](/legal/acceptable-use), [Cancellation & Refund Policy](/legal/cancellation-refunds), and, when you buy or use a Package, the [Package Terms](/legal/package-terms). The [Privacy Notice](/legal/privacy) explains personal-data handling."
+            "text": "These Terms govern your use of Courtly. By creating an account or using the service, you agree to these Terms and the policies that form part of them: the [Acceptable Use & Safeguarding Policy](/legal/acceptable-use), the [Cancellation & Refund Policy](/legal/cancellation-refunds), and, when you buy or use credits, a package, or a membership, the [Package & Membership Terms](/legal/package-terms). The [Privacy Notice](/legal/privacy) explains how personal data is handled."
           },
           {
             "kind": "paragraph",
@@ -364,37 +227,50 @@
       },
       {
         "id": "roles",
-        "title": "Courtly is a booking platform, not a club or coach",
+        "title": "Courtly is a booking platform, not a club",
         "blocks": [
           {
             "kind": "roles"
           },
           {
             "kind": "callout",
-            "title": "Your class is with the club",
+            "title": "Your booking is with the club",
             "paragraphs": [
-              "The club named in Courtly offers, sells, and delivers its Classes, rentals, and Packages. Your contract for them is with that club, not with Courtly. Courtly is not a party to that contract, does not employ or supervise coaches, does not own or run venues, and is not the agent, partner, or employer of any club, coach, or user."
+              "The club named in Courtly offers, sells, and delivers its table bookings, classes, 1-1 coaching, packages, and memberships. Your contract for them is with that club, not with Courtly. Courtly is not a party to that contract, does not employ or supervise coaches, does not own or run venues, and is not the agent, partner, or employer of any club, coach, or user."
             ]
           },
           {
             "kind": "paragraph",
-            "text": "The club sets its own prices, schedules, rosters, cancellation terms, and taxes, and is responsible for honouring bookings, providing refunds, issuing invoices, and handling complaints about its services."
+            "text": "The club sets its own prices, opening hours, classes, coaches, cancellation limits, and taxes, and is responsible for honouring bookings, providing refunds, issuing invoices, and handling complaints about its services."
           }
         ]
       },
       {
         "id": "accounts",
-        "title": "Accounts and eligibility",
+        "title": "Your account",
         "blocks": [
           {
             "kind": "list",
             "items": [
-              "Provide accurate, current information and keep one account appropriate to your role: STUDENT, COACH, or CLUB. A CLUB account is the institution, not a person or coach.",
-              "Keep your password private, do not share access, and tell Courtly promptly about suspected misuse. You are responsible for activity under your account unless applicable law says otherwise.",
-              "Under Courtly’s product rules, a person under 13 cannot create a direct login, people aged 13 to 17 receive age-limited capabilities, and a still-managed profile requires handover action at 18. These feature thresholds do not decide legal capacity or replace any permission required by law.",
-              "Use an email address that belongs to you and that you can open. Courtly may allow sign-up without confirming the address. An unconfirmed address may limit features and may prevent us from recovering your account. We may close or reassign an account registered with someone else’s address.",
-              "A club that grants staff access or adds a coach remains responsible for choosing appropriate people, setting permissions, and removing access when no longer needed."
+              "An account belongs to one person. You use the same account at every club. If you own, coach at, or work for a club, the club’s access is added to your own account.",
+              "You must be 13 or older to have an account. If you are under 18, you need the permission of a parent or guardian before you buy anything, including a paid booking. These age rules do not decide whether a contract with a young person is valid in law.",
+              "Give accurate, current information. Use an email address that belongs to you and that you can open. Courtly may allow sign-up without confirming the address. An unconfirmed address may limit features and may prevent us from recovering your account. We may close or reassign an account registered with someone else’s address.",
+              "Keep your password private, do not share your account, and tell us promptly if you think someone else has used it. You are responsible for what is done with your account unless the law says otherwise."
             ]
+          }
+        ]
+      },
+      {
+        "id": "booking-for-others",
+        "title": "Booking for a child or someone else",
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "text": "If you are 18 or older, you may book for a child or another person by typing their name and, for a child, their age. You confirm that the details are right, that you may give them to Courtly and the club, and that you are the child’s parent or guardian or have that person’s permission."
+          },
+          {
+            "kind": "paragraph",
+            "text": "The booking is yours: you pay for it, receive its messages, and are responsible for changes and cancellation. The person you book for does not get an account. Booking does not hand over responsibility for a child. Ask the club about its age limits, supervision, and collection rules before you leave a child there."
           }
         ]
       },
@@ -410,10 +286,10 @@
             "kind": "list",
             "items": [
               "hold every licence, registration, qualification, permission, and insurance policy your activities need, and provide proof if we reasonably ask;",
-              "screen, supervise, and be responsible for your coaches, staff, and volunteers, especially anyone working with children or vulnerable people;",
+              "choose, screen, supervise, and be responsible for your coaches, staff, and volunteers, especially anyone working with children or vulnerable people, give them only the access they need, and remove it when they leave;",
               "provide safe activities, equipment, and venues, and handle injuries, incidents, and safeguarding concerns properly and promptly;",
-              "give accurate descriptions, prices, qualifications, and tax information, and honour the bookings and Packages you sell;",
-              "pay your own taxes, staff, venues, refunds, chargebacks, fines, and payment-provider charges; and",
+              "give accurate descriptions, prices, qualifications, and tax information, and honour the bookings, credits, packages, and memberships you sell;",
+              "pay your own taxes, coaches, staff, venues, refunds, chargebacks, fines, and payment-provider charges. Courtly can keep a list of what you owe your coaches, but it does not pay them and the list is not a payslip or legal advice; and",
               "handle personal data you receive through Courtly lawfully, only for the purpose it was shared, and keep your own copies of records you are required to keep."
             ]
           }
@@ -425,7 +301,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Profiles, qualifications, experience, prices, and tax details are supplied by clubs and coaches. Unless we clearly say otherwise, Courtly does not check them, carry out background checks, or endorse anyone. Appearing on Courtly is not a recommendation. Make your own checks before you book, teach, hire, or let a child take part."
+            "text": "We look at a club’s details before its page becomes public, so that obvious mistakes and fake pages can be stopped. That is not a background check, an inspection, or a recommendation. Profiles, qualifications, prices, and tax details are supplied by clubs and coaches and, unless we clearly say otherwise, we do not check them. Make your own checks before you book, teach, hire, or let a child take part."
           }
         ]
       },
@@ -435,25 +311,24 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "You may use Courtly only for lawful booking, club operations, communication, and related account purposes. Follow the [Acceptable Use & Safeguarding Policy](/legal/acceptable-use), respect other people’s privacy, and use only access that was genuinely granted to you. You must not work around account, permission, payment, safety, or technical controls."
-          },
-          {
-            "kind": "paragraph",
-            "text": "Account and Class chat is part of Courtly. Messages and scheduling proposals may be visible to the participants, the relevant club, an assigned coach where applicable, and authorised Courtly support personnel for support, safety, or integrity purposes."
+            "text": "You may use Courtly only for lawful booking, club operations, and related account purposes. Follow the [Acceptable Use & Safeguarding Policy](/legal/acceptable-use), respect other people’s privacy, and use only access that was genuinely given to you. You must not work around account, permission, payment, safety, or technical controls."
           }
         ]
       },
       {
         "id": "bookings",
-        "title": "Bookings, venues, and changes",
+        "title": "Bookings and changes",
         "blocks": [
           {
-            "kind": "paragraph",
-            "text": "A booking is subject to the details shown at confirmation, including club, Class, coach, venue, date, time, duration, price, payment status, and cancellation window. Some bookings remain pending until a coach accepts or an external venue approves. Courtly does not guarantee that a third-party venue is reserved unless the booking information confirms it."
-          },
-          {
-            "kind": "paragraph",
-            "text": "Rescheduling is a proposal until the other side accepts it. Cancellation and refund treatment is described in the [Cancellation & Refund Policy](/legal/cancellation-refunds) and any additional lawful club terms shown before purchase."
+            "kind": "list",
+            "items": [
+              "A booking is subject to the details shown when you confirm: the club, the place, what you booked, the date, time, length, price, how you pay, and the last moment to cancel free of charge.",
+              "A table booking is confirmed at once, or as soon as you pay if you pay online. A class is too, unless the club says it approves each booking.",
+              "A 1-1 session is a request until the coach or the club accepts it. The time is held while you wait. A request nobody answers ends after 24 hours, or 2 hours before the start if that is sooner.",
+              "When you pay online, the place is held for a limited time, shown on screen. If payment is not completed in time, the place is released.",
+              "You can move a table booking before its free-cancellation limit. Moving a 1-1 session is a request that must be accepted again.",
+              "The club may change a table, coach, or time, or cancel, when it needs to. What you get back is in the [Cancellation & Refund Policy](/legal/cancellation-refunds)."
+            ]
           }
         ]
       },
@@ -463,11 +338,11 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Prices are set by the club and shown in its stated currency. Where payment is arranged directly with the club, Courtly does not receive or hold your money. Where online checkout is available, you authorise the amount shown when you confirm, a payment provider processes the payment under its own terms, and the payment is for the club’s services."
+            "text": "Prices are set by the club and shown in its currency. You can pay with credits or a membership at that club, online by card or PayNow where the club offers it, or at the club’s counter if it agrees. An online payment goes to the club’s own account with the payment provider, under that provider’s terms. Courtly does not hold your money."
           },
           {
             "kind": "paragraph",
-            "text": "The club is responsible for the accuracy of its prices and tax information. Courtly does not verify GST details or calculate GST in the current checkout. If a payment relating to a club is disputed, reversed, or refunded, the club bears that amount and any related charges."
+            "text": "The club is responsible for the accuracy of its prices and tax information. Courtly does not verify GST details or calculate GST. If a payment relating to a club is disputed, reversed, or refunded, the club bears that amount and any related charges."
           },
           {
             "kind": "paragraph",
@@ -477,11 +352,11 @@
       },
       {
         "id": "packages",
-        "title": "Packages",
+        "title": "Credits, packages, and memberships",
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "A Package is sold by one club and can be used only for the Classes or rental locations within its displayed scope, before its displayed expiry, and while credits remain. It is not a balance held by Courtly, and Courtly does not guarantee a club’s continued operation or its ability to honour a Package. The [Package Terms](/legal/package-terms) form part of these Terms whenever you purchase or use one."
+            "text": "Credits, packages, and memberships are sold by one club and can be used only at that club. They are not money, not a deposit, and not a balance held by Courtly. They cannot be exchanged for cash or moved to another club or person, and they may expire. Courtly does not guarantee that a club will continue to operate or honour them. The [Package & Membership Terms](/legal/package-terms) form part of these Terms whenever you buy or use them."
           }
         ]
       },
@@ -491,7 +366,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "You keep ownership of content you submit. You give Courtly a non-exclusive, worldwide licence to host, copy, transmit, format, and display it only as reasonably needed to operate, secure, support, and improve the service and meet legal obligations. You confirm that you have the rights and permissions needed to submit it."
+            "text": "You keep ownership of content you submit, such as club descriptions and photos. You give Courtly a non-exclusive, worldwide licence to host, copy, transmit, format, and display it only as reasonably needed to operate, secure, support, and improve the service and meet legal obligations. You confirm that you have the rights and permissions needed to submit it, including from people in photos."
           },
           {
             "kind": "paragraph",
@@ -509,11 +384,11 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Courtly may change, maintain, suspend, or discontinue features. We aim to provide a reliable service but do not promise uninterrupted, error-free, or permanently available operation. Stripe, Google, email, maps, venues, clubs, and other third-party services have their own terms and may fail or change independently. Google Calendar is a convenience copy; Courtly remains the booking record."
+            "text": "Courtly may change, maintain, suspend, or discontinue features. We aim to provide a reliable service but do not promise uninterrupted, error-free, or permanently available operation. Stripe, Google, email, maps, clubs, and other third parties have their own terms and may fail or change independently. Emails and calendar entries are a convenience; the booking shown in Courtly is the record."
           },
           {
             "kind": "paragraph",
-            "text": "To the maximum extent permitted by law, Courtly is provided “as is” and “as available”, without warranties or conditions of any kind, including about quality, fitness for a particular purpose, accuracy, or the results you will get. Courtly is a tool to help you keep records, not your only backup. Clubs should export and keep the records they need. We are not responsible for delay or failure caused by events outside our reasonable control."
+            "text": "To the maximum extent permitted by law, Courtly is provided “as is” and “as available”, without warranties or conditions of any kind, including about quality, fitness for a particular purpose, accuracy, or the results you will get. Courtly is a tool to help you keep records, not your only backup. Clubs should keep the records they need. We are not responsible for delay or failure caused by events outside our reasonable control."
           }
         ]
       },
@@ -523,7 +398,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "We may restrict, suspend, or end access, or remove a listing, where we reasonably consider it necessary for security, safeguarding, legal compliance, unpaid amounts, breach of these Terms, misuse, or risk to people, Courtly, or the service. We may act immediately where the risk is serious. Otherwise we will give notice and a chance to respond where appropriate. We may also stop providing all or part of Courtly with reasonable notice where practical."
+            "text": "We may restrict, suspend, or end access, or hide a club, where we reasonably consider it necessary for security, safeguarding, legal compliance, unpaid amounts, breach of these Terms, misuse, or risk to people, Courtly, or the service. We may act immediately where the risk is serious. Otherwise we will give notice and a chance to respond where appropriate. We may also stop providing all or part of Courtly with reasonable notice where practical."
           },
           {
             "kind": "paragraph",
@@ -561,7 +436,7 @@
             "items": [
               "the acts, omissions, services, venues, content, insolvency, or promises of any club, coach, user, or other third party;",
               "injury, loss, or damage arising from an activity, venue, journey, or meeting arranged through Courtly;",
-              "cancelled, missed, duplicated, or changed bookings, or money owed by a club;",
+              "cancelled, missed, duplicated, or changed bookings, lost or expired credits or memberships, or money owed by a club;",
               "lost profits, revenue, business, goodwill, opportunity, or data, or any indirect or consequential loss; or",
               "loss caused by unauthorised access that results from your failure to keep your account secure."
             ]
@@ -596,7 +471,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Raise coaching, venue, price, cancellation, refund, or injury issues with the club first. Courtly may help the parties communicate but has no duty to resolve disputes between users and is not responsible for their outcome. Raise platform, account, privacy, or safety issues with Courtly."
+            "text": "Raise booking, coaching, venue, price, cancellation, refund, or injury issues with the club first. Courtly may help you reach each other but has no duty to resolve disputes between users and is not responsible for their outcome. Raise platform, account, privacy, or safety issues with Courtly."
           },
           {
             "kind": "paragraph",
@@ -614,7 +489,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "If a provision is unenforceable, it applies to the greatest extent the law allows and the rest remains effective. A delay in enforcing a right is not a waiver. You may not transfer these Terms without our written consent. We may transfer them as part of a reorganisation, incorporation, sale, or transfer of the service, subject to law. These Terms and the policies they incorporate are the whole agreement between you and Courtly about using the platform. Except as stated in the liability section, nobody other than you and Courtly may enforce them under the Contracts (Rights of Third Parties) Act 2001."
+            "text": "If a provision is unenforceable, it applies to the greatest extent the law allows and the rest remains effective. A delay in enforcing a right is not a waiver. You may not transfer these Terms without our written consent. We may transfer them as part of a reorganisation, incorporation, sale, or transfer of the service, subject to law. These Terms and the policies that form part of them are the whole agreement between you and Courtly about using the platform. Except as stated in the liability section, nobody other than you and Courtly may enforce them under the Contracts (Rights of Third Parties) Act 2001."
           }
         ]
       },
@@ -636,8 +511,8 @@
   "acceptableUse": {
     "key": "acceptableUse",
     "title": "Acceptable Use & Safeguarding Policy",
-    "summary": "Rules for respectful, lawful use of Courtly and clear responsibilities for safeguarding children and vulnerable participants.",
-    "version": "2026-12-04",
+    "summary": "Rules for respectful, lawful use of Courtly, and who is responsible for keeping children and vulnerable people safe.",
+    "version": "2026-12-04.2",
     "effectiveDate": "2026-12-04",
     "sections": [
       {
@@ -646,7 +521,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "This policy applies to every Courtly account, club, coach, authorised staff member, guardian, and person using Courtly communications or booking tools. It forms part of the [Terms of Service](/legal/terms)."
+            "text": "This policy applies to everyone who uses Courtly: players, adults booking for someone else, club owners, coaches, and staff. It forms part of the [Terms of Service](/legal/terms)."
           }
         ]
       },
@@ -658,9 +533,9 @@
             "kind": "list",
             "items": [
               "Do not harass, threaten, stalk, bully, shame, discriminate against, sexually exploit, groom, or intimidate anyone.",
-              "Do not request sexual content, sexualise a child, or use Courtly to arrange inappropriate private contact with a child or vulnerable person.",
-              "Do not share another person’s private or sensitive information, images, contact details, or messages without a lawful reason and appropriate permission.",
-              "Respect a person’s decision to stop a conversation or activity. Keep communication relevant to coaching, club, booking, or account purposes."
+              "Do not sexualise a child, or use a booking or anything you learn through Courtly to arrange inappropriate private contact with a child or vulnerable person.",
+              "Do not share another person’s private information, images, or contact details without a lawful reason and appropriate permission.",
+              "Use contact details you receive through Courtly only for the booking or club matter they were given for, and respect a person’s wish not to be contacted."
             ]
           }
         ]
@@ -672,10 +547,11 @@
           {
             "kind": "list",
             "items": [
-              "Do not impersonate another person or club, misstate qualifications, forge consent, create a false child or guardian relationship, or manipulate attendance, payment, or safety records.",
-              "Do not use Courtly for fraud, unlawful discrimination, exploitation, prohibited goods or services, money laundering, or any activity that violates applicable law.",
-              "Do not upload or send unlawful, infringing, deceptive, malicious, or abusive content.",
-              "Do not evade club safeguards or use information gained through a club to solicit concealed off-platform arrangements in breach of your duties to that club."
+              "Do not pretend to be another person or club, misstate qualifications, or give a false name or age for someone you book for.",
+              "Do not book for a child unless you are the child’s parent or guardian or have that person’s permission.",
+              "Do not falsify attendance, payment, credit, or safety records, or make bookings you do not intend to use in order to keep others out.",
+              "Do not use Courtly for fraud, unlawful discrimination, exploitation, prohibited goods or services, money laundering, or any activity that breaks the law.",
+              "Do not upload unlawful, infringing, deceptive, malicious, or abusive content."
             ]
           }
         ]
@@ -687,10 +563,10 @@
           {
             "kind": "list",
             "items": [
-              "Do not share passwords or invitation links, access another person’s account, or retain staff or coach access after authority ends.",
-              "Do not probe, scrape, reverse engineer, overload, disrupt, introduce malware, bypass rate limits, or defeat security, privacy, payment, tenancy, or permission controls.",
-              "Do not use account search to build contact lists, enumerate email addresses, send spam, or market without the required consent.",
-              "Report suspected account compromise or a security weakness privately; do not expose personal data or exploit the issue."
+              "Do not share passwords or invitation links, use another person’s account, or keep club access after your role there ends.",
+              "Do not probe, scrape, reverse engineer, overload, disrupt, introduce malware, bypass rate limits, or defeat security, privacy, payment, or permission controls.",
+              "Do not use Courtly to build contact lists, find out who has an account, send spam, or market without the required consent.",
+              "Report a suspected account compromise or security weakness privately; do not expose personal data or exploit the issue."
             ]
           }
         ]
@@ -701,14 +577,15 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "The club—not Courtly—selects its coaches and staff and delivers its Classes and facility services. Each club must apply the screening, qualifications, insurance, supervision, venue safety, child-protection, incident response, and reporting measures required for its activities and jurisdiction. A Courtly roster entry or profile is not certification, a background check, or an endorsement."
+            "text": "The club—not Courtly—selects its coaches and staff and runs its tables, classes, and coaching. Each club must apply the screening, qualifications, insurance, supervision, venue safety, child-protection, incident-response, and reporting measures required for its activities and by law. Appearing on Courtly as a coach is not certification, a background check, or an endorsement."
           },
           {
             "kind": "list",
             "items": [
-              "Use age-appropriate, professional communication and avoid unnecessary one-to-one contact with a child outside approved channels and arrangements.",
-              "Follow the club’s safeguarding lead and escalation process, applicable mandatory-reporting duties, and lawful guardian permissions.",
-              "Do not copy a guardian’s contact details into a child identity, expose a child in public search, or use child data beyond the activity and authority for which it was provided.",
+              "Decide and tell people your age limits, supervision, and collection rules before a child attends.",
+              "Keep communication with children professional and, where possible, include the adult who booked. Avoid unnecessary one-to-one contact outside the session.",
+              "Follow the club’s safeguarding contact and escalation process and any legal duty to report.",
+              "Use a child’s name and age only for the session they were given for. Do not publish a child’s details or photo without permission from a parent or guardian.",
               "Record and escalate safety concerns promptly. Do not investigate serious allegations in a way that risks the person’s safety or compromises evidence."
             ]
           }
@@ -720,15 +597,15 @@
         "blocks": [
           {
             "kind": "callout",
-            "tone": "safety",
             "title": "Immediate danger",
+            "tone": "safety",
             "paragraphs": [
               "Leave the situation if you can and contact local emergency services. In Singapore, call Police on 999 or ambulance/fire services on 995. Do not wait for an email response from Courtly."
             ]
           },
           {
             "kind": "paragraph",
-            "text": "For a Class, coach, venue, or club-service concern, contact the club’s safeguarding or management contact as soon as it is safe. Also contact Courtly at [domksj23@gmail.com](mailto:domksj23@gmail.com) when the concern involves a Courtly account, message, booking, privacy issue, or platform misuse. Include the account or club, approximate time, and a concise description. Do not email passwords, full card details, or unnecessary intimate material."
+            "text": "For a concern about a session, coach, or venue, contact the club as soon as it is safe. Also contact Courtly at [domksj23@gmail.com](mailto:domksj23@gmail.com) when the concern involves a Courtly account, club page, booking, privacy issue, or misuse of the platform. Include the account or club, the approximate time, and a short description. Do not email passwords, full card details, or unnecessary intimate material."
           }
         ]
       },
@@ -738,11 +615,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Courtly may preserve relevant records, limit contact or account access, remove content, ask the club to act, investigate within the platform’s records, and disclose information to emergency services, law enforcement, regulators, or safeguarding authorities when permitted or required by law. Response depends on the information and authority available; Courtly is not an emergency service and does not continuously monitor all activity or messages."
-          },
-          {
-            "kind": "paragraph",
-            "text": "Courtly’s integrity feature may alert a club when platform records show certain historical private-session patterns, but it does not block a booking and is not a general safety-screening or monitoring system."
+            "text": "Courtly may keep relevant records, limit account access, hide a club or remove content, ask the club to act, look into what the platform’s records show, and give information to emergency services, law enforcement, regulators, or safeguarding authorities when the law permits or requires it. What we can do depends on the information and authority we have. Courtly is not an emergency service, does not monitor sessions, and does not screen clubs, coaches, or players for safety."
           }
         ]
       },
@@ -752,7 +625,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "A breach may lead to a warning, content or feature restriction, access removal, account suspension or termination, preservation of evidence, and referral to the relevant club or authority. Courtly considers severity, urgency, repeated behavior, available evidence, safety, and legal duties. You may ask Courtly to review a platform enforcement decision by emailing the business contact."
+            "text": "Breaking this policy may lead to a warning, removal of content, loss of access, suspension or closure of an account or club, keeping evidence, and referral to the club or the authorities. We consider how serious and urgent it is, whether it was repeated, the evidence, safety, and legal duties. You may ask us to review a decision by emailing us."
           },
           {
             "kind": "contact"
@@ -764,101 +637,110 @@
   "cancellationRefunds": {
     "key": "cancellationRefunds",
     "title": "Cancellation & Refund Policy",
-    "summary": "How Courtly records Class and facility cancellations, restores eligible credits, and supports refund workflows. Refunds are the responsibility of the club that sold the activity.",
-    "version": "2026-12-04",
+    "summary": "What you get back when you, the club, or the coach cancels or moves a booking. Refunds are the responsibility of the club that sold it.",
+    "version": "2026-12-04.2",
     "effectiveDate": "2026-12-04",
     "sections": [
       {
         "id": "roles",
-        "title": "Start with the club",
+        "title": "The club sells it and owes any refund",
         "blocks": [
           {
             "kind": "roles"
           },
           {
             "kind": "paragraph",
-            "text": "The identified club configures the cancellation windows shown for the Class or facility. Courtly enforces supported self-service windows, records changes, restores eligible Package credits, and may submit a provider refund through a supported payment path. The club that sold the activity, not Courtly, is responsible for delivering it and for any refund it owes you. Courtly does not fund, guarantee, or decide refunds."
+            "text": "Each club sets its own limits for free cancellation. Courtly shows them before you book, applies them when you cancel online, and records the result. The club that sold the booking, package, or membership, not Courtly, is responsible for delivering it and for any refund it owes you. Courtly does not fund, guarantee, or decide refunds."
           },
           {
             "kind": "callout",
             "title": "Mandatory rights remain",
             "paragraphs": [
-              "This policy does not exclude refunds, remedies, or cancellation rights that applicable consumer law requires. If an additional club term conflicts with a mandatory right, the mandatory right prevails."
+              "This policy does not exclude refunds, remedies, or cancellation rights that consumer law requires. If a club rule conflicts with a mandatory right, the mandatory right prevails."
             ]
           }
         ]
       },
       {
-        "id": "classes",
-        "title": "Cancelling a Class place",
+        "id": "limits",
+        "title": "Free cancellation limits",
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "text": "A club sets a separate limit, in hours before the start, for tables, for classes, and for 1-1 coaching. You see the exact last moment to cancel free of charge before you confirm, and again on the booking."
+          }
+        ]
+      },
+      {
+        "id": "before-limit",
+        "title": "When you cancel before the limit",
         "blocks": [
           {
             "kind": "list",
             "items": [
-              "The club’s required notice period is shown with the booking. Self-service cancellation is available until that many hours before the Class starts, unless the booking is already completed, cancelled, or otherwise ineligible.",
-              "A timely cancellation releases your place. If that place consumed a Package credit, Courtly restores that credit once.",
-              "Cancelling a Class does not by itself guarantee or automatically trigger a cash or card refund. Contact the identified club as the first operational contact about money already paid; supported Courtly refund or ledger-reversal tools may be available.",
-              "Inside the notice window, after the Class starts, or where self-service is unavailable, contact the club or coach about operational options. Any legal entitlement to a refund or other remedy depends on the applicable contract and law."
+              "Paid with credits: the credits go back where they came from, with the same expiry date. If that date has already passed, they can be used for 30 more days.",
+              "Paid online by card or PayNow: the amount comes back as credits at that club, and those credits do not expire. It is not sent back to your card automatically. You can ask the club for a refund to your card instead.",
+              "Booked with a membership: the booking is released. It no longer counts towards your bookings for that day.",
+              "Not paid yet, or still waiting for an answer: the place is released and anything already taken is returned in full."
             ]
           }
         ]
       },
       {
-        "id": "club-cancellation",
+        "id": "after-limit",
+        "title": "When you cancel after the limit or do not come",
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "text": "Nothing is returned automatically. The club can still decide to return credits or make a refund, so ask the club if something serious happened. Any right you have by law is unaffected."
+          }
+        ]
+      },
+      {
+        "id": "club-cancels",
         "title": "When the club or coach cancels",
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "When a club or coach records a Class cancellation in Courtly, consumed Package credits are restored. Contact the identified club as the first operational contact about a replacement, account credit, or money refund. A cancellation notice in Courtly is not proof that an external email was delivered or that money has already reached your bank."
+            "text": "If the club or coach cancels, declines your request, or does not answer it in time, you get back everything you paid for that booking, whatever the limit. Credits are returned. If you paid online, the club may return the amount as credits or to your card; tell the club if you want the money back. A club may offer another time, but you do not have to take it."
           }
         ]
       },
       {
-        "id": "rescheduling",
-        "title": "Rescheduling is separate",
-        "blocks": [
-          {
-            "kind": "paragraph",
-            "text": "A reschedule request does not move a Class until the other side accepts it. Its notice window may be longer than the cancellation window because Courtly uses the greater of the coach’s reschedule notice and the club’s cancellation notice. If a request expires or is declined, the original booking remains unless separately cancelled."
-          }
-        ]
-      },
-      {
-        "id": "rentals",
-        "title": "Facility rentals",
+        "id": "moving",
+        "title": "Moving a booking",
         "blocks": [
           {
             "kind": "list",
             "items": [
-              "The rental’s cancellation period is snapshotted when the reservation is made. Self-service cancellation is available through the deadline shown for that reservation.",
-              "A timely cancellation restores one consumed rental Package credit once. If a supported paid checkout exists, Courtly starts or records the corresponding refund; a provider refund may remain pending while the payment provider processes it.",
-              "Current rental checkout may be explicitly labelled simulated. A simulated payment does not charge a real card, so a simulated refund is only a product-state reversal.",
-              "After the deadline, Courtly blocks self-service cancellation. Contact the club about exceptional changes or remedies."
+              "Before the free-cancellation limit you can move a table booking to another free time. If the new time costs more, the difference is taken in credits. If it costs less, the difference comes back as credits. If you booked with a membership, the membership must cover the new time.",
+              "Moving a 1-1 session is a request. Your original time stays until the coach or club accepts the new one, and if they do not, nothing changes.",
+              "To change a class, cancel it and book another date."
             ]
           }
         ]
       },
       {
         "id": "packages",
-        "title": "Package purchases and credits",
+        "title": "Packages and memberships",
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Unused Package purchases are not automatically refunded by Courtly. Contact the identified club as the first operational contact. Courtly’s supported full-Package reversal can proceed only while no credit has been used and no live Class or rental relies on it. Cancellation of an eligible activity restores the consumed credit instead of reversing the whole Package. This describes product mechanics, not who legally owes a refund. See the [Package Terms](/legal/package-terms)."
+            "text": "Cancelling a booking returns the credits used for it. It does not cancel the package they came from. Unused packages, credits, and memberships are not refunded automatically. Ask the club that sold them. If the club makes a refund, it takes back the unused credits or the membership. See the [Package & Membership Terms](/legal/package-terms)."
           }
         ]
       },
       {
         "id": "refund-process",
-        "title": "Refund timing and method",
+        "title": "How refunds are paid",
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "When a refund is authorised under the applicable arrangement or law and submitted through a supported payment path, it normally returns through that path. Courtly records the request and provider result, but banks and payment providers control when returned funds appear. A pending result is not a completed refund. Offline payment adjustments are handled outside Courtly’s provider flow and may be recorded by the club."
+            "text": "A refund of an online payment goes back to the card or account you paid with, through the club’s payment provider. Courtly shows its status, but banks and payment providers decide when the money arrives. Money paid at the counter is handed back by the club, which may record it in Courtly."
           },
           {
             "kind": "paragraph",
-            "text": "To ask about a refund, send the club your booking, reservation, or Package details without including full card information. For a technical problem with a Courtly refund record, contact Courtly after contacting the club."
+            "text": "To ask about a refund, contact the club with your booking or purchase details. Never send full card details. If Courtly shows a refund wrongly, tell the club first and then us."
           }
         ]
       },
@@ -875,32 +757,51 @@
   },
   "packageTerms": {
     "key": "packageTerms",
-    "title": "Package Terms",
-    "summary": "How prepaid Class or facility credits associated with a selected club are scoped, used, restored, and expired in Courtly.",
-    "version": "2026-12-04",
+    "title": "Package & Membership Terms",
+    "summary": "How credits, packages, and memberships at a club work: what you buy, where you can use it, and when it ends.",
+    "version": "2026-12-04.2",
     "effectiveDate": "2026-12-04",
     "sections": [
       {
         "id": "club-record",
-        "title": "The club shown with a Package",
+        "title": "Who you buy from",
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Courtly records each Package offer against one selected club. That club supplies the offer details, price, availability, and eligible activities shown in the product. Courtly records the purchased entitlement and, for supported live checkout, uses the connected-account route configured for that club. The club is the seller of the Package and is responsible for providing the activities and any refund it owes you. Courtly provides the booking technology, is not a party to the sale, and does not guarantee that the club will honour the Package. A Package is not a balance held by Courtly."
+            "text": "Every package, membership, and credit belongs to one club. That club sets the price and what is included, is the seller, and is responsible for providing what you book with it and for any refund it owes you. Courtly provides the booking technology, is not a party to the sale, and does not guarantee that the club will honour it."
+          }
+        ]
+      },
+      {
+        "id": "credits",
+        "title": "What credits are",
+        "blocks": [
+          {
+            "kind": "list",
+            "items": [
+              "One credit pays for S$1 of a club’s listed prices. Credits pay for tables, classes, and 1-1 coaching at that club.",
+              "Credits are a way to book, not money. They are not a deposit, not an e-wallet, and not a balance held by Courtly. They cannot be exchanged for cash, sold, or moved to another person or another club.",
+              "A package may give you more credits than it costs. The extra credits are a discount from the club and have no separate price.",
+              "You can use your credits to book for someone else, such as your child."
+            ]
           }
         ]
       },
       {
         "id": "purchase",
-        "title": "What you purchase",
+        "title": "What you buy",
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Before purchase, Courtly shows the Package name, selected club, checkout amount and currency, number of credits, validity period, and eligible Classes and/or rental locations. The club’s GST fields are declarations and are not independently verified; Courtly does not add tax to the displayed checkout amount. Successful checkout creates a snapshot of those details and an expiry date in My Packages. Later editing or archiving of the public offer does not rewrite that purchased snapshot."
+            "text": "Before you pay, Courtly shows the club, the name of the package or membership, the price, the credits or the tables and times it covers, and how long it lasts. A purchase is complete only when payment succeeds and the credits or membership appear under Credits in your account. If the club later changes or removes the offer, what you already bought does not change."
           },
           {
             "kind": "paragraph",
-            "text": "A purchase is complete only when the payment status succeeds and Courtly creates the Package entitlement. A pending or failed payment does not create usable credits."
+            "text": "A club may also give you credits, a package, or a membership after you pay at its counter, or as a gift. The same rules apply."
+          },
+          {
+            "kind": "paragraph",
+            "text": "If you are under 18, you need a parent’s or guardian’s permission to buy."
           }
         ]
       },
@@ -911,59 +812,65 @@
           {
             "kind": "list",
             "items": [
-              "Credits can be used only by the purchasing student account, within the selected club’s recorded scope, for activities included in the purchased snapshot. Courtly does not support transfer, resale, cash withdrawal, or use at another club.",
-              "Each booked Class occurrence or eligible facility reservation normally consumes one credit. A finite series therefore needs enough credits for every occurrence shown at confirmation.",
-              "A credit can be used only while the Package is paid, unexpired, and has credits remaining, and while the selected activity is currently eligible and available.",
-              "A Package does not guarantee a particular coach, time, venue, court, or minimum availability. Ordinary booking, capacity, notice, conflict, and venue rules still apply."
+              "Credits are taken when you book. For a 1-1 session, or a class the club approves, they are taken when you ask and returned in full if the answer is no.",
+              "If you have several lots of credits, the ones that expire soonest are used first.",
+              "Having credits does not guarantee a particular table, coach, class, or time. Normal availability and booking rules apply."
             ]
           }
         ]
       },
       {
         "id": "expiry",
-        "title": "Expiry",
+        "title": "When credits expire",
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "The expiry date shown in My Packages is calculated from the purchased validity period. Unused credits cannot be redeemed after expiry. Courtly does not automatically extend or refund expired credits. Ask the club about an exception; mandatory legal rights still apply."
+            "text": "Each package shows how long its credits last, or that they do not expire. The expiry date of every lot is shown under Credits. Credits cannot be used after they expire, and they are not refunded or extended automatically. We try to email you before credits expire, but check the date yourself. You can ask the club for more time, and the club decides. Mandatory legal rights still apply."
+          }
+        ]
+      },
+      {
+        "id": "memberships",
+        "title": "Memberships",
+        "blocks": [
+          {
+            "kind": "list",
+            "items": [
+              "A membership lets you book certain table types, inside certain days and hours, for one fixed period, without paying for each booking. The club may limit how many bookings you can make per day. All of this is shown before you buy.",
+              "It covers tables only. Classes and 1-1 coaching are paid for separately.",
+              "It ends by itself on the date shown. It does not renew, and you are not charged again.",
+              "It is for your account only and cannot be moved to another person or club. It does not guarantee that a table will be free."
+            ]
           }
         ]
       },
       {
         "id": "cancellations",
-        "title": "Cancellation and restored credits",
+        "title": "When bookings are cancelled",
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "When you cancel an eligible Class or rental through Courtly within its displayed self-service window, Courtly restores the credit once. A club cancellation also restores a consumed Class credit. A restored credit remains subject to the Package’s original scope and expiry; restoration does not extend the expiry date."
-          },
-          {
-            "kind": "paragraph",
-            "text": "Inside a cancellation window or where self-service is unavailable, contact the club. The [Cancellation & Refund Policy](/legal/cancellation-refunds) explains the platform rules."
+            "text": "The [Cancellation & Refund Policy](/legal/cancellation-refunds) explains when credits come back. Returned credits keep their original expiry date. If that date has passed, they can be used for 30 more days."
           }
         ]
       },
       {
         "id": "refunds",
-        "title": "Package refunds",
+        "title": "Refunds",
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Package purchases are not automatically refunded by Courtly. Contact the identified club as the first operational contact. Courtly’s supported full-refund flow requires that no credit has been used and no active Class or rental relies on the Package. Once a credit has been used or supports live activity, the whole Package cannot be reversed through that flow. Any refund is owed by the club that sold the Package, not by Courtly. This rule does not limit a remedy required by law."
-          },
-          {
-            "kind": "paragraph",
-            "text": "A successful provider refund may take additional time to appear through the original payment method. Offline payment adjustments are handled outside Courtly’s provider flow."
+            "text": "Packages, credits, and memberships are not refunded automatically. Ask the club that sold them. Any refund is owed by the club, not by Courtly. When a club makes a refund, the unused credits or the membership are taken back. This does not limit a remedy required by law."
           }
         ]
       },
       {
         "id": "changes",
-        "title": "Offer changes and service disruption",
+        "title": "If something changes at the club",
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "A club may stop new sales by archiving an offer without deleting purchase history. If a purchased activity becomes unavailable, contact the club for an alternative or remedy. The club may not use a later offer edit to silently change the purchased price, credit count, validity period, or snapshotted scope in Courtly."
+            "text": "If a club closes, moves, or stops offering what you bought credits or a membership for, contact the club for an alternative or a refund. Credits at one club cannot be used at another."
           }
         ]
       },
@@ -973,7 +880,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Contact the identified club first as the operational contact for activity availability, expiry exceptions, or a refund request. Contact Courtly about a technical issue with the Package record or checkout."
+            "text": "Ask the club about what you can book, more time, or a refund. Contact Courtly about a technical problem with your credits, membership, or checkout."
           },
           {
             "kind": "contact"

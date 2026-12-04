@@ -5,7 +5,7 @@ import { config } from './config.js';
 import { prisma } from './db.js';
 import { asyncRoute, HttpError, requireRecentAuth } from './http.js';
 import {
-  CURRENT_CHILD_PRIVACY_POLICY_VERSION, CURRENT_LEGAL_POLICY_SET_HASH, CURRENT_PRIVACY_NOTICE_VERSION,
+  CURRENT_LEGAL_POLICY_SET_HASH, CURRENT_PRIVACY_NOTICE_VERSION,
   CURRENT_TERMS_VERSION, DATA_PROTECTION_OFFICER, LEGAL_DOCUMENTS_APPROVED, LEGAL_ROUTES,
 } from './legal-policy.js';
 import { requireAdmin, requireNamedAdmin, type AdminRequest } from './admin.js';
@@ -169,7 +169,6 @@ privacyPublicRouter.get('/compliance', asyncRoute(async (req, res) => {
     legal: {
       terms: { version: CURRENT_TERMS_VERSION, path: LEGAL_ROUTES.terms },
       privacy: { version: CURRENT_PRIVACY_NOTICE_VERSION, path: LEGAL_ROUTES.privacy },
-      childPrivacy: { version: CURRENT_CHILD_PRIVACY_POLICY_VERSION, path: LEGAL_ROUTES.childPrivacy },
       acceptableUse: { path: LEGAL_ROUTES.acceptableUse },
       cancellationRefunds: { path: LEGAL_ROUTES.cancellationRefunds },
       packageTerms: { path: LEGAL_ROUTES.packageTerms },

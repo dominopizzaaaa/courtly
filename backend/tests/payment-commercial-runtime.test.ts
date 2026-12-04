@@ -11,7 +11,7 @@ describe('live payment commercial approval runtime gate', () => {
     ['create', null],
     ['retrieve', 'pi_prepared'],
   ] as const)('rechecks approval immediately before provider %s', async (_operation, providerReference) => {
-    const runtimeConfig = { paymentCommercialApprovedVersion: '2026-12-04' };
+    const runtimeConfig = { paymentCommercialApprovedVersion: '2026-12-04.2' };
     vi.doMock('../src/config.js', () => ({ config: runtimeConfig, production: true }));
     vi.doMock('../src/legal-policy-gate.js', () => ({ assertLegalAcceptanceEnabled: vi.fn() }));
     const { createOrResumeProviderCheckout } = await import('../src/payments/checkout.js');
@@ -39,7 +39,7 @@ describe('live payment commercial approval runtime gate', () => {
   });
 
   it('runs the mutable merchant and account preflight before provider create or retrieve', async () => {
-    const runtimeConfig = { paymentCommercialApprovedVersion: '2026-12-04' };
+    const runtimeConfig = { paymentCommercialApprovedVersion: '2026-12-04.2' };
     vi.doMock('../src/config.js', () => ({ config: runtimeConfig, production: true }));
     vi.doMock('../src/legal-policy-gate.js', () => ({ assertLegalAcceptanceEnabled: vi.fn() }));
     const { createOrResumeProviderCheckout } = await import('../src/payments/checkout.js');

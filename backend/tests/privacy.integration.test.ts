@@ -67,7 +67,6 @@ describe.sequential('privacy operations', () => {
       legal: {
         terms: { version: CURRENT_TERMS_VERSION, path: '/legal/terms' },
         privacy: { version: CURRENT_PRIVACY_NOTICE_VERSION, path: '/legal/privacy' },
-        childPrivacy: { path: '/legal/child-privacy' },
       },
       privacyRequests: { authenticatedPath: '/api/privacy/requests', responseTrackingDays: 30 },
     });
