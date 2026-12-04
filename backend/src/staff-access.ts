@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { Router, type RequestHandler } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -7,6 +6,8 @@ import {
   assertInvitationEmailVerified, asyncRoute, effectiveClubPermissions, HttpError, INVITATION_EMAIL_UNVERIFIED,
   requireRecentAuth, type AuthRequest,
 } from './http.js';
+import { emailClubInvitation, invitationCreateLimit } from './invitation-mail.js';
+import { clubInvitationPath, invitationTokenDigest as digest, newClubInvitationToken } from './invitation-token.js';
 import { institutionalClubActor, namedStaffActor, recordBusinessAudit, type BusinessAuditActor } from './audit.js';
 
 export const CLUB_PERMISSIONS = [
@@ -57,7 +58,6 @@ const acceptSchema = z.union([
   z.object({ token: z.string().min(20).max(200) }).strict(),
 ]);
 const idSchema = z.string().trim().min(1).max(200);
-const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 const invitationLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 
 function resolvedAccess(input: z.infer<typeof accessInputSchema>) {
@@ -196,14 +196,14 @@ clubStaffAccessRouter.get('/staff-access/invitations', requireStaffAdministratio
   res.json({ invitations: invitations.map(invitationJson) });
 }));
 
-clubStaffAccessRouter.post('/staff-access/invitations', requireStaffAdministration, requireRecentAuth, asyncRoute(async (req, res) => {
+clubStaffAccessRouter.post('/staff-access/invitations', requireStaffAdministration, requireRecentAuth, invitationCreateLimit, asyncRoute(async (req, res) => {
   const input = invitationInputSchema.parse(req.body);
   const administration = administrationContext(req);
   const { businessId, actor } = administration;
   const resolved = resolvedAccess(input);
   requireAssignableAccess(administration, resolved);
-  const rawToken = randomBytes(32).toString('base64url');
-  const invitation = await serializableTransaction(async tx => {
+  const { id, token, tokenKeyId } = newClubInvitationToken('STAFF');
+  const { invitation, emailQueued } = await serializableTransaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:staff-invite:${businessId}:${input.email}`}, 0))`;
     const existing = await tx.clubStaffAccess.findFirst({
       where: { businessId, active: true, user: { email: input.email } }, select: { id: true },
@@ -220,17 +220,18 @@ clubStaffAccessRouter.post('/staff-access/invitations', requireStaffAdministrati
       data: { revokedAt: now, revokedByUserId: req.auth.user.id },
     });
     const created = await tx.clubStaffInvitation.create({
-      data: { businessId, email: input.email, tokenHash: digest(rawToken), ...resolved,
+      data: { id, businessId, email: input.email, tokenHash: digest(token), ...resolved,
         invitedByUserId: req.auth.user.id, expiresAt: new Date(now.getTime() + invitationLifetimeMs) },
       select: invitationSelect,
     });
     await recordBusinessAudit(tx, { businessId, actor, action: 'STAFF_INVITATION_CREATED',
       resourceType: 'ClubStaffInvitation', resourceId: created.id, summary: `Invited ${input.email} as ${resolved.accessLevel}`,
       metadata: { email: input.email, accessLevel: resolved.accessLevel, permissions: resolved.permissions } });
-    return created;
+    return { invitation: created, emailQueued: await emailClubInvitation(tx, {
+      kind: 'STAFF', invitationId: id, tokenKeyId, businessId, email: input.email, expiresAt: created.expiresAt,
+    }) };
   });
-  const destination = `/account?staffInvite=${encodeURIComponent(rawToken)}`;
-  res.status(201).json({ invitation: invitationJson(invitation), invitePath: `/signup?${new URLSearchParams({ next: destination })}` });
+  res.status(201).json({ invitation: invitationJson(invitation), invitePath: clubInvitationPath('STAFF', token), emailQueued });
 }));
 
 clubStaffAccessRouter.patch('/staff-access/:accessId', requireStaffAdministration, requireRecentAuth, asyncRoute(async (req, res) => {

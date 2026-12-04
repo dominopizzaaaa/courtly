@@ -75,7 +75,7 @@ test('a coach and student agree the next session in chat and it lands on the cal
   // every day, so the student's first lesson and the proposals are bookable.
   await responseJson(await page.request.post('/api/auth/demo', { data: {} }));
   const club = await responseJson<ManagerWorkspace>(await page.request.get('/api/workspace'));
-  const { instructorId } = await responseJson<{ instructorId: string }>(await page.request.post('/api/staff', { data: { email: coachEmail } }));
+  const { instructorId } = await responseJson<{ instructorId: string }>(await page.request.post('/api/staff', { data: { query: `cc_${handle}` } }));
   const location = await responseJson<{ id: string }>(await page.request.post('/api/locations', {
     data: { name: `Chat court ${run}`, address: '1 Chat Way', type: 'FACILITY', requiresApproval: false },
   }));

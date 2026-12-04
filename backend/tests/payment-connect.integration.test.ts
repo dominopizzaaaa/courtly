@@ -282,6 +282,26 @@ describe.sequential('connecting a club', () => {
     expect(fresh).toMatchObject({ deauthorizedAt: null, onboardingState: 'PENDING' });
   });
 
+  it('replaces an unfinished account when the club starts over, but never one Stripe has details for', async () => {
+    await post('/payments/account/onboarding', {});
+    const { providerAccountId: mistyped } = await row();
+    const restarts = await Promise.all([
+      post('/payments/account/onboarding', { startOver: true }), post('/payments/account/onboarding', { startOver: true }),
+    ]);
+    expect(restarts.map(response => response.status)).toEqual([201, 201]);
+    const { providerAccountId: replacement } = await row();
+    expect(replacement).not.toBe(mistyped);
+    // The abandoned account can no longer change the club's state.
+    accounts.set(mistyped, { ...READY, id: mistyped });
+    expect((await deliver('account.updated', mistyped, { id: mistyped })).status).toBe(200);
+    expect(await row()).toMatchObject({ providerAccountId: replacement, chargesEnabled: false });
+
+    // Finished at Stripe a moment ago, before Courtly heard about it.
+    accounts.set(replacement, { ...READY, id: replacement, chargesEnabled: false, detailsSubmitted: true });
+    expect((await post('/payments/account/onboarding', { startOver: true })).status).toBe(409);
+    expect((await row()).providerAccountId).toBe(replacement);
+  });
+
   it('acknowledges sales the club made outside Courtly', async () => {
     await post('/payments/account/onboarding', {});
     const { providerAccountId } = await row();

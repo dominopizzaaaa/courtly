@@ -341,6 +341,23 @@ describe.sequential('Marketplace account identities', () => {
       .send({ query: sharedName, instructorId: null }).expect(409);
     expect(ambiguous.body.error).toContain('exact username or email');
 
+    // An unproven address could belong to anyone, so it identifies nobody on
+    // either route. The username above already worked without verification.
+    for (const [path, body] of [
+      ['/api/staff', { query: second.email }], ['/api/staff', { email: second.email }],
+      ['/api/instructors', { name: second.name, email: second.email }],
+    ] as const) {
+      const refused = await request(app).post(path).set('Cookie', club.cookie).send(body).expect(409);
+      expect(refused.body).toMatchObject({ code: 'COACH_EMAIL_UNVERIFIED' });
+      expect(refused.body.error).toMatch(/Invite coach.*username/);
+    }
+    // Nor may an account claim an address by using it as a display name.
+    const claimedAddress = `${randomUUID()}@example.test`;
+    await prisma.user.update({ where: { id: claimable.id }, data: { name: claimedAddress } });
+    await request(app).post('/api/staff').set('Cookie', club.cookie).send({ query: claimedAddress }).expect(404);
+    await prisma.user.update({ where: { id: claimable.id }, data: { name: claimable.name } });
+    expect(await prisma.membership.count({ where: { businessId: club.business.id, userId: { in: [second.id, claimable.id] } } })).toBe(0);
+    await prisma.user.update({ where: { id: second.id }, data: { emailVerifiedAt: new Date() } });
     const byLegacyEmail = await request(app).post('/api/staff').set('Cookie', club.cookie)
       .send({
         email: second.email.toUpperCase(), instructorId: null, rescheduleNoticeHours: 720,

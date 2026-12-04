@@ -151,11 +151,22 @@ export async function syncConnectedAccount(provider: ConnectProvider, accountId:
  * provider call needs no open transaction to stay single.
  */
 export async function startConnectOnboarding(input: {
-  provider: ConnectProvider; auth: AuthContext; businessId: string; appOrigin: string;
+  provider: ConnectProvider; auth: AuthContext; businessId: string; appOrigin: string; startOver?: boolean;
 }) {
   const business = assertManagesPaymentAccount(input.auth, input.businessId);
   const prior = await prisma.businessPaymentAccount.findUnique({ where: { businessId: business.id } });
-  let accountId = prior && !prior.deauthorizedAt ? prior.providerAccountId : null;
+  // Stripe ties an account to the first email typed, with no way back, so a
+  // mistyped one would lock the club out. Only an account nobody finished may be
+  // replaced, judged by Stripe now and not by our last reading of it.
+  let replacing: string | null = null;
+  if (input.startOver && prior && !prior.deauthorizedAt) {
+    const current = await syncConnectedAccount(input.provider, prior.providerAccountId);
+    if (!current || current.detailsSubmitted || current.chargesEnabled) {
+      throw new HttpError(409, 'This Stripe account is already set up, so it can’t be replaced here. Continue on Stripe instead.');
+    }
+    replacing = prior.providerAccountId;
+  }
+  let accountId = prior && !prior.deauthorizedAt && !replacing ? prior.providerAccountId : null;
   if (!accountId) {
     const country = connectCountry(business.currency);
     const businessUrl = input.appOrigin.startsWith('https://') ? `${input.appOrigin}/book/${business.slug}` : null;
@@ -173,7 +184,7 @@ export async function startConnectOnboarding(input: {
     accountId = await prisma.$transaction(async tx => {
       await lockAccount(tx, business.id);
       const current = await tx.businessPaymentAccount.findUnique({ where: { businessId: business.id } });
-      if (current && !current.deauthorizedAt) return current.providerAccountId;
+      if (current && !current.deauthorizedAt && current.providerAccountId !== replacing) return current.providerAccountId;
       const fresh = {
         provider: 'STRIPE', providerAccountId: created.id, settlementCurrency: business.currency,
         onboardingState: 'PENDING', chargesEnabled: false, payoutsEnabled: false, detailsSubmitted: false,
@@ -186,7 +197,9 @@ export async function startConnectOnboarding(input: {
       await recordBusinessAudit(tx, {
         businessId: business.id, actor: auditActor(input.auth), action: 'STRIPE_ACCOUNT_CREATED',
         resourceType: 'BusinessPaymentAccount', resourceId: created.id,
-        summary: 'Started connecting a Stripe account for online payments',
+        summary: replacing
+          ? 'Started again with a new Stripe account for online payments'
+          : 'Started connecting a Stripe account for online payments',
       });
       return created.id;
     });

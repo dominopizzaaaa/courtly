@@ -162,7 +162,7 @@ export async function createBookingSeriesInTransaction(
     await ensureChatThread(tx, booking.id);
     await createBookingAccountAlerts(tx, booking.id,
       coachAcceptance === 'PENDING' ? 'CLUB_ASSIGNED' : initialStatus === 'PENDING' ? 'REQUESTED' : 'CREATED',
-      studentUserIds);
+      studentUserIds, { series: { index: position, count: slots.length } });
     bookings.push(bookingJson(booking));
   }
   await notifyWorkspace(tx, {
@@ -171,6 +171,13 @@ export async function createBookingSeriesInTransaction(
     actionNeeded: coachAcceptance === 'PENDING',
     title: coachAcceptance === 'PENDING' ? 'Class series awaiting coach acceptance' : 'Class series created',
     message: `${slots.length} sessions were created for ${roster.length} student${roster.length === 1 ? '' : 's'}.`,
+    actorUserId: actor.userId,
+    emails: coachAcceptance === 'PENDING'
+      ? [{
+          to: 'COACH', eventType: 'COACH_ASSIGNED', state: 'AWAITING_COACH', title: 'Please accept or decline a Class series',
+          message: `${ctx.business.name} assigned you a series of ${slots.length} sessions for ${roster.length} student${roster.length === 1 ? '' : 's'}. Each session is confirmed only once you accept it.`,
+        }]
+      : (['COACH', 'CLUB'] as const).map(to => ({ to, eventType: 'BOOKING_CREATED', state: 'LIVE' })),
   });
   return { series: { id: series.id, name: series.name, occurrenceCount: bookings.length, memberCount: roster.length }, bookings };
 }

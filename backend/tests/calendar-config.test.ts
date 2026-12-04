@@ -131,6 +131,7 @@ describe('Google Calendar configuration', () => {
       distributedRateLimits: true,
       trainingCompanion: true,
       chatScheduleDismissals: true,
+      paymentRefundDecisions: true,
     }]);
 
     const response = await request(app).get('/api/health').expect(200);
@@ -165,6 +166,7 @@ describe('Google Calendar configuration', () => {
       distributedRateLimits: true,
       trainingCompanion: true,
       chatScheduleDismissals: true,
+      paymentRefundDecisions: true,
     }]);
 
     const response = await request(app).get('/api/health').expect(200);
@@ -206,6 +208,7 @@ describe('Google Calendar configuration', () => {
       distributedRateLimits: true,
       trainingCompanion: true,
       chatScheduleDismissals: true,
+      paymentRefundDecisions: true,
     }]);
 
     const response = await request(app).get('/api/health').expect(503);
@@ -295,6 +298,7 @@ describe('Google Calendar configuration', () => {
       distributedRateLimits: true,
       trainingCompanion: true,
       chatScheduleDismissals: true,
+      paymentRefundDecisions: true,
     }]);
 
     const response = await request(app).get('/api/health').expect(200);
@@ -339,6 +343,7 @@ describe('Google Calendar configuration', () => {
       distributedRateLimits: true,
       trainingCompanion: true,
       chatScheduleDismissals: true,
+      paymentRefundDecisions: true,
     }]);
 
     const response = await request(app).get('/api/health').expect(200);

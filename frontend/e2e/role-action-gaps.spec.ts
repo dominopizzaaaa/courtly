@@ -87,7 +87,7 @@ test('an assigned coach can decline a package lesson and every affected role see
   const clubCookies = await page.context().cookies();
 
   const affiliation = await responseJson<{ instructorId: string | null }>(await page.request.post('/api/staff', {
-    data: { email: coachEmail },
+    data: { query: `dc_${coachEmail.split('@')[0].replace(/-/g, '_').slice(-27)}` },
   }));
   expect(affiliation.instructorId).toBeTruthy();
   const instructorId = affiliation.instructorId!;

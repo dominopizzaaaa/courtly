@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { HttpError } from './http.js';
-import { notifyWorkspace } from './notifications.js';
+import { notifyWorkspace, type WorkspaceEmail } from './notifications.js';
 import { createBookingAccountAlerts } from './account-notifications.js';
 import { assertWritableClubBooking, evaluateSlot, lockInstructors, schedulingContext } from './scheduling.js';
 import { bookingInclude, bookingJson } from './serializers.js';
@@ -11,6 +11,11 @@ import { enqueueCalendarSync } from './calendar-sync.js';
 import { noteSessionMoved } from './chat-events.js';
 
 type Tx = Prisma.TransactionClient;
+
+/** Coach and club both hear about a negotiation, apart from whoever just acted. */
+const toCoachAndClub = (email: Omit<WorkspaceEmail, 'to'>): WorkspaceEmail[] => [
+  { to: 'COACH', ...email }, { to: 'CLUB', ...email },
+];
 
 export type RequesterRole = 'STUDENT' | 'COACH' | 'CLUB';
 
@@ -216,7 +221,8 @@ export async function createRescheduleRequest(
       type: 'RESCHEDULE',
       title: 'Reschedule requested',
       message: `${asker} asked to move ${booking.service.name} to ${when}. Accept or decline the request.`,
-      actionNeeded: true,
+      actionNeeded: true, actorUserId: options.userId,
+      emails: toCoachAndClub({ eventType: 'RESCHEDULE_REQUESTED', state: 'RESCHEDULE_OPEN', proposedStartAt: proposedStart }),
     });
   } else {
     await createBookingAccountAlerts(
@@ -231,7 +237,9 @@ export async function createRescheduleRequest(
       bookingId: booking.id,
       type: 'RESCHEDULE',
       title: 'Reschedule proposed to the student',
-      message: `${booking.instructor.name} proposed moving ${booking.service.name} to ${when}. Waiting for the student to respond.`,
+      message: `${options.role === 'COACH' ? booking.instructor.name : 'The club'} proposed moving ${booking.service.name} to ${when}. Waiting for the student to respond.`,
+      actorUserId: options.userId,
+      emails: toCoachAndClub({ eventType: 'RESCHEDULE_REQUESTED', state: 'RESCHEDULE_OPEN', proposedStartAt: proposedStart }),
     });
   }
   return created;
@@ -332,6 +340,7 @@ export async function acceptRescheduleRequest(
     businessId: booking.businessId, instructorId: booking.instructorId, bookingId: booking.id,
     type: 'RESCHEDULE', title: 'Reschedule accepted',
     message: `${updated.service.name} moved to its new time. Both sides agreed to the change.`,
+    actorUserId: responder.userId, emails: toCoachAndClub({ eventType: 'RESCHEDULE_ACCEPTED', state: 'LIVE' }),
   });
   await createBookingAccountAlerts(
     tx, booking.id,
@@ -375,6 +384,7 @@ export async function declineRescheduleRequest(
       type: 'RESCHEDULE', title: 'Reschedule declined',
       message: `${request.booking.service.name} keeps its original time. The student declined the proposed change.`,
       actionNeeded: true,
+      actorUserId: responder.userId, emails: toCoachAndClub({ eventType: 'RESCHEDULE_DECLINED', state: 'LIVE' }),
     });
   }
   return loadRequest(tx, request.id);
@@ -404,6 +414,7 @@ export async function withdrawRescheduleRequest(
       businessId: request.businessId, instructorId: booking.instructorId, bookingId: booking.id,
       type: 'RESCHEDULE', title: 'Reschedule request withdrawn',
       message: `${request.booking.service.name} keeps its original time. The student withdrew their request.`,
+      actorUserId: requester.userId, emails: toCoachAndClub({ eventType: 'RESCHEDULE_WITHDRAWN', state: 'LIVE' }),
     });
   } else {
     await createBookingAccountAlerts(tx, booking.id, 'RESCHEDULE_WITHDRAWN', booking.participants.map(p => p.student.userId));

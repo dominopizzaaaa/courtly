@@ -208,7 +208,7 @@ test('a club creates a booking and completes its venue, receipt, reversal, and c
   await responseJson<AuthSession>(await page.request.post('/api/auth/demo', { data: {} }));
   const initial = await responseJson<ManagerWorkspace>(await page.request.get('/api/workspace'));
   const affiliation = await responseJson<{ instructorId: string | null }>(await page.request.post('/api/staff', {
-    data: { email: coachEmail },
+    data: { query: `pc_${coachEmail.split('@')[0].replace(/-/g, '_').slice(-27)}` },
   }));
   expect(affiliation.instructorId).toBeTruthy();
   const instructorId = affiliation.instructorId!;

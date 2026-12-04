@@ -139,7 +139,7 @@ test.beforeAll(async ({}, workerInfo) => {
     expect(workspace.students.length).toBeGreaterThanOrEqual(2);
 
     const affiliation = await responseJson<{ instructorId: string | null }>(await provider.post('/api/staff', {
-      data: { email: coachEmail },
+      data: { query: `vc_${coachEmail.split('@')[0].replace(/-/g, '_').slice(-27)}` },
     }));
     expect(affiliation.instructorId).toBeTruthy();
     const instructorId = affiliation.instructorId!;

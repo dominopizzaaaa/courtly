@@ -18,7 +18,7 @@ const toneClass = {
 } as const;
 
 const labels: Record<PaymentAccountAction, string> = {
-  CONNECT: 'Connect with Stripe', CONTINUE: 'Continue on Stripe', CHECK: 'Check again',
+  CONNECT: 'Connect with Stripe', CONTINUE: 'Continue on Stripe', START_OVER: 'Use a different email', CHECK: 'Check again',
   DASHBOARD: 'Open Stripe Dashboard', TURN_OFF: 'Turn off online payments', TURN_ON: 'Turn on online payments',
   SETTINGS: 'Add business details',
 };
@@ -30,6 +30,7 @@ export function OnlinePaymentsCard({ businessId }: { businessId: string }) {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState<PaymentAccountAction | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
+  const [confirmStartOver, setConfirmStartOver] = useState(false);
   const returned = useRef<ReturnType<typeof stripeReturn> | undefined>(undefined);
 
   const load = useCallback(async () => {
@@ -74,8 +75,8 @@ export function OnlinePaymentsCard({ businessId }: { businessId: string }) {
     setError('');
     setNotice('');
     try {
-      if (action === 'CONNECT' || action === 'CONTINUE') {
-        const { url } = await startStripeOnboarding(businessId);
+      if (action === 'CONNECT' || action === 'CONTINUE' || action === 'START_OVER') {
+        const { url } = await startStripeOnboarding(businessId, action === 'START_OVER');
         window.location.assign(url);
         return; // Stay busy while the browser leaves.
       }
@@ -92,6 +93,7 @@ export function OnlinePaymentsCard({ businessId }: { businessId: string }) {
     } catch (cause) {
       setError(errorMessage(cause));
       setConfirmOff(false);
+      setConfirmStartOver(false);
     }
     setBusy(null);
   }
@@ -126,7 +128,7 @@ export function OnlinePaymentsCard({ businessId }: { businessId: string }) {
         ? <Button key={action} variant="outline" className="!text-sm" asChild><a href="https://dashboard.stripe.com" target="_blank" rel="noopener noreferrer">{labels[action]}<ExternalLink size={14} aria-hidden="true" /><span className="sr-only">(opens in a new tab)</span></a></Button>
         : action === 'SETTINGS'
           ? <Button key={action} className="!text-sm" asChild><a href="/?tab=profile&view=settings">{labels[action]}</a></Button>
-          : <Button key={action} type="button" className="!text-sm" variant={index === 0 && action !== 'CHECK' && action !== 'TURN_OFF' ? 'default' : 'outline'} disabled={!!busy} onClick={() => action === 'TURN_OFF' ? setConfirmOff(true) : void run(action)}>
+          : <Button key={action} type="button" className="!text-sm" variant={index === 0 && action !== 'CHECK' && action !== 'TURN_OFF' && action !== 'START_OVER' ? 'default' : 'outline'} disabled={!!busy} onClick={() => action === 'TURN_OFF' ? setConfirmOff(true) : action === 'START_OVER' ? setConfirmStartOver(true) : void run(action)}>
             {busy === action && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}{busy === action && (action === 'CONNECT' || action === 'CONTINUE') ? 'Opening Stripe…' : labels[action]}
           </Button>)}</div>
         : <p className="!mt-4 text-sm text-[#4d5a50]">Ask the club account, or staff who can change club settings, to manage this.</p>}
@@ -134,6 +136,7 @@ export function OnlinePaymentsCard({ businessId }: { businessId: string }) {
 
     {error && <div className="mt-4 flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-[#8b3d2c]">{error}</p>{!account && <Button type="button" size="sm" variant="outline" onClick={() => void load()}>Try again</Button>}</div>}
     <ConfirmActionDialog open={confirmOff} title="Turn off online payments?" description="Students will no longer be able to pay by card, and payments they have not finished are closed. Past payments, refunds and your Stripe account are not changed." confirmLabel="Turn off" busy={busy === 'TURN_OFF'} onClose={() => setConfirmOff(false)} onConfirm={() => void run('TURN_OFF')} />
+    <ConfirmActionDialog open={confirmStartOver} title="Start again with a different email?" description="Use this if you typed the wrong email on Stripe or can’t sign in there. Courtly opens a new Stripe form, and anything you entered on the old one is left behind." confirmLabel="Start again" busy={busy === 'START_OVER'} onClose={() => setConfirmStartOver(false)} onConfirm={() => void run('START_OVER')} />
   </section>;
 }
 

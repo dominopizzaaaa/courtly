@@ -363,7 +363,7 @@ async function mockProvider(page: Page) {
   await page.route(/\/api\/operations\/inbox(?:\?.*)?$/, route => route.fulfill({
     json: {
       items: [], nextCursor: null,
-      counts: { all: 0, coach: 0, venue: 0, attendance: 0, reschedule: 0, payment: 0, rental: 0 },
+      counts: { all: 0, coach: 0, venue: 0, attendance: 0, reschedule: 0, payment: 0, refund: 0, rental: 0 },
     },
   }));
 }

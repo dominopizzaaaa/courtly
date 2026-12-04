@@ -491,8 +491,8 @@ async function populateBusiness(
     notifications.push({
       businessId, instructorId: instructor.id, type: 'BOOKING', title: 'Lesson reminders queued',
       message: upcoming > 0
-        ? `${upcoming} upcoming lesson${upcoming === 1 ? '' : 's'} for ${instructor.name}. Confirmation and 24-hour reminders queued in Courtly; external delivery is not configured and no message has been sent.`
-        : `This week's lessons for ${instructor.name} are complete. New booking confirmations and 24-hour reminders will be queued in Courtly; external delivery is not configured.`,
+        ? `${upcoming} upcoming lesson${upcoming === 1 ? '' : 's'} for ${instructor.name}. Day-before reminders appear in each session’s chat. Demo clubs never send email.`
+        : `This week's lessons for ${instructor.name} are complete. New bookings appear here and in each session’s chat. Demo clubs never send email.`,
       read: false, createdAt: now.minus({ minutes: 15 + instructors.indexOf(instructor) }).toJSDate(),
     });
     const pending = pendingByCoach.get(instructor.id) ?? 0;

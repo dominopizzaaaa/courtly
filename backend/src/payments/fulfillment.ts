@@ -6,7 +6,7 @@ import { notifyWorkspace } from '../notifications.js';
 import type { PaymentProvider, ProviderPaymentIntent } from './provider.js';
 import type { StripeWebhookEvent } from './webhooks.js';
 import { issuePaymentReceipt } from './receipts.js';
-import { configuredProvider, createUnledgeredRefund, executePreparedRefund, prepareProviderRefund, type RefundPreparation } from './refunds.js';
+import { AUTOMATIC_REFUND, configuredProvider, createUnledgeredRefund, executePreparedRefund, prepareProviderRefund, type RefundPreparation } from './refunds.js';
 
 type Tx = Prisma.TransactionClient;
 type JsonObject = Record<string, unknown>;
@@ -310,7 +310,7 @@ async function fulfillSucceeded(
 }
 
 const UNFULFILLED = 'UNFULFILLED_REFUND';
-const automaticRefundReason = (reason: string) => `Refunded automatically because ${reason}.`.slice(0, 500);
+const automaticRefundReason = (reason: string) => `${AUTOMATIC_REFUND} ${reason}.`.slice(0, 500);
 
 /** Close the attempt and record a refund when no ledger row can exist. */
 async function recordUnfulfillable(

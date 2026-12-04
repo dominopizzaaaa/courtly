@@ -7,7 +7,7 @@ export type TransactionalEmailEvent =
   | 'PACKAGE_PURCHASED' | 'RENTAL_CONFIRMED' | 'RENTAL_CANCELLED' | 'COACH_INVITED'
   | 'PAYMENT_RECEIPT' | 'FAMILY_HANDOVER_SECURITY' | 'EMAIL_VERIFICATION' | 'PASSWORD_RESET'
   | 'EMAIL_CHANGE_VERIFICATION' | 'ACCOUNT_SECURITY_NOTICE'
-  | 'COACH_FEEDBACK' | 'WAITLIST_OFFERED' | 'WAITLIST_CLOSED' | 'PACKAGE_REMINDER';
+  | 'CLUB_INVITATION' | 'COACH_FEEDBACK' | 'WAITLIST_OFFERED' | 'WAITLIST_CLOSED' | 'PACKAGE_REMINDER';
 
 type TransactionalEmailTemplatePayload = {
   eventType: TransactionalEmailEvent;
@@ -40,6 +40,11 @@ export type EmailChangeSecurityEmailTemplatePayload = {
   eventType: 'EMAIL_CHANGE_VERIFICATION'; recipientName: string; confirmationUrl: string; expiresAt: Date | string;
 };
 
+export type ClubInvitationEmailTemplatePayload = {
+  eventType: 'CLUB_INVITATION'; kind: 'COACH' | 'STAFF'; recipientName: string; clubName: string;
+  invitationUrl: string; expiresAt: Date | string;
+};
+
 // The generic member remains worker-compatible with already persisted
 // deliveries. New family handovers can instead use the security-specific
 // member so the claim URL and expiry are required at the template boundary.
@@ -47,7 +52,8 @@ export type EmailTemplatePayload = TransactionalEmailTemplatePayload
   | FamilyHandoverSecurityEmailTemplatePayload
   | EmailVerificationSecurityEmailTemplatePayload
   | PasswordResetSecurityEmailTemplatePayload
-  | EmailChangeSecurityEmailTemplatePayload;
+  | EmailChangeSecurityEmailTemplatePayload
+  | ClubInvitationEmailTemplatePayload;
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -66,6 +72,7 @@ export function renderTransactionalEmail(payload: EmailTemplatePayload) {
   const verificationPayload = payload.eventType === 'EMAIL_VERIFICATION' && 'verificationUrl' in payload;
   const passwordResetPayload = payload.eventType === 'PASSWORD_RESET' && 'resetUrl' in payload;
   const emailChangePayload = payload.eventType === 'EMAIL_CHANGE_VERIFICATION' && 'confirmationUrl' in payload;
+  const invitationPayload = payload.eventType === 'CLUB_INVITATION' && 'invitationUrl' in payload;
   const content = securityPayload
     ? {
       title: 'Complete your Courtly family profile handover',
@@ -92,7 +99,14 @@ export function renderTransactionalEmail(payload: EmailTemplatePayload) {
             message: `Verify this address to finish changing your Courtly sign-in email. This secure link expires ${securityExpiry(payload.expiresAt, 'Email change')}. If you did not request this, ignore this email.`,
             actionUrl: payload.confirmationUrl, actionLabel: 'Confirm new email',
           }
-          : payload;
+          : invitationPayload
+            ? {
+              title: payload.kind === 'COACH'
+                ? `${payload.clubName} invited you to coach` : `${payload.clubName} invited you to help run the club`,
+              message: `${payload.clubName} uses Courtly to run its classes and would like to add you ${payload.kind === 'COACH' ? 'to its coaching team. You need a Courtly coach account' : 'as a staff member. You need a personal Courtly account'} with this email address; you can create one from the link. The invitation expires ${securityExpiry(payload.expiresAt, 'Club invitation')}. If you do not know this club, ignore this email and nothing will happen.`,
+              actionUrl: payload.invitationUrl, actionLabel: 'View invitation',
+            }
+            : payload;
   const greeting = payload.recipientName.trim() ? `Hi ${payload.recipientName.trim()},` : 'Hello,';
   const actionText = content.actionLabel?.trim() || 'Open Courtly';
   const text = [greeting, '', content.title, content.message, content.actionUrl ? '' : null]
@@ -102,7 +116,9 @@ export function renderTransactionalEmail(payload: EmailTemplatePayload) {
     ? 'This is a security message about access to a Courtly family profile. Never share this claim link.'
     : ['EMAIL_VERIFICATION', 'PASSWORD_RESET', 'EMAIL_CHANGE_VERIFICATION'].includes(payload.eventType)
       ? 'This is a security message about your Courtly account. Never share this secure link.'
-      : 'This is a transactional message about your Courtly account.';
+      : payload.eventType === 'CLUB_INVITATION'
+        ? 'Courtly sent this because a club entered your address. Do not forward it: the link is for you only.'
+        : 'This is a transactional message about your Courtly account.';
   text.push('', footer);
   const action = content.actionUrl
     ? `<p><a href="${escapeHtml(content.actionUrl)}" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#174c3c;color:#fff;text-decoration:none;font-weight:600">${escapeHtml(actionText)}</a></p>`

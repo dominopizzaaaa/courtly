@@ -3,7 +3,7 @@ import type { ClubPaymentAccount, ClubPaymentStatus } from './types';
 export const PAYMENT_REFUNDED_MESSAGE =
   'This purchase was no longer available when your payment arrived, so it is being refunded in full to the same card.';
 
-export type PaymentAccountAction = 'CONNECT' | 'CONTINUE' | 'CHECK' | 'DASHBOARD' | 'TURN_OFF' | 'TURN_ON' | 'SETTINGS';
+export type PaymentAccountAction = 'CONNECT' | 'CONTINUE' | 'START_OVER' | 'CHECK' | 'DASHBOARD' | 'TURN_OFF' | 'TURN_ON' | 'SETTINGS';
 export type PaymentAccountView = {
   badge: string; tone: 'ready' | 'waiting' | 'attention' | 'off'; heading: string; detail: string;
   actions: PaymentAccountAction[];
@@ -68,6 +68,10 @@ export function paymentAccountView(account: ClubPaymentAccount): PaymentAccountV
       ...view, detail: 'Students can pay now, but Stripe will need more from your club soon to keep payments on.',
       actions: ['CONTINUE', 'DASHBOARD', 'TURN_OFF'],
     };
+  }
+  // Once Stripe has the club's details, the account is kept.
+  if (account.status === 'NEEDS_INFORMATION' && account.account && !account.account.detailsSubmitted) {
+    return { ...view, actions: [...view.actions, 'START_OVER'] };
   }
   return view;
 }

@@ -146,7 +146,7 @@ test('a club can bring its coach into an account conversation and plan a session
   const phoneViewport = page.viewportSize()!;
 
   const roster = await responseJson<{ instructorId: string | null }>(await clubAccount.post('/api/staff', {
-    data: { email: coachEmail },
+    data: { query: coachUsername },
   }));
   expect(roster.instructorId).toBeTruthy();
   const instructorId = roster.instructorId!;
@@ -474,7 +474,7 @@ test('a session talked through in chat becomes a ready-made proposal', async ({ 
     },
   }));
   expect(clubAuth.business).not.toBeNull();
-  const roster = await responseJson<{ instructorId: string | null }>(await clubAccount.post('/api/staff', { data: { email: coachEmail } }));
+  const roster = await responseJson<{ instructorId: string | null }>(await clubAccount.post('/api/staff', { data: { query: coachUsername } }));
   const instructorId = roster.instructorId!;
   const location = await responseJson<{ id: string }>(await clubAccount.post('/api/locations', {
     data: { name: `Plan Court ${run}`, address: '12 Planning Road', type: 'FACILITY', requiresApproval: false },

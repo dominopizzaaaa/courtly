@@ -2,13 +2,14 @@ import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from './db.js';
+import { countRefundsDue, listRefundsDue } from './refund-review.js';
 import { asyncRoute, coachScoped, hasClubPermission, HttpError } from './http.js';
 
 export const operationsRouter = Router();
 
 const inboxQuery = z.object({
   category: z.preprocess(value => Array.isArray(value) ? value[0] : value,
-    z.enum(['coach', 'venue', 'attendance', 'reschedule', 'payment', 'rental']).optional()),
+    z.enum(['coach', 'venue', 'attendance', 'reschedule', 'payment', 'refund', 'rental']).optional()),
   cursor: z.preprocess(value => Array.isArray(value) ? value[0] : value, z.string().min(1).optional()),
   limit: z.preprocess(value => Array.isArray(value) ? value[0] : value, z.coerce.number().int().min(1).max(100).default(30)),
 }).passthrough();
@@ -17,7 +18,7 @@ type Category = NonNullable<z.infer<typeof inboxQuery>['category']>;
 type InboxCursor = { sortAt: string; id: string };
 type InboxItem = {
   id: string; category: Category; severity: 'urgent' | 'attention' | 'info'; sortAt: string;
-  title: string; detail: string; entityType: 'booking' | 'rescheduleRequest' | 'participant' | 'rentalReservation';
+  title: string; detail: string; entityType: 'booking' | 'rescheduleRequest' | 'participant' | 'payment' | 'rentalReservation';
   entityId: string; destination: { view: string; params: Record<string, string> };
 };
 
@@ -97,7 +98,7 @@ operationsRouter.get('/operations/inbox', asyncRoute(async (req, res) => {
   if (query.category && bookingCategories.has(query.category) && !canViewBookings) {
     throw new HttpError(403, 'This workspace requires bookings view permission');
   }
-  if (query.category === 'payment' && !canViewPayments) {
+  if ((query.category === 'payment' || query.category === 'refund') && !canViewPayments) {
     throw new HttpError(403, 'This workspace requires payments view permission');
   }
   if (query.category === 'rental' && !canViewRentals) {
@@ -127,9 +128,14 @@ operationsRouter.get('/operations/inbox', asyncRoute(async (req, res) => {
   };
   const wants = (category: Category) => !query.category || query.category === category;
   const take = query.limit + 1;
+  const refundTie = cursor && cursorTieBreaker('refund', cursor);
+  const refundsAfter = cursor && refundTie ? {
+    startAt: new Date(cursor.sortAt), includeEqualTime: refundTie.includeEqualTime, paymentIdAfter: refundTie.entityIdAfter,
+  } : undefined;
   const [
     coachCount, venueCount, attendanceCount, rescheduleCount, paymentCount, rentalCount,
     coachBookings, venueBookings, attendanceBookings, reschedules, unpaid, rentals,
+    refundCount, refunds,
   ] = await Promise.all([
     canViewBookings ? prisma.booking.count({ where: coachWhere }) : 0,
     canViewBookings && !coach ? prisma.booking.count({ where: venueWhere }) : 0,
@@ -167,6 +173,8 @@ operationsRouter.get('/operations/inbox', asyncRoute(async (req, res) => {
       include: { location: true, unit: true, user: true },
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }], take,
     }) : [],
+    canViewPayments ? countRefundsDue(prisma, businessId) : 0,
+    canViewPayments && wants('refund') ? listRefundsDue(prisma, businessId, { take, after: refundsAfter }) : [],
   ]);
 
   const items: InboxItem[] = [
@@ -175,14 +183,15 @@ operationsRouter.get('/operations/inbox', asyncRoute(async (req, res) => {
     ...attendanceBookings.map(booking => ({ id: `attendance:${booking.id}`, category: 'attendance' as const, severity: 'urgent' as const, sortAt: booking.endAt.toISOString(), title: 'Attendance needs marking', detail: `${booking.service.name} · ${booking.participants.length} unmarked`, entityType: 'booking' as const, entityId: booking.id, destination: { view: 'bookings', params: { bookingId: booking.id } } })),
     ...reschedules.map(request => ({ id: `reschedule:${request.id}`, category: 'reschedule' as const, severity: urgency(request.proposedStartAt, now), sortAt: request.proposedStartAt.toISOString(), title: 'Reschedule response needed', detail: request.booking.service.name, entityType: 'rescheduleRequest' as const, entityId: request.id, destination: { view: 'bookings', params: { bookingId: request.bookingId, rescheduleRequestId: request.id } } })),
     ...unpaid.map(participant => ({ id: `payment:${participant.id}`, category: 'payment' as const, severity: participant.booking.endAt <= now ? 'attention' as const : 'info' as const, sortAt: participant.booking.startAt.toISOString(), title: 'Payment outstanding', detail: `${participant.student.name} · ${participant.booking.service.name}`, entityType: 'participant' as const, entityId: participant.id, destination: { view: 'payments', params: { bookingId: participant.bookingId, participantId: participant.id } } })),
+    ...refunds.map(payment => ({ id: `refund:${payment.id}`, category: 'refund' as const, severity: 'attention' as const, sortAt: payment.booking.startAt.toISOString(), title: 'Refund due for review', detail: `${payment.student.name} · ${payment.booking.service.name} · ${req.auth.business.currency} ${(payment.outstanding / 100).toFixed(2)}`, entityType: 'payment' as const, entityId: payment.id, destination: { view: 'payments', params: { paymentId: payment.id } } })),
     ...rentals.map(rental => ({ id: `rental:${rental.id}`, category: 'rental' as const, severity: urgency(rental.startAt, now), sortAt: rental.startAt.toISOString(), title: 'Rental reservation needs attention', detail: `${rental.user.name} · ${rental.location.name} · ${rental.unit.name}`, entityType: 'rentalReservation' as const, entityId: rental.id, destination: { view: 'rentals', params: { reservationId: rental.id, mode: 'manage' } } })),
   ].sort((a, b) => compareText(a.sortAt, b.sortAt) || compareText(a.id, b.id));
 
   const page = items.slice(0, query.limit);
   const counts = {
-    all: coachCount + venueCount + attendanceCount + rescheduleCount + paymentCount + rentalCount,
+    all: coachCount + venueCount + attendanceCount + rescheduleCount + paymentCount + refundCount + rentalCount,
     coach: coachCount, venue: venueCount, attendance: attendanceCount,
-    reschedule: rescheduleCount, payment: paymentCount, rental: rentalCount,
+    reschedule: rescheduleCount, payment: paymentCount, refund: refundCount, rental: rentalCount,
   };
   res.json({ items: page, nextCursor: items.length > query.limit && page.length ? encodeCursor(page.at(-1)!) : null, counts });
 }));

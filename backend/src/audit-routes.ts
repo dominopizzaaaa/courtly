@@ -77,7 +77,7 @@ export function safeAuditMetadata(action: string, metadata: Prisma.JsonValue): S
 export function safeAuditSummary(action: string, summary: string) {
   if (![
     'STAFF_INVITATION_CREATED', 'STAFF_ACCESS_UPDATED', 'STAFF_ACCESS_REVOKED',
-    'STAFF_INVITATION_REVOKED', 'STAFF_INVITATION_ACCEPTED',
+    'STAFF_INVITATION_REVOKED', 'STAFF_INVITATION_ACCEPTED', 'REFUND_DECLINED_BY_POLICY',
   ].includes(action)) return `Recorded ${action.toLowerCase().replaceAll('_', ' ')}`;
   return summary
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/giu, '[redacted email]')

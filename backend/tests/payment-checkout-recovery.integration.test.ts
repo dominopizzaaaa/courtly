@@ -5,6 +5,7 @@ import { CHECKOUT_POLICY_VERSION, assertPaymentCommercialApprovalEnabled, liveCh
 import { applyProviderPaymentIntent } from '../src/payments/fulfillment.js';
 import { PaymentProviderError, type PaymentProvider, type ProviderPaymentIntent } from '../src/payments/provider.js';
 import { applyProviderRefundWebhook, prepareProviderRefund, providerRefundFromWebhook } from '../src/payments/refunds.js';
+import { countRefundsDue } from '../src/refund-review.js';
 import { sweepStripePayments } from '../src/payments/sweep.js';
 import { cancelBooking, createBookings } from '../src/scheduling.js';
 import { createSession, createStudent, inputFor, prisma, TestTenants, verifyTestDatabase, type Fixture } from './fixtures.js';
@@ -224,6 +225,9 @@ describe.sequential('card checkout recovery', () => {
       .toMatchObject({ status: 'SUCCEEDED', requestedByUserId: null, amount: intent.amount });
     expect(await prisma.participant.findUniqueOrThrow({ where: { id: participant.id } })).toMatchObject({ paid: false });
     expect(await prisma.accountNotification.count({ where: { userId: student.userId!, title: 'Your card payment is being refunded' } })).toBe(1);
+    // One event, one message, and nothing left for the club to decide.
+    expect(await prisma.accountNotification.count({ where: { userId: student.userId!, type: 'PAYMENT_REVERSED' } })).toBe(1);
+    expect(await countRefundsDue(prisma, club.business.id)).toBe(0);
 
     // Stripe delivers the success event again; nothing is refunded twice.
     await applyProviderPaymentIntent(intent.id, stripe.intents.get(intent.providerReference!)!, new Date(), stripe.provider);
@@ -240,6 +244,7 @@ describe.sequential('card checkout recovery', () => {
     await sweep();
     log.mockRestore();
     expect(await prisma.paymentRefund.findFirstOrThrow({ where: { paymentIntentId: intent.id } })).toMatchObject({ status: 'PENDING' });
+    expect(await countRefundsDue(prisma, club.business.id)).toBe(0);
     expect(await sweep(new Date(Date.now() + 6 * 60_000))).toMatchObject({ refunds: 1 });
     expect(await local(intent.id)).toMatchObject({ status: 'REFUNDED' });
   });
@@ -260,6 +265,8 @@ describe.sequential('card checkout recovery', () => {
     expect(await prisma.notification.count({
       where: { businessId: club.business.id, title: 'A card refund did not go through', actionNeeded: true },
     })).toBe(1);
+    // The student is still out of pocket, so now it does need the club.
+    expect(await countRefundsDue(prisma, club.business.id)).toBe(1);
   });
 
   it('lets a new account pay after the club disconnected the old one', async () => {

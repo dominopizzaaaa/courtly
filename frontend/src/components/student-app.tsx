@@ -1596,6 +1596,12 @@ function BookingDialog({
               Your place on {shortDate(item.booking.startAt, item.business.timezone)} at{' '}
               {time(item.booking.startAt, item.business.timezone)} will be released.
             </p>
+            {item.participant.paid && !item.participant.packageId && (
+              <p className="mt-2 text-xs leading-relaxed text-[#70582e]">
+                You have paid for this session. {item.business.name} decides whether to refund it under its cancellation
+                policy; Courtly does not refund it automatically.
+              </p>
+            )}
             {actionError && <div className="mt-4"><ErrorNotice message={actionError} conflicts={conflicts} /></div>}
             <div className="mt-5 flex flex-wrap gap-3">
               <button type="button" className={secondaryButton} disabled={busy} onClick={() => setMode('details')}>

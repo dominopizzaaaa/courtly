@@ -343,7 +343,7 @@ Deploy the backend to Railway first, then point the Vercel frontend at the Railw
    | `EMAIL_FROM_ADDRESS` | Verified sender address, required whenever email is enabled. |
    | `EMAIL_FROM_NAME` | Optional sender display name; defaults to `Courtly`. |
    | `EMAIL_REPLY_TO` | Optional reply-to address. |
-   | `EMAIL_VERIFICATION_TOKEN_KEYS` | Comma-separated `keyId:base64` HMAC keys for email-verification claims; each key must decode to 32 bytes. Required with transactional email for production registration. |
+   | `EMAIL_VERIFICATION_TOKEN_KEYS` | Comma-separated `keyId:base64` HMAC keys for email-verification claims and emailed club invitation links; each key must decode to 32 bytes. Required with transactional email for production registration. |
    | `EMAIL_VERIFICATION_TOKEN_ACTIVE_KEY_ID` | Key ID used for newly issued verification claims. Retain retired keys through the claim lifetime and maximum delivery retry window. |
    | `ACCOUNT_SECURITY_KEYS` | Comma-separated `keyId:base64` keys; each key must decode to exactly 32 bytes (`openssl rand -base64 32`). Protects password-reset and email-change links, authenticator secrets, and recovery codes. Without it those features are unavailable in production. Use a separate key from every other keyring. |
    | `ACCOUNT_SECURITY_ACTIVE_KEY_ID` | Key ID used for new claims and authenticator secrets. Keep old keys in `ACCOUNT_SECURITY_KEYS` while any claim, authenticator, or recovery code still uses them; removing one early locks those people out of two-step sign-in. |

@@ -3,7 +3,7 @@ import type { Availability, AvailabilityException, Business, Student, Instructor
 import { DateTime, IANAZone } from 'luxon';
 import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
-import { asyncRoute, HttpError, coachScope, coachScoped, requireClubPermission, requireCoachOrClubPermission, requireRecentAuth, initials, type AuthRequest } from './http.js';
+import { assertCoachEmailVerified, asyncRoute, HttpError, coachScope, coachScoped, requireClubPermission, requireCoachOrClubPermission, requireRecentAuth, initials, type AuthRequest } from './http.js';
 import { bookableInstructorWhere } from './scheduling.js';
 import { packageInclude, packageJson, withoutServiceFinancials } from './serializers.js';
 import { workspaceNotificationWhere } from './notifications.js';
@@ -229,12 +229,13 @@ crudRouter.post('/instructors', requireClubPermission('ROSTER_MANAGE'), asyncRou
   const businessId = req.auth.business!.id;
   const instructor = await serializableTransaction(async tx => {
     const user = await tx.user.findUnique({ where: { email: input.email }, select: {
-      id: true, name: true, email: true, accountType: true, passwordHash: true,
+      id: true, name: true, email: true, accountType: true, passwordHash: true, emailVerifiedAt: true,
       memberships: { where: { businessId }, select: { id: true, active: true, instructorId: true } },
     } });
     if (!user || !user.email || !user.passwordHash || user.accountType !== 'COACH') {
       throw new HttpError(404, 'Ask the coach to register their own Courtly coach account first');
     }
+    assertCoachEmailVerified(user);
     const existing = user.memberships[0];
     if (existing?.active) throw new HttpError(409, 'This account already has access to this business');
     if (existing) {

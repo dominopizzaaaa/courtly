@@ -269,7 +269,7 @@ export type IntegrityFlag = {
   flaggedSessionAt: string | null; flaggedServiceName: string | null;
 };
 export type PaymentKind = 'STUDENT_TO_CLUB' | 'STUDENT_TO_COACH' | 'CLUB_TO_COACH';
-type PaymentBase = { id: string; bookingId: string | null; packageId: string | null; amount: number; method: 'CASH' | 'BANK_TRANSFER' | 'STRIPE' | 'SIMULATED_STRIPE' | 'OTHER'; note: string; paidAt: string; reversedAt: string | null; reversedReason: string };
+type PaymentBase = { id: string; bookingId: string | null; packageId: string | null; amount: number; method: 'CASH' | 'BANK_TRANSFER' | 'STRIPE' | 'SIMULATED_STRIPE' | 'OTHER'; note: string; paidAt: string; reversedAt: string | null; reversedReason: string; /** Set when the club kept this money after a cancellation; absent from an older API. */ refundKeptAt?: string | null; refundKeptReason?: string };
 export type Payment = PaymentBase & (
   | { kind: 'STUDENT_TO_CLUB' | 'STUDENT_TO_COACH'; studentId: string; studentName: string; instructorId: null; instructorName: null }
   | { kind: 'CLUB_TO_COACH'; studentId: null; studentName: null; instructorId: string; instructorName: string }
@@ -331,10 +331,10 @@ export type AuditEvent = {
   createdAt: string;
 };
 export type AuditEventListResult = { events: AuditEvent[]; nextCursor: string | null };
-export type OperationsInboxCategory = 'coach' | 'venue' | 'attendance' | 'reschedule' | 'payment' | 'rental';
+export type OperationsInboxCategory = 'coach' | 'venue' | 'attendance' | 'reschedule' | 'payment' | 'refund' | 'rental';
 export type OperationsInboxItem = {
   id: string; category: OperationsInboxCategory; severity: 'urgent' | 'attention' | 'info'; sortAt: string;
-  title: string; detail: string; entityType: 'booking' | 'rescheduleRequest' | 'participant' | 'rentalReservation';
+  title: string; detail: string; entityType: 'booking' | 'rescheduleRequest' | 'participant' | 'payment' | 'rentalReservation';
   entityId: string; destination: { view: string; params: Record<string, string> };
 };
 export type OperationsInboxResult = {

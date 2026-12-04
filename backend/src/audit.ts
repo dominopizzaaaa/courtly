@@ -1,5 +1,5 @@
 import type { Prisma, User } from '@prisma/client';
-import { HttpError } from './http.js';
+import { HttpError, type AuthContext } from './http.js';
 
 export type AuditAccessKind = 'CLUB_ACCOUNT' | 'CLUB_STAFF' | 'COACH' | 'SYSTEM';
 
@@ -72,3 +72,7 @@ export function namedStaffActor(
     permissions: access.permissions,
   };
 }
+
+/** The actor behind a club-side workspace action, whichever access mode they use. */
+export const workspaceAuditActor = (auth: Pick<AuthContext, 'user' | 'staffAccess'>): BusinessAuditActor =>
+  auth.staffAccess ? namedStaffActor(auth.user, auth.staffAccess) : institutionalClubActor(auth.user);

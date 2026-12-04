@@ -202,14 +202,14 @@ export function CalendarView({ data, onNew, onBooking, listOnly = false }: { dat
 const operationCategories: Array<{ id: 'all' | OperationsInboxCategory; label: string }> = [
   { id: 'all', label: 'All' }, { id: 'coach', label: 'Coach' }, { id: 'venue', label: 'Venue' },
   { id: 'attendance', label: 'Attendance' }, { id: 'reschedule', label: 'Reschedule' },
-  { id: 'payment', label: 'Payment' }, { id: 'rental', label: 'Rental' },
+  { id: 'payment', label: 'Payment' }, { id: 'refund', label: 'Refund' }, { id: 'rental', label: 'Rental' },
 ];
 
 function OperationsInbox({ data, onNavigate, onBooking }: { data: WorkspaceResponse; onNavigate: (view: string) => void; onBooking: (bookingId: string) => void }) {
   const [category, setCategory] = useState<'all' | OperationsInboxCategory>('all');
   const [expanded, setExpanded] = useState(false);
   const [items, setItems] = useState<OperationsInboxItem[]>([]);
-  const [counts, setCounts] = useState<Record<'all' | OperationsInboxCategory, number>>({ all: 0, coach: 0, venue: 0, attendance: 0, reschedule: 0, payment: 0, rental: 0 });
+  const [counts, setCounts] = useState<Record<'all' | OperationsInboxCategory, number>>({ all: 0, coach: 0, venue: 0, attendance: 0, reschedule: 0, payment: 0, refund: 0, rental: 0 });
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -222,7 +222,7 @@ function OperationsInbox({ data, onNavigate, onBooking }: { data: WorkspaceRespo
   const canViewRentals = accessMode === 'CLUB_ACCOUNT' || data.permissions?.includes('RENTALS_VIEW') === true;
   const canLoad = canViewBookings || canViewPayments || canViewRentals;
   const canViewCategory = (nextCategory: 'all' | OperationsInboxCategory) => nextCategory === 'all'
-    || (nextCategory === 'payment' ? canViewPayments : nextCategory === 'rental' ? canViewRentals : canViewBookings);
+    || (nextCategory === 'payment' || nextCategory === 'refund' ? canViewPayments : nextCategory === 'rental' ? canViewRentals : canViewBookings);
   const activeCategory = canViewCategory(category) ? category : 'all';
   const visibleCategories = operationCategories.filter(option =>
     canViewCategory(option.id) && (option.id === 'all' || counts[option.id] > 0));

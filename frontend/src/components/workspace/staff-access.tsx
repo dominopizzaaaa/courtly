@@ -36,6 +36,7 @@ function ClubStaffAccess({ data, refresh, canManage }: ManagementProps & { canMa
   const [editing, setEditing] = useState<StaffUser | null | undefined>();
   const [inviting, setInviting] = useState(false);
   const [inviteLink, setInviteLink] = useState('');
+  const [inviteEmailed, setInviteEmailed] = useState(false);
   const [removing, setRemoving] = useState<StaffUser | null>(null);
   const loadStaff = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -86,12 +87,16 @@ function ClubStaffAccess({ data, refresh, canManage }: ManagementProps & { canMa
     </div>
     {canManage && invitations.some(invitation => invitation.status === 'PENDING') && <section className="mt-5 rounded-xl border border-[#e4e9df] bg-white p-4" aria-labelledby="pending-coach-invitations"><h3 id="pending-coach-invitations" className="text-sm text-[#344b39]">Pending invitations</h3><ul className="mt-3 divide-y divide-[#edf0e8]">{invitations.filter(invitation => invitation.status === 'PENDING').map(invitation => <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"><div><p className="text-xs font-semibold text-[#344b39]">{invitation.email}</p><p className="mt-1 text-[11px] text-stone-500">Expires {new Date(invitation.expiresAt).toLocaleDateString()}</p></div><Button type="button" variant="ghost" size="sm" onClick={() => void revokeStaffInvitation(invitation.id).then(refreshAccess).catch(cause => toast.error(errorMessage(cause)))}>Revoke</Button></li>)}</ul></section>}
     {editing !== undefined && <StaffEditor staffUser={editing} staff={staff} data={data} refresh={refreshAccess} onSaved={user => setStaff(previous => editing ? previous.map(item => item.id === user.id ? user : item) : [...previous, user])} onClose={() => setEditing(undefined)} />}
-    {inviting && <InviteCoach inviteLink={inviteLink} onInviteLink={setInviteLink} refresh={refreshAccess} onClose={() => setInviting(false)} />}
+    {inviting && <InviteCoach inviteLink={inviteLink} emailed={inviteEmailed} onInviteLink={(link, emailed) => { setInviteLink(link); setInviteEmailed(emailed); }} refresh={refreshAccess} onClose={() => setInviting(false)} />}
     {removing && <RemoveStaff staffUser={removing} refresh={refreshAccess} onRemoved={() => setStaff(previous => previous.filter(user => user.id !== removing.id))} onClose={() => setRemoving(null)} />}
   </section>;
 }
 
-function InviteCoach({ inviteLink, onInviteLink, refresh, onClose }: { inviteLink: string; onInviteLink: (value: string) => void; refresh: () => Promise<void>; onClose: () => void }) {
+const inviteDelivery = (emailed: boolean) => emailed
+  ? 'Courtly is emailing this link to them. You can also send it yourself.'
+  : 'Courtly has not emailed this. Copy the link and send it to them yourself.';
+
+function InviteCoach({ inviteLink, emailed, onInviteLink, refresh, onClose }: { inviteLink: string; emailed: boolean; onInviteLink: (value: string, emailed: boolean) => void; refresh: () => Promise<void>; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -101,11 +106,11 @@ function InviteCoach({ inviteLink, onInviteLink, refresh, onClose }: { inviteLin
     try {
       const form = new FormData(event.currentTarget);
       const result = await createStaffInvitation({ email: text(form, 'invite-email'), rescheduleNoticeHours: numeric(form, 'invite-reschedule-hours') });
-      onInviteLink(`${window.location.origin}${result.invitePath}`);
+      onInviteLink(`${window.location.origin}${result.invitePath}`, result.emailQueued === true);
       await refresh();
     } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(false); }
   }
-  return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}><DialogContent className="max-w-lg"><DialogTitle className="text-xl font-semibold tracking-tight">Invite a coach</DialogTitle><DialogDescription className="mt-2 text-xs leading-relaxed text-stone-500">Create an email-bound link that expires in seven days. Send it using your usual email or messaging app; the coach signs up or signs in and chooses whether to join.</DialogDescription>{inviteLink ? <div className="mt-5 space-y-4"><div role="status" className="rounded-xl border border-[#d9e5d1] bg-[#f1f6ec] p-4 text-xs text-[#486344]"><p className="font-semibold">Invitation ready</p><p className="mt-2 break-all leading-relaxed">{inviteLink}</p></div><div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(inviteLink).then(() => toast.success('Invitation link copied'))}><Copy size={14} />Copy link</Button><Button type="button" onClick={onClose}>Done</Button></div></div> : <form className="mt-5 space-y-4" onSubmit={submit}><div><label htmlFor="coach-invite-email">Coach email</label><input id="coach-invite-email" name="invite-email" type="email" autoComplete="email" required maxLength={254} placeholder="coach@example.com" disabled={busy} /></div><div><label htmlFor="coach-invite-notice">Reschedule notice (hours)</label><input id="coach-invite-notice" name="invite-reschedule-hours" type="number" min={0} max={720} step={1} defaultValue={24} required disabled={busy} /><p className="mt-1.5 text-[11px] text-stone-500">How far ahead students must request a different session time.</p></div>{error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}<div className="flex justify-end gap-2 pt-2"><Button type="button" variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button type="submit" disabled={busy}>{busy && <Loader2 size={14} className="animate-spin" />}Create invite link</Button></div></form>}</DialogContent></Dialog>;
+  return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}><DialogContent className="max-w-lg"><DialogTitle className="text-xl font-semibold tracking-tight">Invite a coach</DialogTitle><DialogDescription className="mt-2 text-xs leading-relaxed text-stone-500">Create an email-bound link that expires in seven days. The coach signs up or signs in and chooses whether to join.</DialogDescription>{inviteLink ? <div className="mt-5 space-y-4"><div role="status" className="rounded-xl border border-[#d9e5d1] bg-[#f1f6ec] p-4 text-xs text-[#486344]"><p className="font-semibold">Invitation ready</p><p className="mt-1 leading-relaxed">{inviteDelivery(emailed)}</p><p className="mt-2 break-all leading-relaxed">{inviteLink}</p></div><div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(inviteLink).then(() => toast.success('Invitation link copied'))}><Copy size={14} />Copy link</Button><Button type="button" onClick={onClose}>Done</Button></div></div> : <form className="mt-5 space-y-4" onSubmit={submit}><div><label htmlFor="coach-invite-email">Coach email</label><input id="coach-invite-email" name="invite-email" type="email" autoComplete="email" required maxLength={254} placeholder="coach@example.com" disabled={busy} /></div><div><label htmlFor="coach-invite-notice">Reschedule notice (hours)</label><input id="coach-invite-notice" name="invite-reschedule-hours" type="number" min={0} max={720} step={1} defaultValue={24} required disabled={busy} /><p className="mt-1.5 text-[11px] text-stone-500">How far ahead students must request a different session time.</p></div>{error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}<div className="flex justify-end gap-2 pt-2"><Button type="button" variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button type="submit" disabled={busy}>{busy && <Loader2 size={14} className="animate-spin" />}Create invite link</Button></div></form>}</DialogContent></Dialog>;
 }
 
 function StaffEditor({ staffUser, staff, data, refresh, onSaved, onClose }: ManagementProps & { staffUser: StaffUser | null; staff: StaffUser[]; onSaved: (user: StaffUser) => void; onClose: () => void }) {
@@ -119,7 +124,7 @@ function StaffEditor({ staffUser, staff, data, refresh, onSaved, onClose }: Mana
     onSaved(user);
   }}>
     <div className="form-grid max-sm:grid-cols-1!">
-      {staffUser ? <div className="field-wide flex items-center gap-3 rounded-xl border border-[#e3e9db] bg-[#f8faf6] p-4"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#e9f0e2] text-[#617851]"><Link2 size={17} /></span><div className="min-w-0"><p className="text-xs font-semibold text-[#344b39]">{staffUser.name}</p><p className="mt-1 break-all text-[11px] text-stone-500">{staffUser.email}</p></div></div> : <Field label="Courtly coach account" name="staff-query" type="search" required maxLength={254} autoComplete="off" wide hint="Use an exact username or email, or an unambiguous exact name." />}
+      {staffUser ? <div className="field-wide flex items-center gap-3 rounded-xl border border-[#e3e9db] bg-[#f8faf6] p-4"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#e9f0e2] text-[#617851]"><Link2 size={17} /></span><div className="min-w-0"><p className="text-xs font-semibold text-[#344b39]">{staffUser.name}</p><p className="mt-1 break-all text-[11px] text-stone-500">{staffUser.email}</p></div></div> : <Field label="Courtly coach account" name="staff-query" type="search" required maxLength={254} autoComplete="off" wide hint="Use an exact username or email, or an unambiguous exact name. An email works only once the coach has verified it." />}
       {!staffUser && <Field label="Reschedule notice (hours)" name="staff-reschedule-notice-hours" type="number" min="0" max="720" step="1" defaultValue={24} required hint="How far ahead students must request a new class time." />}
       <Field label="Coach profile (optional)" name="staff-instructor"><select id="staff-instructor" value={instructorId} onChange={event => setInstructorId(event.target.value)}><option value="">Create a coach profile automatically</option>{data.instructors.map(instructor => {
         const assigned = staff.some(user => user.instructorId === instructor.id && user.id !== staffUser?.id);
@@ -206,6 +211,7 @@ export function NamedStaffAccess({ data }: { data: WorkspaceResponse }) {
   const [editor, setEditor] = useState<ClubStaffAccess | null | undefined>();
   const [removing, setRemoving] = useState<ClubStaffAccess | null>(null);
   const [inviteLink, setInviteLink] = useState('');
+  const [inviteEmailed, setInviteEmailed] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true); setError('');
@@ -250,12 +256,12 @@ export function NamedStaffAccess({ data }: { data: WorkspaceResponse }) {
       </li>)}</ul> : <Empty title="No named staff yet" icon={UserRoundCog}>Invite an operations, front desk, finance, or safeguarding teammate without making them a coach.</Empty>}
     </div>
     {pending.length > 0 && <section className="mt-5 rounded-xl border border-[#e4e9df] bg-white p-4" aria-labelledby="pending-staff-invitations"><h3 id="pending-staff-invitations" className="text-sm text-[#344b39]">Pending invitations</h3><ul className="mt-3 divide-y divide-[#edf0e8]">{pending.map(invitation => <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"><div><p className="text-xs font-semibold text-[#344b39]">{invitation.email}</p><p className="mt-1 text-[11px] text-stone-500">{accessLabel(invitation.accessLevel)} · expires {new Date(invitation.expiresAt).toLocaleDateString()}</p></div>{canManageTarget(invitation) ? <Button variant="ghost" size="sm" onClick={() => void revokeClubStaffAccessInvitation(invitation.id).then(() => { toast.success('Invitation revoked'); return load(); }).catch(cause => toast.error(errorMessage(cause)))}>Revoke</Button> : <span className="flex items-center gap-1.5 text-[11px] text-[#7b867d]"><LockKeyhole size={13} />Club account only</span>}</li>)}</ul></section>}
-    {editor !== undefined && <NamedStaffEditor person={editor} inviteLink={inviteLink} onInviteLink={setInviteLink} availableAccessLevels={availableAccessLevels} delegablePermissions={delegablePermissions} delegated={!clubAccount} onClose={() => setEditor(undefined)} onSaved={() => load()} />}
+    {editor !== undefined && <NamedStaffEditor person={editor} inviteLink={inviteLink} emailed={inviteEmailed} onInviteLink={(link, emailed) => { setInviteLink(link); setInviteEmailed(emailed); }} availableAccessLevels={availableAccessLevels} delegablePermissions={delegablePermissions} delegated={!clubAccount} onClose={() => setEditor(undefined)} onSaved={() => load()} />}
     {removing && <RevokeNamedStaff person={removing} onClose={() => setRemoving(null)} onRevoked={() => load()} />}
   </section>;
 }
 
-function NamedStaffEditor({ person, inviteLink, onInviteLink, availableAccessLevels, delegablePermissions, delegated, onClose, onSaved }: { person: ClubStaffAccess | null; inviteLink: string; onInviteLink: (value: string) => void; availableAccessLevels: typeof accessLevels; delegablePermissions: ClubPermission[]; delegated: boolean; onClose: () => void; onSaved: () => Promise<void> }) {
+function NamedStaffEditor({ person, inviteLink, emailed, onInviteLink, availableAccessLevels, delegablePermissions, delegated, onClose, onSaved }: { person: ClubStaffAccess | null; inviteLink: string; emailed: boolean; onInviteLink: (value: string, emailed: boolean) => void; availableAccessLevels: typeof accessLevels; delegablePermissions: ClubPermission[]; delegated: boolean; onClose: () => void; onSaved: () => Promise<void> }) {
   const initialLevel = person && availableAccessLevels.some(option => option.value === person.accessLevel)
     ? person.accessLevel
     : availableAccessLevels.find(option => option.value !== 'CUSTOM')?.value ?? 'CUSTOM';
@@ -290,14 +296,14 @@ function NamedStaffEditor({ person, inviteLink, onInviteLink, availableAccessLev
       else {
         const form = new FormData(event.currentTarget);
         const result = await createClubStaffAccessInvitation({ email: text(form, 'named-staff-email'), ...values() });
-        onInviteLink(`${window.location.origin}${result.invitePath}`);
+        onInviteLink(`${window.location.origin}${result.invitePath}`, result.emailQueued === true);
       }
       await onSaved();
       if (person) onClose();
     } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(false); }
   }
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}><DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto"><DialogTitle className="text-xl font-semibold tracking-tight">{person ? `Edit ${person.name}’s access` : 'Invite a staff member'}</DialogTitle><DialogDescription className="mt-2 text-xs leading-relaxed text-stone-500">{person ? 'Changes take effect for this club only.' : 'The invitation is email-bound, expires in seven days, and never changes the recipient’s account type.'}</DialogDescription>
-    {inviteLink && !person ? <div className="mt-5 space-y-4"><div role="status" className="rounded-xl border border-[#d9e5d1] bg-[#f1f6ec] p-4 text-xs text-[#486344]"><p className="font-semibold">Invitation ready</p><p className="mt-2 break-all leading-relaxed">{inviteLink}</p></div><div className="flex justify-end gap-2"><Button variant="outline" onClick={() => void navigator.clipboard.writeText(inviteLink).then(() => toast.success('Invitation link copied'))}><Copy size={14} />Copy link</Button><Button onClick={onClose}>Done</Button></div></div> : <form className="mt-5 space-y-5" onSubmit={submit}>
+    {inviteLink && !person ? <div className="mt-5 space-y-4"><div role="status" className="rounded-xl border border-[#d9e5d1] bg-[#f1f6ec] p-4 text-xs text-[#486344]"><p className="font-semibold">Invitation ready</p><p className="mt-1 leading-relaxed">{inviteDelivery(emailed)}</p><p className="mt-2 break-all leading-relaxed">{inviteLink}</p></div><div className="flex justify-end gap-2"><Button variant="outline" onClick={() => void navigator.clipboard.writeText(inviteLink).then(() => toast.success('Invitation link copied'))}><Copy size={14} />Copy link</Button><Button onClick={onClose}>Done</Button></div></div> : <form className="mt-5 space-y-5" onSubmit={submit}>
       {!person && <div><label htmlFor="named-staff-email">Account email</label><input id="named-staff-email" name="named-staff-email" type="email" autoComplete="email" maxLength={254} required disabled={busy} placeholder="teammate@example.com" /></div>}
       {delegated && <div className="rounded-lg border border-[#e3e9db] bg-[#f6f8f2] p-3 text-[11px] leading-relaxed text-[#64765d]">You can assign only permissions already included in your staff access. Administrator access and permission to manage staff are reserved for the club account.</div>}
       <div><label htmlFor="named-staff-level">Access preset</label><select id="named-staff-level" value={level} disabled={busy} onChange={event => setLevel(event.target.value as ClubAccessLevel)}>{availableAccessLevels.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select><p className="mt-1.5 text-[11px] text-stone-500">{accessLevels.find(option => option.value === level)?.description}</p></div>

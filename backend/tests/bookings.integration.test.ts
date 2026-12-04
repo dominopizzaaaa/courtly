@@ -843,6 +843,7 @@ describe.sequential('Global account authentication and workspace memberships', (
     await owner.agent.post('/api/staff').send({
       email: `${randomUUID()}@example.test`, instructorId: null,
     }).expect(404);
+    await prisma.user.update({ where: { id: staff.id }, data: { emailVerifiedAt: new Date() } });
     const created = await owner.agent.post('/api/staff').send({
       email: staffEmail, instructorId: null,
     }).expect(201);

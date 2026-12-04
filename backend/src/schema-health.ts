@@ -28,6 +28,7 @@ type SchemaProbe = {
   distributedRateLimits: boolean;
   trainingCompanion: boolean;
   chatScheduleDismissals: boolean;
+  paymentRefundDecisions: boolean;
 };
 
 export type SchemaHealth = { ready: boolean; missing: string[] };
@@ -427,7 +428,12 @@ export async function inspectSchema(client: PrismaClient): Promise<SchemaHealth>
             AND tgenabled <> 'D' AND NOT tgisinternal
         )
         AS \"trainingCompanion\",
-      to_regclass(current_schema() || '.\"ChatScheduleDismissal\"') IS NOT NULL AS \"chatScheduleDismissals\"
+      to_regclass(current_schema() || '.\"ChatScheduleDismissal\"') IS NOT NULL AS \"chatScheduleDismissals\",
+      (
+        SELECT count(*) = 3 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'Payment'
+          AND column_name IN ('refundKeptAt', 'refundKeptByUserId', 'refundKeptReason')
+      ) AS \"paymentRefundDecisions\"
   `);
   const checks: Array<[keyof SchemaProbe, string]> = [
     ['coachInvitations', 'CoachInvitation'],
@@ -457,6 +463,7 @@ export async function inspectSchema(client: PrismaClient): Promise<SchemaHealth>
     ['distributedRateLimits', 'distributed rate-limit counters'],
     ['trainingCompanion', 'training companion feedback, waitlist, credit ledger and discovery tables'],
     ['chatScheduleDismissals', 'chat schedule suggestion dismissals'],
+    ['paymentRefundDecisions', 'payment refund decisions'],
   ];
   const missing = checks.filter(([key]) => !probe?.[key]).map(([, label]) => label);
   return { ready: missing.length === 0, missing };

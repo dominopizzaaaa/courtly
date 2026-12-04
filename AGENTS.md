@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 4.14.0** · Last updated 2026-12-04
+**Version 4.15.0** · Last updated 2026-12-04
 
 Orientation for coding agents working on this repository. Read this before
 exploring; it exists so you do not start cold. **Update it in the same commit
@@ -151,6 +151,10 @@ backend/           Express + Prisma API (TypeScript, ESM)
     observability.ts Redacted request logs and bounded Prometheus metrics
     outbound-events.ts  Durable transactional-email enqueueing
     outbound-worker.ts  Leased retrying email delivery worker
+    outbound-guards.ts  Who may be emailed, and what must still be true at send time
+    session-reminder-mail.ts  Day-before reminder email, queued by the chat reminder
+    invitation-token.ts, invitation-mail.ts  Derived invitation links and their email
+    refund-review.ts  Refunds due after a cancellation, and cancellation alerts
     email-provider.ts   Disabled, capture, and Resend providers
     workspace.ts   The single GET /api/workspace payload
     public.ts      Public booking page + student self-service
@@ -324,7 +328,8 @@ rethrown untouched.
 | Change alert icons or ordering | `frontend/src/lib/alerts.ts` |
 | Change live Stripe orchestration | `backend/src/payments/`, then the student checkout UI |
 | Change how clubs connect Stripe | `backend/src/payments/connect.ts`, `routes.ts`, then `frontend/src/lib/online-payments.ts` and `workspace/online-payments.tsx` |
-| Change transactional email | `backend/src/outbound-events.ts`, `outbound-worker.ts`, `email-provider.ts`, and `email-templates.ts` |
+| Change transactional email | `backend/src/outbound-events.ts`, `outbound-guards.ts`, `outbound-worker.ts`, `email-provider.ts`, and `email-templates.ts`; who is told lives in `notifications.ts` and `account-notifications.ts` |
+| Change refunds due or what a cancellation tells the club | `backend/src/refund-review.ts`, `operations.ts`, then `workspace/refunds-to-review.tsx` |
 | Change account/session chat, proposals or reminders | `backend/src/chat.ts`, `chat-events.ts`, then `frontend/src/components/chat/` |
 | Change detected session suggestions in chat | `backend/src/chat-schedule-detect.ts` and its unit test, `scheduleSuggestionFor()` in `chat.ts`, then `chat/schedule-suggestion-card.tsx` and the propose dialog prefill |
 | Change child age, account gates, or capabilities | `backend/src/children-policy.ts`, `account-policy.ts`, `auth.ts`, `http.ts`, then serializers/types |
@@ -457,7 +462,7 @@ safe cascade from the fact that Prisma makes it easy to declare one.
   selects staff mode. Revocation is soft, clears every session using the grant,
   and leaves audit history. `BusinessAuditEvent` currently records staff-access
   invitation, acceptance, update, and revocation with actor/permission
-  snapshots. `GET /api/audit-events` exposes the selected club's cursor-paginated,
+  snapshots, plus decisions to keep a payment after a cancellation (no amounts). `GET /api/audit-events` exposes the selected club's cursor-paginated,
   redacted history to `AUDIT_VIEW` users, and the responsive audit log is shown
   in Insights without granting access to financial reporting.
 - **An instructor row is not bookable on its own.** `bookableInstructorWhere()`
@@ -490,6 +495,12 @@ safe cascade from the fact that Prisma makes it easy to declare one.
   and a 401 on `/account` must all carry the `next` path back to `/account`,
   whatever the account type, because that page accepts the invitation or
   explains why this kind of account cannot.
+- Adding a coach by email, through `POST /staff` or `POST /instructors`, requires
+  that account's `emailVerifiedAt` (`assertCoachEmailVerified()`, 409
+  `COACH_EMAIL_UNVERIFIED`): an unverified address may belong to someone else. An
+  address never matches a display name. Username, name and the secret invitation
+  link need no verification, so unverified coaches can always join. Tests and
+  scripts add coaches by username.
 - Adding a coach resolves a registered account by exact username/email or an
   unambiguous exact name. Apply a supplied `Instructor.rescheduleNoticeHours`
   inside the same transaction when creating, claiming, or restoring the roster
@@ -932,8 +943,8 @@ shows all-time totals, searches the whole ledger and is the only place to revers
 an old payment, and student and booking details filter the same list. Bounding it
 first needs server-side totals and a paginated payments endpoint.
 The operations inbox is a derived view of current coach acceptance, venue approval,
-attendance, reschedule, unpaid-participant, and rental work; it is not persisted
-assignment state. The workspace Home screen renders it with permission-aware
+attendance, reschedule, unpaid-participant, refund-due, and rental work; it is not
+persisted assignment state. The workspace Home screen renders it with permission-aware
 categories, counts, pagination, and links to the relevant operational view.
 
 ### Owned-venue rentals
@@ -1124,10 +1135,38 @@ also suppresses invalid work when its pre-dispatch recheck runs. Provider reques
 leases as `SENDING`, retries transient errors via `QUEUED`, and records provider
 acceptance as `ACCEPTED` or a terminal failure as `FAILED`; `DELIVERED` exists
 but no webhook sets it. Never expose a raw-token fallback or call queue/acceptance
-delivery. Package/rental receipts, Chat, staff/coach invitation links, reminder
-emails, recovery, and co-guardian mail are not wired. There is no delivery/bounce
-webhook or suppression-management console. SMS, push, and WhatsApp are
+delivery. Rental receipts, Chat, and co-guardian mail are not wired. There is no
+delivery/bounce webhook or suppression-management console. SMS, push, and WhatsApp are
 unsupported.
+
+Email is live in production, so a new queue call writes to real people.
+
+- **One email per event per person.** `notifyWorkspace()` emails nobody unless the
+  alert lists `emails`. `COACH` is the alert's coach and `CLUB` the club account;
+  named staff read alerts in the workspace. `actorUserId` is not emailed about
+  their own action. Sessions booked together are one event (`series`), and a coach
+  decline suppresses the cancellation emails it causes (`email: false`).
+- **Never put a price in a coach's email or alert.** Money goes in a separate
+  `PAYMENT` alert and in the club account's copy. Email names a managed child only
+  as "a junior player".
+- **Essential or optional.** `canReceiveEmail()` sends essential booking mail
+  (assignments, bookings, changes, waitlist places) to unverified addresses too.
+  Reminders and feedback need a verified one. Deactivated accounts and managed
+  children get nothing. Three preferences cover all of it: updates, reminders, and
+  action needed.
+- **Rechecked before sending.** A `guard` in the payload holds the facts that must
+  still be true. The worker suppresses the message if the booking was cancelled or
+  moved, the question was answered, the coach left, or the preference changed.
+- **Day-before reminders** are queued by `remindSession()` in the same transaction
+  as the chat reminder, so `reminderStartAt` is the one marker and there is no
+  backlog. People told the time during its last 24 hours are skipped. Copy states
+  the date, never "tomorrow", because sweeps run every 30 minutes.
+- **Invitations.** Links are HMAC-derived from the invitation ID with the
+  email-verification keyring under their own context; only the digest is stored,
+  and older random links still work. Without email or that keyring the token is
+  random and `emailQueued` is false, so the club sends the link itself. Demo clubs
+  never send one, an address gets at most three a day from one club, and creating
+  invitations is rate-limited.
 
 ### Account conversations and session chat
 
@@ -1347,6 +1386,17 @@ ledger result. Rental payments deliberately have neither `bookingId`
 nor `packageId`; their intent points to the `VenueReservation`. Club and coach
 renters have an intent but no `Payment`, because the legacy ledger requires a
 student payer or coach payee and must not fabricate either identity.
+
+**Refunds due** (`refund-review.ts`). A booking payment is due for review when it
+no longer pays for a place: the Class or place was cancelled, or a package covers
+it. This is read from the ledger, so a reversal or a rejoin clears it. A payment
+with a `PENDING` `PaymentRefund` is left out, which covers automatic refunds of
+late card payments; a failed refund brings it back. `POST /api/payments/:id/keep`
+(`PAYMENTS_REVERSE`, recent auth, reason required) records on `Payment.refundKept*`
+that the club keeps the money, plus an audit event; rejoining clears that decision.
+A student rejoining a group gets `paid` from `reapplyPlacePayments()`, never a fresh
+`false`. Cancellation copy says the club decides under its policy and never promises
+a refund. Cancel through `notifyCancellation()` so the club hears about the money.
 
 ---
 
@@ -1633,7 +1683,9 @@ to a different product, RallyOne.
 - Courtly has its own Stripe login and live account, `acct_1UioyDE37JOsQjtV`
   (Singapore, not yet activated), although RallyOne Pte. Ltd. runs both
   products. Testing uses its sandbox, `acct_1UinyaE96vs7QYvC` (SGD).
-- `PAYMENTS_MODE` stays `disabled` in production until the owner turns it on.
+- Production runs `PAYMENTS_MODE=stripe` with the sandbox's test keys, approved
+  by the owner on 2026-12-04. No real money can move. Before live keys: GST and
+  the paid-hosting decision are still **OPEN**, and the owner must ask for it.
   Clubs can connect their own accounts; README "Stripe configuration" lists the
   Dashboard, webhook and environment settings.
 - The CLI login holds no API key. It can make API calls and forward webhooks,
@@ -1799,14 +1851,11 @@ quickest way to tell which mode a deployment is in.
 
 - `legacy-booking.tsx` and `/manage/[token]` serve management links issued
   before account-only booking. No new tokens are minted.
-- Transactional email currently covers booking-lifecycle and booking-payment
-  account alerts plus the child-handover security claim when email and its
-  dedicated token keyring are enabled. Handover is unavailable otherwise.
-  Package/rental receipts, Chat,
-  staff/coach invitations, reminder and recovery email, co-guardian invitations,
-  dedicated handover resend/destination change, and delivery-failure remediation
-  are not wired; creation has only a 60-second per-child cooldown. There is no
-  SMS/push/WhatsApp provider or delivery/bounce webhook.
+- Rental receipts, Chat, co-guardian invitations, dedicated handover
+  resend/destination change, and delivery-failure remediation have no email.
+  Handover creation has only a 60-second per-child cooldown. Named staff are not
+  emailed about club alerts. There is no SMS/push/WhatsApp provider or
+  delivery/bounce webhook.
 - Family manages a child's identity, privacy, consent, bounded public club Class
   booking, read-only schedule and coach-feedback progress, export, deletion
   request, and verified handover. Guardian bookings
@@ -1835,6 +1884,16 @@ quickest way to tell which mode a deployment is in.
 ---
 
 ## Changelog
+
+### 4.15.0 — 2026-12-04
+
+Opened sign-up, transactional email and Stripe test mode in production. Read-only
+availability judges many slots from one read. Clubs connect their own Stripe
+account, can start again if they mistyped the email before finishing, and
+checkout resumes after a reload. Clubs and coaches get booking, acceptance,
+reschedule, reminder and invitation emails, one per event per person. Cancelled
+paid places become a refund-due item until refunded or kept with a reason.
+Matching a coach by email now needs that email to be verified.
 
 ### 4.14.0 — 2026-12-04
 
