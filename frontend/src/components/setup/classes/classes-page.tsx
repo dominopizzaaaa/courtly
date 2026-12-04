@@ -15,7 +15,7 @@ import { ArchiveButton, ArchivedList, ItemCard, Section } from '../catalogue-ui'
 import { FormDialog } from '../form-dialog';
 import { WholeNumber } from '../number-field';
 import { useCatalogue } from '../use-catalogue';
-import { useSave } from '../use-save';
+import { asTyped, useItemForm, type Say } from '../use-item-form';
 import { CoachRatesDialog, rateLines } from './coach-rates';
 
 type Classes = ReturnType<typeof useCatalogue<ManageClassType, ClassTypeInput>>;
@@ -63,7 +63,7 @@ export function ClassesPage() {
     </div>
     {editingClass && <ClassDialog type={editingClass === 'new' ? null : editingClass} classes={classes} onClose={() => setEditingClass(null)} />}
     {editingSession && <SessionDialog type={editingSession === 'new' ? null : editingSession} coaching={coaching} tiers={tiers.items ?? []} onClose={() => setEditingSession(null)} />}
-    {editingCoach && <CoachRatesDialog slug={slug} member={editingCoach} classes={classes.items ?? []} coaching={coaching.items ?? []} onClose={() => setEditingCoach(null)} onSaved={saved => members.setData(members.data!.map(member => (member.id === saved.id ? saved : member)))} />}
+    {editingCoach && <CoachRatesDialog slug={slug} member={editingCoach} classes={classes.items ?? []} coaching={coaching.items ?? []} reload={members.reload} onClose={() => setEditingCoach(null)} onSaved={saved => members.setData(members.data!.map(member => (member.id === saved.id ? saved : member)))} />}
   </>;
 }
 
@@ -71,51 +71,68 @@ const lengths = Array.from({ length: 12 }, (_, index) => (index + 1) * 30);
 const LengthSelect = ({ value, onChange, ...props }: { value: number; onChange: (minutes: number) => void; id?: string }) =>
   <select {...props} value={value} onChange={event => onChange(Number(event.target.value))}>{[...new Set([...lengths, value])].sort((a, b) => a - b).map(minutes => <option key={minutes} value={minutes}>{duration(minutes)}</option>)}</select>;
 
+/** A box can be empty while someone types. */
+type ClassForm = Omit<ClassTypeInput, 'capacity' | 'price' | 'coachPay'> & { capacity: number | null; price: number | null; coachPay: number | null };
+const sayClass: Say<ClassTypeInput> = {
+  name: ['Name', asTyped], description: ['What players will do', asTyped], level: ['Level', asTyped], ageGroup: ['Ages', asTyped], minutes: ['Length', duration], capacity: ['Players at most', String],
+  price: ['Price per player', money], coachPay: ['Coach gets per session', money], requiresApproval: ['We approve each booking', on => (on ? 'Yes' : 'No')],
+};
+
 function ClassDialog({ type, classes, onClose }: { type: ManageClassType | null; classes: Classes; onClose: () => void }) {
-  const [value, setValue] = useState({ name: type?.name ?? '', description: type?.description ?? '', level: type?.level ?? '', ageGroup: type?.ageGroup ?? '', minutes: type?.minutes ?? 90, requiresApproval: type?.requiresApproval ?? false });
-  const [capacity, setCapacity] = useState<number | null>(type?.capacity ?? 8);
-  const [price, setPrice] = useState<number | null>(type?.price ?? null);
-  const [coachPay, setPay] = useState<number | null>(type?.coachPay ?? null);
-  const save = useSave();
-  const field = (key: 'name' | 'description' | 'level' | 'ageGroup') => ({ value: value[key], onChange: (event: { target: { value: string } }) => setValue({ ...value, [key]: event.target.value }) });
+  const { value, edit, save, news, store: send } = useItemForm<ClassTypeInput, ClassForm>({
+    item: type, blank: { name: '', description: '', level: '', ageGroup: '', minutes: 90, capacity: 8, price: null, coachPay: null, requiresApproval: false },
+    read: ({ name, description, level, ageGroup, minutes, capacity, price, coachPay, requiresApproval }) => ({ name, description, level, ageGroup, minutes, capacity, price, coachPay, requiresApproval }),
+    write: form => ({ ...form, capacity: form.capacity!, price: form.price!, coachPay: form.coachPay ?? 0 }),
+    say: sayClass, reload: classes.reload,
+  });
+  const { capacity, price } = value;
+  const field = (key: 'name' | 'description' | 'level' | 'ageGroup') => ({ value: value[key], onChange: (event: { target: { value: string } }) => edit({ [key]: event.target.value }) });
   async function store() {
     if (price === null || capacity === null) return save.setError(price === null ? 'Enter a price. Use 0 if it is free.' : 'Enter how many players fit.');
-    if (await save.run(() => classes.save(type?.id ?? null, { ...value, capacity, price, coachPay: coachPay ?? 0 }), type ? 'Class saved' : 'Class added. Now put its dates in the calendar.')) onClose();
+    if (await send(input => classes.save(type?.id ?? null, input), type ? 'Class saved' : 'Class added. Now put its dates in the calendar.')) onClose();
   }
-  return <FormDialog open wide onClose={onClose} title={type ? `Edit ${type.name}` : 'Add a class'} description={type ? 'Dates already in the calendar keep their length, number of places and coach pay.' : undefined} save={save} onSave={() => void store()}
+  return <FormDialog open wide onClose={onClose} title={type ? `Edit ${type.name}` : 'Add a class'} description={type ? 'Dates already in the calendar keep their length, number of places and coach pay.' : undefined} save={save} news={news} onSave={() => void store()}
     extra={type && <ArchiveButton name={type.name} archive={() => classes.archive(type.id)} onDone={onClose} explain="You can no longer schedule it. Past dates stay in your records, and you can bring it back later." />}>
     <Field label="Name"><input {...field('name')} maxLength={80} required placeholder="Beginner class" /></Field>
     <Field label="What players will do" optional><textarea rows={3} {...field('description')} maxLength={2000} /></Field>
     <div className="grid items-end gap-5 sm:grid-cols-2">
       <Field label="Level" optional><input {...field('level')} maxLength={60} placeholder="Beginner" /></Field>
       <Field label="Ages" optional><input {...field('ageGroup')} maxLength={60} placeholder="Under 16" /></Field>
-      <Field label="Length"><LengthSelect value={value.minutes} onChange={minutes => setValue({ ...value, minutes })} /></Field>
-      <Field label="Players at most"><WholeNumber value={capacity} onChange={setCapacity} required /></Field>
-      <Field label="Price per player"><MoneyInput value={price} onChange={setPrice} required /></Field>
-      <Field label="Coach gets per session" hint="Players never see this"><MoneyInput value={coachPay} onChange={setPay} placeholder="0" /></Field>
+      <Field label="Length"><LengthSelect value={value.minutes} onChange={minutes => edit({ minutes })} /></Field>
+      <Field label="Players at most"><WholeNumber value={capacity} onChange={next => edit({ capacity: next })} required /></Field>
+      <Field label="Price per player"><MoneyInput value={price} onChange={next => edit({ price: next })} required /></Field>
+      <Field label="Coach gets per session" hint="Players never see this"><MoneyInput value={value.coachPay} onChange={coachPay => edit({ coachPay })} placeholder="0" /></Field>
     </div>
-    <CheckRow label="We approve each booking" hint="Players ask for a place, and you accept or decline. Leave it off to let them book at once." checked={value.requiresApproval} onChange={event => setValue({ ...value, requiresApproval: event.target.checked })} />
+    <CheckRow label="We approve each booking" hint="Players ask for a place, and you accept or decline. Leave it off to let them book at once." checked={value.requiresApproval} onChange={event => edit({ requiresApproval: event.target.checked })} />
   </FormDialog>;
 }
 
+type SessionForm = Omit<CoachingTypeInput, 'price' | 'coachPay'> & { price: number | null; coachPay: number | null };
+const saySession = (tiers: ManageTier[]): Say<CoachingTypeInput> => ({
+  name: ['Name', asTyped], description: ['Description', asTyped], minutes: ['Length', duration], price: ['Player pays', money], coachPay: ['Coach gets', money],
+  tierId: ['Table used', id => (id ? `${tiers.find(tier => tier.id === id)?.name ?? 'Another kind'} only` : 'Any free table')],
+});
+
 function SessionDialog({ type, coaching, tiers, onClose }: { type: ManageCoachingType | null; coaching: Coaching; tiers: ManageTier[]; onClose: () => void }) {
-  const [value, setValue] = useState({ name: type?.name ?? (coaching.items?.length ? '' : '1-1 coaching'), description: type?.description ?? '', minutes: type?.minutes ?? 60, tierId: type?.tierId ?? null });
-  const [price, setPrice] = useState<number | null>(type?.price ?? null);
-  const [coachPay, setPay] = useState<number | null>(type?.coachPay ?? null);
-  const save = useSave();
+  const { value, edit, save, news, store: send } = useItemForm<CoachingTypeInput, SessionForm>({
+    item: type, blank: { name: coaching.items?.length ? '' : '1-1 coaching', description: '', minutes: 60, price: null, coachPay: null, tierId: null },
+    read: ({ name, description, minutes, price, coachPay, tierId }) => ({ name, description, minutes, price, coachPay, tierId }),
+    write: form => ({ ...form, price: form.price!, coachPay: form.coachPay ?? 0 }),
+    say: saySession(tiers), reload: coaching.reload,
+  });
   async function store() {
-    if (price === null) return save.setError('Enter a price. Use 0 if it is free.');
-    if (await save.run(() => coaching.save(type?.id ?? null, { ...value, price, coachPay: coachPay ?? 0 }), type ? 'Session saved' : 'Session added')) onClose();
+    if (value.price === null) return save.setError('Enter a price. Use 0 if it is free.');
+    if (await send(input => coaching.save(type?.id ?? null, input), type ? 'Session saved' : 'Session added')) onClose();
   }
-  return <FormDialog open wide onClose={onClose} title={type ? `Edit ${type.name}` : 'Add a 1-1 session'} save={save} onSave={() => void store()}
+  return <FormDialog open wide onClose={onClose} title={type ? `Edit ${type.name}` : 'Add a 1-1 session'} save={save} news={news} onSave={() => void store()}
     extra={type && <ArchiveButton name={type.name} archive={() => coaching.archive(type.id)} onDone={onClose} explain="Players can no longer ask for it. Sessions already booked go ahead, and you can bring it back later." />}>
-    <Field label="Name"><input value={value.name} onChange={event => setValue({ ...value, name: event.target.value })} maxLength={80} required /></Field>
-    <Field label="Description" optional><textarea rows={3} value={value.description} onChange={event => setValue({ ...value, description: event.target.value })} maxLength={2000} /></Field>
+    <Field label="Name"><input value={value.name} onChange={event => edit({ name: event.target.value })} maxLength={80} required /></Field>
+    <Field label="Description" optional><textarea rows={3} value={value.description} onChange={event => edit({ description: event.target.value })} maxLength={2000} /></Field>
     <div className="grid items-end gap-5 sm:grid-cols-2">
-      <Field label="Length"><LengthSelect value={value.minutes} onChange={minutes => setValue({ ...value, minutes })} /></Field>
-      <Field label="Table used"><select value={value.tierId ?? ''} onChange={event => setValue({ ...value, tierId: event.target.value || null })}><option value="">Any free table</option>{tiers.map(tier => <option key={tier.id} value={tier.id}>{tier.name} only</option>)}</select></Field>
-      <Field label="Player pays" hint="Includes the table"><MoneyInput value={price} onChange={setPrice} required /></Field>
-      <Field label="Coach gets" hint="Players never see this"><MoneyInput value={coachPay} onChange={setPay} placeholder="0" /></Field>
+      <Field label="Length"><LengthSelect value={value.minutes} onChange={minutes => edit({ minutes })} /></Field>
+      <Field label="Table used"><select value={value.tierId ?? ''} onChange={event => edit({ tierId: event.target.value || null })}><option value="">Any free table</option>{tiers.map(tier => <option key={tier.id} value={tier.id}>{tier.name} only</option>)}</select></Field>
+      <Field label="Player pays" hint="Includes the table"><MoneyInput value={value.price} onChange={price => edit({ price })} required /></Field>
+      <Field label="Coach gets" hint="Players never see this"><MoneyInput value={value.coachPay} onChange={coachPay => edit({ coachPay })} placeholder="0" /></Field>
     </div>
   </FormDialog>;
 }

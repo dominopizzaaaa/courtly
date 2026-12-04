@@ -67,8 +67,9 @@ async function settingsJson(businessId: string): Promise<ClubSettings> {
 
 /** Digits with the country code, as wa.me wants. A bare Singapore number gets its 65. */
 export const whatsappNumber = z.string().trim().max(40).transform((value, context) => {
-  const digits = value.replace(/^\s*00/u, '').replace(/\D/gu, '');
-  if (!digits) return '';
+  // Only an empty field takes the number away. Words without digits are a mistake.
+  if (!value) return '';
+  const digits = value.replace(/^00/u, '').replace(/\D/gu, '');
   const full = /^[3689]\d{7}$/u.test(digits) && !value.startsWith('+') ? `65${digits}` : digits;
   if (full.length >= 8 && full.length <= 15) return full;
   context.addIssue({ code: 'custom', message: 'Enter a WhatsApp number with its country code, such as +65 8123 4567' });

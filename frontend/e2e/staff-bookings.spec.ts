@@ -92,6 +92,108 @@ test('the booking desk books, moves and cancels from the calendar', async ({ pag
   await accessible(page); await noSideScroll(page);
 });
 
+test('ending a weekly class says who is booked later, and gives them the reason', async ({ page }) => {
+  await signIn(page, 'owner');
+  const options = await (await page.request.get(`${manage}/booking-options`)).json() as BookingOptions;
+  const date = someDay(80, 200);
+  const { bookings } = await (await page.request.post(`${manage}/bookings`, { data: {
+    kind: 'CLASS', outletId: options.outlets[0].id, startAt: at(date, 8), tableIds: [options.outlets[0].floors[0].tables[4].id], classTypeId: options.classTypes[0].id, memberId: null, weeks: 3, notes: '',
+  } })).json() as { bookings: CalendarBooking[] };
+  // The date that is opened has nobody in it.
+  for (const data of [{ for: { walkIn: 'Walk-in Wen' }, method: 'COUNTER', price: 7000 }, { for: { walkIn: 'Walk-in Sam' }, method: 'FREE' }]) {
+    expect((await page.request.post(`${manage}/bookings/${bookings[1].id}/places`, { data })).ok()).toBe(true);
+  }
+  await page.goto(`/manage/${club}/calendar?date=${date}&booking=${bookings[0].id}`);
+  const drawer = page.getByRole('dialog', { name: options.classTypes[0].name });
+  await drawer.getByRole('button', { name: 'Cancel class' }).click();
+  await drawer.getByLabel('Cancel every later date too').check();
+  await expect(drawer.getByText('This cancels 3 dates. 2 people are booked on 1 of them.')).toBeVisible();
+  await expect(drawer.getByText(/Walk-in Wen paid S\$70 at the counter for /)).toBeVisible();
+  await accessible(page);
+  await drawer.getByLabel('Reason').fill('The class has ended');
+  // Pressing beside it keeps what was typed.
+  await page.mouse.click(5, 5);
+  await expect(drawer.getByLabel('Reason')).toHaveValue('The class has ended');
+  await drawer.getByRole('button', { name: 'Cancel all dates' }).click();
+  await expect(drawer.getByText('Cancelled', { exact: true }).first()).toBeVisible();
+  for (const booking of bookings) expect((await (await page.request.get(`${manage}/bookings/${booking.id}`)).json() as CalendarBooking).cancelled).toBe(true);
+});
+
+test('the club can take one person out of a class in its own name', async ({ page, browser }) => {
+  await signIn(page, 'owner');
+  const options = await (await page.request.get(`${manage}/booking-options`)).json() as BookingOptions;
+  const date = someDay(80, 200);
+  const { bookings: [session] } = await (await page.request.post(`${manage}/bookings`, { data: {
+    kind: 'CLASS', outletId: options.outlets[0].id, startAt: at(date, 9), tableIds: [options.outlets[0].floors[0].tables[4].id], classTypeId: options.classTypes[0].id, memberId: null, weeks: 1, notes: '',
+  } })).json() as { bookings: CalendarBooking[] };
+  await page.goto(`/manage/${club}/calendar?date=${date}&booking=${session.id}`);
+  const drawer = page.getByRole('dialog', { name: options.classTypes[0].name });
+  await drawer.getByRole('button', { name: 'Add someone' }).click();
+  await choosePlayer(page);
+  await drawer.getByLabel(/^Someone else is playing/).check();
+  await drawer.getByLabel('Their name').fill('Ann');
+  await expect(drawer.getByLabel('Age')).toHaveCount(0);
+  await drawer.getByRole('button', { name: 'Add', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Take out of the class' }).click();
+  await drawer.getByText('The club decided', { exact: true }).click();
+  await expect(drawer.getByText(/^They are told that the club cancelled their place\./)).toBeVisible();
+  await expect(drawer.getByText(/back, whatever the cancellation limit\.$/)).toBeVisible();
+  await accessible(page); await noSideScroll(page);
+  await drawer.getByLabel('Reason').fill('Wrong level');
+  await drawer.getByRole('button', { name: 'Cancel their place' }).click();
+  await expect(drawer.getByText('Cancelled (1)')).toBeVisible();
+
+  const after = await (await page.request.get(`${manage}/bookings/${session.id}`)).json() as CalendarBooking;
+  expect(after.cancelled ?? false).toBe(false);
+  const playerPage = await browser.newPage();
+  await signIn(playerPage, 'player');
+  await playerPage.goto(`/bookings/${after.places[0].id}`);
+  await expect(playerPage.getByText(/Cancelled by the club\. Reason: Wrong level\./)).toBeVisible();
+  await playerPage.close();
+  expect((await page.request.post(`${manage}/bookings/${session.id}/cancel`, { data: { reason: '', series: false } })).ok()).toBe(true);
+});
+
+test('a date can be typed into the calendar, which fits a narrow screen', async ({ page }) => {
+  await signIn(page, 'owner');
+  await page.goto(`/manage/${club}/calendar?date=2027-03-31`);
+  const box = page.getByLabel('Date');
+  await expect(box).toHaveValue('2027-03-31');
+  // The same whether this computer puts the day or the month first.
+  await box.focus();
+  await page.keyboard.type('11112027', { delay: 120 });
+  await expect(page).toHaveURL(/date=2027-11-11/);
+  await expect(box).toHaveValue('2027-11-11');
+  await page.getByRole('button', { name: 'Later day' }).dblclick();
+  await expect(page).toHaveURL(/date=2027-11-13/);
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const view of ['Day', 'Week']) {
+    await page.getByText(view, { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Today' })).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  }
+});
+
+test('a booking that fails says so in view and keeps what was typed', async ({ page }) => {
+  await signIn(page, 'owner');
+  await page.goto(`/manage/${club}/calendar?date=${someDay(80, 200)}`);
+  await page.getByRole('button', { name: 'New booking' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New booking' });
+  await dialog.getByText('A walk-in').click();
+  await dialog.getByLabel('Walk-in’s name').fill('Walk-in Wen');
+  await dialog.getByRole('checkbox', { name: 'Normal Table 2' }).check({ force: true });
+  await page.route('**/manage/bookings', route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' }));
+  await dialog.getByRole('button', { name: 'Book', exact: true }).click();
+  const notice = dialog.getByRole('alert');
+  await expect(notice).toBeVisible();
+  // Above the buttons, which stay at the bottom and would cover it.
+  const footer = await dialog.getByText('Something went wrong. See above.').boundingBox();
+  await expect.poll(async () => { const box = (await notice.boundingBox())!; return box.y >= 0 && box.y + box.height <= footer!.y; }).toBe(true);
+  await page.mouse.click(5, 5);
+  await expect(dialog.getByLabel('Walk-in’s name')).toHaveValue('Walk-in Wen');
+  await dialog.getByLabel('Start').selectOption({ label: '3 pm' });
+  await expect(notice).toHaveCount(0);
+});
+
 test('a coach answers a request and books a session with the player’s credits', async ({ page, browser, baseURL }) => {
   const playerPage = await browser.newPage({ baseURL });
   await signIn(playerPage, 'player'); await signIn(page, 'coach');

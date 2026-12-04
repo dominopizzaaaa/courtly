@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { CreditsDialog, ExpiryDialog, SaleDialog } from './player-dialogs';
 import { Balance, HistoryList, LotList, PassList } from '@/components/money/credit-lots';
 import { useClubRole } from '@/components/shell/manage-shell';
+import { useUnsaved } from '@/components/shell/unsaved-guard';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/form';
 import { Badge, Card, LoadError, Loading, PageHeader } from '@/components/ui/surface';
@@ -58,12 +59,7 @@ function Notes({ player, slug, onSaved }: { player: PlayerDetail; slug: string; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const unsaved = text.trim() !== player.notes;
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [unsaved]);
+  useUnsaved(unsaved);
   return <Card><form onSubmit={async event => {
     event.preventDefault(); setBusy(true); setError(null);
     try { onSaved(await apiPatch<PlayerDetail>(`/clubs/${slug}/manage/players/${player.userId}`, { notes: text.trim() })); toast.success('Notes saved'); } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(false); }

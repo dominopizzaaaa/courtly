@@ -15,8 +15,8 @@ import { HoursDialog, hoursSummary } from './opening-hours';
 // The editor is the heaviest thing in the club tools and rarely opened.
 const MapEditor = dynamic(() => import('../map/map-editor'), { ssr: false, loading: () => <div className="fixed inset-0 z-50 grid place-items-center bg-surface"><Loading label="Opening the map…" /></div> });
 
-export function OutletCard({ slug, outlet, tiers, timezone, onChange, onEdit }: {
-  slug: string; outlet: ManageOutlet; tiers: ManageTier[]; timezone: string; onChange: (outlet: ManageOutlet) => void; onEdit: () => void;
+export function OutletCard({ slug, outlet, tiers, timezone, reload, onChange, onEdit }: {
+  slug: string; outlet: ManageOutlet; tiers: ManageTier[]; timezone: string; reload: () => unknown; onChange: (outlet: ManageOutlet) => void; onEdit: () => void;
 }) {
   const [roomId, setRoomId] = useState(outlet.floors[0]?.id ?? '');
   const [hours, setHours] = useState(false);
@@ -42,7 +42,7 @@ export function OutletCard({ slug, outlet, tiers, timezone, onChange, onEdit }: 
           : <p className="rounded-2xl border border-dashed border-line px-6 py-12 text-center text-sm text-muted">Tell us how many tables you have and drag them to where they are. Players pick their table from this map.</p>)}
       </div>
     </div>
-    {hours && <HoursDialog outletName={outlet.name} hours={outlet.openingHours} onClose={() => setHours(false)} onSave={async openingHours => onChange(await apiPatch<ManageOutlet>(`/clubs/${slug}/manage/outlets/${outlet.id}`, { openingHours }))} />}
+    {hours && <HoursDialog outletName={outlet.name} hours={outlet.openingHours} reload={reload} onClose={() => setHours(false)} onSave={async input => onChange(await apiPatch<ManageOutlet>(`/clubs/${slug}/manage/outlets/${outlet.id}`, input))} />}
     {mapping && <MapEditor slug={slug} outlet={outlet} tiers={tiers} onSaved={onChange} onClose={() => setMapping(false)} />}
   </Card>;
 }

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CalendarBooking, CalendarRange, StaffBookingInput } from '../src/contract.js';
+import type { CalendarBooking, CalendarRange, MyBooking, StaffBookingInput, StaffCancelPreview } from '../src/contract.js';
 import { prisma } from '../src/db.js';
 import { grantCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
@@ -181,6 +181,17 @@ describe('a coach without BOOKINGS', () => {
 });
 
 describe('changing bookings', () => {
+  it('tells nobody when nothing was changed', async () => {
+    const [session] = await created(owner, { kind: 'CLASS', startAt: clubHour(sample, day, 16).at, classTypeId: sample.classType.id, memberId: sample.coachMember.id, weeks: 1, tableIds: tables(5) });
+    const save = (hour: number) => owner.post(url(`/bookings/${session!.id}/move`)).send({ startAt: clubHour(sample, day, hour).at, tableIds: tables(5), memberId: sample.coachMember.id, series: false }).expect(200);
+    const heard = async () => (await noticesTo(sample.coach.id)).length;
+    const before = await heard();
+    await save(16);
+    expect(await heard()).toBe(before);
+    expect(await prisma.businessAuditEvent.count({ where: { resourceId: session!.id, action: 'BOOKING_MOVED' } })).toBe(0);
+    await save(17);
+    expect(await heard()).toBe(before + 1);
+  });
   it('moves a whole series by the same amount, or nothing', async () => {
     const weekly = await created(owner, { kind: 'CLASS', startAt: clubHour(sample, day, 10).at, classTypeId: sample.classType.id, memberId: null, weeks: 3, tableIds: tables(6) });
     const move = (index: number, days: number, hour: number, series = true) => owner.post(url(`/bookings/${weekly[index]!.id}/move`)).send({ startAt: clubHour(sample, day + days, hour).at, tableIds: tables(6), series });
@@ -223,6 +234,101 @@ describe('changing bookings', () => {
     const notices = (await noticesTo(sample.player.id)).filter(notice => notice.type === 'BOOKING_CANCELLED');
     expect(notices.at(-1)!.body).toMatch(/and 1 later date\. Reason: Coach is ill\. 140 credits are back in your balance\./);
     expect(notices.filter(notice => notice.body.includes('Coach is ill'))).toHaveLength(1);
+  });
+  it('says who is booked on which dates before a series is cancelled', async () => {
+    const other = await newPerson('Later Player'); await prisma.clubPlayer.create({ data: { businessId: sample.club.id, userId: other.id } });
+    await topUp(sample.player.id, 14_000);
+    const weekly = await created(owner, { kind: 'CLASS', startAt: clubHour(sample, day, 6).at, classTypeId: sample.classType.id, memberId: null, weeks: 4, tableIds: tables(7) });
+    const add = (index: number, body: object) => owner.post(url(`/bookings/${weekly[index]!.id}/places`)).send(body).expect(201);
+    const preview = async (index = 0) => (await owner.get(url(`/bookings/${weekly[index]!.id}/cancel`)).expect(200)).body as StaffCancelPreview;
+    const nobody = { bookedDates: 0, players: [], givesBack: false, moneyBecomesCredits: false, walkIns: [] };
+    expect(await preview()).toEqual({ one: { dates: 1, ...nobody }, series: { dates: 4, ...nobody } });
+    for (const index of [1, 2]) await add(index, { for: { userId: sample.player.id }, method: 'CREDITS' });
+    await add(2, { for: { userId: other.id }, method: 'COUNTER' });
+    await add(2, { for: { walkIn: 'Wen' }, method: 'COUNTER', price: 7000 });
+    const { one, series } = await preview();
+    expect(one).toEqual({ dates: 1, ...nobody });
+    expect(series).toEqual({ dates: 4, bookedDates: 2, players: ['Pat Player', 'Later Player'], givesBack: true, moneyBecomesCredits: true, walkIns: [{ name: 'Wen', startAt: weekly[2]!.startAt, price: 7000 }] });
+    expect((await preview(1)).one).toMatchObject({ players: ['Pat Player'], givesBack: true, moneyBecomesCredits: false });
+    // Only dates from this one on, and the last has none after it.
+    expect((await preview(3)).series).toBeNull();
+    expect((await coach.get(url(`/bookings/${weekly[0]!.id}/cancel`))).status).toBe(403);
+    await owner.post(url(`/bookings/${weekly[0]!.id}/cancel`)).send({ reason: 'Class ends', series: true }).expect(200);
+    for (const person of [sample.player, other]) expect((await noticesTo(person.id)).at(-1)).toMatchObject({ type: 'BOOKING_CANCELLED', body: expect.stringMatching(/^The club cancelled .*Reason: Class ends\./) });
+  });
+  it('keeps a stand-in coach on their date of a series, and tells them', async () => {
+    const standIn = await newPerson('Stand In');
+    const member = await prisma.clubMember.create({ data: { businessId: sample.club.id, userId: standIn.id, isCoach: true } });
+    await topUp(sample.player.id, 16_000);
+    const weekly = await created(owner, lesson(clubHour(sample, day, 8).at, { weeks: 2, tableIds: tables(6) }));
+    const move = (agent: Agent, index: number, hour: number, extra: object) => agent.post(url(`/bookings/${weekly[index]!.id}/move`)).send({ startAt: clubHour(sample, day + index * 7, hour).at, tableIds: tables(6), series: false, ...extra });
+    await move(owner, 1, 8, { memberId: member.id }).expect(200);
+    const coaches = async () => (await prisma.booking.findMany({ where: { seriesId: weekly[0]!.seriesId }, orderBy: { startAt: 'asc' } })).map(booking => booking.coachUserId);
+    // Not the other coach’s to move or cancel, nor to see who is in it.
+    expect((await move(coach, 0, 9, { series: true })).status).toBe(403);
+    expect((await coach.post(url(`/bookings/${weekly[0]!.id}/cancel`)).send({ reason: '', series: true })).status).toBe(403);
+    expect((await coach.get(url(`/bookings/${weekly[0]!.id}/cancel`)).expect(200)).body).toMatchObject({ one: { players: ['Pat Player'] }, series: null });
+    await move(owner, 0, 9, { memberId: sample.coachMember.id, series: true }).expect(200);
+    expect(await coaches()).toEqual([sample.coach.id, standIn.id]);
+    expect((await noticesTo(standIn.id)).at(-1)).toMatchObject({ type: 'BOOKING_MOVED' });
+    await created(owner, { kind: 'CLASS', startAt: clubHour(sample, day + 7, 11).at, classTypeId: sample.classType.id, memberId: member.id, tableIds: tables(5) });
+    expect((await move(owner, 0, 11, { series: true })).body.clashes).toEqual([expect.objectContaining({ startAt: clubHour(sample, day + 7, 11).at, reason: expect.stringContaining('Stand In has Beginner class') })]);
+    await owner.post(url(`/bookings/${weekly[0]!.id}/cancel`)).send({ reason: 'Closed', series: true }).expect(200);
+    for (const person of [sample.coach, standIn]) expect((await noticesTo(person.id)).at(-1)).toMatchObject({ type: 'BOOKING_CANCELLED', body: expect.stringContaining('Reason: Closed.') });
+  });
+  it('words a cancellation the player asked for as theirs, and the club’s as the club’s', async () => {
+    await topUp(sample.player.id, 10_000);
+    const book = async (from: number, hour: number) => (await created(owner, walkIn(clubHour(sample, from, hour).at, { for: { userId: sample.player.id }, method: 'CREDITS', tableIds: tables(5) })))[0]!;
+    const told = async (booking: CalendarBooking) => {
+      const place = booking.places[0]!.id;
+      const notice = await prisma.notification.findFirstOrThrow({ where: { userId: sample.player.id, href: `/bookings/${place}`, type: 'BOOKING_CANCELLED' } });
+      const { cancelledBy, lateCancel } = (await player.get(`/api/me/bookings/${place}`)).body as MyBooking;
+      return { body: notice.body, cancelledBy, lateCancel };
+    };
+    const asked = async (booking: CalendarBooking, giveBack = false, reason = '') => { await owner.post(url(`/places/${booking.places[0]!.id}/cancel`)).send({ reason, giveBack }).expect(200); return told(booking); };
+    const late = 'It was after the free cancellation time, so nothing came back.';
+    expect(await asked(await book(1, 11))).toEqual({ body: expect.stringMatching(new RegExp(`^Cancelled at your request: .* ${late}$`)), cancelledBy: 'PLAYER', lateCancel: true });
+    expect(await asked(await book(1, 12), true, 'Unwell')).toEqual({ body: expect.stringMatching(/^Cancelled at your request: .*Reason: Unwell\. \d+ credits are back in your balance\.$/), cancelledBy: 'PLAYER', lateCancel: false });
+    expect(await asked(await book(day + 6, 20))).toEqual({ body: expect.stringMatching(/^Cancelled at your request: .* \d+ credits are back in your balance\.$/), cancelledBy: 'PLAYER', lateCancel: false });
+    const closed = await book(1, 13);
+    await owner.post(url(`/bookings/${closed.id}/cancel`)).send({ reason: '', series: false }).expect(200);
+    expect(await told(closed)).toEqual({ body: expect.stringMatching(/^The club cancelled .* \d+ credits are back in your balance\.$/), cancelledBy: 'CLUB', lateCancel: false });
+  });
+  it('takes one person out of a class in the club’s name, always for everything back', async () => {
+    await topUp(sample.player.id, 10_000);
+    // Tomorrow, so the player’s own cancelling would be too late.
+    const [session] = await created(owner, { kind: 'CLASS', startAt: clubHour(sample, 1, 15).at, classTypeId: sample.classType.id, memberId: sample.coachMember.id, tableIds: tables(6) });
+    const add = async (who: object, method: string) => (await owner.post(url(`/bookings/${session!.id}/places`)).send({ for: who, method }).expect(201)).body as CalendarBooking;
+    await add({ walkIn: 'Wendy' }, 'FREE');
+    const before = await balanceOf(sample, sample.player.id);
+    const place = (await add({ userId: sample.player.id, guest: { name: 'Ann', age: null } }, 'CREDITS')).places.find(row => row.userId)!;
+    const takeOut = (agent: Agent, id = place.id) => agent.post(url(`/places/${id}/cancel`)).send({ reason: 'Wrong level', giveBack: false, byClub: true });
+    expect((await takeOut(coach)).status).toBe(403);
+    const after = (await takeOut(owner).expect(200)).body as CalendarBooking;
+    expect([after.cancelled ?? false, after.places.map(row => row.status).sort()]).toEqual([false, ['CANCELLED', 'CONFIRMED']]);
+    expect(await balanceOf(sample, sample.player.id)).toBe(before);
+    expect((await takeOut(owner)).status).toBe(409);
+    expect(await balanceOf(sample, sample.player.id)).toBe(before);
+    expect((await player.get(`/api/me/bookings/${place.id}`)).body).toMatchObject({ cancelledBy: 'CLUB', lateCancel: false, cancelReason: 'Wrong level', creditsReturned: place.price });
+    expect((await noticesTo(sample.player.id)).at(-1)).toMatchObject({ type: 'BOOKING_CANCELLED', body: expect.stringMatching(/^The club cancelled the place for Ann: .*Reason: Wrong level\. \d+ credits are back in your balance\.$/) });
+    // One person is the whole of a table booking, so that has its own cancelling.
+    const [table] = await created(owner, walkIn(clubHour(sample, day, 16).at));
+    expect((await takeOut(owner, table!.places[0]!.id)).status).toBe(409);
+  });
+  it('does not undo what someone else changed meanwhile', async () => {
+    const [booking] = await created(owner, walkIn(clubHour(sample, day, 10).at, { notes: 'Before' }));
+    const path = url(`/bookings/${booking!.id}`);
+    const save = (notes: string, notesWere: string) => owner.patch(path).send({ notes, notesWere });
+    expect((await save('From A', 'Before')).body.notes).toBe('From A');
+    expect((await save('From B', 'Before')).status).toBe(409);
+    expect((await save('From A', 'Before')).status).toBe(200);
+    expect((await save('From B', 'From A')).body.notes).toBe('From B');
+    const was = { startAt: booking!.startAt, endAt: booking!.endAt, tableIds: booking!.tables.map(table => table.id), memberId: null };
+    const move = (hour: number, indexes: number[]) => owner.post(`${path}/move`).send({ startAt: clubHour(sample, day, hour).at, tableIds: tables(...indexes), series: false, was });
+    await move(14, [0]).expect(200);
+    const refused = await move(10, [1]);
+    expect([refused.status, refused.body.error]).toEqual([409, expect.stringContaining('Someone else changed this booking')]);
+    expect((await owner.get(path)).body).toMatchObject({ startAt: clubHour(sample, day, 14).at, tables: [{ number: 1 }] });
   });
   it('can cancel one late place with or without giving it back, and change its mind', async () => {
     await topUp(sample.player.id, 1400);
@@ -269,7 +375,7 @@ describe('today', () => {
     const request = (await player.post(`/api/clubs/${sample.club.slug}/bookings`).send({ target: coachingTarget(sample, clubHour(sample, day, 15).at), method: 'CREDITS', expectedPrice: 8000, idempotencyKey: retryKey() })).body;
     const forOwner = (await owner.get(url('/today'))).body; const forCoach = (await coach.get(url('/today'))).body;
     for (const today of [forOwner, forCoach]) expect(today.requests).toEqual([expect.objectContaining({ places: [expect.objectContaining({ id: request.placeId, status: 'REQUESTED' })] })]);
-    expect(forOwner).toMatchObject({ owedToCoaches: expect.any(Number), takenThisMonth: 1000, mySessions: [] });
+    expect(forOwner).toMatchObject({ owedToCoaches: expect.any(Number), takenThisMonth: 15_000, mySessions: [] });
     expect(forCoach).toMatchObject({ owedToCoaches: null, takenThisMonth: null, sessionsToday: [] });
     const cleaner = await newPerson('Plain Staff');
     await prisma.clubMember.create({ data: { businessId: sample.club.id, userId: cleaner.id, permissions: ['PLAYERS'] } });

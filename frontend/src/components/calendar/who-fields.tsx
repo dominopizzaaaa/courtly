@@ -24,7 +24,7 @@ export function whoInput<M extends TableMethod>(who: Who & { method: M }): { for
 
 /** The desk may take any payment and walk-ins; a coach only books the club's
  * players with their credits. */
-export function WhoFields({ slug, desk, value, onChange, each, membership = false }: { slug: string; desk: boolean; /** Booking a table, which a membership can pay for. */ membership?: boolean; value: Who; onChange: (who: Who) => void; /** Several dates, so the price is for each. */ each: boolean }) {
+export function WhoFields({ slug, desk, value, onChange, each, membership = false, age = true }: { slug: string; desk: boolean; /** Booking a table, which a membership can pay for. */ membership?: boolean; /** A class only asks for a name. */ age?: boolean; value: Who; onChange: (who: Who) => void; /** Several dates, so the price is for each. */ each: boolean }) {
   const set = (change: Partial<Who>) => onChange({ ...value, ...change });
   return <div className="space-y-4">
     {desk && <Segmented label="Who is it for?" value={value.walkIn ? 'WALK_IN' : 'PLAYER'} options={[{ value: 'PLAYER', label: 'A player' }, { value: 'WALK_IN', label: 'A walk-in' }]}
@@ -32,9 +32,9 @@ export function WhoFields({ slug, desk, value, onChange, each, membership = fals
     {value.walkIn ? <Field label="Walk-in’s name"><input value={value.walkInName} maxLength={120} autoComplete="off" onChange={event => set({ walkInName: event.target.value })} /></Field> : <>
       <PlayerPicker slug={slug} value={value.player} onChange={player => set({ player })} />
       {value.player && <CheckRow label="Someone else is playing, such as their child" checked={value.forGuest} onChange={event => set({ forGuest: event.target.checked })} />}
-      {value.player && value.forGuest && <div className="grid grid-cols-[1fr_6rem] gap-3">
+      {value.player && value.forGuest && <div className={age ? 'grid grid-cols-[1fr_6rem] gap-3' : undefined}>
         <Field label="Their name"><input value={value.guestName} maxLength={120} autoComplete="off" onChange={event => set({ guestName: event.target.value })} /></Field>
-        <Field label="Age" optional><input inputMode="numeric" value={value.guestAge} onChange={event => { if (/^\d{0,3}$/u.test(event.target.value)) set({ guestAge: event.target.value }); }} /></Field>
+        {age && <Field label="Age" optional><input inputMode="numeric" value={value.guestAge} onChange={event => { if (/^\d{0,3}$/u.test(event.target.value)) set({ guestAge: event.target.value }); }} /></Field>}
       </div>}
     </>}
     {desk ? <div><p className="text-sm font-semibold">Payment</p><Segmented className="mt-1.5" label="Payment" value={value.method} onChange={method => set({ method })}

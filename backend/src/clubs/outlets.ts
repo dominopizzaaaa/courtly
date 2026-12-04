@@ -3,11 +3,14 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { requirePermission, type TeamRequest } from '../access.js';
 import { recordAudit } from '../audit.js';
+import { during, holdsItsTime } from '../bookings/availability.js';
+import type { ManageOutlet } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
 import { lockOutlets } from '../locks.js';
+import { changesTo, wasInput } from './changes.js';
 import { name, openingHours, plural, text, webAddress } from './input.js';
-import { byOrder, manageOutletInclude, manageOutletJson } from './json.js';
+import { byOrder, manageOutletInclude, manageOutletJson, outletInclude, outletJson } from './json.js';
 import { saveMap, saveMapInput } from './map.js';
 
 const outletInput = z.object({
@@ -17,13 +20,24 @@ const closureInput = z.object({ startAt: z.string().datetime({ offset: true }), 
   .refine(closure => new Date(closure.endAt) > new Date(closure.startAt), 'The closure has to end after it starts')
   .refine(closure => new Date(closure.endAt) > new Date(), 'That closure is already over');
 
-const outletJson = async (businessId: string, id: string) =>
-  manageOutletJson(await prisma.outlet.findFirstOrThrow({ where: { id, businessId }, include: manageOutletInclude() }));
+type OutletRow = Prisma.OutletGetPayload<{ include: ReturnType<typeof manageOutletInclude> }>;
+/** A closure keeps the bookings already on it, so the team is told how many are
+ * left to move or cancel. A block holds tables for nobody. */
+async function outletsJson(outlets: OutletRow[]): Promise<ManageOutlet[]> {
+  const now = new Date();
+  const counts = await Promise.all(outlets.flatMap(outlet => outlet.closures).map(async ({ id, outletId, startAt, endAt }) => [id, await prisma.booking.count({
+    where: { outletId, kind: { not: 'BLOCK' }, ...holdsItsTime(now), ...during({ startAt: startAt > now ? startAt : now, endAt }) },
+  })] as const));
+  const bookings = new Map(counts);
+  return outlets.map(outlet => manageOutletJson(outlet, bookings));
+}
+const savedOutlet = async (businessId: string, id: string) =>
+  (await outletsJson([await prisma.outlet.findFirstOrThrow({ where: { id, businessId }, include: manageOutletInclude() })]))[0]!;
 
 /** Lock first, then read: bookings are made under the same lock. */
 async function lockedOutlet(tx: Prisma.TransactionClient, businessId: string, id: string) {
   await lockOutlets(tx, id);
-  const outlet = await tx.outlet.findFirst({ where: { id, businessId } });
+  const outlet = await tx.outlet.findFirst({ where: { id, businessId }, include: outletInclude });
   if (!outlet) throw new HttpError(404, 'Outlet not found');
   return outlet;
 }
@@ -36,7 +50,7 @@ async function assertNoFutureBookings(tx: Prisma.TransactionClient, outlet: { id
 export const outletsRouter = Router({ mergeParams: true });
 outletsRouter.get('/outlets', asyncRoute<TeamRequest>(async (req, res) => {
   const outlets = await prisma.outlet.findMany({ where: { businessId: req.club.id }, orderBy: [{ active: 'desc' }, ...byOrder], include: manageOutletInclude() });
-  res.json(outlets.map(manageOutletJson));
+  res.json(await outletsJson(outlets));
 }));
 
 outletsRouter.post('/outlets', requirePermission('CATALOGUE'), asyncRoute<TeamRequest>(async (req, res) => {
@@ -51,24 +65,29 @@ outletsRouter.post('/outlets', requirePermission('CATALOGUE'), asyncRoute<TeamRe
     await recordAudit(tx, req.auth.user, { businessId, action: 'outlet.created', resourceType: 'outlet', resourceId: created.id, summary: `Added the outlet ${created.name}` });
     return created;
   });
-  res.status(201).json(await outletJson(businessId, outlet.id));
+  res.status(201).json(await savedOutlet(businessId, outlet.id));
 }));
 
 outletsRouter.patch('/outlets/:id', requirePermission('CATALOGUE'), asyncRoute<TeamRequest>(async (req, res) => {
-  const { openingHours: hours, ...input } = outletInput.partial().parse(req.body);
+  const { was, ...input } = outletInput.partial().extend({ was: wasInput }).parse(req.body);
   const businessId = req.club.id; const id = String(req.params.id);
   await prisma.$transaction(async tx => {
     const outlet = await lockedOutlet(tx, businessId, id);
-    if (input.active === false && outlet.active) await assertNoFutureBookings(tx, outlet);
-    await tx.outlet.update({ where: { id }, data: { ...input, ...(hours ? { openingHours: { deleteMany: {}, create: hours } } : {}) } });
-    const title = input.name ?? outlet.name;
+    const { name, address, directions, mapsUrl, openingHours: hoursNow } = outletJson(outlet);
+    const what = input.openingHours && Object.keys(input).length === 1 ? 'These opening hours' : 'This outlet';
+    const { openingHours: hours, ...details } = changesTo(what, { name, address, directions, mapsUrl, active: outlet.active, openingHours: hoursNow }, input, was, [['address', 'directions', 'mapsUrl']]);
+    // Saving a form as it was is not news for the history.
+    if (!hours && !Object.keys(details).length) return;
+    if (details.active === false) await assertNoFutureBookings(tx, outlet);
+    await tx.outlet.update({ where: { id }, data: { ...details, ...(hours ? { openingHours: { deleteMany: {}, create: hours } } : {}) } });
+    const title = details.name ?? outlet.name;
     await recordAudit(tx, req.auth.user, {
       businessId, action: 'outlet.updated', resourceType: 'outlet', resourceId: id,
-      summary: input.active === false && outlet.active ? `Closed the outlet ${title}` : input.active && !outlet.active ? `Reopened the outlet ${title}`
-        : hours && Object.keys(input).length === 0 ? `Changed the opening hours of ${title}` : `Changed the details of ${title}`,
+      summary: details.active === false ? `Closed the outlet ${title}` : details.active ? `Reopened the outlet ${title}`
+        : hours && !Object.keys(details).length ? `Changed the opening hours of ${title}` : `Changed the details of ${title}`,
     });
   });
-  res.json(await outletJson(businessId, id));
+  res.json(await savedOutlet(businessId, id));
 }));
 
 /** Past bookings still name the outlet, so it is closed rather than deleted. */
@@ -81,7 +100,7 @@ outletsRouter.delete('/outlets/:id', requirePermission('CATALOGUE'), asyncRoute<
     await tx.outlet.update({ where: { id }, data: { active: false } });
     await recordAudit(tx, req.auth.user, { businessId, action: 'outlet.closed', resourceType: 'outlet', resourceId: id, summary: `Closed the outlet ${outlet.name}` });
   });
-  res.json(await outletJson(businessId, id));
+  res.json(await savedOutlet(businessId, id));
 }));
 
 /** Bookings already made during a closure stay; staff decide what to do with them. */
@@ -95,7 +114,7 @@ outletsRouter.post('/outlets/:id/closures', requirePermission('CATALOGUE'), asyn
       businessId, action: 'closure.created', resourceType: 'closure', resourceId: closure.id, summary: `Added a closure at ${outlet.name}${input.reason ? `: ${input.reason}` : ''}`,
     });
   });
-  res.status(201).json(await outletJson(businessId, id));
+  res.status(201).json(await savedOutlet(businessId, id));
 }));
 outletsRouter.delete('/closures/:id', requirePermission('CATALOGUE'), asyncRoute<TeamRequest>(async (req, res) => {
   const businessId = req.club.id;
@@ -103,12 +122,13 @@ outletsRouter.delete('/closures/:id', requirePermission('CATALOGUE'), asyncRoute
   if (!closure) throw new HttpError(404, 'That closure was already removed');
   await prisma.$transaction(async tx => {
     await lockOutlets(tx, closure.outletId);
-    await tx.closure.deleteMany({ where: { id: closure.id } });
+    // Two people removing it at once removed it once, and the history says so once.
+    if (!(await tx.closure.deleteMany({ where: { id: closure.id } })).count) return;
     await recordAudit(tx, req.auth.user, {
       businessId, action: 'closure.removed', resourceType: 'closure', resourceId: closure.id, summary: `Removed a closure at ${closure.outlet.name}${closure.reason ? `: ${closure.reason}` : ''}`,
     });
   });
-  res.json(await outletJson(businessId, closure.outletId));
+  res.json(await savedOutlet(businessId, closure.outletId));
 }));
 
 outletsRouter.put('/outlets/:id/map', requirePermission('CATALOGUE'), asyncRoute<TeamRequest>(async (req, res) => {
@@ -119,5 +139,5 @@ outletsRouter.put('/outlets/:id/map', requirePermission('CATALOGUE'), asyncRoute
     const summary = await saveMap(tx, { businessId, outletId: id, outletName: outlet.name }, input);
     if (summary) await recordAudit(tx, req.auth.user, { businessId, action: 'map.saved', resourceType: 'outlet', resourceId: id, summary });
   });
-  res.json(await outletJson(businessId, id));
+  res.json(await savedOutlet(businessId, id));
 }));

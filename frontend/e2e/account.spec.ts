@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { installFakeApi } from './fixtures';
-import { expectGoodPage, fillSignIn } from './fixtures/pages';
+import { expectGoodPage, fillSignIn, sampleOwner, signIn } from './fixtures/pages';
 
 test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
@@ -83,6 +83,17 @@ test('two-step sign-in can be turned on and then guards the account', async ({ p
   await page.getByRole('button', { name: 'Create account' }).click();
   await page.getByRole('button', { name: 'Set it up' }).click();
   const secret = (await page.locator('code').textContent())!;
+  // The same key three ways. None of them may leave the page in a request.
+  const asked: string[] = [];
+  page.on('request', request => asked.push(request.url()));
+  const picture = page.getByRole('img', { name: /^QR code/u });
+  await expect(picture).toBeVisible();
+  expect((await picture.boundingBox())!.width).toBeGreaterThan(180);
+  const address = new URL((await page.getByRole('link', { name: 'open the app on this device' }).getAttribute('href'))!);
+  expect([address.protocol, address.searchParams.get('secret'), address.searchParams.get('issuer'), decodeURIComponent(address.pathname.split('/').at(-1)!)])
+    .toEqual(['otpauth:', secret, 'Courtly', `Courtly:${person.email}`]);
+  await expectGoodPage(page, 'two-step setup');
+  expect(asked.filter(url => url.includes(secret))).toEqual([]);
   await page.getByLabel('6-digit code').fill(authenticatorCode(secret));
   await page.getByRole('button', { name: 'Turn on' }).click();
   await expect(page.getByText('Save these recovery codes now')).toBeVisible();
@@ -101,6 +112,154 @@ test('two-step sign-in can be turned on and then guards the account', async ({ p
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.waitForURL('/notifications');
   await expect(page.getByText('Nothing yet')).toBeVisible();
+});
+
+test('the first Tab in club tools can skip the menu', async ({ page }) => {
+  await signIn(page, '/manage/sample-club/packages', sampleOwner);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const skip = page.getByRole('link', { name: 'Skip to content' });
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+
+  // On a phone an open menu covers the page, so skipping has to close it.
+  const menu = page.getByRole('button', { name: 'Menu' });
+  if (!await menu.isVisible()) return;
+  await menu.click();
+  await skip.focus();
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('main')).toBeFocused();
+});
+
+const newPerson = (password: string) => ({ email: `site.${Date.now()}.${Math.random().toString(36).slice(2, 8)}@example.test`, password });
+async function signUp(page: Page, person: { email: string; password: string }, next: string) {
+  await page.goto(`/signup?${new URLSearchParams({ next })}`);
+  for (const [label, value] of [['Name', 'Ann Away'], ['Email', person.email], ['Phone', '81234567'], ['Password', person.password]]) await page.getByLabel(label!).fill(value!);
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.waitForURL(next);
+}
+
+test('a session that ends on an open page asks to sign in there and goes on', async ({ page, context }) => {
+  const person = newPerson('a-good-password-3');
+  await signUp(page, person, '/account');
+  const ask = page.getByRole('dialog', { name: 'Sign in again to go on' });
+  const phone = page.getByLabel('Phone');
+
+  await phone.fill('+65 8000 1111');
+  await context.clearCookies();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(ask.getByLabel('Email')).toHaveValue(person.email);
+  await expect(ask.getByLabel('Password')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(ask).toBeVisible();
+  await expectGoodPage(page, 'sign in again');
+  await ask.getByLabel('Password').fill('not-the-password');
+  await ask.getByRole('button', { name: 'Sign in' }).click();
+  await expect(ask.getByText('Email or password is incorrect')).toBeVisible();
+  await ask.getByLabel('Password').fill(person.password);
+  await ask.getByRole('button', { name: 'Sign in' }).click();
+  await expect(ask).toBeHidden();
+  await expect(page.getByText('Saved').first()).toBeVisible();
+  await page.reload();
+  await expect(phone).toHaveValue('+65 8000 1111');
+
+  // Somebody else signing in there never sends what the first person typed.
+  await phone.fill('+65 8000 2222');
+  await context.clearCookies();
+  await page.getByRole('button', { name: 'Save' }).click();
+  const sent: string[] = [];
+  page.on('request', request => { if (request.method() === 'PATCH') sent.push(request.url()); });
+  await ask.getByLabel('Email').fill('player@sample.test');
+  await ask.getByLabel('Password').fill('courtly-sample');
+  await ask.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('player@sample.test').first()).toBeVisible();
+  await expect(phone).not.toHaveValue('+65 8000 2222');
+  expect(sent).toEqual([]);
+
+  // Signing out is noticed in every open tab.
+  const other = await context.newPage();
+  await other.goto('/notifications');
+  await expect(other.getByRole('heading', { name: 'Notifications' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await other.waitForURL(/\/login\?next=%2Fnotifications/u);
+  await other.close();
+});
+
+test('a tab that is still opening notices a sign-out elsewhere', async ({ page, context }) => {
+  await signUp(page, newPerson('a-good-password-4'), '/account');
+  const other = await context.newPage();
+  let signedOut = () => {};
+  const afterSignOut = new Promise<void>(resolve => { signedOut = resolve; });
+  let answered = () => {};
+  const beforeSignOut = new Promise<void>(resolve => { answered = resolve; });
+  // The first answer is from before the sign-out and arrives after it.
+  await other.route('**/api/auth/me', async route => {
+    const response = await route.fetch();
+    answered();
+    await afterSignOut;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await other.goto('/notifications');
+  await beforeSignOut;
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.waitForURL(url => url.pathname === '/');
+  signedOut();
+  await other.waitForURL(/\/login\?next=%2Fnotifications/u);
+  await other.close();
+});
+
+test('an outage is not a sign-out', async ({ page }) => {
+  await signUp(page, newPerson('a-good-password-4'), '/notifications');
+  await page.route('**/api/auth/me', route => route.abort());
+  await page.goto('/notifications');
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe('/notifications');
+  await page.goto('/clubs');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.goto('/notifications');
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await page.unroute('**/api/auth/me');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByText('Nothing yet')).toBeVisible();
+});
+
+test('resetting a password leads back to what was chosen', async ({ page, context }) => {
+  const chosen = '/c/sample-club/confirm?kind=TABLE&date=2030-01-02';
+  await page.goto(`/login?${new URLSearchParams({ next: chosen })}`);
+  await page.getByRole('link', { name: 'Forgot your password?' }).click();
+  await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+  await page.getByLabel('Email').fill(newPerson('').email);
+  await page.getByRole('button', { name: 'Send link' }).click();
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to sign in' })).toHaveAttribute('href', `/login?${new URLSearchParams({ next: chosen })}`);
+
+  // The emailed link opens in a tab of its own, and its secret leaves the address bar.
+  const emailed = await context.newPage();
+  await emailed.route('**/api/auth/password-reset/confirm', route => route.fulfill({ json: { ok: true } }));
+  await emailed.goto('/account/reset-password#token=only-an-example-of-a-long-reset-token');
+  await expect(emailed).toHaveURL(/\/account\/reset-password$/u);
+  await emailed.getByLabel('New password').fill('a-new-password-1');
+  await emailed.getByLabel('Type it again').fill('a-new-password-1');
+  await emailed.getByRole('button', { name: 'Save password' }).click();
+  await expect(emailed.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', `/login?${new URLSearchParams({ next: chosen })}`);
+  await emailed.close();
+});
+
+test('closing a question puts the focus back on what asked it', async ({ page }) => {
+  await signUp(page, newPerson('a-good-password-5'), '/account/security');
+  const button = page.getByRole('button', { name: /^Sign out / });
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Sign out on this device?' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
 });
 
 test('an email address can only have one account', async ({ page }) => {

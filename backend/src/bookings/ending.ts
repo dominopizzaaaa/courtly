@@ -3,8 +3,8 @@ import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockCoaches, lockOrder, lockOutlets, lockWallet } from '../locks.js';
-import { creditsHeldByPlace, grantCredits, returnCredits } from '../money/credits.js';
-import { cancelUnpaidPlaceOrder, moneyHeldForPlace } from '../money/orders.js';
+import { creditsHeldByPlace, creditsReturnedForPlace, creditsSpentOnPlace, grantCredits, returnCredits } from '../money/credits.js';
+import { cancelUnpaidPlaceOrder, moneyHeldForPlace, refundPending } from '../money/orders.js';
 import { expiredHold, type Db, type Interval } from './availability.js';
 import { bookingInclude, isWaiting, type FullBooking, type FullPlace } from './json.js';
 import { bookingName, bookingWhen, tellRequestExpired, tellUnpaid } from './news.js';
@@ -47,6 +47,20 @@ export async function placeValue(db: Db, place: Pick<FullPlace, 'id' | 'userId' 
   if (!place.userId || !place.price || (place.status !== 'CONFIRMED' && place.status !== 'REQUESTED' && !place.lateCancel)) return 0;
   const tx = db as Tx;
   return Math.min(place.price, await creditsHeldByPlace(tx, place.id) + await moneyHeldForPlace(tx, place.id));
+}
+
+/** What its owner got back for a place: credits when it was cancelled, and money
+ * the club refunded. What a cheaper move returned before is not counted, so the
+ * amount is the one that belongs to the price on the booking. */
+export async function placeReturned(db: Db, place: Pick<FullPlace, 'id' | 'userId' | 'status' | 'lateCancel' | 'price'>) {
+  if (!place.userId || !place.price) return { credits: 0, money: 0 };
+  const tx = db as Tx;
+  const paid = await tx.order.findMany({ where: { placeId: place.id, status: { in: ['PAID', 'REFUNDED'] } }, select: { id: true, amount: true, refundedAmount: true } });
+  let money = 0;
+  for (const order of paid) money += order.refundedAmount + await refundPending(tx, order.id);
+  if (place.status !== 'CANCELLED' || place.lateCancel) return { credits: 0, money };
+  const byMove = Math.max(0, await creditsSpentOnPlace(tx, place.id) + paid.reduce((sum, order) => sum + order.amount, 0) - place.price);
+  return { credits: Math.max(0, await creditsReturnedForPlace(tx, place.id) - byMove), money };
 }
 
 /** Return credits to the lots they came from, and turn money that was paid into

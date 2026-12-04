@@ -9,6 +9,7 @@ import {
   CURRENT_TERMS_VERSION, DATA_PROTECTION_OFFICER, LEGAL_DOCUMENTS_APPROVED, LEGAL_ROUTES,
 } from './legal-policy.js';
 import { requireAdmin, requireNamedAdmin, type AdminRequest } from './admin.js';
+import { tellRequestChanged, tellRequestSubmitted } from './privacy-news.js';
 
 const DAY_MS = 86_400_000;
 const ACTIVE_STATUSES = ['RECEIVED', 'IDENTITY_VERIFICATION', 'IN_REVIEW', 'WAITING_FOR_SUBJECT'] as const;
@@ -220,6 +221,7 @@ privacyRouter.post('/requests', asyncRoute(async (req, res) => {
           ? 'Subject acknowledged that withdrawing consent may limit or end affected services.'
           : '',
       } });
+      await tellRequestSubmitted(tx, request);
       return request;
     });
   } catch (error) {
@@ -376,6 +378,7 @@ privacyAdminRouter.patch('/admin/privacy-requests/:id', requireAdmin, requireNam
         delayNotified: Boolean(body.delayReason), legalHold: request.legalHold, decision: request.decision,
       },
     } });
+    await tellRequestChanged(tx, current, request);
     return request;
   });
   res.json({ request: requestJson(updated, true) });

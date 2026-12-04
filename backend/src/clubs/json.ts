@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import type { Closure as ClosureRow, Prisma } from '@prisma/client';
 import type {
-  ClassType, Closure, ClubImage, CoachingType, ManageOutlet, MapDecoration, OutletSite, PackageOffer, PassPlan, Tier, TimeWindow,
+  ClassType, Closure, ClubImage, CoachingType, FloorMap, ManageOutlet, MapDecoration, OutletSite, PackageOffer, PassPlan, Tier, TimeWindow,
 } from '../contract.js';
 import { clubImageUrl } from '../images.js';
 
@@ -16,15 +17,19 @@ export const outletInclude = {
   floors: { orderBy: byOrder, include: { tables: { where: { active: true }, orderBy: { number: 'asc' } } } },
 } satisfies Prisma.OutletInclude;
 type OutletRow = Prisma.OutletGetPayload<{ include: typeof outletInclude }>;
+export const floorJson = (floor: OutletRow['floors'][number]): FloorMap => ({
+  id: floor.id, name: floor.name, width: floor.width, height: floor.height,
+  // Only map.ts writes this column, after checking every entry.
+  decorations: floor.decorations as unknown as MapDecoration[],
+  tables: floor.tables.map(({ id, number, tierId, x, y, rotation }) => ({ id, number, tierId, x, y, rotation })),
+});
+/** The same for as long as nothing on the map changes. Both the page that edits
+ * the map and the save read it from what is stored, so there is no column for it. */
+export const mapVersion = (floors: FloorMap[]) => createHash('sha256').update(JSON.stringify(floors)).digest('base64url');
 export const outletJson = (outlet: OutletRow): OutletSite => ({
   id: outlet.id, name: outlet.name, address: outlet.address, directions: outlet.directions, mapsUrl: outlet.mapsUrl,
   openingHours: outlet.openingHours.map(({ weekday, startMinute, endMinute }) => ({ weekday, startMinute, endMinute })),
-  floors: outlet.floors.map(floor => ({
-    id: floor.id, name: floor.name, width: floor.width, height: floor.height,
-    // Only map.ts writes this column, after checking every entry.
-    decorations: floor.decorations as unknown as MapDecoration[],
-    tables: floor.tables.map(({ id, number, tierId, x, y, rotation }) => ({ id, number, tierId, x, y, rotation })),
-  })),
+  floors: outlet.floors.map(floorJson),
 });
 
 export const closureJson = ({ id, startAt, endAt, reason }: ClosureRow): Closure => ({ id, startAt: startAt.toISOString(), endAt: endAt.toISOString(), reason });
@@ -33,10 +38,11 @@ export const manageOutletInclude = () => ({
   ...outletInclude, closures: { where: { endAt: { gt: new Date() } }, orderBy: { startAt: 'asc' } },
 } satisfies Prisma.OutletInclude);
 type ManageOutletRow = Prisma.OutletGetPayload<{ include: ReturnType<typeof manageOutletInclude> }>;
-export const manageOutletJson = (outlet: ManageOutletRow): ManageOutlet => ({
-  ...outletJson(outlet), active: outlet.active,
-  closures: outlet.closures.map(closureJson),
-});
+/** `bookings` says how many are still on each closure, by its id. */
+export function manageOutletJson(outlet: ManageOutletRow, bookings: Map<string, number>): ManageOutlet {
+  const site = outletJson(outlet);
+  return { ...site, active: outlet.active, closures: outlet.closures.map(row => ({ ...closureJson(row), bookings: bookings.get(row.id) ?? 0 })), mapVersion: mapVersion(site.floors) };
+}
 
 export const tierInclude = { peakPrices: { orderBy: [{ startMinute: 'asc' }, { id: 'asc' }] } } satisfies Prisma.TableTierInclude;
 export const tierJson = (tier: Prisma.TableTierGetPayload<{ include: typeof tierInclude }>): Tier => ({
@@ -63,7 +69,7 @@ export const packageJson = (pack: Prisma.PackageGetPayload<object>): PackageOffe
   usableFor: pack.usableFor,
 });
 
-export const passPlanInclude = { tiers: { select: { tierId: true } } } satisfies Prisma.PassPlanInclude;
+export const passPlanInclude = { tiers: { select: { tierId: true }, orderBy: { tierId: 'asc' } } } satisfies Prisma.PassPlanInclude;
 export const passPlanJson = (plan: Prisma.PassPlanGetPayload<{ include: typeof passPlanInclude }>): PassPlan => ({
   id: plan.id, name: plan.name, description: plan.description, price: plan.price, durationDays: plan.durationDays, maxBookingsPerDay: plan.maxBookingsPerDay,
   windows: plan.windows as unknown as TimeWindow[], tierIds: plan.tiers.map(tier => tier.tierId),

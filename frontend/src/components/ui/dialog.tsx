@@ -3,10 +3,35 @@ import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { giveFocusBack, placeToReturnTo } from '@/lib/focus-return';
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
-export const DialogContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Content>, React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>>(({ className, children, ...props }, ref) => <DialogPrimitive.Portal><DialogPrimitive.Overlay className="dialog-overlay fixed inset-0 z-[60] bg-ink/40 backdrop-blur-sm data-[state=open]:animate-in" /><DialogPrimitive.Content ref={ref} className={cn('dialog-content fixed left-1/2 top-1/2 z-[70] max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-xl max-sm:bottom-0 max-sm:left-0 max-sm:top-auto max-sm:max-h-[calc(100dvh-max(12px,env(safe-area-inset-top)))] max-sm:w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0', className)} {...props}>{children}<DialogPrimitive.Close className="dialog-close absolute right-3 top-3 z-20 grid h-11 w-11 place-items-center rounded-full text-muted transition-colors hover:bg-sunken hover:text-ink" aria-label="Close dialog"><X size={20}/></DialogPrimitive.Close></DialogPrimitive.Content></DialogPrimitive.Portal>);
+
+type PanelProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>;
+/** Notes where the person was while the dialog first draws, before anything in it takes the focus. */
+function RememberPlace({ place }: { place: React.RefObject<HTMLElement[]> }) {
+  React.useState(() => { place.current = placeToReturnTo(); });
+  return null;
+}
+/** An iPhone opens its calendar over the form as soon as a date box gets the
+ * focus, so a form that starts with one starts on the dialog itself. */
+function startAtTop(event: Event) {
+  const panel = event.target as HTMLElement;
+  if (!panel.querySelector('input:enabled, select, textarea, button:enabled')?.matches('[type=date], [type=time]')) return;
+  event.preventDefault();
+  panel.focus();
+}
+/** The bare panel under every dialog. Ours open from state rather than from a
+ * DialogTrigger, so Radix does not know where the focus has to go back to. */
+export const DialogPanel = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Content>, PanelProps>(({ children, ...props }, ref) => {
+  const place = React.useRef<HTMLElement[]>([]);
+  return <DialogPrimitive.Content ref={ref} onOpenAutoFocus={startAtTop} {...props} onCloseAutoFocus={event => { event.preventDefault(); giveFocusBack(place.current); }}><RememberPlace place={place} />{children}</DialogPrimitive.Content>;
+});
+DialogPanel.displayName = 'DialogPanel';
+
+/** `closable={false}` is for a question that must be answered: no X, and neither Escape nor a press outside closes it. */
+export const DialogContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Content>, PanelProps & { closable?: boolean }>(({ className, children, closable = true, ...props }, ref) => <DialogPrimitive.Portal><DialogPrimitive.Overlay className="dialog-overlay fixed inset-0 z-[60] bg-ink/40 backdrop-blur-sm data-[state=open]:animate-in" /><DialogPanel ref={ref} {...(closable ? {} : { onEscapeKeyDown: (event: KeyboardEvent) => event.preventDefault(), onInteractOutside: (event: Event) => event.preventDefault() })} className={cn('dialog-content fixed left-1/2 top-1/2 z-[70] max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-xl max-sm:bottom-0 max-sm:left-0 max-sm:top-auto max-sm:max-h-[calc(100dvh-max(12px,env(safe-area-inset-top)))] max-sm:w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0', className)} {...props}>{children}{closable && <DialogPrimitive.Close className="dialog-close absolute right-3 top-3 z-20 grid h-11 w-11 place-items-center rounded-full text-muted transition-colors hover:bg-sunken hover:text-ink" aria-label="Close dialog"><X size={20}/></DialogPrimitive.Close>}</DialogPanel></DialogPrimitive.Portal>);
 DialogContent.displayName = 'DialogContent';
 export const DialogTitle = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Title>, React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>>(({ className, ...props }, ref) => <DialogPrimitive.Title ref={ref} className={cn(className, 'pr-14')} {...props} />);
 DialogTitle.displayName = 'DialogTitle';

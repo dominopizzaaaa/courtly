@@ -1,14 +1,13 @@
 'use client';
 
-import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CheckRow } from '@/components/ui/form';
-import type { OpeningHour } from '@/lib/contract';
+import type { EditInput, OpeningHour } from '@/lib/contract';
 import { weekdayNames } from '@/lib/utils';
 import { FormDialog } from '../form-dialog';
 import { timeLabel, TimeSelect, weekOrder } from '../time-windows';
-import { useSave } from '../use-save';
+import { useItemForm } from '../use-item-form';
 
 /** Days with the same hours are said once: "Mon to Fri: 9 am to 10 pm". */
 export function hoursSummary(hours: OpeningHour[]) {
@@ -23,14 +22,22 @@ export function hoursSummary(hours: OpeningHour[]) {
 }
 
 const usual = { startMinute: 9 * 60, endMinute: 22 * 60 };
+type Hours = { openingHours: OpeningHour[] };
 
-export function HoursDialog({ outletName, hours, onSave, onClose }: { outletName: string; hours: OpeningHour[]; onSave: (hours: OpeningHour[]) => Promise<unknown>; onClose: () => void }) {
-  const [value, setValue] = useState<OpeningHour[]>(hours.length ? hours : weekOrder.map(weekday => ({ weekday, ...usual })));
-  const save = useSave();
-  const setDay = (weekday: number, next: Array<Omit<OpeningHour, 'weekday'>>) => setValue(current => [...current.filter(hour => hour.weekday !== weekday), ...next.map(hour => ({ weekday, startMinute: hour.startMinute, endMinute: hour.endMinute }))]);
+export function HoursDialog({ outletName, hours, reload, onSave, onClose }: { outletName: string; hours: OpeningHour[]; reload: () => unknown; onSave: (input: EditInput<Hours>) => Promise<unknown>; onClose: () => void }) {
+  const { value: { openingHours: value }, edit, save, news, store } = useItemForm<Hours, Hours>({
+    // A new outlet starts with the usual hours filled in. They count once they are saved.
+    item: { openingHours: hours }, read: ({ openingHours }) => ({ openingHours: openingHours.length ? openingHours : weekOrder.map(weekday => ({ weekday, ...usual })) }), write: form => form,
+    say: { openingHours: ['Opening hours', saved => hoursSummary(saved).map(group => `${group.days} ${group.text}`).join('; ')] }, reload,
+  });
+  // In the order they are saved, so a day put back as it was is no change.
+  const setDays = (weekdays: readonly number[], next: Array<Omit<OpeningHour, 'weekday'>>) => edit({ openingHours: [
+    ...value.filter(hour => !weekdays.includes(hour.weekday)), ...weekdays.flatMap(weekday => next.map(({ startMinute, endMinute }) => ({ weekday, startMinute, endMinute }))),
+  ].sort((a, b) => a.weekday - b.weekday) });
+  const setDay = (weekday: number, next: Array<Omit<OpeningHour, 'weekday'>>) => setDays([weekday], next);
   const ofDay = (weekday: number) => value.filter(hour => hour.weekday === weekday);
-  return <FormDialog open wide onClose={onClose} title={`Opening hours of ${outletName}`} description="Players can only book inside these hours. Your team can book outside them." saveLabel="Save hours" save={save}
-    onSave={() => void save.run(() => onSave(value), 'Opening hours saved').then(done => { if (done) onClose(); })}>
+  return <FormDialog open wide onClose={onClose} title={`Opening hours of ${outletName}`} description="Players can only book inside these hours. Your team can book outside them." saveLabel="Save hours" save={save} news={news}
+    onSave={() => void store(onSave, 'Opening hours saved').then(done => { if (done) onClose(); })}>
     <ul className="divide-y divide-line">{weekOrder.map((weekday, index) => {
       const day = ofDay(weekday); const name = weekdayNames[weekday]!;
       return <li key={weekday} className="grid gap-2 py-3 sm:grid-cols-[8.5rem_1fr]">
@@ -45,7 +52,7 @@ export function HoursDialog({ outletName, hours, onSave, onClose }: { outletName
                 : <Button size="icon" variant="ghost" aria-label={`Add a second opening time on ${name}`} title="Closed in between? Add a second opening time" disabled={hour.endMinute > 1380} onClick={() => setDay(weekday, [...day, { startMinute: hour.endMinute + 30, endMinute: Math.min(hour.endMinute + 120, 1440) }])}><Plus size={16} aria-hidden /></Button>}
             </div>;
           })}
-          {index === 0 && day.length > 0 && <Button size="sm" variant="ghost" onClick={() => { for (const other of weekOrder.slice(1)) setDay(other, day); }}>Use {name}’s hours every day</Button>}
+          {index === 0 && day.length > 0 && <Button size="sm" variant="ghost" onClick={() => setDays(weekOrder.slice(1), day)}>Use {name}’s hours every day</Button>}
         </div></li>;
     })}</ul>
   </FormDialog>;

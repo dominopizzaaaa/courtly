@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { RequestHandler } from 'express';
+import { adminJobs } from './admin-session.js';
 import { bookingsJobs } from './bookings/jobs.js';
 import { clubsJobs } from './clubs/jobs.js';
 import { config } from './config.js';
@@ -7,6 +8,7 @@ import { createEmailProvider } from './email-provider.js';
 import type { Job } from './jobs.js';
 import { moneyJobs } from './money/jobs.js';
 import { processOutboundDeliveries } from './outbound-worker.js';
+import { privacyJobs } from './privacy-news.js';
 
 export function outboundWorkerOptions() {
   return {
@@ -23,7 +25,7 @@ async function sendQueuedEmail(until: number) {
 
 // Email runs last so anything the earlier jobs queued leaves in this pass.
 export const allJobs: Job[] = [
-  ...bookingsJobs, ...moneyJobs, ...clubsJobs,
+  ...bookingsJobs, ...moneyJobs, ...clubsJobs, ...privacyJobs, ...adminJobs,
   { name: 'email', run: sendQueuedEmail, afterWrites: () => config.email.enabled },
 ];
 

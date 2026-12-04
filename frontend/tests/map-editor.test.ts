@@ -50,6 +50,14 @@ describe('moving', () => {
     const state = run(three(), { type: 'select', ids: ['a'] }, { type: 'dragStart' }, { type: 'dragMove', dx: 1, dy: 1, leadId: 'a', reach: 15, snap: true }, { type: 'dragEnd' });
     expect([state.past.length, isDirty(state)]).toEqual([0, false]);
   });
+  it('puts everything back when a second finger interrupts', () => {
+    const start = run(three(), { type: 'select', ids: ['a'] });
+    for (const drag of [{ type: 'dragMove', dx: 300, dy: 200, leadId: 'a', reach: 15, snap: true }, { type: 'dragTurn', id: 'a', rotation: 270 }] satisfies EditorAction[]) {
+      const state = run(start, { type: 'dragStart' }, drag, { type: 'dragCancel' });
+      expect([find(state, 'a'), state.past.length, isDirty(state), state.drag, state.guides]).toEqual([find(start, 'a'), 0, false, null, []]);
+    }
+    expect(run(start, { type: 'dragCancel' })).toBe(start);
+  });
   it('moves a group together and stops it at the wall without squashing it', () => {
     const state = run(three(), { type: 'select', ids: ['a', 'b'] }, { type: 'dragStart' }, { type: 'dragMove', dx: -9000, dy: 0, leadId: 'b', reach: 15, snap: false }, { type: 'dragEnd' });
     expect([find(state, 'a').x, find(state, 'b').x]).toEqual([137, 737]);

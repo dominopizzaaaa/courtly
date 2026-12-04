@@ -1,5 +1,6 @@
 import { Prisma, type Business, type User } from '@prisma/client';
 import { recordAudit } from '../audit.js';
+import { calendarInclude, openBookingJson } from '../bookings/json.js';
 import { clubWhen } from '../club-time.js';
 import type { AdjustCreditsInput, CalendarBooking, ClubPlayer, Page, PlayerDetail } from '../contract.js';
 import { prisma, retryingTransaction } from '../db.js';
@@ -10,7 +11,7 @@ import { pageOf } from '../paging.js';
 import { changeCreditExpiry, grantCredits, removeCredits } from './credits.js';
 import { formatCredits, formatCreditUse } from './format.js';
 import { orderInclude, orderJson } from './order-json.js';
-import { assertPlayer } from './orders.js';
+import { alreadyDone, assertPlayer } from './orders.js';
 import { creditHistory, walletClubSelect, walletJson } from './wallet.js';
 
 /** The club's own players: who they are, what they hold, and changes by staff. */
@@ -63,22 +64,9 @@ async function upcomingBookings(businessId: string, userId: string): Promise<Cal
   const mine = { userId, status: { not: 'CANCELLED' as const } };
   const rows = await prisma.booking.findMany({
     where: { businessId, status: 'ACTIVE', endAt: { gt: new Date() }, places: { some: mine } }, orderBy: { startAt: 'asc' }, take: 20,
-    include: {
-      tables: { include: { table: { select: { id: true, number: true } } } }, classType: { select: { name: true } }, coachingType: { select: { name: true } },
-      coachMember: { include: { user: { select: { name: true } } } }, places: { where: mine, include: { user: { select: { name: true, phone: true } } } },
-    },
+    include: { ...calendarInclude, places: { ...calendarInclude.places, where: mine } },
   });
-  return rows.map(row => ({
-    id: row.id, kind: row.kind, startAt: row.startAt.toISOString(), endAt: row.endAt.toISOString(), outletId: row.outletId,
-    tables: row.tables.map(({ table }) => ({ id: table.id, number: table.number })).sort((a, b) => a.number - b.number),
-    title: row.title || (row.classType?.name ?? row.coachingType?.name ?? 'Table'), coach: row.coachMember ? { memberId: row.coachMember.id, name: row.coachMember.user.name } : null,
-    classTypeId: row.classTypeId, coachingTypeId: row.coachingTypeId, capacity: row.capacity, seriesId: row.seriesId, notes: row.notes, detailsHidden: false,
-    places: row.places.map(place => ({
-      id: place.id, userId: place.userId, name: place.user?.name ?? place.guestName, guestName: place.guestName, guestAge: place.guestAge, phone: place.user?.phone ?? '',
-      status: place.status, method: place.method, price: place.price, attendance: place.attendance,
-      holdExpiresAt: place.holdExpiresAt?.toISOString() ?? null, moveToStartAt: place.moveToStartAt?.toISOString() ?? null,
-    })),
-  }));
+  return rows.map(row => openBookingJson(row));
 }
 
 /** Only an exact, verified address finds someone, so staff cannot browse or
@@ -105,6 +93,7 @@ export function adjustCredits(club: Business, userId: string, input: AdjustCredi
     const holder = { businessId: club.id, userId };
     await lockWallet(tx, club.id, userId);
     await assertPlayer(tx, club.id, userId);
+    if (await alreadyDone(tx, club.id, input.idempotencyKey)) return;
     const player = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true } });
     const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
     const amount = formatCredits(Math.abs(input.amount));

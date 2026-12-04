@@ -42,15 +42,15 @@ const andLater = (more: number, what: string) => (more ? `, and ${more} ${what}$
 
 /** What someone wants to find again in the email: the way there, and the last
  * moment to change their mind. */
-function toKnow(booking: FullBooking) {
+function toKnow(booking: FullBooking, place: FullPlace) {
   if (booking.kind === 'BLOCK') return '';
-  const until = freeCancelUntil(booking.business, booking.kind, booking.startAt);
+  const until = freeCancelUntil(booking.business, booking.kind, booking.startAt, place.cancelHours);
   return `${booking.outlet.address ? ` ${booking.outlet.address}.` : ''}${until > new Date() ? ` Free to cancel until ${clubWhen(booking.business, until)}.` : ''}`;
 }
 
 /** The place is booked: by the player, by staff, after payment or after a yes. */
 export const tellConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace, moreDates = 0) => toPlayer(tx, booking, place, {
-  type: 'BOOKING_CONFIRMED', title: `Booked: ${bookingName(booking)}`, body: `${where(booking)}${andLater(moreDates, 'more weekly date')}.${place.guestName ? ` For ${place.guestName}.` : ''}${toKnow(booking)}`,
+  type: 'BOOKING_CONFIRMED', title: `Booked: ${bookingName(booking)}`, body: `${where(booking)}${andLater(moreDates, 'more weekly date')}.${place.guestName ? ` For ${place.guestName}.` : ''}${toKnow(booking, place)}`,
   email: { key: `confirmed:${place.id}` }, onlyWhile: { placeId: place.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
 });
 export const tellCoachConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace) => toTeam(tx, booking, coachOf(booking, null), {
@@ -75,7 +75,7 @@ export const tellAccepted = (tx: Tx, booking: FullBooking, place: FullPlace) => 
     email: { key: `pay:${place.id}`, actionNeeded: true, actionLabel: 'Pay now' }, onlyWhile: { placeId: place.id, status: ['AWAITING_PAYMENT'] },
   })
   : toPlayer(tx, booking, place, {
-    type: 'REQUEST_ACCEPTED', title: `Accepted: ${bookingName(booking)}`, body: `${where(booking)}. See you there.${toKnow(booking)}`,
+    type: 'REQUEST_ACCEPTED', title: `Accepted: ${bookingName(booking)}`, body: `${where(booking)}. See you there.${toKnow(booking, place)}`,
     email: { key: `confirmed:${place.id}` }, onlyWhile: { placeId: place.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
   });
 
@@ -98,6 +98,16 @@ export async function tellUnpaid(tx: Tx, booking: FullBooking, place: FullPlace)
 
 export const tellCancelledByClub = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, returned: number, moreDates = 0) => toPlayer(tx, booking, place, {
   type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, body: `The club cancelled ${where(booking)}${andLater(moreDates, 'later date')}.${because(reason)}${backText(returned)}`, email: { key: `cancelled:${place.id}` },
+});
+/** Only their own place: the class itself goes on. */
+export const tellTakenOut = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, returned: number) => toPlayer(tx, booking, place, {
+  type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, email: { key: `cancelled:${place.id}` },
+  body: `The club cancelled ${place.guestName ? `the place for ${place.guestName}` : 'your place'}: ${where(booking)}.${because(reason)}${backText(returned)}`,
+});
+/** They asked staff to cancel. Says what their booking page says. */
+export const tellCancelledAsAsked = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, { returned, late }: { returned: number; late: boolean }) => toPlayer(tx, booking, place, {
+  type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, email: { key: `cancelled:${place.id}` },
+  body: `Cancelled at your request: ${where(booking)}.${because(reason)}${late ? ' It was after the free cancellation time, so nothing came back.' : backText(returned)}`,
 });
 export const tellGivenBack = (tx: Tx, booking: FullBooking, place: FullPlace, returned: number) => toPlayer(tx, booking, place, {
   type: 'CREDITS_ADDED', title: `Credits returned: ${bookingName(booking)}`, body: `The club gave back your cancelled booking, ${where(booking)}.${backText(returned)}`, email: { key: `given-back:${place.id}` },

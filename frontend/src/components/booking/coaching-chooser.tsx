@@ -51,7 +51,7 @@ export function CoachingChooser({ club, today, choices, onChange, moving, childr
       <Step className="lg:border-t-0 lg:pt-0" title="What time" hint={`${shortDateKey(choices.date)}, ${duration(type.minutes)}${coach ? ` with ${coach.name}` : ''}`}>
         {slots.loading ? <Loading label="Looking for free times…" /> : slots.error && !slots.data ? <LoadError message={slots.error} retry={() => void slots.reload()} />
           : slots.data?.slots.length ? <TimePicker timezone={club.timezone} value={chosen?.startAt ?? null} onChange={start => onChange({ start })} options={slots.data.slots.map(slot => ({ startAt: slot.startAt, available: true }))} />
-            : <EmptyState title="No free times on this day">Try another day{club.coaches.length > 1 && !moving ? ' or another coach' : ''}.</EmptyState>}
+            : <EmptyState title="No free times on this day" action={slots.data?.nextDate && slots.data.nextDate <= lastDate(club, today) && <button type="button" className="min-h-11 font-semibold underline underline-offset-4" onClick={() => onChange({ date: slots.data!.nextDate, start: null })}>Go to {shortDateKey(slots.data.nextDate)}</button>}>Try another day{club.coaches.length > 1 && !moving ? ' or another coach' : ''}.</EmptyState>}
         {choices.startAt && !chosen && slots.data && <Notice tone="warning" className="mt-4">That time isn’t free any more. Pick another one.</Notice>}
       </Step>
     </div> : <p className="border-t border-line py-6 text-muted">Choose a coach to see free times.</p>}

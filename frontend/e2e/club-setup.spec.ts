@@ -125,3 +125,155 @@ test('a new owner sets up a club and submits it', async ({ page }) => {
   await page.goto(`/c/${slug}`);
   await expect(page.getByRole('heading', { name: 'We couldn’t find that club' })).toBeVisible();
 });
+
+test('changes are not lost by leaving, or by an older window', async ({ page, context }) => {
+  await signUp(page);
+  const call = async (method: 'post' | 'put' | 'get', path: string, data?: object) => { const response = await page.request[method](`/api${path}`, data ? { data } : {}); expect(response.ok(), await response.text()).toBe(true); return response.json(); };
+  const { slug } = await call('post', '/clubs', { name: `Two Windows ${Date.now()}` });
+  const base = `/clubs/${slug}/manage`;
+  const outlet = await call('post', `${base}/outlets`, { name: 'Main outlet', address: '1 Lorong 1', directions: '', mapsUrl: '', openingHours: [] });
+  const tier = await call('post', `${base}/tiers`, { name: 'Normal', description: '', color: '#2f7d5b', hourlyPrice: 1200, peakPrices: [] });
+  await call('put', `${base}/outlets/${outlet.id}/map`, { version: outlet.mapVersion, floors: [{ ...outlet.floors[0], tables: [{ number: 1, tierId: tier.id, x: 500, y: 500, rotation: 90 }] }] });
+
+  // On a phone the menu covers the page, so the keyboard must not get behind it.
+  const follow = async (name: string) => { if (await page.getByRole('button', { name: 'Menu' }).isVisible()) await page.getByRole('button', { name: 'Menu' }).click(); await page.getByRole('link', { name, exact: true }).click(); };
+  const asked = page.getByRole('heading', { name: 'Leave without saving?' });
+  await page.goto(`/manage/${slug}`);
+  if (await page.getByRole('button', { name: 'Menu' }).isVisible()) {
+    await page.getByRole('button', { name: 'Menu' }).press('Enter');
+    await page.getByRole('link', { name: 'My own bookings' }).focus();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('main')))).toBe(false);
+    await page.getByRole('link', { name: 'Calendar', exact: true }).focus();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Menu' })).toBeFocused();
+  }
+
+  await follow('Club page and rules');
+  const about = page.getByLabel('About your club');
+  await about.fill('Not saved yet');
+  for (const leave of [() => follow('Calendar'), () => page.evaluate(() => window.history.back())]) {
+    await leave();
+    await expect(asked).toBeVisible();
+    await page.getByRole('button', { name: 'Go back' }).click();
+    await expect(about).toHaveValue('Not saved yet');
+    expect(new URL(page.url()).pathname).toBe(`/manage/${slug}/settings`);
+  }
+  await page.evaluate(() => window.history.back());
+  await page.getByRole('button', { name: 'Leave without saving' }).click();
+  await page.waitForURL(`**/manage/${slug}`);
+
+  // Two windows, each changing its own field.
+  const other = await context.newPage();
+  for (const one of [page, other]) await one.goto(`/manage/${slug}/settings`);
+  await about.fill('From the first window');
+  await page.getByRole('button', { name: 'Save club page' }).click();
+  await expect(page.getByText('Club page saved')).toBeVisible();
+  await other.getByLabel('One short line').fill('From the second window');
+  await other.getByRole('button', { name: 'Save club page' }).click();
+  await expect(other.getByText('Club page saved')).toBeVisible();
+  expect(await call('get', `${base}/settings`)).toMatchObject({ description: 'From the first window', tagline: 'From the second window' });
+  await follow('Outlets and tables');
+  await expect(asked).toBeHidden();
+
+  // Two windows with the same map: the older one may not write over the newer.
+  await other.goto(`/manage/${slug}/tables`);
+  for (const one of [page, other]) await one.getByRole('button', { name: 'Edit map' }).click();
+  for (const one of [page, page, other]) {
+    await one.getByRole('button', { name: 'Table 1, Normal' }).focus();
+    await one.keyboard.press('Shift+ArrowRight');
+    const answer = one.waitForResponse(response => response.url().endsWith('/map'));
+    await one.getByRole('button', { name: 'Save map' }).click();
+    expect((await answer).status()).toBe(one === page ? 200 : 409);
+    // The map can't be touched until the answer is on screen.
+    await expect(one.locator('[inert]')).toHaveCount(0);
+  }
+  await expect(other.getByRole('alert').filter({ hasText: 'Someone else changed this map.' })).toBeVisible();
+  await expect(other.getByRole('button', { name: 'Save map' })).toBeEnabled();
+  expect((await call('get', `${base}/outlets`))[0].floors[0].tables[0].x).toBe(700);
+});
+
+test('two people editing the same package and hours never undo each other', async ({ page, browser }) => {
+  await signUp(page);
+  const call = async (who: Page, method: 'post' | 'get', path: string, data?: object) => { const response = await who.request[method](`/api${path}`, data ? { data } : {}); expect(response.ok(), await response.text()).toBe(true); return response.json(); };
+  const { slug } = await call(page, 'post', '/clubs', { name: `Two People ${Date.now()}` });
+  const base = `/clubs/${slug}/manage`; const everyDay = [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, startMinute: 540, endMinute: 1320 }));
+  await call(page, 'post', `${base}/outlets`, { name: 'Main outlet', address: '1 Lorong 1', directions: '', mapsUrl: '', openingHours: everyDay });
+  await call(page, 'post', `${base}/packages`, { name: 'Ten hours', description: '', category: '', price: 12000, credits: 14400, validityDays: 180, usableFor: [] });
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  const other = await context.newPage();
+  await signUp(other);
+  const { link } = await call(page, 'post', `${base}/invites`, { email: (await call(other, 'get', '/auth/me')).user.email, isCoach: false, permissions: ['CATALOGUE'] });
+  await call(other, 'post', `/invites/${new URL(link).pathname.split('/').at(-1)}/accept`, {});
+  const saved = async () => (await call(page, 'get', `${base}/packages`))[0];
+  const save = (who: Page, name = 'Save') => who.getByRole('button', { name, exact: true }).click();
+
+  for (const one of [page, other]) { await one.goto(`/manage/${slug}/packages`); await one.getByRole('button', { name: 'Edit Ten hours' }).click(); }
+  await page.getByLabel('Price', { exact: true }).fill('130');
+  await save(page);
+  await expect(page.getByText('Package saved')).toBeVisible();
+  // The price changed, so the credits it buys have to be looked at again.
+  await other.getByLabel('Credits they get').fill('160');
+  await other.getByLabel('Description').fill('For regulars');
+  await save(other);
+  const refused = other.getByRole('alert').filter({ hasText: 'This package changed while you had this open' });
+  await expect(refused).toContainText('Price: S$130');
+  await expect(other.getByLabel('Price', { exact: true })).toHaveValue('130');
+  await expect(other.getByLabel('Credits they get')).toHaveValue('160');
+  expect(await saved()).toMatchObject({ price: 13000, credits: 14400, description: '' });
+  await save(other);
+  await expect(other.getByText('Package saved')).toBeVisible();
+  expect(await saved()).toMatchObject({ price: 13000, credits: 16000, description: 'For regulars' });
+
+  for (const one of [page, other]) { await one.goto(`/manage/${slug}/tables`); await one.getByRole('button', { name: 'Change hours' }).click(); }
+  await page.getByLabel('Monday closes').selectOption({ label: '11 pm' });
+  await save(page, 'Save hours');
+  await expect(page.getByText('Opening hours saved')).toBeVisible();
+  await other.getByLabel('Sunday opens').selectOption({ label: '10 am' });
+  await save(other, 'Save hours');
+  await expect(other.getByRole('alert').filter({ hasText: 'These opening hours changed' })).toContainText('Mon 9 am to 11 pm');
+  await expect(other.getByLabel('Sunday opens')).toHaveValue('600');
+  // Whoever cancels has the other person's hours in front of them.
+  await other.getByRole('button', { name: 'Cancel' }).click();
+  await expect(other.getByText('9 am to 11 pm')).toBeVisible();
+  await context.close();
+});
+
+test('two fingers zoom the map and never turn a table', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium' || !(await page.evaluate(() => navigator.maxTouchPoints > 0)), 'needs real touch events');
+  await signUp(page);
+  await page.goto('/create-club');
+  await page.getByLabel('Club name').fill(`Two Fingers ${Date.now()}`);
+  await page.getByLabel('Where do people play?').fill('1 Lorong 1');
+  await page.getByRole('button', { name: 'Create club' }).click();
+  await page.waitForURL('**/settings');
+  const slug = /\/manage\/([^/]+)/.exec(page.url())![1];
+  expect((await page.request.post(`/api/clubs/${slug}/manage/tiers`, { data: { name: 'Normal', description: '', color: '#2f7d5b', hourlyPrice: 1200, peakPrices: [] } })).ok()).toBe(true);
+  await page.goto(`/manage/${slug}/tables`);
+  await page.getByRole('button', { name: 'Place your tables' }).click();
+  await page.getByRole('button', { name: 'Lay them out' }).click();
+  await page.getByRole('button', { name: 'Save map' }).click();
+  await expect(page.getByText('Map saved')).toBeVisible();
+
+  const table = page.getByRole('button', { name: 'Table 1, Normal' });
+  const touch = await page.context().newCDPSession(page);
+  const fingers = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: number[][]) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x: x!, y: y!, id })) });
+  const before = (await table.boundingBox())!; const where = await table.getAttribute('transform');
+  const [x, y] = [before.x + before.width / 2, before.y + before.height / 2];
+  await fingers('touchStart', [[x, y]]);
+  await fingers('touchMove', [[x, y + 12]]);
+  await expect(table).not.toHaveAttribute('transform', where!);
+  await fingers('touchStart', [[x, y + 12], [x + 45, y]]);
+  for (let step = 1; step <= 5; step += 1) await fingers('touchMove', [[x, y + 12], [x + 45 + 10 * step, y]]);
+  await fingers('touchEnd', []);
+  await expect(table).toHaveAttribute('transform', where!);
+  await expect(page.getByRole('button', { name: 'Save map' })).toBeDisabled();
+  expect((await table.boundingBox())!.width).toBeGreaterThan(before.width * 1.3);
+
+  await page.getByRole('button', { name: 'Fit' }).click();
+  await fingers('touchStart', [[x, y]]);
+  for (let step = 1; step <= 5; step += 1) await fingers('touchMove', [[x, y + 6 * step]]);
+  await fingers('touchEnd', []);
+  await expect(table).not.toHaveAttribute('transform', where!);
+  await expect(page.getByRole('button', { name: 'Save map' })).toBeEnabled();
+});

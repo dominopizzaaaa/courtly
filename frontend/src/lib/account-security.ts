@@ -22,10 +22,36 @@ export function safeLocalReturnPath(value: string | null | undefined) {
   }
 }
 
+/** Pages that make no sense once someone is signed in. */
+const signInPages = /^\/(?:login|signup|forgot-password|reset-password|auth\/mfa|account\/(?:reset-password|confirm-email|verify-email))\/?$/u;
+/** Where someone was going before they had to sign in, or null. */
+export function signInReturnPath(requested: string | null | undefined) {
+  const path = safeLocalReturnPath(requested);
+  return path && !signInPages.test(new URL(path, 'https://courtly.local').pathname) ? path : null;
+}
 /** Where to go after signing in: what they were doing, or their own home page. */
-export const authDestination = (requested?: string | null) => safeLocalReturnPath(requested) ?? '/';
-/** A link to sign in (or up) that comes back here afterwards. */
-export const signInHref = (returnTo: string, page: '/login' | '/signup' = '/login') => `${page}?${new URLSearchParams({ next: returnTo })}`;
+export const authDestination = (requested?: string | null) => signInReturnPath(requested) ?? '/';
+/** A link to one of the sign-in pages that comes back here afterwards. */
+export const signInHref = (returnTo: string | null, page: '/login' | '/signup' | '/forgot-password' = '/login') => returnTo ? `${page}?${new URLSearchParams({ next: returnTo })}` : page;
+
+const resetReturnKey = 'courtly:after-password-reset';
+/** Longer than a reset link works. */
+const resetReturnMs = 60 * 60_000;
+type Keep = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+const browserStorage = (): Keep | null => { try { return typeof window === 'undefined' ? null : window.localStorage; } catch { return null; } };
+
+/** The link in a password email opens on its own, often in a new tab. Only this
+ * browser remembers what the person was doing; the email says nothing about it. */
+export function rememberResetReturn(returnTo: string | null, storage = browserStorage()) {
+  const path = signInReturnPath(returnTo);
+  try { if (path) storage?.setItem(resetReturnKey, JSON.stringify({ path, until: Date.now() + resetReturnMs })); else storage?.removeItem(resetReturnKey); } catch { /* Storage can be unavailable. */ }
+}
+export function readResetReturn(storage: Pick<Storage, 'getItem'> | null = browserStorage()): string | null {
+  try {
+    const kept = JSON.parse(storage?.getItem(resetReturnKey) ?? 'null') as { path?: string; until?: number } | null;
+    return kept && typeof kept.path === 'string' && Number(kept.until) > Date.now() ? signInReturnPath(kept.path) : null;
+  } catch { return null; }
+}
 
 export function consumeFragmentToken(
   location: BrowserLocation,
@@ -78,6 +104,11 @@ export function readMfaLoginChallenge(storage?: Pick<Storage, 'getItem'>): Store
   } catch {
     return null;
   }
+}
+
+/** What the person was doing, also when the step itself has expired. */
+export function readMfaReturnPath(storage?: Pick<Storage, 'getItem'>): string | null {
+  try { return signInReturnPath((JSON.parse((storage ?? window.sessionStorage).getItem(mfaChallengeKey) ?? 'null') as { returnTo?: string } | null)?.returnTo); } catch { return null; }
 }
 
 export function clearMfaLoginChallenge(storage?: Pick<Storage, 'removeItem'>) {

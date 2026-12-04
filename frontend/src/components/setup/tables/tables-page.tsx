@@ -12,6 +12,7 @@ import { useApi } from '@/lib/use-api';
 import { ArchivedList, Section } from '../catalogue-ui';
 import { ConfirmDialog, FormDialog } from '../form-dialog';
 import { useCatalogue } from '../use-catalogue';
+import { asTyped, useItemForm, type Say } from '../use-item-form';
 import { useSave } from '../use-save';
 import { OutletCard } from './outlet-card';
 import { TierSection } from './tiers';
@@ -37,22 +38,27 @@ export function TablesPage() {
       <Section title="Outlets" description="Each address has its own opening hours and map." action={open.length > 0 && <Button variant="outline" onClick={() => setEditing('new')}><Plus size={17} aria-hidden />Add an outlet</Button>}>
         {outlets.error && !list ? <LoadError message={outlets.error} retry={outlets.reload} /> : !list ? <Loading />
           : !open.length ? <EmptyState title="Where do people play?" action={<Button onClick={() => setEditing('new')}>Add your first outlet</Button>}>Add your address. Next you set its opening hours and place its tables.</EmptyState>
-            : <div className="space-y-6">{open.map(outlet => <OutletCard key={outlet.id} slug={slug} outlet={outlet} tiers={tiers.items ?? []} timezone={timezone} onChange={change} onEdit={() => setEditing(outlet)} />)}</div>}
+            : <div className="space-y-6">{open.map(outlet => <OutletCard key={outlet.id} slug={slug} outlet={outlet} tiers={tiers.items ?? []} timezone={timezone} reload={outlets.reload} onChange={change} onEdit={() => setEditing(outlet)} />)}</div>}
         <ArchivedList label="Closed outlets" items={closed} restore={async id => change(await apiPatch<ManageOutlet>(`/clubs/${slug}/manage/outlets/${id}`, { active: true }))} />
       </Section>
     </div>
-    {editing && <OutletDialog slug={slug} outlet={editing === 'new' ? null : editing} first={!open.length} onChange={change} onClose={() => setEditing(null)} />}
+    {editing && <OutletDialog slug={slug} outlet={editing === 'new' ? null : editing} first={!open.length} reload={outlets.reload} onChange={change} onClose={() => setEditing(null)} />}
   </>;
 }
 
-function OutletDialog({ slug, outlet, first, onChange, onClose }: { slug: string; outlet: ManageOutlet | null; first: boolean; onChange: (outlet: ManageOutlet) => void; onClose: () => void }) {
-  const [value, setValue] = useState({ name: outlet?.name ?? '', address: outlet?.address ?? '', directions: outlet?.directions ?? '', mapsUrl: outlet?.mapsUrl ?? '' });
+type Details = Omit<OutletInput, 'active' | 'openingHours'>;
+const sayOutlet: Say<Details> = { name: ['Name', asTyped], address: ['Address', asTyped], directions: ['How to find it', asTyped], mapsUrl: ['Google Maps link', asTyped] };
+
+function OutletDialog({ slug, outlet, first, reload, onChange, onClose }: { slug: string; outlet: ManageOutlet | null; first: boolean; reload: () => unknown; onChange: (outlet: ManageOutlet) => void; onClose: () => void }) {
+  const { value, edit, save, news, store: send } = useItemForm<Details, Details>({
+    item: outlet, blank: { name: '', address: '', directions: '', mapsUrl: '' }, read: ({ name, address, directions, mapsUrl }) => ({ name, address, directions, mapsUrl }), write: form => form, say: sayOutlet, reload,
+  });
   const [closing, setClosing] = useState(false);
-  const save = useSave(); const close = useSave();
-  const field = (key: keyof typeof value) => ({ value: value[key], onChange: (event: { target: { value: string } }) => setValue({ ...value, [key]: event.target.value }) });
+  const close = useSave();
+  const field = (key: keyof typeof value) => ({ value: value[key], onChange: (event: { target: { value: string } }) => edit({ [key]: event.target.value }) });
   const base = `/clubs/${slug}/manage/outlets`;
-  const store = () => save.run(async () => onChange(outlet ? await apiPatch<ManageOutlet>(`${base}/${outlet.id}`, value) : await apiPost<ManageOutlet>(base, { ...value, openingHours: [] } satisfies OutletInput)), outlet ? 'Outlet saved' : 'Outlet added');
-  return <FormDialog open onClose={onClose} title={outlet ? `Edit ${outlet.name}` : 'Add an outlet'} save={save} onSave={() => void store().then(done => { if (done) onClose(); })}
+  const store = () => send(async input => onChange(outlet ? await apiPatch<ManageOutlet>(`${base}/${outlet.id}`, input) : await apiPost<ManageOutlet>(base, { ...value, openingHours: [] } satisfies OutletInput)), outlet ? 'Outlet saved' : 'Outlet added');
+  return <FormDialog open onClose={onClose} title={outlet ? `Edit ${outlet.name}` : 'Add an outlet'} save={save} news={news} onSave={() => void store().then(done => { if (done) onClose(); })}
     extra={outlet && <Button variant="ghost" onClick={() => setClosing(true)}>Close for good</Button>}>
     <Field label="Name" hint={first ? 'Often the area, such as Bukit Merah' : 'So players can tell your outlets apart'}><input {...field('name')} maxLength={80} required /></Field>
     <Field label="Address"><input {...field('address')} maxLength={300} required autoComplete="street-address" /></Field>

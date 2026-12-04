@@ -8,13 +8,14 @@ import { Button } from '@/components/ui/button';
 import { CheckRow, Field, MoneyInput, Segmented } from '@/components/ui/form';
 import { Badge, EmptyState, LoadError, Loading, Notice, PageHeader } from '@/components/ui/surface';
 import type { ClassTypeInput, CoachingTypeInput, CreditUse, ManageClassType, ManageCoachingType, ManagePackage, ManagePassPlan, ManageTier, PackageInput, PassPlanInput, TierInput } from '@/lib/contract';
+import { windowText } from '@/lib/money-text';
 import { credits as creditText, money } from '@/lib/utils';
 import { ArchiveButton, ArchivedList, ItemCard, Section } from '../catalogue-ui';
 import { FormDialog } from '../form-dialog';
 import { WholeNumber } from '../number-field';
 import { WindowsEditor } from '../time-windows';
 import { useCatalogue } from '../use-catalogue';
-import { useSave } from '../use-save';
+import { asTyped, useItemForm, type Say } from '../use-item-form';
 import { allUses, packageBonus, packageExample, passExample, usesText, validityText, type Prices } from './describe';
 
 type Packages = ReturnType<typeof useCatalogue<ManagePackage, PackageInput>>;
@@ -57,67 +58,79 @@ export function PackagesPage() {
 }
 const tierNames = (tiers: ManageTier[], ids: string[]) => tiers.filter(tier => ids.includes(tier.id)).map(tier => tier.name);
 
+/** Boxes can be empty while someone types. No days typed yet is 0, as null is credits that never expire;
+ * nothing ticked yet is an empty list, as null is credits for everything. */
+type PackageForm = Omit<PackageInput, 'price' | 'credits' | 'usableFor'> & { price: number | null; credits: number | null; usableFor: CreditUse[] | null };
+const sayPackage: Say<PackageInput> = {
+  name: ['Name', asTyped], description: ['Description', asTyped], category: ['List it under', asTyped], price: ['Price', money], credits: ['Credits they get', creditText],
+  validityDays: ['How long credits last', validityText], usableFor: ['What they can be used for', usesText],
+};
+
 function PackageDialog({ pack, packages, prices, onClose }: { pack: ManagePackage | null; packages: Packages; prices: Prices; onClose: () => void }) {
-  const [value, setValue] = useState({ name: pack?.name ?? '', description: pack?.description ?? '', category: pack?.category ?? '' });
-  const [price, setPrice] = useState<number | null>(pack?.price ?? null);
-  const [credits, setCredits] = useState<number | null>(pack?.credits ?? null);
-  const [expires, setExpires] = useState(pack ? pack.validityDays !== null : true);
-  const [validityDays, setDays] = useState<number | null>(pack?.validityDays ?? 180);
-  const [limited, setLimited] = useState(Boolean(pack?.usableFor.length));
-  const [uses, setUses] = useState<CreditUse[]>(pack?.usableFor.length ? pack.usableFor : ['TABLE']);
-  const save = useSave();
-  const usableFor = limited ? uses : [];
-  const field = (key: keyof typeof value) => ({ value: value[key], onChange: (event: { target: { value: string } }) => setValue({ ...value, [key]: event.target.value }) });
+  const { value, edit, save, news, store: send } = useItemForm<PackageInput, PackageForm>({
+    item: pack, blank: { name: '', description: '', category: '', price: null, credits: null, validityDays: 180, usableFor: null },
+    read: ({ name, description, category, price, credits, validityDays, usableFor }) => ({ name, description, category, price, credits, validityDays, usableFor: usableFor.length ? usableFor : null }),
+    write: form => ({ ...form, price: form.price!, credits: form.credits!, usableFor: form.usableFor ?? [] }),
+    say: sayPackage, reload: packages.reload,
+  });
+  const { price, credits, validityDays, usableFor: uses } = value;
+  const field = (key: 'name' | 'description' | 'category') => ({ value: value[key], onChange: (event: { target: { value: string } }) => edit({ [key]: event.target.value }) });
   async function store() {
-    const problem = price === null ? 'Enter what the package costs.' : !credits ? 'Enter how many credits people get.' : expires && !validityDays ? 'Enter how many days the credits last.' : limited && !uses.length ? 'Tick at least one thing the credits can be used for.' : null;
+    const problem = price === null ? 'Enter what the package costs.' : !credits ? 'Enter how many credits people get.' : validityDays === 0 ? 'Enter how many days the credits last.' : uses?.length === 0 ? 'Tick at least one thing the credits can be used for.' : null;
     if (problem) return save.setError(problem);
-    if (await save.run(() => packages.save(pack?.id ?? null, { ...value, price: price!, credits: credits!, validityDays: expires ? validityDays : null, usableFor }), pack ? 'Package saved' : 'Package added')) onClose();
+    if (await send(input => packages.save(pack?.id ?? null, input), pack ? 'Package saved' : 'Package added')) onClose();
   }
-  return <FormDialog open wide onClose={onClose} title={pack ? `Edit ${pack.name}` : 'Add a credit package'} description={pack?.soldCount ? 'Changes are for new buyers. Packages already sold stay as they were.' : undefined} save={save} onSave={() => void store()}
+  return <FormDialog open wide onClose={onClose} title={pack ? `Edit ${pack.name}` : 'Add a credit package'} description={pack?.soldCount ? 'Changes are for new buyers. Packages already sold stay as they were.' : undefined} save={save} news={news} onSave={() => void store()}
     extra={pack && <ArchiveButton name={pack.name} archive={() => packages.archive(pack.id)} onDone={onClose} explain="Nobody can buy it any more. Players keep the credits they have, and you can bring it back later." />}>
     <Field label="Name"><input {...field('name')} maxLength={80} required placeholder="10 + 2 hours" /></Field>
     <div className="grid items-end gap-5 sm:grid-cols-2">
-      <Field label="Price"><MoneyInput value={price} onChange={setPrice} required /></Field>
-      <Field label="Credits they get" hint="1 credit pays for S$1"><MoneyInput value={credits} onChange={setCredits} prefix="" required /></Field>
+      <Field label="Price"><MoneyInput value={price} onChange={next => edit({ price: next })} required /></Field>
+      <Field label="Credits they get" hint="1 credit pays for S$1"><MoneyInput value={credits} onChange={next => edit({ credits: next })} prefix="" required /></Field>
     </div>
-    <div aria-live="polite">{price !== null && Boolean(credits) && <Notice tone={credits! < price ? 'warning' : 'brand'}>{packageExample(price, credits!, usableFor, prices)}.{credits! < price && ' That is less than they pay, so nobody would gain from it.'}</Notice>}</div>
+    <div aria-live="polite">{price !== null && Boolean(credits) && <Notice tone={credits! < price ? 'warning' : 'brand'}>{packageExample(price, credits!, uses ?? [], prices)}.{credits! < price && ' That is less than they pay, so nobody would gain from it.'}</Notice>}</div>
     <div className="space-y-3"><h3 className="text-sm font-semibold">What can these credits be used for?</h3>
-      <Segmented label="What can these credits be used for?" value={limited ? 'some' : 'all'} options={[{ value: 'all', label: 'Everything' }, { value: 'some', label: 'Only some things' }]} onChange={choice => setLimited(choice === 'some')} />
-      {limited && <><div className="flex flex-wrap gap-x-6 gap-y-3">{allUses.map(use => <CheckRow key={use.value} label={use.label} checked={uses.includes(use.value)} onChange={event => setUses(event.target.checked ? [...uses, use.value] : uses.filter(other => other !== use.value))} />)}</div></>}
+      <Segmented label="What can these credits be used for?" value={uses ? 'some' : 'all'} options={[{ value: 'all', label: 'Everything' }, { value: 'some', label: 'Only some things' }]} onChange={choice => edit({ usableFor: choice === 'all' ? null : pack?.usableFor.length ? pack.usableFor : ['TABLE'] })} />
+      {uses && <div className="flex flex-wrap gap-x-6 gap-y-3">{allUses.map(use => <CheckRow key={use.value} label={use.label} checked={uses.includes(use.value)} onChange={event => edit({ usableFor: allUses.map(other => other.value).filter(other => (other === use.value ? event.target.checked : uses.includes(other))) })} />)}</div>}
       <p className="text-sm text-muted">Limit a discounted table package to tables, so its cheaper credits don’t also pay for coaching.</p></div>
-    <div className="space-y-3"><CheckRow label="Credits expire" checked={expires} onChange={event => setExpires(event.target.checked)} />
-      {expires && <Field label="Days they last" hint="Counted from the day of buying"><WholeNumber value={validityDays} onChange={setDays} suffix="days" /></Field>}</div>
+    <div className="space-y-3"><CheckRow label="Credits expire" checked={validityDays !== null} onChange={event => edit({ validityDays: event.target.checked ? pack?.validityDays ?? 180 : null })} />
+      {validityDays !== null && <Field label="Days they last" hint="Counted from the day of buying"><WholeNumber value={validityDays || null} onChange={days => edit({ validityDays: days ?? 0 })} suffix="days" /></Field>}</div>
     <Field label="List it under" optional hint="Packages with the same heading are shown together, such as Table rental"><input {...field('category')} maxLength={60} /></Field>
     <Field label="Description" optional><textarea rows={2} {...field('description')} maxLength={2000} /></Field>
   </FormDialog>;
 }
 
+type PlanForm = Omit<PassPlanInput, 'price' | 'durationDays'> & { price: number | null; durationDays: number | null };
+const sayPlan = (tiers: ManageTier[]): Say<PassPlanInput> => ({
+  name: ['Name', asTyped], description: ['Description', asTyped], price: ['Price', money], durationDays: ['Lasts', days => (days === 1 ? '1 day' : `${days} days`)],
+  maxBookingsPerDay: ['Bookings a day', limit => (limit === null ? 'No limit' : String(limit))], tierIds: ['Tables it covers', ids => tierNames(tiers, ids).join(', ') || 'Another kind of table'],
+  windows: ['When it can be used', windows => windows.map(windowText).join('; ') || 'Any time you are open'],
+});
+
 function PlanDialog({ plan, plans, tiers, onClose }: { plan: ManagePassPlan | null; plans: Plans; tiers: ManageTier[]; onClose: () => void }) {
-  const [name, setName] = useState(plan?.name ?? '');
-  const [description, setDescription] = useState(plan?.description ?? '');
-  const [price, setPrice] = useState<number | null>(plan?.price ?? null);
-  const [durationDays, setDays] = useState<number | null>(plan?.durationDays ?? 30);
-  const [limit, setLimit] = useState<number | null>(plan?.maxBookingsPerDay ?? null);
-  const [tierIds, setTierIds] = useState(plan?.tierIds ?? (tiers.length === 1 ? [tiers[0]!.id] : []));
-  const [windows, setWindows] = useState(plan?.windows ?? []);
-  const save = useSave();
+  const { value, edit, save, news, store: send } = useItemForm<PassPlanInput, PlanForm>({
+    item: plan, blank: { name: '', description: '', price: null, durationDays: 30, maxBookingsPerDay: null, tierIds: tiers.length === 1 ? [tiers[0]!.id] : [], windows: [] },
+    read: ({ name, description, price, durationDays, maxBookingsPerDay, tierIds, windows }) => ({ name, description, price, durationDays, maxBookingsPerDay, tierIds, windows }),
+    write: form => ({ ...form, price: form.price!, durationDays: form.durationDays!, maxBookingsPerDay: form.maxBookingsPerDay || null }),
+    say: sayPlan(tiers), reload: plans.reload,
+  });
+  const { price, durationDays, maxBookingsPerDay: limit, tierIds, windows } = value;
   async function store() {
     const problem = price === null ? 'Enter what the membership costs.' : !durationDays ? 'Enter how many days it lasts.' : !tierIds.length ? 'Tick the tables this membership covers.' : windows.some(window => !window.weekdays.length) ? 'Choose the days for each time.' : null;
     if (problem) return save.setError(problem);
-    if (await save.run(() => plans.save(plan?.id ?? null, { name, description, price: price!, durationDays: durationDays!, maxBookingsPerDay: limit || null, windows, tierIds }), plan ? 'Membership saved' : 'Membership added')) onClose();
+    if (await send(input => plans.save(plan?.id ?? null, input), plan ? 'Membership saved' : 'Membership added')) onClose();
   }
-  return <FormDialog open wide onClose={onClose} title={plan ? `Edit ${plan.name}` : 'Add a membership'} description={plan?.soldCount ? 'Changes are for new buyers. Memberships already sold stay as they were.' : undefined} save={save} onSave={() => void store()}
+  return <FormDialog open wide onClose={onClose} title={plan ? `Edit ${plan.name}` : 'Add a membership'} description={plan?.soldCount ? 'Changes are for new buyers. Memberships already sold stay as they were.' : undefined} save={save} news={news} onSave={() => void store()}
     extra={plan && <ArchiveButton name={plan.name} archive={() => plans.archive(plan.id)} onDone={onClose} explain="Nobody can buy it any more. People who have it keep it until it ends, and you can bring it back later." />}>
-    <Field label="Name"><input value={name} onChange={event => setName(event.target.value)} maxLength={80} required placeholder="Off-peak membership" /></Field>
+    <Field label="Name"><input value={value.name} onChange={event => edit({ name: event.target.value })} maxLength={80} required placeholder="Off-peak membership" /></Field>
     <div className="grid gap-5 sm:grid-cols-3">
-      <Field label="Price"><MoneyInput value={price} onChange={setPrice} required /></Field>
-      <Field label="Lasts"><WholeNumber value={durationDays} onChange={setDays} suffix="days" required /></Field>
-      <Field label="Bookings a day"><WholeNumber value={limit} onChange={setLimit} placeholder="No limit" /></Field>
+      <Field label="Price"><MoneyInput value={price} onChange={next => edit({ price: next })} required /></Field>
+      <Field label="Lasts"><WholeNumber value={durationDays} onChange={days => edit({ durationDays: days })} suffix="days" required /></Field>
+      <Field label="Bookings a day"><WholeNumber value={limit} onChange={next => edit({ maxBookingsPerDay: next })} placeholder="No limit" /></Field>
     </div>
-    <fieldset><legend className="text-sm font-semibold">Tables it covers</legend><div className="mt-2 flex flex-wrap gap-x-6 gap-y-3">{tiers.map(tier => <CheckRow key={tier.id} label={tier.name} checked={tierIds.includes(tier.id)} onChange={event => setTierIds(event.target.checked ? [...tierIds, tier.id] : tierIds.filter(other => other !== tier.id))} />)}</div></fieldset>
+    <fieldset><legend className="text-sm font-semibold">Tables it covers</legend><div className="mt-2 flex flex-wrap gap-x-6 gap-y-3">{tiers.map(tier => <CheckRow key={tier.id} label={tier.name} checked={tierIds.includes(tier.id)} onChange={event => edit({ tierIds: event.target.checked ? [...tierIds, tier.id].sort() : tierIds.filter(other => other !== tier.id) })} />)}</div></fieldset>
     <div><h3 className="text-sm font-semibold">When it can be used</h3><p className="mb-3 mt-0.5 text-sm text-muted">{windows.length ? 'Bookings have to fit inside one of these times.' : 'Any time you are open. Add a time to limit it.'}</p>
-      <WindowsEditor value={windows} onChange={setWindows} addLabel="Add a time" itemLabel="Time" create={() => ({ weekdays: [1, 2, 3, 4, 5], startMinute: 540, endMinute: 1020 })} /></div>
-    <Field label="Description" optional><textarea rows={2} value={description} onChange={event => setDescription(event.target.value)} maxLength={2000} /></Field>
+      <WindowsEditor value={windows} onChange={next => edit({ windows: next })} addLabel="Add a time" itemLabel="Time" create={() => ({ weekdays: [1, 2, 3, 4, 5], startMinute: 540, endMinute: 1020 })} /></div>
+    <Field label="Description" optional><textarea rows={2} value={value.description} onChange={event => edit({ description: event.target.value })} maxLength={2000} /></Field>
     {Boolean(durationDays) && <Notice tone="brand">{passExample({ tierNames: tierNames(tiers, tierIds), windows, durationDays: durationDays!, maxBookingsPerDay: limit || null })}</Notice>}
   </FormDialog>;
 }

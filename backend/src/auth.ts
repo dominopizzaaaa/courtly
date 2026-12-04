@@ -7,7 +7,7 @@ import { prisma, serializableTransaction } from './db.js';
 import { config, production, skipRateLimits } from './config.js';
 import type { Me } from './contract.js';
 import { accountKey, personRateLimit, sharedRateLimit } from './rate-limit.js';
-import { asyncRoute, HttpError, type AuthRequest } from './http.js';
+import { asyncRoute, HttpError, signedOut, type AuthRequest } from './http.js';
 import { effectivePermissions } from './access.js';
 import { clubImageUrl } from './images.js';
 import { CURRENT_LEGAL_POLICY_SET_HASH, CURRENT_PRIVACY_NOTICE_VERSION, CURRENT_TERMS_VERSION } from './legal-policy.js';
@@ -63,7 +63,7 @@ async function readSession(req: AuthRequest) {
 export const requireAuth: RequestHandler = asyncRoute(async (req, _res, next) => {
   if (!req.auth) {
     const auth = await readSession(req);
-    if (!auth) throw new HttpError(401, 'Please sign in to continue');
+    if (!auth) throw signedOut();
     req.auth = auth;
   }
   next();
@@ -134,7 +134,8 @@ const emailVerificationAttemptLimit = sharedRateLimit({
 });
 const credentials = z.object({
   email: z.string().trim().max(254).email().transform(value => value.toLowerCase()),
-  password: z.string().min(8).max(72).refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Password must fit within 72 UTF-8 bytes'),
+  // No account has such a password, so it is simply a wrong one.
+  password: z.string().refine(value => value.length >= 8, 'Email or password is incorrect').max(72, 'Email or password is incorrect').refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Email or password is incorrect'),
 }).strict();
 const personName = z.string().trim().min(2, 'Enter your name').max(120);
 const phoneNumber = z.string().trim().min(6, 'Enter your phone number').max(40).regex(/^[+()\d\s-]+$/, 'Enter a phone number using digits');
@@ -143,7 +144,7 @@ const registration = z.object({
   email: z.string().trim().max(254).email().transform(value => value.toLowerCase()),
   phone: phoneNumber,
   password: newPassword,
-  accepted: z.literal(true, { errorMap: () => ({ message: 'Tick the box to confirm your age and agree to the Terms' }) }),
+  accepted: z.literal(true, 'Tick the box to confirm your age and agree to the Terms'),
   termsVersion: z.string().trim().min(1).max(120),
   privacyPolicyVersion: z.string().trim().min(1).max(120),
   policySetHash: z.string().trim().toLowerCase().regex(/^[0-9a-f]{64}$/),

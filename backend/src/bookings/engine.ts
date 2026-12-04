@@ -13,7 +13,7 @@ import { endPlace, giveBack, lockBooking, placeIn, releaseExpiredHolds, reload }
 import { bookingInclude, canMove, comesBack, type FullBooking, type FullPlace } from './json.js';
 import { tellCoachPlayerLeft, tellConfirmed, tellDeskPlayerLeft, tellMoved, tellMoveRequested, tellRequested } from './news.js';
 import { takesCards } from './online-payment.js';
-import { answerBy, assertBookableTime, coachedType, decide, freeCoachingTable, listPrice, named, type Decision } from './target.js';
+import { answerBy, assertBookableTime, cancelHoursNow, closedThen, coachedType, decide, freeCoachingTable, listPrice, named, type Decision } from './target.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -103,7 +103,7 @@ async function takePlace(tx: Tx, club: Business, user: User, bookingId: string, 
   const status = decision.needsApproval ? 'REQUESTED' : method === 'CARD' ? 'AWAITING_PAYMENT' : 'CONFIRMED';
   const place = await tx.place.create({ data: {
     businessId: club.id, bookingId, userId: user.id, guestName, guestAge: input.guest?.age ?? null, status, method, passId,
-    price: method === 'PASS' ? 0 : decision.price, idempotencyKey: input.idempotencyKey,
+    price: method === 'PASS' ? 0 : decision.price, cancelHours: cancelHoursNow(club, decision.kind), idempotencyKey: input.idempotencyKey,
     holdExpiresAt: status === 'REQUESTED' ? answerBy(decision.startAt, now) : status === 'AWAITING_PAYMENT' ? new Date(now.getTime() + CARD_HOLD) : null,
   } });
   await rememberPlayer(tx, club.id, user.id);
@@ -173,7 +173,7 @@ async function moveTable(tx: Tx, booking: FullBooking, place: FullPlace, startAt
   assertBookableTime(club, startAt, now);
   const times = await loadOutletTimes(tx, club, booking.outletId, { startAt, endAt }, { now, ignoreBookingIds: [booking.id] });
   if (!times) throw new HttpError(409, 'This outlet is no longer open for bookings. Please contact the club.');
-  if (!times.isOpen(startAt, minutes)) throw slotTaken('The club is closed then. Please pick another time.');
+  if (!times.isOpen(startAt, minutes)) throw closedThen();
   const current = booking.tables[0]!.table;
   const table = input.tableId
     ? times.freeTables({ startAt, endAt }).find(candidate => candidate.id === input.tableId)

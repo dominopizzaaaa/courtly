@@ -30,8 +30,11 @@ verification, scope review, a documented decision, and evidence of work done.
    request.
 3. An operator opens the case, verifies identity and authority, sets the status,
    and records every material action. If delayed, set `delayReason` and
-   `estimatedResponseAt`; the API records `delayNoticeAt`. Sending the written
-   notice and retaining delivery evidence remain operator responsibilities.
+   `estimatedResponseAt`; the API records `delayNoticeAt`. Courtly emails the
+   operators when a request arrives and 7 days before it is due, and tells the
+   person to look at their account when it is delayed, waiting for them or
+   answered. Sending the written notice itself and retaining delivery evidence
+   remain operator responsibilities.
 4. Consider statutory exceptions and third-party data before disclosure. Export
    only records within scope, redact other individuals' data, encrypt the
    package in transit, share the key separately, and record what was disclosed.

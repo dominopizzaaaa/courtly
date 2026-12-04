@@ -13,16 +13,22 @@
  */
 
 export type Page<T> = { items: T[]; nextCursor: string | null };
-export type ApiError = { error: string; code?: ApiErrorCode; /** Only with ALREADY_YOURS. */ placeId?: string };
+export type ApiError = { error: string; code?: ApiErrorCode; /** Only with ALREADY_YOURS. */ placeId?: string; /** Only with CHANGED_SINCE: what is saved now. */ latest?: object };
 export type ApiErrorCode =
+  /** The session is over. The browser asks the person to sign in again. */
+  | 'SIGNED_OUT'
   | 'RECENT_AUTH_REQUIRED' | 'EMAIL_VERIFICATION_REQUIRED' | 'LEGAL_DOCUMENTS_CHANGED'
   /** Someone else took the table, or the coach is busy. Reload and pick again. */
   | 'SLOT_TAKEN'
+  /** Nobody took it: the club is closed then, or it is too soon, too late or too far ahead. */
+  | 'TIME_NOT_BOOKABLE'
   /** The person has this very booking already. */
   | 'ALREADY_YOURS'
   | 'NOT_ENOUGH_CREDITS'
   /** The price or terms moved between showing and confirming. */
   | 'QUOTE_CHANGED'
+  /** Someone else saved the same thing after this form was opened. Nothing was stored. */
+  | 'CHANGED_SINCE'
   | 'CLUB_NOT_LIVE' | 'ONLINE_PAYMENT_UNAVAILABLE' | 'CHECKOUT_REVIEW_CHANGED' | 'PAYMENT_PROCESSING';
 
 export type ClubStatus = 'DRAFT' | 'PENDING' | 'LIVE' | 'SUSPENDED';
@@ -72,7 +78,7 @@ export type NotificationType =
   | 'REQUEST_RECEIVED' | 'REQUEST_ACCEPTED' | 'REQUEST_DECLINED' | 'REQUEST_EXPIRED'
   | 'PAYMENT_NEEDED' | 'PAYMENT_RECEIVED' | 'PAYMENT_REFUNDED'
   | 'CREDITS_ADDED' | 'CREDITS_EXPIRING' | 'PASS_ADDED'
-  | 'COACH_ASSIGNED' | 'PAYOUT_RECORDED' | 'CLUB_STATUS' | 'STRIPE_ATTENTION';
+  | 'COACH_ASSIGNED' | 'PAYOUT_RECORDED' | 'CLUB_STATUS' | 'STRIPE_ATTENTION' | 'PRIVACY_REQUEST';
 export type NotificationItem = {
   id: string; type: NotificationType; title: string; body: string; href: string;
   clubName: string | null; readAt: string | null; createdAt: string;
@@ -176,7 +182,11 @@ export type ClassSession = {
 
 /** GET /api/public/clubs/:slug/coaching-slots?coachingTypeId=&memberId=&outletId=&date=&moving=
  *  Only times when the coach is free everywhere and a suitable table is free. */
-export type CoachingSlots = { date: string; minutes: number; price: number; slots: Array<{ startAt: string }> };
+export type CoachingSlots = {
+  date: string; minutes: number; price: number; slots: Array<{ startAt: string }>;
+  /** When there are no slots: the next date with one, within four weeks. */
+  nextDate: string | null;
+};
 
 /* ------------------------------------------------------------------------- *
  * Player: booking
@@ -204,7 +214,17 @@ export type Quote = {
   needsApproval: 'COACH' | 'CLUB' | null;
   /** Last moment to cancel or move without losing anything. */
   freeCancelUntil: string;
+  /** Memberships this person has that don't pay for this table, and the first
+   *  rule each one breaks. Empty for a class and a 1-1. */
+  refusedPasses: Array<{ pass: PassSummary; reason: PassRefusal }>;
+  /** A table or 1-1 this person already has here at an overlapping time, so they
+   *  don't book twice by accident. Never the booking being moved. */
+  overlapping: (Pick<MyBooking, 'placeId' | 'kind' | 'title' | 'startAt' | 'endAt' | 'tables' | 'coachName' | 'guestName'> & { status: PlaceStatus }) | null;
 };
+/** TIER: another kind of table. DATES: before it starts or after it ends. TIME:
+ *  outside its hours. IN_USE: it holds another table then. DAY_LIMIT: that day's
+ *  bookings are used up. */
+export type PassRefusal = 'TIER' | 'DATES' | 'TIME' | 'IN_USE' | 'DAY_LIMIT';
 /** POST /api/clubs/:slug/bookings -> MyBooking. A CARD booking comes back
  *  AWAITING_PAYMENT with orderId, or REQUESTED when it needs approval first. */
 export type CreateBookingInput = {
@@ -221,7 +241,7 @@ export type CreateBookingInput = {
 /** GET /api/me/bookings?when=upcoming|past&cursor= -> Page<MyBooking>; GET /api/me/bookings/:placeId */
 export type MyBooking = {
   placeId: string; kind: 'TABLE' | 'CLASS' | 'COACHING'; status: PlaceStatus;
-  club: { slug: string; name: string; logoUrl: string | null; whatsapp: string; timezone: string };
+  club: { slug: string; name: string; logoUrl: string | null; whatsapp: string; timezone: string; /** False when the club is hidden, so nothing may link to its page. */ live: boolean };
   title: string;
   startAt: string; endAt: string;
   outlet: { id: string; name: string; address: string; mapsUrl: string };
@@ -232,12 +252,18 @@ export type MyBooking = {
   guestName: string;
   method: PaymentMethod; price: number;
   holdExpiresAt: string | null;
-  /** Pay this order to keep the place. */
+  /** Pay this order to keep the place. Null once the time to pay is over. */
   orderId: string | null;
   moveToStartAt: string | null;
   canCancel: boolean; canMove: boolean; freeCancelUntil: string;
   /** What cancelling now would give back, in credit cents. */
   creditsBackNow: number;
+  /** Credits that did come back when it was cancelled, whenever that was. */
+  creditsReturned: number;
+  /** Money of this booking's own payment the club gave back, or is giving back. */
+  moneyReturned: number;
+  /** Bookings a day the membership that paid allows. Null for no limit or no membership. */
+  passDailyLimit: number | null;
   cancelledBy: 'PLAYER' | 'CLUB' | 'SYSTEM' | null; cancelReason: string; lateCancel: boolean;
   attendance: Attendance;
 };
@@ -251,7 +277,8 @@ export type MoveBookingInput = { startAt: string; tableId?: string | null; expec
 
 /** GET /api/me/wallets -> Wallet[] (one per club), GET /api/clubs/:slug/wallet -> Wallet */
 export type Wallet = {
-  club: { slug: string; name: string; logoUrl: string | null };
+  /** `live` is false when the club is hidden: nothing can be bought or booked there. */
+  club: { slug: string; name: string; logoUrl: string | null; live: boolean };
   /** Everything, limited credits included. */
   balance: number;
   /** What can be spent on each kind. Limited credits make these differ. */
@@ -274,9 +301,12 @@ export type OrderStatus = 'PENDING' | 'PAID' | 'CANCELLED' | 'REFUNDED';
 export type OrderDetail = {
   id: string; kind: 'PACKAGE' | 'PASS' | 'PLACE'; status: OrderStatus; method: 'CARD' | 'COUNTER';
   description: string; amount: number; refundedAmount: number; currency: string;
-  club: { slug: string; name: string };
+  /** `live` is false while Courtly hides the club, so its pages can't be opened. */
+  club: { slug: string; name: string; live: boolean };
   paidAt: string | null; createdAt: string; receiptId: string | null;
   placeId: string | null; payBefore: string | null;
+  /** What became of the booking this paid for. Null for a package or membership. */
+  place: Pick<MyBooking, 'kind' | 'status' | 'cancelledBy' | 'lateCancel' | 'creditsReturned'> | null;
   /** On its way back through Stripe, not yet in refundedAmount. */
   refundPending: number;
 };
@@ -326,16 +356,31 @@ export type UpdateClubSettingsInput = Partial<Omit<ClubSettings, 'slug' | 'statu
  *  GET /api/public/images/:id serves it with a long cache. */
 export type ClubImage = { id: string; kind: 'LOGO' | 'COVER' | 'GALLERY' | 'COACH'; memberId: string | null; url: string; alt: string };
 
-/** GET /manage/outlets (any member); POST, PATCH /manage/outlets/:id, DELETE (CATALOGUE) */
-export type ManageOutlet = OutletSite & { active: boolean; closures: Closure[] };
+/** The body of a PATCH in club setup: the fields to change and, in `was`, every
+ *  field as the form had it when it was opened. Answers 409 CHANGED_SINCE, and
+ *  stores nothing, when a changed field, or one that belongs with it such as the
+ *  credits for a price, is no longer what `was` says. Without `was` nothing is compared. */
+export type EditInput<Input> = Partial<Input> & { was?: Partial<Input> };
+
+/** GET /manage/outlets (any member); POST, DELETE, PATCH /manage/outlets/:id with
+ *  EditInput<OutletInput> (CATALOGUE) */
+export type ManageOutlet = OutletSite & {
+  active: boolean;
+  /** `bookings` is how many are still on it, for the team to move or cancel. */
+  closures: Array<Closure & { bookings: number }>;
+  /** Names the map exactly as it is now. Send it back when saving one. */
+  mapVersion: string;
+};
 export type OutletInput = { name: string; address: string; directions: string; mapsUrl: string; active?: boolean; openingHours: OpeningHour[] };
 export type Closure = { id: string; startAt: string; endAt: string; reason: string };
 /** POST /manage/outlets/:id/closures, DELETE /manage/closures/:id. Both answer ManageOutlet. */
 export type ClosureInput = { startAt: string; endAt: string; reason: string };
 /** PUT /manage/outlets/:id/map (CATALOGUE). Saves every floor at once. Rows
  *  without an id are new. A table left out is removed, which is refused with
- *  409 while it has future bookings. Answers ManageOutlet. */
+ *  409 while it has future bookings. Also 409 when the map is no longer the one
+ *  `version` (ManageOutlet's `mapVersion`) names. Answers ManageOutlet. */
 export type SaveMapInput = {
+  version: string;
   floors: Array<{
     id?: string; name: string; width: number; height: number; decorations: MapDecoration[];
     tables: Array<{ id?: string; number: number; tierId: string; x: number; y: number; rotation: number }>;
@@ -344,8 +389,8 @@ export type SaveMapInput = {
 
 /** GET|POST /manage/tiers, PATCH|DELETE /manage/tiers/:id (CATALOGUE). The same
  *  pattern holds for classes, coaching, packages and pass-plans. DELETE archives.
- *  PATCH takes some of the same fields, and `active: true` brings an archived one
- *  back. Lists include archived items, last. Anyone on the team may read them;
+ *  PATCH takes an EditInput of the same fields, and `active: true` brings an archived
+ *  one back. Lists include archived items, last. Anyone on the team may read them;
  *  `coachPay` is 0 without CATALOGUE or MONEY. */
 export type TierInput = Omit<Tier, 'id'>;
 export type ManageTier = Tier & { active: boolean; tableCount: number };
@@ -367,13 +412,14 @@ export type ClubMember = {
   rates: CoachRate[];
 };
 export type CoachRate = { classTypeId: string | null; coachingTypeId: string | null; coachPay: number | null; price: number | null };
-/** PATCH /manage/members/:id, DELETE deactivates (TEAM). PUT
- *  /manage/members/:id/rates { rates } replaces them all (TEAM or MONEY). */
-export type UpdateMemberInput = { isCoach?: boolean; permissions?: ClubPermission[]; coachTitle?: string; coachBio?: string; active?: boolean };
+/** PUT /manage/members/:id/rates replaces them all (TEAM or MONEY). `was` works as in EditInput. */
+export type CoachRatesInput = { rates: CoachRate[]; was?: { rates: CoachRate[] } };
+/** PATCH /manage/members/:id with EditInput<MemberInput>, DELETE deactivates (TEAM). */
+export type MemberInput = { isCoach: boolean; permissions: ClubPermission[]; coachTitle: string; coachBio: string; active: boolean };
 /** GET|PATCH /manage/my-coach-page: a coach's own card. They may also upload and
  *  remove their own COACH image. */
 export type MyCoachPage = { memberId: string; name: string; coachTitle: string; coachBio: string; photoId: string | null; photoUrl: string | null };
-export type MyCoachPageInput = { coachTitle?: string; coachBio?: string };
+export type MyCoachPageInput = EditInput<{ coachTitle: string; coachBio: string }>;
 /** GET|POST /manage/invites, DELETE /manage/invites/:id. `link` and
  *  `emailed` (whether Courtly also sent it) only on creation. */
 export type InviteInput = { email: string; isCoach: boolean; permissions: ClubPermission[] };
@@ -408,6 +454,8 @@ export type ManagePlace = {
   holdExpiresAt: string | null; moveToStartAt: string | null;
   /** Cancelled after the limit, and nothing has been given back. */
   lateCancel?: boolean;
+  /** By the limit this person booked under. Null on a block. */
+  freeCancelUntil: string | null;
 };
 /** GET /manage/bookings/:id -> CalendarBooking */
 
@@ -447,17 +495,35 @@ export type StaffBookingPreview = {
   closed: Array<{ startAt: string; reason: string }>;
 };
 /** POST /manage/bookings/:id/move. `series` also moves every later date by the same amount. */
-export type StaffMoveInput = { startAt: string; minutes?: number; tableIds: string[]; memberId?: string | null; series: boolean };
+export type StaffMoveInput = {
+  startAt: string; minutes?: number; tableIds: string[]; memberId?: string | null; series: boolean;
+  /** The booking as it was on screen. Answers 409 when someone changed it since. */
+  was?: { startAt: string; endAt: string; tableIds: string[]; memberId: string | null };
+};
 /** POST /manage/bookings/:id/cancel. Everyone gets everything back. */
 export type StaffCancelInput = { reason: string; series: boolean };
+/** GET /manage/bookings/:id/cancel, for the same people: who cancelling would affect. */
+export type StaffCancelPreview = { one: CancelEffect; /** With every later date. Null when there is none. */ series: CancelEffect | null };
+export type CancelEffect = {
+  /** Dates that end, and how many of those someone is booked on. */
+  dates: number; bookedDates: number;
+  /** Everyone with an account, once each. They are told, with the reason. */
+  players: string[];
+  /** Some of them paid, so they get it back; and some of that becomes credits that don't expire. */
+  givesBack: boolean; moneyBecomesCredits: boolean;
+  /** No account, so nobody tells them and money is handed back by hand. One for each date. */
+  walkIns: Array<{ name: string; startAt: string; price: number }>;
+};
 /** POST /manage/bookings/:id/places adds someone to a class. */
 export type AddPlaceInput = { for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; price?: number };
 /** POST /manage/places/:id/accept | /decline { reason }. The session's coach, or BOOKINGS. Also answers move requests. */
 /** POST /manage/places/:id/cancel. `giveBack` overrides the cancellation limit,
- *  also for a place that was already cancelled late. */
-export type StaffCancelPlaceInput = { reason: string; giveBack: boolean };
+ *  also for a place that was already cancelled late. `byClub` takes one person
+ *  out of a class in the club's own name: everything comes back, always. */
+export type StaffCancelPlaceInput = { reason: string; giveBack: boolean; byClub?: boolean };
 /** POST /manage/places/:id/attendance { attendance } once the session has started. */
-/** PATCH /manage/bookings/:id { notes?, coachPayDue? } */
+/** PATCH /manage/bookings/:id { notes?, notesWere?, coachPayDue? }. `notesWere` is
+ *  the text that was on screen: 409 when someone changed it since. */
 
 /** GET /manage/live?outletId= -> who is on each table now and next (BOOKINGS) */
 export type LiveTables = { now: string; tables: Array<{ tableId: string; current: CalendarBooking | null; next: CalendarBooking | null }> };
@@ -489,12 +555,12 @@ export type PlayerDetail = ClubPlayer & {
 };
 /** PATCH /manage/players/:userId { notes } */
 /** POST /manage/players/:userId/credits (PLAYERS). Positive adds a lot; negative takes away. */
-export type AdjustCreditsInput = { amount: number; note: string; expiresAt?: string | null; /** Adding only. Omitted works for everything. */ usableFor?: CreditUse[] };
+export type AdjustCreditsInput = { /** The same for every try of one change, which then happens once. */ idempotencyKey?: string; amount: number; note: string; expiresAt?: string | null; /** Adding only. Omitted works for everything. */ usableFor?: CreditUse[] };
 /** PATCH /manage/credit-lots/:id { expiresAt } (PLAYERS) */
 /** GET /manage/sellable (PLAYERS): what staff can sell at the counter, whatever the club's status. */
 export type Sellable = { packages: PackageOffer[]; passPlans: PassPlan[] };
 /** POST /manage/players/:userId/sales (PLAYERS). Paid at the counter, so it is PAID at once. */
-export type CounterSaleInput = { item: OrderItem; amount: number; note: string };
+export type CounterSaleInput = { /** As in AdjustCreditsInput. */ idempotencyKey?: string; item: OrderItem; amount: number; note: string };
 
 /* Money (MONEY) */
 /** GET /manage/orders?status=&search=&from=&to=&cursor= -> ManageOrders; GET /manage/orders.csv.

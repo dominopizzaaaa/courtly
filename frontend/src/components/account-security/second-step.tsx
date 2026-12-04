@@ -13,10 +13,10 @@ export function checkedCode(method: MfaMethod, typed: string): { code: string; e
 }
 
 /** The second step of signing in or of confirming something sensitive. */
-export function SecondStep({ methods, method, code, error, disabled, onMethod, onCode }: {
-  methods: MfaMethod[]; method: MfaMethod; code: string; error?: string | null; disabled?: boolean; onMethod: (method: MfaMethod) => void; onCode: (code: string) => void;
+export function SecondStep({ methods, method, code, error, disabled, autoFocus, onMethod, onCode }: {
+  methods: MfaMethod[]; method: MfaMethod; code: string; error?: string | null; disabled?: boolean; autoFocus?: boolean; onMethod: (method: MfaMethod) => void; onCode: (code: string) => void;
 }) {
   return <>{methods.length > 1 && <Segmented label="Second step" value={method} options={methods.map(value => ({ value, label: names[value] }))} onChange={onMethod} />}
     <Field label={method === 'TOTP' ? '6-digit code' : 'Recovery code'} hint={method === 'TOTP' ? 'From your authenticator app' : undefined} error={error}>
-      <input value={code} onChange={event => onCode(event.target.value)} autoComplete="one-time-code" inputMode={method === 'TOTP' ? 'numeric' : 'text'} maxLength={method === 'TOTP' ? 8 : 100} disabled={disabled} /></Field></>;
+      <input value={code} onChange={event => onCode(event.target.value)} autoComplete="one-time-code" inputMode={method === 'TOTP' ? 'numeric' : 'text'} maxLength={method === 'TOTP' ? 8 : 100} disabled={disabled} autoFocus={autoFocus} /></Field></>;
 }

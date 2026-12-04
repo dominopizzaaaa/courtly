@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.2.2** · Last updated 2026-12-04
+**Version 5.4.0** · Last updated 2026-12-05
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -36,11 +36,11 @@ Pages in `frontend/src/app` are thin and only place a component.
 | Buying, refunds, receipts, Stripe | `money/orders.ts`, `payments/` | `money/order-page.tsx`, `manage-money/` | 3 | `money`, `payment-*` |
 | Coach pay | `money/coach-pay.ts` | `manage-money/coach-pay-*` | 7 | `coach-pay` |
 | Table map and its editor | `clubs/map.ts` | `map/floor-map.tsx`, `setup/map/` | 4 | `clubs-map` |
-| Prices, classes, packages, outlets | `clubs/catalogue.ts`, `outlets.ts` | `setup/` | 3–6 | `clubs-setup` |
+| Prices, classes, packages, outlets | `clubs/catalogue.ts`, `outlets.ts`, `changes.ts` | `setup/` | 3–6 | `clubs-setup`, `clubs-changes` |
 | Club page and public club list | `clubs/site.ts`, `settings.ts` | `club/`, `home/` | 1 | `clubs-setup` |
-| Coaches, staff, invitations, roles | `access.ts`, `clubs/team*.ts`, `invites.ts` | `setup/team/` | 2 | `clubs-team` |
+| Coaches, staff, invitations, roles | `access.ts`, `clubs/team*.ts`, `invites.ts` | `setup/team/` | 2 | `clubs-team`, `clubs-changes` |
 | Sign-up, sign-in, security | `auth.ts`, `account-security.ts` | `auth/`, `account-security/` | 2 | `register`, `account-security` |
-| Approving clubs | `admin.ts` | `admin/` | 2 | `admin-*` |
+| Approving clubs | `admin.ts`, sign-in in `admin-session.ts` | `admin/` | 2 | `admin-*` |
 | Alerts and emails | `notify.ts`, then the sender (`bookings/news.ts`, `money/`) | `account/notifications.tsx` | | `outbound-*` |
 | Repeated work | the area's `jobs.ts` | | | `*-jobs` |
 | Menus | | `shell/site-header.tsx`, `manage-shell.tsx` | | |
@@ -74,6 +74,7 @@ backend/                Express + Prisma API (TypeScript, ESM), PostgreSQL
   src/app.ts            Mount order: public, auth, operator, signed-in, club team
   src/access.ts         requireLiveClub, requireTeam, requirePermission
   src/auth.ts           Sign-up, sign-in, sessions, /auth/me
+  src/admin-session.ts  Operator sign-in: a signed cookie plus an OperatorSession row. Both are needed
   src/locks.ts          Advisory locks and their order
   src/club-time.ts      UTC <-> the club's clock
   src/pricing.ts        What a table or a coached session costs
@@ -93,7 +94,8 @@ backend/                Express + Prisma API (TypeScript, ESM), PostgreSQL
 frontend/               Next.js App Router, Tailwind
   src/lib/contract.ts   Re-exports the backend contract's types
   src/lib/api.ts        The only way to call the API; use-api.ts loads one endpoint
-  src/lib/session.tsx   Who is signed in and their club roles
+  src/lib/session.tsx   Who is signed in and their club roles, shared between
+                        tabs. sign-in-coordinator.ts asks again when a session ends
   src/components/ui/    Button, Dialog, Field, Card, Badge, Notice, EmptyState …
   src/components/map/   FloorMap: the one drawing of tables
   src/components/calendar/ Today, calendar, tables now, booking form and drawer
@@ -126,11 +128,26 @@ frontend/               Next.js App Router, Tailwind
   whatever its status: cancelling clears it unless the club pays for late ones.
 - An expired hold stops counting at once; `livePlace()` and `holdsItsTime()` are
   the filters. The sweep only tidies up.
+- A place's own `cancelHours` decides when it was free to cancel, through
+  `freeCancelUntil()`. What came back is `placeReturned()` in `bookings/ending.ts`:
+  never show the price instead.
+- A request without a live session answers 401 with the code `SIGNED_OUT`. The browser
+  asks to sign in over the page and sends the request again, so a route must not have
+  done anything before it answers that.
+- `TIME_NOT_BOOKABLE` means nobody took that time (closed, too soon, too far).
+  `SLOT_TAKEN` means someone did. The page's heading follows the code.
+- A staff write that moves money carries an `idempotencyKey`; `alreadyDone()` claims
+  it in the same transaction. `mapVersion()` is worked out from the stored map, and a
+  map save without the current one answers 409.
 - Integer cents everywhere, credits included. Never a float.
 - Every query about a club filters by `businessId`. Ids from the browser are
   looked up inside that club before use, and the wrong club answers 404.
 - Provider calls (Stripe, Google, Resend) never happen inside a transaction.
   Serializable work goes through `serializableTransaction()`.
+- An edit in club setup carries `was`, the values its sender was looking at.
+  `changesTo()` in `clubs/changes.ts` compares them under the lock, answers 409
+  `CHANGED_SINCE` with what is saved now, and returns only what really changes.
+  Nothing changed means no audit row.
 - Zod `.strict()` on every body. Errors are sentences in `HttpError`, with a
   `code` from the contract when the browser must react.
 - Money movement, refunds, payouts, team access and Stripe need
@@ -159,9 +176,24 @@ frontend/               Next.js App Router, Tailwind
 - Every page handles loading, empty, error and "someone took that time".
 - Public pages set a title; signed-in pages set `robots: noindex`. A new public
   page goes in `PUBLIC_PAGE_PATHS`.
-- Stripe and the map editor load on demand, not with every page.
+- Stripe and the map editor load on demand, not with every page. So does the QR
+  code (`lib/qr-code.ts`): draw it in the browser, never through a service, because
+  it holds a secret.
+- Every shell starts with `SkipLink`, and its target has `tabIndex={-1}`.
+- A form for something the whole team can edit uses `useItemForm`
+  (`setup/use-item-form.ts`), never the live list behind it.
 - What a player has chosen lives in the address, so it survives signing in.
-  Names and ages of guests never do.
+  Names and ages of guests never do: `lib/booking/guest.ts` keeps them in the tab
+  until booked or signed out. Anything that signs a person out calls `forgetGuest()`.
+- Only a 401 means signed out. Use `SessionLoading` where a page waits for `me`; it
+  shows an outage. Every dialog panel is `DialogContent` or `DialogPanel`, which give
+  the focus back. `border-brand` and `outline-brand` are the club's colour, or dark
+  ink when that is too light: use them, not `--brand`, for a choice, an edge or focus.
+- `StartAtTop` in the root layout makes every opened page start at its top.
+- A form with its own Save calls `useUnsaved(changed)` from `shell/unsaved-guard.tsx`,
+  and a settings form sends only what changed (`useEdits`). A dialog people type in
+  spreads `useKeepTyped().guard`. A date box in the calendar is `calendar/date-input.tsx`:
+  a controlled `type=date` loses what people type.
 - A table is called by its tier and number, "Normal Table 4", everywhere
   (`tableName`, also in `backend/src/money/format.ts` for emails). The map and the list always offer the same choice.
 - The price shown while choosing is a preview of `backend/src/pricing.ts`, and a
@@ -189,6 +221,11 @@ frontend/               Next.js App Router, Tailwind
   import it; `tsconfig.build.json` keeps them out.
 - Strange type errors from `frontend/.next` after changing branches are old
   generated files. Delete that folder.
+- `validation-words.ts` holds the default sentences for refused input. Zod counts an
+  emoji as one character, so password minimums use `value.length`.
+- `overrides` in `backend/package.json` patch packages inside Prisma 6. Remove them
+  when Prisma is upgraded. Use `npx npm@11 install` to change vitest: npm 10 installs
+  that lockfile but crashes when it works it out again.
 - Schema changes are new migrations. Never edit one that has been released.
 - Commits use `domksj23@gmail.com` as author and committer. The repository is
   public: no secrets, and no real people's details.
@@ -204,10 +241,10 @@ credentials into it, its issues, its pull requests, or its CI logs.
 
 | Part | Where |
 | --- | --- |
-| Website | Vercel project `booking-website`, root `frontend`, `https://booking-website-xi.vercel.app` |
+| Website | Vercel project `booking-website`, root `frontend`, region `sin1`, `https://booking-website-xi.vercel.app` |
 | API | Vercel project `courtly-api`, root `backend`, region `sin1`, `https://courtly-api.vercel.app` |
 | Database | Neon `courtly-db`, free plan, Singapore, provisioned through the Vercel Marketplace and connected only to `courtly-api` production |
-| Background jobs | After a request, once 30 minutes have passed (`api/index.js`), plus a daily Vercel cron. `.github/workflows/background-jobs.yml` should also run every 30 minutes, but GitHub often skips it: do not rely on it |
+| Background jobs | After a request, once 30 minutes have passed (`api/index.js`), and every hour by 24 daily Vercel crons in `backend/vercel.json`, for when nobody visits. `.github/workflows/background-jobs.yml` is an extra that GitHub often skips |
 | Payments | Courtly's own Stripe sandbox; see below |
 
 - Pushing `main` deploys the website to production. The API is **not** connected
@@ -231,8 +268,8 @@ credentials into it, its issues, its pull requests, or its CI logs.
   calls a provider starts no new call after `until`: Vercel ends the function at
   60 seconds and the other jobs need their share.
 - `CRON_SECRET` must match in the `courtly-api` environment and the GitHub
-  Actions secret. GitHub disables scheduled workflows after 60 days without
-  repository activity; re-enable this one if reminders stop.
+  Actions secret. Vercel's free plan allows each cron once a day, so there is one
+  per hour. Never depend on the GitHub schedule: it had not run once on its first day.
 - Production builds of `courtly-api` migrate over `DATABASE_URL_UNPOOLED`.
   Runtime uses the pooled `DATABASE_URL`, so use only transaction-scoped
   advisory locks (`pg_advisory_xact_lock`), never session-scoped ones.
@@ -303,6 +340,24 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.4.0 — 2026-12-05
+
+Every booking asks who it is for; a class only wants a name, because Courtly never
+checks ages. A club can take one person out of a class in its own name, always for
+everything back. Two people setting up one club no longer undo each other's prices,
+hours, packages, access or coach cards. Signing out of `/admin` ends the session on
+the server, two-step sign-in shows a QR code, and every shell has the same skip
+link. Zod 4, and no open package advisories.
+
+### 5.3.0 — 2026-12-04
+
+Fixes from a pre-launch check of the whole product. Places keep the cancellation
+limit they were booked under; clubs without online payment say how to pay before
+sign-up; background work runs every hour; retries after a lost answer never book,
+sell or give credits twice; people stay where they were when a session ends; maps,
+settings and series changes no longer overwrite each other; privacy requests reach
+the operator; and keyboard, zoom, iPhone and light-colour problems are gone.
 
 ### 5.2.2 — 2026-12-04
 

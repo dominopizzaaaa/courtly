@@ -12,7 +12,7 @@ import { endPlace, giveBack, lockBooking, placeIn, reload } from './ending.js';
 import { announceMove, moveBooking } from './engine.js';
 import { comesBack, type FullBooking, type FullPlace } from './json.js';
 import {
-  bookingName, bookingWhen, playerName, tellAccepted, tellCancelledByClub, tellCoachConfirmed, tellCoachPlayerLeft, tellConfirmed, tellDeclined, tellGivenBack, tellMoveRefused,
+  bookingName, bookingWhen, playerName, tellAccepted, tellCancelledAsAsked, tellCoachConfirmed, tellCoachPlayerLeft, tellConfirmed, tellDeclined, tellGivenBack, tellMoveRefused, tellTakenOut,
 } from './news.js';
 import { freeCoachingTable, named } from './target.js';
 
@@ -133,9 +133,12 @@ export async function lapseMoveRequests(now = new Date(), limit = 100) {
   return due.length;
 }
 
-/** Staff take one person out. The usual limit decides what comes back unless
- * they choose to give it back, which also works afterwards for a late one. */
-export async function cancelPlaceByStaff(actor: Actor, placeId: string, input: { reason: string; giveBack: boolean }) {
+/** Someone asked staff to cancel for them, so it counts as their own. The usual
+ * limit decides what comes back unless staff choose to give it back, which also
+ * works afterwards for a late one. `byClub` is the club taking one person out of a
+ * class, which gives everything back like any cancelling by the club. A whole
+ * booking or class is cancelByStaff(). */
+export async function cancelPlaceByStaff(actor: Actor, placeId: string, input: { reason: string; giveBack: boolean; byClub?: boolean }) {
   const bookingId = await bookingOfPlace(actor.club, placeId);
   await retryingTransaction(async tx => {
     const now = new Date();
@@ -149,11 +152,17 @@ export async function cancelPlaceByStaff(actor: Actor, placeId: string, input: {
       if (returned) await tellGivenBack(tx, booking, place, returned);
       return audit(tx, actor, booking, 'PLACE_GIVEN_BACK', `Gave back ${returned / 100} credits for ${who}`);
     }
+    if (input.byClub) {
+      if (booking.kind !== 'CLASS') throw new HttpError(409, 'Cancel the whole booking instead. The player then gets everything back.');
+      const returned = await endPlace(tx, booking, place, { by: 'CLUB', reason: input.reason, everythingBack: true, actorId: actor.user.id, now });
+      if (place.userId !== actor.user.id) await tellTakenOut(tx, booking, place, input.reason, returned);
+      return audit(tx, actor, booking, 'PLACE_CANCELLED', `The club took out ${who}`);
+    }
     if (booking.coachPayoutId && booking.kind === 'COACHING') throw paidOut();
     const inTime = comesBack(booking, place, now);
     const everythingBack = input.giveBack || inTime;
-    const returned = await endPlace(tx, booking, place, { by: everythingBack ? 'CLUB' : 'PLAYER', reason: input.reason, everythingBack, actorId: actor.user.id, now });
-    await tellCancelledByClub(tx, booking, place, input.reason, returned);
+    const returned = await endPlace(tx, booking, place, { by: 'PLAYER', reason: input.reason, everythingBack, actorId: actor.user.id, now });
+    if (place.userId !== actor.user.id) await tellCancelledAsAsked(tx, booking, place, input.reason, { returned, late: !everythingBack });
     if (booking.kind === 'COACHING' && booking.coachUserId !== actor.user.id) await tellCoachPlayerLeft(tx, booking, place, !everythingBack);
     await audit(tx, actor, booking, 'PLACE_CANCELLED', `Cancelled ${who}${everythingBack ? '' : ', nothing returned'}`);
   });

@@ -26,7 +26,8 @@ tennis. Do not bring them back without an owner decision.
   A coach keeps playing and booking with the same login.
 - A club is `DRAFT` until its owner submits it, `PENDING` until the Courtly
   operator approves it, then `LIVE`. Only `LIVE` clubs are public or can take
-  bookings and money from players. `SUSPENDED` hides it again.
+  bookings and money from players. `SUSPENDED` hides it again. Creating a club
+  needs a confirmed email, where Courtly can send one. Booking and buying do not.
 - To be submitted, a club needs an address, opening hours and tables at every
   outlet, a description with one way to contact it, and its business details.
   Online payment and things to sell are optional. Its team can look at the page
@@ -44,7 +45,15 @@ tennis. Do not bring them back without an owner decision.
   accepted from its link, or from the alert in Courtly when the account's address
   is verified. A new invitation replaces the old one.
 - Nothing a club sells is deleted. It is archived, and can be brought back.
-- Booking for a child: tick "This is for someone else" and type name and age.
+- Two people of a club can edit the same thing at once. Changes to different parts
+  are both kept. When one would replace what the other just saved, or a part that
+  belongs with it such as the credits for a price, nothing is stored: the later
+  person sees what is saved now, keeps what they typed, and decides.
+- When a session ends on an open page, the person signs in again there and goes on.
+  If someone else signs in, nothing the first person typed is kept or sent.
+- Booking for a child: choose "Someone else" under "Who is it for" and type their
+  name, and an age if wanted. A class only asks for the name: Courtly never checks
+  ages, and "Under 16" is only what the club says about it.
   The booker's account pays and gets the emails. The child has no account.
 
 ## 3. Money and credits
@@ -67,6 +76,9 @@ tennis. Do not bring them back without an owner decision.
 - Buying packages and passes online through Stripe is the main path. An admin
   can also give a player a package, pass or credits after payment at the
   counter.
+- A club that takes no online payment says so, with its contact buttons, before
+  anyone is asked for an account. Its players book with credits or a membership
+  the club gave them.
 - Passes (shown to people as "memberships") cover chosen tiers inside chosen
   weekday/time windows for one fixed period, with an optional limit on bookings
   per day. One membership holds one table at a time. Its
@@ -96,6 +108,11 @@ tennis. Do not bring them back without an owner decision.
 - A **tier** (Normal, Premium, Private, …) has one hourly price and optional
   peak prices for chosen weekdays and hours. Price is worked out per half hour
   by `pricing.ts`, the only place that does so.
+- A map can only be saved over the one it was drawn from. If someone else saved it
+  meanwhile, the later person is told and nothing is written over. Closed days keep
+  the bookings already on them, and the outlet shows how many there are.
+- Someone who already has a table or 1-1 at an overlapping time at the club is told
+  before booking, and can go on: two tables for friends are fine.
 - Players choose date, start, length (1 to 3 hours in half hours by default),
   then choose a free table on the map or from a list of names ("Normal Table 4"),
   whichever they prefer, or take "any free table": the one that costs least at
@@ -152,12 +169,14 @@ ended, were not cancelled, and are not yet in a payout. An admin pays outside
 Courtly and records the payout. The club chooses whether a late cancellation or
 no-show still pays the coach (default: yes). That rule is applied when it
 happens and kept on the booking (`coachPayDue`), so changing the setting later
-does not rewrite the past, and staff can decide either way for one session. A
-class that ran always pays. Coaches see their own pay only.
+does not rewrite the past, and staff can decide either way for one session. That includes a class or 1-1 the club cancelled, which otherwise pays
+nothing. A class that ran always pays. Coaches see their own pay only.
 
 ## 8. Cancelling and moving
 
-Separate limits in hours for tables, classes and 1-1 (defaults 72, 24, 24).
+Separate limits in hours for tables, classes and 1-1 (defaults 72, 24, 24). A place
+keeps the limit it was booked under, so a club that raises its limit does not take
+back what people were promised. A kinder limit set later applies to everyone.
 Before the limit: credits return to where they came from; a card payment
 becomes club credits that do not expire; a pass booking is simply released.
 After it: nothing is returned, and a pass booking still counts for that day.
@@ -166,12 +185,22 @@ Returned credits whose lot has expired get 30 more days.
 Before the limit a player can move a table booking (the price difference is
 taken or returned in credits) or ask to move a 1-1, which the coach must accept
 again. Classes are cancelled and rebooked. If the club or coach cancels, the
-player always gets everything back.
+player always gets everything back. That includes one person the club takes out of
+a class in its own name while the class goes on. Someone who asks staff to cancel counts as
+cancelling themselves: the usual limit decides, staff can give it back anyway, and
+the message says it was at their request. Before cancelling later dates of a series
+too, staff see how many people on how many dates are affected, and all of them get
+the reason. Afterwards the booking and its payment show what actually came back.
+
+Moving a table keeps the same table when it is free and of the kind asked for.
+Otherwise the page says which table it becomes.
 
 A 1-1 keeps its old time until the coach accepts the move; an unanswered move
 lapses like a request. A request nobody has accepted can always be withdrawn for
 everything back. A booking never blocks its own move, so it can shift by half an
-hour. When staff move a booking, what was paid stays the same. Staff
+hour. When staff move a booking, what was paid stays the same.
+Moving later dates too leaves each date its own coach, unless another is chosen. A
+change is refused when someone else changed the booking meanwhile. Staff
 can give a late cancellation back afterwards: the calendar lists what was
 cancelled that day. A walk-in who paid has no account, so staff hand the money
 back and record the refund under Sales. A coach may move and cancel their

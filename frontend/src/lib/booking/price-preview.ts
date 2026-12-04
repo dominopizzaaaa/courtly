@@ -1,5 +1,5 @@
 import { formatInTimeZone } from 'date-fns-tz';
-import type { Tier } from '../contract';
+import type { ClubSite, MapTable, Tier } from '../contract';
 
 /**
  * What a table will cost, shown while someone is still choosing. The API's
@@ -15,4 +15,12 @@ export function previewTablePrice(tier: Pick<Tier, 'hourlyPrice' | 'peakPrices'>
     doubled += peaks.length ? Math.max(...peaks.map(peak => peak.hourlyPrice)) : tier.hourlyPrice;
   }
   return Math.round(doubled / 2);
+}
+
+/** The table "any free table" means, as the API's cheapest() picks it. */
+export function cheapestTable(club: Pick<ClubSite, 'tiers' | 'timezone'>, free: MapTable[], startAt: string, minutes: number) {
+  return free.flatMap(table => {
+    const tier = club.tiers.find(item => item.id === table.tierId);
+    return tier ? [{ table, price: previewTablePrice(tier, startAt, minutes, club.timezone) }] : [];
+  }).sort((a, b) => a.price - b.price || a.table.number - b.table.number)[0] ?? null;
 }

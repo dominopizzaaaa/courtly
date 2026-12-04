@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 // The rule itself. Only its type-free maths is loaded, never by the app.
 import { tablePrice } from '../../backend/src/pricing';
-import { previewTablePrice } from '../src/lib/booking/price-preview';
+import { club } from '../e2e/fixtures/club';
+import { cheapestTable, previewTablePrice } from '../src/lib/booking/price-preview';
 
 const tiers = [
   { hourlyPrice: 1200, peakPrices: [] },
@@ -21,5 +22,13 @@ describe('the price shown while choosing', () => {
   it('charges peak only for the part inside it', () => {
     // Friday 5 pm to 7 pm in Singapore, peak from 6 pm.
     expect(previewTablePrice(tiers[1]!, '2026-12-04T09:00:00Z', 120, 'Asia/Singapore')).toBe(1250 + 1575);
+  });
+  it('for any free table is the cheapest one that is free then, not the cheapest kind', () => {
+    const tables = club.outlets[0]!.floors.flatMap(floor => floor.tables);
+    const any = (numbers: number[], startAt = '2026-12-11T02:00:00Z') => { const found = cheapestTable(club, tables.filter(table => numbers.includes(table.number)), startAt, 60); return found && [found.table.number, found.price]; };
+    expect(any([8, 3, 2, 5])).toEqual([2, 1200]);
+    expect(any([8, 5, 6])).toEqual([5, 1400]);
+    expect(any([8, 5, 6], '2026-12-11T11:00:00Z')).toEqual([8, 1600]); // Friday 7 pm, Premium costs more
+    expect(any([])).toBeNull();
   });
 });

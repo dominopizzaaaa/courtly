@@ -16,31 +16,34 @@ import { useApi } from '@/lib/use-api';
 import { credits, shortDate, timeRange } from '@/lib/utils';
 import { AnswerRequest } from './answer-request';
 import { AddPlaceForm, CancelForm, CancelPlaceForm, MoveForm } from './change-forms';
+import { useKeepTyped } from './use-keep-typed';
 import { paidText, personName, statusText, tableList, waitingPlaces } from './shared';
 
 type Mode = { form: 'details' | 'move' | 'cancel' | 'add' } | { form: 'cancelPlace'; place: ManagePlace };
 
 /** One booking and everything the viewer may do with it. Slides in from the
  * side, or up from the bottom on a phone. */
-export function BookingDrawer({ bookingId, options, onClose, onChanged }: { bookingId: string; options: BookingOptions; onClose: () => void; onChanged: () => void }) {
+export function BookingDrawer({ bookingId, options, onClose, onChanged }: { bookingId: string; options: BookingOptions; onClose: () => void; onChanged: (booking: CalendarBooking, before: CalendarBooking) => void }) {
   const role = useClubRole();
   const { data: booking, error, reload, setData } = useApi<CalendarBooking>(`/clubs/${role.slug}/manage/bookings/${bookingId}`);
   const [mode, setMode] = useState<Mode>({ form: 'details' });
-  const done = (updated: CalendarBooking) => { setData(updated); setMode({ form: 'details' }); onChanged(); };
-  const back = () => setMode({ form: 'details' });
-  const shared = booking && { booking, options, onDone: done, onBack: back };
+  const { guard, saved } = useKeepTyped();
+  const changed = (updated: CalendarBooking) => { saved(); setData(updated); onChanged(updated, booking ?? updated); };
+  const back = () => { saved(); setMode({ form: 'details' }); };
+  const done = (updated: CalendarBooking) => { changed(updated); setMode({ form: 'details' }); };
+  const shared = booking && { booking, options, onDone: done, onFailed: () => void reload(), onBack: back };
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-    <DialogContent className="sm:left-auto sm:right-0 sm:top-0 sm:h-dvh sm:max-h-dvh sm:w-full sm:max-w-md sm:translate-x-0 sm:translate-y-0 sm:rounded-none">
+    <DialogContent {...guard} className="sm:left-auto sm:right-0 sm:top-0 sm:h-dvh sm:max-h-dvh sm:w-full sm:max-w-md sm:translate-x-0 sm:translate-y-0 sm:rounded-none">
       <DialogTitle className="text-xl font-semibold">{booking?.title ?? 'Booking'}</DialogTitle>
       <DialogDescription className="mt-1 text-sm text-muted">{booking ? `${shortDate(booking.startAt, options.timezone)}, ${timeRange(booking.startAt, booking.endAt, options.timezone)}` : 'Loading this booking'}</DialogDescription>
       {!shared ? (error ? <LoadError message={error} retry={() => void reload()} /> : <Loading />)
         : <div className="mt-5">{mode.form === 'move' ? <MoveForm {...shared} /> : mode.form === 'cancel' ? <CancelForm {...shared} /> : mode.form === 'add' ? <AddPlaceForm {...shared} />
-          : mode.form === 'cancelPlace' ? <CancelPlaceForm {...shared} place={mode.place} /> : <Details {...shared} setMode={setMode} onChanged={updated => { setData(updated); onChanged(); }} />}</div>}
+          : mode.form === 'cancelPlace' ? <CancelPlaceForm {...shared} place={mode.place} /> : <Details {...shared} setMode={setMode} onChanged={changed} reload={reload} />}</div>}
     </DialogContent>
   </Dialog>;
 }
 
-function Details({ booking, options, onDone, onChanged, setMode }: { booking: CalendarBooking; options: BookingOptions; onDone: (booking: CalendarBooking) => void; onChanged: (booking: CalendarBooking) => void; setMode: (mode: Mode) => void }) {
+function Details({ booking, options, onDone, onChanged, setMode, reload }: { reload: () => Promise<void>; booking: CalendarBooking; options: BookingOptions; onDone: (booking: CalendarBooking) => void; onChanged: (booking: CalendarBooking) => void; setMode: (mode: Mode) => void }) {
   const role = useClubRole();
   const outlet = options.outlets.find(candidate => candidate.id === booking.outletId);
   if (booking.detailsHidden) return <p>{tableList(booking)} {booking.tables.length > 1 ? 'are' : 'is'} taken. Only the booking desk can see who by.</p>;
@@ -65,7 +68,7 @@ function Details({ booking, options, onDone, onChanged, setMode }: { booking: Ca
       {gone.length > 0 && <details className="mt-3" open={booking.cancelled}><summary className="text-sm font-medium text-muted">Cancelled ({gone.length})</summary>
         <ul className="mt-1 divide-y divide-line">{gone.map(place => <Gone key={place.id} place={place} desk={desk} slug={role.slug} onChanged={onChanged} />)}</ul></details>}
     </section>}
-    <Notes key={`${booking.id}:${booking.notes}`} booking={booking} slug={role.slug} onChanged={onChanged} />
+    <Notes booking={booking} slug={role.slug} onChanged={onChanged} reload={reload} />
     {booking.coachPayDue !== undefined && <CoachPay booking={booking} slug={role.slug} onChanged={onChanged} />}
     {!booking.cancelled && mayChange && <div className="flex flex-wrap gap-2 border-t border-line pt-4"><Button variant="outline" onClick={() => setMode({ form: 'move' })}>Move or change</Button>
       <Button variant="destructive" onClick={() => setMode({ form: 'cancel' })}>Cancel {booking.kind === 'BLOCK' ? 'block' : booking.kind === 'CLASS' ? 'class' : 'booking'}</Button></div>}
@@ -100,18 +103,23 @@ function Gone({ place, desk, slug, onChanged }: { place: ManagePlace; desk: bool
     {desk && place.lateCancel && place.userId && place.price > 0 && <Button size="sm" variant="outline" busy={busy} onClick={() => void giveBack()}>Give back {credits(place.price)}</Button>}</li>;
 }
 
-function Notes({ booking, slug, onChanged }: { booking: CalendarBooking; slug: string; onChanged: (booking: CalendarBooking) => void }) {
-  const [notes, setNotes] = useState(booking.notes);
+/** Someone else may save these notes meanwhile. Then both are shown, and only
+ * pressing again replaces theirs. */
+function Notes({ booking, slug, onChanged, reload }: { booking: CalendarBooking; slug: string; onChanged: (booking: CalendarBooking) => void; reload: () => Promise<void> }) {
+  const [typed, setTyped] = useState<{ text: string; from: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const notes = typed?.text ?? booking.notes;
+  const theirs = typed !== null && typed.from !== booking.notes;
   return <form className="space-y-2" onSubmit={async event => {
     event.preventDefault(); setBusy(true); setFailure(null);
-    try { onChanged(await apiPatch<CalendarBooking>(`/clubs/${slug}/manage/bookings/${booking.id}`, { notes })); toast.success('Notes saved'); }
-    catch (cause) { setFailure(errorMessage(cause)); } finally { setBusy(false); }
+    try { onChanged(await apiPatch<CalendarBooking>(`/clubs/${slug}/manage/bookings/${booking.id}`, { notes, notesWere: booking.notes })); setTyped(null); toast.success('Notes saved'); }
+    catch (cause) { setFailure(errorMessage(cause)); await reload(); } finally { setBusy(false); }
   }}>
-    <Field label="Notes for your team" hint="Players never see this."><textarea rows={2} maxLength={2000} value={notes} onChange={event => setNotes(event.target.value)} /></Field>
-    {failure && <Notice tone="danger">{failure}</Notice>}
-    {notes !== booking.notes && <Button type="submit" size="sm" variant="outline" busy={busy}>Save notes</Button>}
+    <Field label="Notes for your team" hint="Players never see this."><textarea rows={2} maxLength={2000} value={notes} onChange={event => setTyped({ text: event.target.value, from: typed?.from ?? booking.notes })} /></Field>
+    {theirs ? <Notice tone="danger" title="Someone else changed these notes">{booking.notes ? `They now say: “${booking.notes}”.` : 'They are empty now.'} Yours are not saved yet.</Notice> : failure && <Notice tone="danger">{failure}</Notice>}
+    {notes !== booking.notes && <div className="flex gap-2"><Button type="submit" size="sm" variant="outline" busy={busy}>{theirs ? 'Replace with mine' : 'Save notes'}</Button>
+      {theirs && <Button size="sm" variant="ghost" onClick={() => setTyped(null)}>Keep theirs</Button>}</div>}
   </form>;
 }
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Business, Prisma } from '@prisma/client';
 import { can } from '../access.js';
 import { recordAudit } from '../audit.js';
-import type { AddPlaceInput, BookFor, CreditUse, StaffBookingInput, StaffBookingPreview, StaffCancelInput, StaffMoveInput } from '../contract.js';
+import type { AddPlaceInput, BookFor, CancelEffect, CreditUse, StaffBookingInput, StaffBookingPreview, StaffCancelInput, StaffCancelPreview, StaffMoveInput } from '../contract.js';
 import { atClubMinute, clubDate, clubWhen, localTime, minuteOfDay, weeksLater } from '../club-time.js';
 import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
@@ -15,10 +15,10 @@ import { coachedTerms, SLOT_MINUTES } from '../pricing.js';
 import { clashText, DAY, isOnGrid, loadCommitments, loadOutletTimes, overlaps, plus, type Commitment, type Db, type Interval, type OutletTimes, type PricedTable } from './availability.js';
 import { endBooking, endPlace, lockBooking, lockBookings, placeIn, releaseExpiredHolds, reload } from './ending.js';
 import { moveBooking, reminderFor, rememberPlayer } from './engine.js';
-import type { FullBooking, FullPlace } from './json.js';
+import { bookingInclude, type FullBooking, type FullPlace } from './json.js';
 import { bookingName, bookingWhen, playerName, tellCancelledByClub, tellCoachAssigned, tellCoachCancelled, tellCoachMoved, tellConfirmed, tellMoved } from './news.js';
 import { assertRunsSession, audit, paidOut, type Actor } from './places.js';
-import { coachedType, listPrice, named } from './target.js';
+import { cancelHoursNow, coachedType, listPrice, named } from './target.js';
 
 type Tx = Prisma.TransactionClient;
 type Method = 'FREE' | 'CREDITS' | 'COUNTER' | 'PASS';
@@ -64,7 +64,7 @@ async function workOut(db: Db, club: Business, input: StaffBookingInput, { plan,
   if (!times) throw new HttpError(404, 'Outlet not found');
   const tables = chosenTables(times, [...new Set(input.tableIds)]);
   const commitments = plan.coach ? await loadCommitments(db, plan.coach.userId, window, { now, google: false }) : [];
-  const { clashes, tablesAt } = findClashes(club, slots, { times, tables, pickFrom: plan.tierId, commitments, coachName: plan.coach?.name ?? '' });
+  const { clashes, tablesAt } = findClashes(club, slots, { times, tables, pickFrom: plan.tierId, coachAt: () => plan.coach && { name: plan.coach.name, commitments } });
   const prices = slots.map((slot, index) => {
     if (!('method' in input) || input.method === 'FREE' || input.method === 'PASS') return 0;
     if (input.method === 'COUNTER' && input.price !== undefined) return input.price;
@@ -162,7 +162,10 @@ async function whoFor(club: Business, who: BookFor, method: Method): Promise<Pla
 const notEnough = () => new HttpError(409, 'This player does not have enough credits for this.', { code: 'NOT_ENOUGH_CREDITS' });
 
 async function addConfirmedPlace(tx: Tx, actor: Actor, bookingId: string, player: Player, method: Method, price: number, now: Date, passId: string | null = null) {
-  const place = await tx.place.create({ data: { businessId: actor.club.id, bookingId, ...player, status: 'CONFIRMED', method, price, passId } });
+  const { kind } = await tx.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { kind: true } });
+  const place = await tx.place.create({ data: {
+    businessId: actor.club.id, bookingId, ...player, status: 'CONFIRMED', method, price, passId, cancelHours: kind === 'BLOCK' ? null : cancelHoursNow(actor.club, kind),
+  } });
   if (player.userId) await rememberPlayer(tx, actor.club.id, player.userId);
   const booking = await reload(tx, bookingId);
   if (method === 'CREDITS') await spendCredits(tx, { businessId: actor.club.id, userId: player.userId! }, booking.kind as CreditUse, price, place.id, actor.user.id, now);
@@ -178,9 +181,9 @@ function chosenTables(times: OutletTimes, tableIds: string[]) {
   if (tables.length !== tableIds.length) throw new HttpError(404, 'One of those tables is no longer at this outlet.');
   return tables;
 }
-function findClashes(club: Business, slots: Interval[], check: { times: OutletTimes; tables: PricedTable[]; /** When no table was chosen: pick one of this tier, or any. */ pickFrom: string | null; commitments: Commitment[]; coachName: string }) {
+function findClashes(club: Business, slots: Interval[], check: { times: OutletTimes; tables: PricedTable[]; /** When no table was chosen: pick one of this tier, or any. */ pickFrom: string | null; coachAt: (index: number) => { name: string; commitments: Commitment[] } | null | undefined }) {
   const clashes: Clash[] = [];
-  const tablesAt = slots.map(slot => {
+  const tablesAt = slots.map((slot, index) => {
     const problems: string[] = [];
     let tables = check.tables;
     if (tables.length) {
@@ -190,8 +193,9 @@ function findClashes(club: Business, slots: Interval[], check: { times: OutletTi
       tables = check.times.freeTables(slot, check.pickFrom).sort((a, b) => a.tier.hourlyPrice - b.tier.hourlyPrice).slice(0, 1);
       if (!tables.length) problems.push('no suitable table is free');
     }
-    const busy = check.commitments.find(commitment => overlaps(commitment, slot));
-    if (busy) problems.push(clashText(club, check.coachName, busy));
+    const coach = check.coachAt(index);
+    const busy = coach?.commitments.find(commitment => overlaps(commitment, slot));
+    if (busy) problems.push(clashText(club, coach!.name, busy));
     if (problems.length) clashes.push({ startAt: slot.startAt, text: `${clubWhen(club, slot.startAt)} (${problems.join('; ')})` });
     return tables;
   });
@@ -213,10 +217,11 @@ async function withLaterDates(club: Business, bookingId: string, series: boolean
     : [];
   return { booking, ids: [booking.id, ...later.map(row => row.id)] };
 }
-/** Coaches run their own 1-1s; everything else belongs to the booking desk. */
-function assertMayChange(actor: Actor, booking: FullBooking) {
-  if (can(actor.member, 'BOOKINGS')) return;
-  if (booking.kind !== 'COACHING' || booking.coachMemberId !== actor.member.id) throw new HttpError(403, 'Coaches can only change their own 1-1 sessions. Ask the booking desk for anything else.');
+/** Coaches run their own 1-1s; everything else belongs to the booking desk. A
+ * later date can have been given to another coach, so all of them are checked. */
+const mayChange = (actor: Actor, bookings: FullBooking[]) => can(actor.member, 'BOOKINGS') || bookings.every(booking => booking.kind === 'COACHING' && booking.coachMemberId === actor.member.id);
+function assertMayChange(actor: Actor, bookings: FullBooking[]) {
+  if (!mayChange(actor, bookings)) throw new HttpError(403, 'Coaches can only change their own 1-1 sessions. Ask the booking desk for anything else.');
 }
 
 /** Moving never changes what anyone paid. */
@@ -244,8 +249,9 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
     // Still on the team, now that they cannot leave until this is done.
     if (newCoach) await coachById(tx, club, newCoach.memberId);
     const first = bookings[0]!;
-    assertMayChange(actor, first);
+    assertMayChange(actor, bookings);
     if (first.status === 'CANCELLED') throw new HttpError(409, 'This booking was cancelled.');
+    if (input.was && changedSince(first, input.was)) throw new HttpError(409, 'Someone else changed this booking while you had it open. Nothing was moved. Go back to see how it is now.');
     const moving = bookings.filter(booking => booking.status === 'ACTIVE');
     if (moving.some(booking => booking.coachPayoutId)) throw paidOut();
     const shift = shiftBetween(club, first.startAt, to);
@@ -254,13 +260,18 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
       return { startAt, endAt: input.minutes ? plus(startAt, input.minutes) : new Date(startAt.getTime() + booking.endAt.getTime() - booking.startAt.getTime()) };
     });
     const window = { startAt: new Date(Math.min(...slots.map(slot => slot.startAt.getTime()))), endAt: new Date(Math.max(...slots.map(slot => slot.endAt.getTime()))) };
-    const coach = input.memberId === null ? null : newCoach ?? (first.coachMember ? { memberId: first.coachMember.id, userId: first.coachMember.userId, name: first.coachMember.user.name } : null);
+    // Without another choice every date keeps its own coach, also a stand-in.
+    const changesCoach = newCoach !== null || (input.memberId === null && first.coachMemberId !== null);
+    const coachOf = (booking: FullBooking) => changesCoach ? newCoach : booking.coachMember && { memberId: booking.coachMember.id, userId: booking.coachMember.userId, name: booking.coachMember.user.name };
 
     const times = await loadOutletTimes(tx, club, first.outletId, window, { now, ignoreBookingIds: moving.map(booking => booking.id) });
     if (!times) throw new HttpError(409, 'This outlet is closed. Open it again before moving bookings there.');
     const tables = chosenTables(times, tableIds);
-    const commitments = coach ? await loadCommitments(tx, coach.userId, window, { now, ignoreBookingIds: moving.map(booking => booking.id), google: false }) : [];
-    const { clashes } = findClashes(club, slots, { times, tables, pickFrom: null, commitments, coachName: coach?.name ?? '' });
+    const coaches = new Map<string, { name: string; commitments: Commitment[] }>();
+    for (const coach of moving.map(coachOf)) if (coach && !coaches.has(coach.userId)) {
+      coaches.set(coach.userId, { name: coach.name, commitments: await loadCommitments(tx, coach.userId, window, { now, ignoreBookingIds: moving.map(booking => booking.id), google: false }) });
+    }
+    const { clashes } = findClashes(club, slots, { times, tables, pickFrom: null, coachAt: index => coaches.get(coachOf(moving[index]!)?.userId ?? '') });
     if (clashes.length) throw clashError(clashes, 'Nothing was moved.');
 
     // Later dates first when moving later, so none lands on one still to move.
@@ -268,8 +279,8 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
     const order = moving.map((booking, index) => ({ booking, slot: slots[index]! }));
     if (to > first.startAt) order.reverse();
     for (const { booking, slot } of order) {
-      const changesCoach = coach?.memberId !== (booking.coachMemberId ?? undefined);
-      await moveBooking(tx, booking, { ...slot, tableIds, ...(changesCoach ? { coach: { memberId: coach?.memberId ?? null, userId: coach?.userId ?? null, coachPay: await coachPayFor(tx, booking, coach?.memberId ?? null) } } : {}) }, now);
+      const coach = coachOf(booking)?.memberId === (booking.coachMemberId ?? undefined) ? undefined : { memberId: newCoach?.memberId ?? null, userId: newCoach?.userId ?? null, coachPay: await coachPayFor(tx, booking, newCoach?.memberId ?? null) };
+      await moveBooking(tx, booking, { ...slot, tableIds, ...(coach ? { coach } : {}) }, now);
       for (const place of booking.places) {
         if (place.status === 'CANCELLED') continue;
         // Staff settled it, so an open question about moving is answered. A hold
@@ -284,16 +295,24 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
       await tellMoved(tx, moved, placeIn(moved, place.id), booking.startAt, now, more);
     }
     const after = await reload(tx, first.id);
-    if (coach?.userId !== (first.coachUserId ?? undefined)) {
-      if (first.coachUserId && first.coachUserId !== actor.user.id) await tellCoachCancelled(tx, first, moving.length, first.coachUserId, '', now);
-      await tellCoachAssigned(tx, after, moving.length, actor.user.id, now);
-    } else await tellCoachMoved(tx, after, first.startAt, moving.length, actor.user.id, now);
-    await audit(tx, actor, after, 'BOOKING_MOVED', `Moved ${bookingName(first)} from ${bookingWhen(first)} to ${bookingWhen(after)}${moving.length > 1 ? `, and ${moving.length - 1} later dates` : ''}`);
+    for (const [coachUserId, theirs] of byCoach(moving)) {
+      const moved = theirs.filter(booking => changed.has(booking.id));
+      if (!changesCoach) { if (moved[0]) await tellCoachMoved(tx, await reload(tx, moved[0].id), moved[0].startAt, moved.length, actor.user.id, now); }
+      else if (coachUserId !== newCoach?.userId && coachUserId !== actor.user.id) await tellCoachCancelled(tx, theirs[0]!, theirs.length, coachUserId, '', now);
+    }
+    if (changesCoach) await tellCoachAssigned(tx, after, moving.length, actor.user.id, now);
+    if (changed.size || changesCoach) await audit(tx, actor, after, 'BOOKING_MOVED', `Moved ${bookingName(first)} from ${bookingWhen(first)} to ${bookingWhen(after)}${moving.length > 1 ? `, and ${moving.length - 1} later dates` : ''}`);
   });
   return bookingId;
 }
+/** The dates of each coach, because one date of a series can have a stand-in. */
+function byCoach(bookings: FullBooking[]) {
+  const coaches = new Map<string, FullBooking[]>();
+  for (const booking of bookings) if (booking.coachUserId) coaches.set(booking.coachUserId, [...coaches.get(booking.coachUserId) ?? [], booking]);
+  return coaches;
+}
 /** One message for each person, about their first date, however many there are. */
-function oncePerPerson(bookings: FullBooking[], exceptId: string) {
+function oncePerPerson(bookings: FullBooking[], exceptId: string | null) {
   const people = new Map<string, { booking: FullBooking; place: FullPlace; more: number; placeIds: string[] }>();
   for (const booking of bookings) for (const place of booking.places) {
     if (place.status === 'CANCELLED' || !place.userId || place.userId === exceptId) continue;
@@ -303,6 +322,8 @@ function oncePerPerson(bookings: FullBooking[], exceptId: string) {
   }
   return [...people.values()];
 }
+const changedSince = (booking: FullBooking, was: NonNullable<StaffMoveInput['was']>) => booking.startAt.getTime() !== Date.parse(was.startAt)
+  || booking.endAt.getTime() !== Date.parse(was.endAt) || booking.coachMemberId !== was.memberId || changesTables(booking, was.tableIds);
 const changesTables = (booking: FullBooking, tableIds: string[]) => booking.tables.length !== tableIds.length || booking.tables.some(row => !tableIds.includes(row.tableId));
 
 /** The same change in days and clock time, so a weekly class stays at 7 pm
@@ -323,6 +344,25 @@ async function coachPayFor(tx: Tx, booking: FullBooking, memberId: string | null
   return coachedTerms(type, memberId).coachPay;
 }
 
+/** Who cancelling would affect, before anyone presses it. Counted the way
+ * cancelByStaff() tells people. */
+export async function previewCancelByStaff(actor: Actor, bookingId: string): Promise<StaffCancelPreview> {
+  const { ids } = await withLaterDates(actor.club, bookingId, true);
+  const bookings = await prisma.booking.findMany({ where: { id: { in: ids } }, include: bookingInclude, orderBy: { startAt: 'asc' } });
+  const first = bookings.find(booking => booking.id === bookingId)!;
+  assertMayChange(actor, [first]);
+  return { one: cancelEffect([first]), series: bookings.length > 1 && mayChange(actor, bookings) ? cancelEffect(bookings) : null };
+}
+function cancelEffect(bookings: FullBooking[]): CancelEffect {
+  const booked = bookings.map(booking => ({ booking, places: booking.places.filter(place => place.status !== 'CANCELLED') })).filter(row => row.places.length);
+  const paid = booked.flatMap(row => row.places).filter(place => place.userId && place.price > 0 && (place.status === 'CONFIRMED' || (place.status === 'REQUESTED' && place.method === 'CREDITS')));
+  return {
+    dates: bookings.length, bookedDates: booked.length, players: oncePerPerson(bookings, null).map(({ place }) => playerName(place)),
+    givesBack: paid.length > 0, moneyBecomesCredits: paid.some(place => place.method !== 'CREDITS'),
+    walkIns: booked.flatMap(({ booking, places }) => places.filter(place => !place.userId).map(place => ({ name: place.guestName, startAt: booking.startAt.toISOString(), price: place.price }))),
+  };
+}
+
 /** The club or the coach calls it off, so everyone gets everything back. */
 export async function cancelByStaff(actor: Actor, bookingId: string, input: StaffCancelInput) {
   const { ids } = await withLaterDates(actor.club, bookingId, input.series);
@@ -330,7 +370,7 @@ export async function cancelByStaff(actor: Actor, bookingId: string, input: Staf
     const now = new Date();
     const bookings = await lockBookings(tx, ids);
     const first = bookings[0]!;
-    assertMayChange(actor, first);
+    assertMayChange(actor, bookings);
     if (first.status === 'CANCELLED') throw new HttpError(409, 'This booking was already cancelled.');
     const ending = bookings.filter(booking => booking.status === 'ACTIVE');
     if (ending.some(booking => booking.coachPayoutId)) throw paidOut();
@@ -341,7 +381,7 @@ export async function cancelByStaff(actor: Actor, bookingId: string, input: Staf
       await endBooking(tx, booking, { reason: input.reason, actorId: actor.user.id, now });
     }
     for (const { booking, place, more, placeIds } of affected) await tellCancelledByClub(tx, booking, place, input.reason, placeIds.reduce((sum, id) => sum + returned.get(id)!, 0), more);
-    if (first.coachUserId && first.coachUserId !== actor.user.id) await tellCoachCancelled(tx, first, ending.length, first.coachUserId, input.reason, now);
+    for (const [coachUserId, theirs] of byCoach(ending)) if (coachUserId !== actor.user.id) await tellCoachCancelled(tx, theirs[0]!, theirs.length, coachUserId, input.reason, now);
     await audit(tx, actor, first, 'BOOKING_CANCELLED', `Cancelled ${bookingName(first)}, ${bookingWhen(first)}${ending.length > 1 ? `, and ${ending.length - 1} later dates` : ''}${input.reason ? `. Reason: ${input.reason}` : ''}`);
   });
   return bookingId;
@@ -371,12 +411,15 @@ export async function addPlace(actor: Actor, bookingId: string, input: AddPlaceI
   return bookingId;
 }
 
-export async function updateBooking(actor: Actor, bookingId: string, input: { notes?: string; coachPayDue?: boolean }) {
+export async function updateBooking(actor: Actor, bookingId: string, { notesWere, ...input }: { notes?: string; notesWere?: string; coachPayDue?: boolean }) {
   await retryingTransaction(async tx => {
     const found = await tx.booking.findFirst({ where: { id: bookingId, businessId: actor.club.id }, select: { id: true } });
     if (!found) throw new HttpError(404, 'Booking not found');
     const booking = await lockBooking(tx, bookingId);
-    if (input.notes !== undefined) assertRunsSession(actor.member, booking);
+    if (input.notes !== undefined) {
+      assertRunsSession(actor.member, booking);
+      if (notesWere !== undefined && notesWere !== booking.notes && input.notes !== booking.notes) throw new HttpError(409, 'Someone else changed these notes while you had them open, so yours are not saved yet.');
+    }
     if (input.coachPayDue !== undefined) {
       if (!can(actor.member, 'MONEY')) throw new HttpError(403, 'Only someone who looks after the club’s money can change coach pay.');
       if (!booking.coachMemberId) throw new HttpError(400, 'This booking has no coach.');

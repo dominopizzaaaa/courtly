@@ -1,5 +1,6 @@
 import type { LoginInput, Me, MfaRequired, RegisterInput, UpdateMeInput } from './contract';
 import { api, apiPatch, apiPost, query as filteredQuery } from './api';
+import { forgetGuest } from './booking/guest';
 import type {
   AccountSecurity, AccountSecuritySession, AdminPrivacyRequest, CalendarConnectionStatus, CalendarPreferences, MfaMethod, NotificationPreferences,
   PrivacyOperatorUpdate, PrivacyRequest, PrivacyRequestEventPage, PrivacyRequestInput, PrivacyRequestPage, RecentAuthentication, TotpEnrollment,
@@ -10,7 +11,7 @@ export const registerAccount = (values: RegisterInput) => apiPost<Me>('/auth/reg
 export const loginAccount = (values: LoginInput) => apiPost<Me | MfaRequired>('/auth/login', values);
 export const isMfaRequired = (value: Me | MfaRequired): value is MfaRequired => 'mfaRequired' in value;
 export const updateMe = (values: UpdateMeInput) => apiPatch<Me>('/auth/me', values);
-export const logoutAccount = () => apiPost<{ ok: true }>('/auth/logout');
+export const logoutAccount = () => apiPost<{ ok: true }>('/auth/logout').then(done => { forgetGuest(); return done; });
 export const loadNotificationPreferences = () => api<NotificationPreferences>('/me/notifications/preferences');
 export const saveNotificationPreferences = (values: NotificationPreferences) => api<NotificationPreferences>('/me/notifications/preferences', { method: 'PUT', body: JSON.stringify(values) });
 export const verifyAccountEmail = (token: string) =>

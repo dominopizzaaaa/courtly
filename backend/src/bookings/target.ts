@@ -3,11 +3,13 @@ import type { BookingTarget, Quote } from '../contract.js';
 import { clubWhen } from '../club-time.js';
 import { HttpError, slotTaken } from '../http.js';
 import { creditBalance } from '../money/credits.js';
-import { usablePasses } from '../money/passes.js';
+import { judgePasses } from '../money/passes.js';
+import { passJson } from '../money/wallet.js';
 import { coachedTerms, SLOT_MINUTES, tablePrice } from '../pricing.js';
 import {
-  ANSWER_LEAD, ANSWER_TIME, earliestStart, HOUR, isBookableTime, isOnGrid, livePlace, loadCommitments, loadOutletTimes, overlaps, plus, type Db, type PricedTable,
+  ANSWER_LEAD, ANSWER_TIME, during, earliestStart, HOUR, isBookableTime, isOnGrid, livePlace, loadCommitments, loadOutletTimes, overlaps, plus, type Db, type PricedTable,
 } from './availability.js';
+import { bookingBrief } from './json.js';
 import { takesCards } from './online-payment.js';
 
 /** A booking a player could make right now, fully worked out. */
@@ -20,23 +22,32 @@ export type Decision = {
   | { kind: 'COACHING'; table: PricedTable; coachingType: CoachingType; coach: { memberId: string; userId: string; name: string }; coachPay: number });
 
 const CANCEL_HOURS = { TABLE: 'tableCancelHours', CLASS: 'classCancelHours', COACHING: 'coachingCancelHours' } as const;
-/** Last moment to cancel or move without losing anything. */
-export const freeCancelUntil = (club: Business, kind: keyof typeof CANCEL_HOURS, startAt: Date) => new Date(startAt.getTime() - club[CANCEL_HOURS[kind]] * HOUR);
+type CancelRules = Pick<Business, (typeof CANCEL_HOURS)[keyof typeof CANCEL_HOURS]>;
+export const cancelHoursNow = (club: CancelRules, kind: keyof typeof CANCEL_HOURS) => club[CANCEL_HOURS[kind]];
+/** Last moment to cancel or move without losing anything. `promised` is the
+ * limit kept on a place (`cancelHours`): a club that changes its limit later
+ * can only make it easier for people who have already booked. */
+export const freeCancelUntil = (club: CancelRules, kind: keyof typeof CANCEL_HOURS, startAt: Date, promised: number | null = null) =>
+  new Date(startAt.getTime() - Math.min(cancelHoursNow(club, kind), promised ?? Infinity) * HOUR);
 /** When an unanswered request ends by itself. */
 export const answerBy = (startAt: Date, now: Date) => new Date(Math.min(now.getTime() + ANSWER_TIME, startAt.getTime() - ANSWER_LEAD));
 
 export const listPrice = (club: Business, tables: PricedTable[], startAt: Date, minutes: number) =>
   tables.reduce((sum, table) => sum + tablePrice(club, table.tier, startAt, minutes), 0);
 
+/** Nobody took it, so the browser must not say that someone did. */
+export const notBookable = (message: string) => new HttpError(409, message, { code: 'TIME_NOT_BOOKABLE' });
+export const closedThen = () => notBookable('The club is closed then. Please pick another time.');
+
 /** Say why a player cannot start then. Staff skip this. */
 export function assertBookableTime(club: Business, startAt: Date, now: Date, needsAnswer = false) {
   if (isBookableTime(club, startAt, now, needsAnswer)) return;
   if (!isOnGrid(club, startAt)) throw new HttpError(400, `Start times are every ${SLOT_MINUTES} minutes.`);
-  if (startAt <= now) throw slotTaken('That time has already started. Please pick another.');
+  if (startAt <= now) throw notBookable('That time has already started. Please pick another.');
   if (startAt < earliestStart(club, now, needsAnswer)) {
-    throw slotTaken(needsAnswer ? 'That is too soon for the coach to answer. Please pick a later time, or contact the club.' : 'That is too soon to book online. Please pick a later time, or contact the club.');
+    throw notBookable(needsAnswer ? 'That is too soon for the coach to answer. Please pick a later time, or contact the club.' : 'That is too soon to book online. Please pick a later time, or contact the club.');
   }
-  throw slotTaken(`You can book up to ${club.advanceDays} days ahead. Please pick an earlier date.`);
+  throw notBookable(`You can book up to ${club.advanceDays} days ahead. Please pick an earlier date.`);
 }
 export function assertBookableLength(club: Business, minutes: number) {
   if (minutes % SLOT_MINUTES || minutes < club.minBookingMinutes || minutes > club.maxBookingMinutes) {
@@ -52,16 +63,16 @@ export function assertBookableLength(club: Business, minutes: number) {
 export async function decide(db: Db, club: Business, user: Pick<User, 'id'>, target: BookingTarget, now: Date, moving?: Moving): Promise<Decision> {
   try { return await decideTarget(db, club, user, target, now, moving); }
   catch (error) {
-    if (error instanceof HttpError && error.details.code === 'SLOT_TAKEN') await assertNotAlreadyTheirs(db, club, user, target, now);
+    if (error instanceof HttpError && (error.details.code === 'SLOT_TAKEN' || error.details.code === 'TIME_NOT_BOOKABLE')) await assertNotAlreadyTheirs(db, club, user, target, now);
     throw error;
   }
 }
 
 /** The booking a person is moving. It does not stand in its own way. */
-export type Moving = { placeId: string; bookingId: string };
+export type Moving = { placeId: string; bookingId: string; tableIds: string[]; cancelHours: number | null };
 export async function movingPlace(db: Db, club: Business, userId: string | undefined, placeId: string | null | undefined): Promise<Moving | undefined> {
-  const place = userId && placeId ? await db.place.findFirst({ where: { id: placeId, userId, businessId: club.id, status: 'CONFIRMED' }, select: { id: true, bookingId: true } }) : null;
-  return place ? { placeId: place.id, bookingId: place.bookingId } : undefined;
+  const place = userId && placeId ? await db.place.findFirst({ where: { id: placeId, userId, businessId: club.id, status: 'CONFIRMED' }, select: { id: true, bookingId: true, cancelHours: true, booking: { select: { tables: { select: { tableId: true } } } } } }) : null;
+  return place ? { placeId: place.id, bookingId: place.bookingId, tableIds: place.booking.tables.map(row => row.tableId), cancelHours: place.cancelHours } : undefined;
 }
 
 /** Someone who goes back from the payment page must not read that a stranger
@@ -91,9 +102,11 @@ async function decideTarget(db: Db, club: Business, user: Pick<User, 'id'>, targ
     const endAt = plus(startAt, minutes);
     const times = await loadOutletTimes(db, club, target.outletId, { startAt, endAt }, options);
     if (!times) throw new HttpError(404, 'Outlet not found');
-    if (!times.isOpen(startAt, minutes)) throw slotTaken('The club is closed then. Please pick another time.');
+    if (!times.isOpen(startAt, minutes)) throw closedThen();
     const free = times.freeTables({ startAt, endAt }, target.tierId);
-    const table = target.tableId ? free.find(candidate => candidate.id === target.tableId) : cheapest(club, free, startAt, minutes);
+    const table = target.tableId ? free.find(candidate => candidate.id === target.tableId) :
+      // A move keeps the table they have when it is free and of the kind asked for.
+      free.find(candidate => moving?.tableIds.includes(candidate.id)) ?? cheapest(club, free, startAt, minutes);
     if (!table) {
       if (target.tableId && !times.tables.some(candidate => candidate.id === target.tableId)) throw new HttpError(404, 'Table not found');
       throw slotTaken(target.tableId ? 'That table was just taken. Please pick another.' : 'Every table is taken then. Please pick another time.');
@@ -124,6 +137,20 @@ export async function coachedType(db: Db, club: Business, coachingTypeId: string
   return { type, coach: { memberId: member.id, userId: member.userId, name: member.user.name } };
 }
 
+/** A table or 1-1 this person has at the same time. Two tables for friends are
+ * fine, so this only tells; a lost answer and a reload must not book twice. */
+async function overlappingPlace(db: Db, club: Business, userId: string, slot: { startAt: Date; endAt: Date }, now: Date, moving?: Moving): Promise<Quote['overlapping']> {
+  const place = await db.place.findFirst({
+    where: { userId, businessId: club.id, ...livePlace(now), ...(moving ? { id: { not: moving.placeId } } : {}), booking: { kind: { in: ['TABLE', 'COACHING'] }, status: 'ACTIVE', ...during(slot) } },
+    orderBy: [{ booking: { startAt: 'asc' } }, { createdAt: 'desc' }],
+    include: { booking: { include: {
+      classType: { select: { name: true } }, coachingType: { select: { name: true } }, coachMember: { select: { id: true, user: { select: { name: true } } } },
+      tables: { include: { table: { include: { tier: { select: { name: true } } } } }, orderBy: { table: { number: 'asc' } } },
+    } } },
+  });
+  return place && bookingBrief(place.booking, place);
+}
+
 /** The club is open, the coach is free everywhere and a suitable table is free:
  * the table the session has now when possible, otherwise the cheapest. */
 export async function freeCoachingTable(db: Db, club: Business, session: {
@@ -135,7 +162,7 @@ export async function freeCoachingTable(db: Db, club: Business, session: {
     loadCommitments(db, session.coachUserId, session, { ...options, google: true }),
   ]);
   if (!times) throw new HttpError(404, 'Outlet not found');
-  if (!times.isOpen(startAt, session.minutes)) throw slotTaken('The club is closed then. Please pick another time.');
+  if (!times.isOpen(startAt, session.minutes)) throw closedThen();
   if (busy.some(commitment => overlaps(commitment, { startAt, endAt }))) throw slotTaken(`${session.coachName} is no longer free then. Please pick another time.`);
   const free = times.freeTables({ startAt, endAt }, session.tierId);
   const table = free.find(candidate => candidate.id === options.preferTableId) ?? cheapest(club, free, startAt, session.minutes);
@@ -149,10 +176,10 @@ async function decideClass(db: Db, club: Business, bookingId: string, now: Date)
     include: { classType: true, _count: { select: { places: { where: livePlace(now) } } } },
   });
   if (!session) throw new HttpError(404, 'That class is no longer on.');
-  if (session.startAt <= now) throw slotTaken('That class has already started. Please pick another date.');
+  if (session.startAt <= now) throw notBookable('That class has already started. Please pick another date.');
   if (session._count.places >= session.capacity!) throw slotTaken('That class is full. Please pick another date.');
   const classType = session.classType!;
-  if (classType.requiresApproval && answerBy(session.startAt, now) <= now) throw slotTaken('That class starts too soon for the club to answer. Please contact the club.');
+  if (classType.requiresApproval && answerBy(session.startAt, now) <= now) throw notBookable('That class starts too soon for the club to answer. Please contact the club.');
   return {
     kind: 'CLASS', price: classType.price, startAt: session.startAt, endAt: session.endAt, outletId: session.outletId,
     needsApproval: classType.requiresApproval ? 'CLUB' : null, bookingId: session.id, classType,
@@ -162,10 +189,11 @@ async function decideClass(db: Db, club: Business, bookingId: string, now: Date)
 export async function quote(db: Db, club: Business, user: Pick<User, 'id'>, target: BookingTarget, now: Date, moving?: Moving): Promise<Quote> {
   const decision = await decide(db, club, user, target, now, moving);
   const { price } = decision;
-  const [balance, card, passes] = await Promise.all([
+  const [balance, card, passes, overlapping] = await Promise.all([
     creditBalance(db as Parameters<typeof creditBalance>[0], { businessId: club.id, userId: user.id }, decision.kind, now),
     takesCards(db, club, price),
-    decision.kind === 'TABLE' ? usablePasses(db as Parameters<typeof usablePasses>[0], club, user.id, { tierId: decision.table.tierId, startAt: decision.startAt, minutes: decision.minutes }, moving?.placeId) : [],
+    decision.kind === 'TABLE' ? judgePasses(db as Parameters<typeof judgePasses>[0], club, user.id, { tierId: decision.table.tierId, startAt: decision.startAt, minutes: decision.minutes }, { from: now, ignorePlaceId: moving?.placeId }) : [],
+    overlappingPlace(db, club, user.id, decision, now, moving),
   ]);
   const enough = balance >= price;
   const byCredits = { method: 'CREDITS' as const, balance, enough };
@@ -173,10 +201,11 @@ export async function quote(db: Db, club: Business, user: Pick<User, 'id'>, targ
     price, startAt: decision.startAt.toISOString(), endAt: decision.endAt.toISOString(),
     table: decision.kind === 'TABLE' ? { id: decision.table.id, number: decision.table.number, tierId: decision.table.tierId } : null,
     methods: [
-      ...passes.map(pass => ({ method: 'PASS' as const, passId: pass.id, name: pass.name })),
+      ...passes.filter(item => !item.refusal).map(({ pass }) => ({ method: 'PASS' as const, passId: pass.id, name: pass.name })),
       ...(enough ? [byCredits] : []), ...(card ? [{ method: 'CARD' as const }] : []), ...(enough ? [] : [byCredits]),
     ],
-    needsApproval: decision.needsApproval, freeCancelUntil: freeCancelUntil(club, decision.kind, decision.startAt).toISOString(),
+    needsApproval: decision.needsApproval, freeCancelUntil: freeCancelUntil(club, decision.kind, decision.startAt, moving?.cancelHours).toISOString(),
+    refusedPasses: passes.flatMap(({ pass, refusal }) => refusal ? [{ pass: passJson(pass), reason: refusal }] : []), overlapping,
   };
 }
 

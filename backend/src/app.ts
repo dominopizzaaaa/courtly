@@ -24,6 +24,7 @@ import { stripeWebhookHandler } from './payments/webhook-route.js';
 import { privacyAdminRouter, privacyPublicRouter, privacyRouter } from './privacy.js';
 import { sharedRateLimit } from './rate-limit.js';
 import { inspectSchema } from './schema-health.js';
+import './validation-words.js';
 
 export const app = express();
 app.disable('x-powered-by');

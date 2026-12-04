@@ -34,6 +34,35 @@ let day = 5;
 /** A fresh day for each test, beyond every cancellation limit. */
 beforeEach(() => { day += 1; });
 
+describe('the cancellation limit', () => {
+  const setLimit = (tableCancelHours: number) => prisma.business.update({ where: { id: sample.club.id }, data: { tableCancelHours } });
+  const before = (at: string, hours: number) => new Date(Date.parse(at) - hours * 3_600_000).toISOString();
+  it('stays what it was when the person booked, also after a move, unless the club makes it kinder', async () => {
+    const { at } = clubHour(sample, day, 10);
+    const booking = await booked(player, { target: tableTarget(sample, at), expectedPrice: 1200 });
+    const balance = await balanceOf(sample, sample.player.id);
+    try {
+      await setLimit(720);
+      expect(await mine(player, booking.placeId)).toMatchObject({ freeCancelUntil: before(at, 72), creditsBackNow: 1200, canMove: true });
+      const later = clubHour(sample, day, 11).at;
+      const quote = await player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: tableTarget(sample, later), moving: booking.placeId });
+      expect(quote.body.freeCancelUntil).toBe(before(later, 72));
+      expect((await player.post(`/api/me/bookings/${booking.placeId}/move`).send({ startAt: later, expectedPrice: 1200 })).body).toMatchObject({ freeCancelUntil: before(later, 72) });
+      // The desk works by the same limit, and a new booking by the new one.
+      const owner = await signIn(sample.owner);
+      const row = await prisma.place.findUniqueOrThrow({ where: { id: booking.placeId } });
+      expect((await owner.get(manage(`/bookings/${row.bookingId}`))).body.places[0].freeCancelUntil).toBe(before(later, 72));
+      const other = await player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: tableTarget(sample, clubHour(sample, day, 13).at) });
+      expect(other.body.freeCancelUntil).toBe(before(clubHour(sample, day, 13).at, 720));
+      await setLimit(24);
+      expect((await mine(player, booking.placeId)).freeCancelUntil).toBe(before(later, 24));
+      await setLimit(720);
+      expect((await cancel(player, booking.placeId)).body).toMatchObject({ status: 'CANCELLED', lateCancel: false });
+      expect(await balanceOf(sample, sample.player.id)).toBe(balance + 1200);
+    } finally { await setLimit(72); }
+  });
+});
+
 describe('booking a table', () => {
   it('confirms at once, takes the credits and makes the person a club player', async () => {
     const person = await newPerson('First Timer'); const agent = await signIn(person);
@@ -78,9 +107,10 @@ describe('booking a table', () => {
     const { at } = clubHour(sample, day, 10);
     const refused = async (startAt: string, expectedPrice = 1200) => { const { status, body } = await book(player, { target: tableTarget(sample, startAt), expectedPrice }); return [status, body.code, body.price]; };
     expect(await refused(at, 1000)).toEqual([409, 'QUOTE_CHANGED', 1200]);
-    expect(await refused(clubHour(sample, day, 23).at)).toEqual([409, 'SLOT_TAKEN', undefined]);
+    expect(await refused(clubHour(sample, day, 23).at)).toEqual([409, 'TIME_NOT_BOOKABLE', undefined]);
     expect(await refused(new Date(Date.parse(at) + 600_000).toISOString())).toEqual([400, undefined, undefined]);
-    expect(await refused(clubHour(sample, -1, 10).at)).toEqual([409, 'SLOT_TAKEN', undefined]);
+    expect(await refused(clubHour(sample, -1, 10).at)).toEqual([409, 'TIME_NOT_BOOKABLE', undefined]);
+    expect(await refused(clubHour(sample, 400, 10).at)).toEqual([409, 'TIME_NOT_BOOKABLE', undefined]);
   });
   it('keeps a membership to its tables, hours and bookings a day', async () => {
     const person = await newPerson('Pass Holder'); const agent = await signIn(person); const other = await signIn(person);
@@ -90,10 +120,21 @@ describe('booking a table', () => {
       windows: [{ weekdays: [0, 1, 2, 3, 4, 5, 6], startMinute: 480, endMinute: 720 }], startsAt: now, endsAt: new Date(now.getTime() + 30 * 86_400_000),
     } });
     const { at } = clubHour(sample, day, 9);
+    // A refusal names the rule that was broken, so the page can say it.
+    const refusal = async (dayAhead: number, hour: number, table: number) => {
+      const quote = (await agent.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: tableTarget(sample, clubHour(sample, dayAhead, hour).at, table) })).body;
+      return [quote.methods.some((method: { method: string }) => method.method === 'PASS'), ...quote.refusedPasses.map((item: { reason: string }) => item.reason)];
+    };
+    expect(await refusal(day, 9, 0)).toEqual([true]);
+    expect(await refusal(day, 9, 4)).toEqual([false, 'TIER']);
+    expect(await refusal(day, 15, 0)).toEqual([false, 'TIME']);
+    expect(await refusal(45, 9, 0)).toEqual([false, 'DATES']);
     const answers = await Promise.all([agent, other].map((browser, index) => book(browser, { target: tableTarget(sample, at, index), expectedPrice: 1200, method: 'PASS' })));
     expect(answers.map(answer => answer.status).sort()).toEqual([201, 409]);
     const placed = answers.find(answer => answer.status === 201)!.body as MyBooking;
-    expect(placed).toMatchObject({ method: 'PASS', price: 0, creditsBackNow: 0 });
+    expect(placed).toMatchObject({ method: 'PASS', price: 0, creditsBackNow: 0, passDailyLimit: 1 });
+    expect(await refusal(day, 9, 3)).toEqual([false, 'IN_USE']);
+    expect(await refusal(day, 11, 3)).toEqual([false, 'DAY_LIMIT']);
     expect((await book(agent, { target: tableTarget(sample, clubHour(sample, day + 1, 9).at, 4), expectedPrice: 1400, method: 'PASS' })).status).toBe(409);
     // It can move inside the membership's hours, not out of them.
     const move = (hour: number) => agent.post(`/api/me/bookings/${placed.placeId}/move`).send({ startAt: clubHour(sample, day, hour).at, expectedPrice: 0 });
@@ -103,9 +144,10 @@ describe('booking a table', () => {
     const again = () => book(agent, { target: tableTarget(sample, clubHour(sample, day, 8).at), expectedPrice: 1200, method: 'PASS' });
     await cancel(agent, placed.placeId);
     const second = await again(); expect(second.status).toBe(201);
-    await prisma.business.update({ where: { id: sample.club.id }, data: { tableCancelHours: 720 } });
+    const limit = async (tableCancelHours: number) => prisma.business.update({ where: { id: sample.club.id }, data: { tableCancelHours } });
+    await limit(720); await prisma.place.update({ where: { id: second.body.placeId }, data: { cancelHours: 720 } });
     expect((await cancel(agent, second.body.placeId)).body).toMatchObject({ lateCancel: true });
-    await prisma.business.update({ where: { id: sample.club.id }, data: { tableCancelHours: 72 } });
+    await limit(72);
     expect((await again()).status).toBe(409);
   });
 });
@@ -322,6 +364,7 @@ describe('1-1 coaching', () => {
       await prisma.booking.update({ where: { id: booking.id }, data: { startAt: clubHour(sample, 1, hour).at, endAt: clubHour(sample, 1, hour + 1).at } });
       // One hour of notice is always too late for a limit of 48 hours.
       await prisma.business.update({ where: { id: sample.club.id }, data: { coachingCancelHours: 48 } });
+      await prisma.place.update({ where: { id: session.placeId }, data: { cancelHours: 48 } });
       expect((await cancel(player, session.placeId)).body).toMatchObject({ lateCancel: true });
       await prisma.business.update({ where: { id: sample.club.id }, data: { coachingCancelHours: 24 } });
       return prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
@@ -419,6 +462,97 @@ describe('what a person already has', () => {
     const target = tableTarget(sample, new Date(Date.parse(table.startAt) + 30 * 60_000).toISOString(), 2);
     expect((await quoteFor(player, { target })).body.code).toBe('SLOT_TAKEN');
     expect((await quoteFor(player, { target, moving: table.placeId })).status).toBe(200);
+  });
+});
+
+describe('what came back', () => {
+  const shown = async (agent: Agent, placeId: string, orderId?: string | null) => {
+    const { creditsReturned, moneyReturned } = await mine(agent, placeId);
+    return [creditsReturned, moneyReturned, ...(orderId ? [(await agent.get(`/api/me/orders/${orderId}`)).body.place] : [])];
+  };
+  const giveBack = async (placeId: string) => (await signIn(sample.owner)).post(manage(`/places/${placeId}/cancel`)).send({ reason: '', giveBack: true }).expect(200);
+  it('is the amount itself, for credits, a card and a move, early, late and given back', async () => {
+    const person = await newPerson('Money Back'); await topUp(person.id, 20_000); const agent = await signIn(person);
+    const hour = (value: number) => clubHour(sample, day, value).at;
+    const byCredits = await booked(agent, { target: tableTarget(sample, hour(10)), expectedPrice: 1200 });
+    expect(await shown(agent, byCredits.placeId)).toEqual([0, 0]);
+    await cancel(agent, byCredits.placeId);
+    expect(await shown(agent, byCredits.placeId)).toEqual([1200, 0]);
+
+    // 16 by card, 4 back for moving to a cheaper table, then 12 for cancelling.
+    const byCard = await booked(agent, { target: tableTarget(sample, hour(11), 7), expectedPrice: 1600, method: 'CARD' });
+    await payFor(byCard.placeId);
+    await agent.post(`/api/me/bookings/${byCard.placeId}/move`).send({ startAt: hour(12), tableId: sample.tables[0]!.id, expectedPrice: 1200 }).expect(200);
+    expect(await shown(agent, byCard.placeId, byCard.orderId)).toEqual([0, 0, { kind: 'TABLE', status: 'CONFIRMED', cancelledBy: null, lateCancel: false, creditsReturned: 0 }]);
+    await cancel(agent, byCard.placeId);
+    expect(await shown(agent, byCard.placeId, byCard.orderId)).toEqual([1200, 0, { kind: 'TABLE', status: 'CANCELLED', cancelledBy: 'PLAYER', lateCancel: false, creditsReturned: 1200 }]);
+
+    const late = await booked(agent, { target: tableTarget(sample, clubHour(sample, 2, 17).at, 2), expectedPrice: 1200, method: 'CARD' });
+    await payFor(late.placeId);
+    await cancel(agent, late.placeId);
+    expect(await shown(agent, late.placeId, late.orderId)).toEqual([0, 0, expect.objectContaining({ lateCancel: true, creditsReturned: 0 })]);
+    await giveBack(late.placeId);
+    expect(await shown(agent, late.placeId, late.orderId)).toEqual([1200, 0, expect.objectContaining({ lateCancel: false, creditsReturned: 1200 })]);
+  });
+  it('follows a refund of the money, which takes those credits again', async () => {
+    const person = await newPerson('Counter Payer'); const agent = await signIn(person); const owner = await signIn(sample.owner);
+    await prisma.clubPlayer.create({ data: { businessId: sample.club.id, userId: person.id } });
+    const made = await owner.post(manage('/bookings')).send({ kind: 'TABLE', outletId: sample.outlet.id, tableIds: [sample.tables[0]!.id], startAt: clubHour(sample, day, 10).at, minutes: 60, weeks: 1, notes: '', for: { userId: person.id }, method: 'COUNTER', price: 1200 });
+    if (made.status !== 201) throw new Error(JSON.stringify(made.body));
+    const { items } = (await agent.get('/api/me/bookings')).body; const { placeId } = items[0] as MyBooking;
+    await cancel(agent, placeId);
+    expect(await shown(agent, placeId)).toEqual([1200, 0]);
+    const order = await prisma.order.findFirstOrThrow({ where: { placeId } });
+    await owner.post(manage(`/orders/${order.id}/refund`)).send({ amount: 500, reason: 'Sorry' }).expect(200);
+    expect(await balanceOf(sample, person.id)).toBe(0);
+    expect(await shown(agent, placeId)).toEqual([0, 500]);
+  });
+});
+
+describe('something at the same time', () => {
+  const quoteFor = async (agent: Agent, target: object, moving?: string) => (await agent.post(`/api/clubs/${sample.club.slug}/quote`).send({ target, ...(moving && { moving }) })).body;
+  it('is pointed out for any free table, and never refused', async () => {
+    const person = await newPerson('Two Tables'); await topUp(person.id, 50_000); const agent = await signIn(person);
+    const { at } = clubHour(sample, day, 10); const half = new Date(Date.parse(at) + 30 * 60_000).toISOString();
+    expect((await quoteFor(agent, tableTarget(sample, at, null))).overlapping).toBeNull();
+    const first = await booked(agent, { target: tableTarget(sample, at), expectedPrice: 1200 });
+    for (const target of [tableTarget(sample, at, null), tableTarget(sample, half, 3), coachingTarget(sample, half)]) {
+      expect((await quoteFor(agent, target)).overlapping).toMatchObject({ placeId: first.placeId, startAt: at, tables: [{ number: 1, tierName: 'Normal' }] });
+    }
+    expect((await quoteFor(agent, tableTarget(sample, clubHour(sample, day, 11).at, null))).overlapping).toBeNull();
+    expect((await quoteFor(player, tableTarget(sample, at, null))).overlapping).toBeNull();
+    // Not about itself when it moves by half an hour, and gone with the booking.
+    expect((await quoteFor(agent, tableTarget(sample, half, null), first.placeId)).overlapping).toBeNull();
+    expect((await booked(agent, { target: tableTarget(sample, at, 1), expectedPrice: 1200 })).tables).toMatchObject([{ number: 2 }]);
+    const unpaid = await booked(agent, { target: tableTarget(sample, clubHour(sample, day, 16).at), expectedPrice: 1200, method: 'CARD' });
+    expect((await quoteFor(agent, tableTarget(sample, clubHour(sample, day, 16).at, null))).overlapping).toMatchObject({ placeId: unpaid.placeId, status: 'AWAITING_PAYMENT' });
+    await prisma.place.update({ where: { id: unpaid.placeId }, data: { holdExpiresAt: new Date(Date.now() - 1) } });
+    expect((await quoteFor(agent, tableTarget(sample, clubHour(sample, day, 16).at, null))).overlapping).toBeNull();
+    // Too late to pay, also before the sweep has come round.
+    expect(await mine(agent, unpaid.placeId)).toMatchObject({ status: 'AWAITING_PAYMENT', orderId: null });
+  });
+  it('a move keeps the table when it is free and of the kind asked for', async () => {
+    const booking = await booked(player, { target: tableTarget(sample, clubHour(sample, day, 10).at, 2), expectedPrice: 1200 });
+    const later = { ...tableTarget(sample, clubHour(sample, day, 10).at, null), startAt: new Date(Date.parse(clubHour(sample, day, 10).at) + 30 * 60_000).toISOString() };
+    const tableFor = async (target: object) => (await quoteFor(player, target, booking.placeId)).table.number;
+    expect(await tableFor(later)).toBe(3);
+    expect(await tableFor({ ...later, tierId: sample.tiers.normal.id })).toBe(3);
+    expect(await tableFor({ ...later, tierId: sample.tiers.premium.id })).toBe(5);
+    expect((await quoteFor(player, { ...later, startAt: clubHour(sample, day, 15).at })).table.number).toBe(1);
+    await topUp(sample.player.id, 5000);
+    await booked(player, { target: tableTarget(sample, clubHour(sample, day, 15).at, 2), expectedPrice: 1200 });
+    expect(await tableFor({ ...later, startAt: clubHour(sample, day, 15).at })).toBe(1);
+  });
+});
+
+describe('a coach with no free time on a day', () => {
+  it('names the next day that has one', async () => {
+    const { date } = clubHour(sample, day, 10); const next = clubHour(sample, day + 2, 10);
+    const slots = async () => (await player.get(`/api/public/clubs/${sample.club.slug}/coaching-slots`).query({ coachingTypeId: sample.coachingType.id, memberId: sample.coachMember.id, outletId: sample.outlet.id, date })).body;
+    expect(await slots()).toMatchObject({ nextDate: null });
+    const closure = await prisma.closure.create({ data: { outletId: sample.outlet.id, startAt: clubHour(sample, day, 0).at, endAt: clubHour(sample, day + 2, 0).at, reason: 'Away' } });
+    expect(await slots()).toMatchObject({ slots: [], nextDate: next.date });
+    await prisma.closure.delete({ where: { id: closure.id } });
   });
 });
 

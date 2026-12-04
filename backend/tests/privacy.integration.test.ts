@@ -7,6 +7,7 @@ import { config } from '../src/config.js';
 import { activeEmailVerificationToken, deriveEmailVerificationToken } from '../src/email-verification-token.js';
 import { CURRENT_LEGAL_POLICY_SET_HASH, CURRENT_PRIVACY_NOTICE_VERSION, CURRENT_TERMS_VERSION } from '../src/legal-policy.js';
 import { prisma } from '../src/db.js';
+import { remindOperatorsOfRequests } from '../src/privacy-news.js';
 import { createPerson } from '../src/sample-club.js';
 import { currentSignupAcceptance } from './helpers/legal.js';
 
@@ -306,6 +307,36 @@ describe.sequential('privacy operations', () => {
         decisionReason: 'Not a subject action.',
       }).expect(400);
     expect(operatorCancellation.body.error).toBeTruthy();
+  });
+
+  it('tells operators about a request and the person about its answer, without repeating either', async () => {
+    const password = 'privacy-operator-pass';
+    const operator = { id: 'privacy-news', name: 'Privacy News', email: `news.${randomUUID()}@sample-mail.com`, passwordHash: await bcrypt.hash(password, 4) };
+    config.email.enabled = true; config.adminOperators = [operator];
+    const { user, cookie } = await verifiedAccount();
+    const created = (await request(app).post('/api/privacy/requests').set('Cookie', cookie).send({ type: 'ACCESS', details: 'Secret wish' }).expect(201)).body.request;
+    const mailTo = (recipientEmail: string) => prisma.outboundDelivery.findMany({ where: { recipientEmail, eventType: 'PRIVACY_REQUEST' }, orderBy: { createdAt: 'asc' } });
+    expect((await mailTo(operator.email)).map(mail => mail.dedupeKey)).toEqual([`privacy-submitted:${created.id}`]);
+    const due = Date.parse(created.responseDueAt);
+    await remindOperatorsOfRequests(new Date(due - 8 * 86_400_000));
+    expect(await mailTo(operator.email)).toHaveLength(1);
+    await Promise.all([1, 2].map(() => remindOperatorsOfRequests(new Date(due - 6 * 86_400_000))));
+    await remindOperatorsOfRequests(new Date(due));
+    expect(await mailTo(operator.email)).toHaveLength(2);
+
+    const agent = request.agent(app);
+    await agent.post('/api/admin/login').send({ email: operator.email, password }).expect(200);
+    const update = (body: object) => agent.patch(`/api/admin/privacy-requests/${created.id}`).set('X-Courtly-Privacy-Operator', '1').send({ note: 'n', externalAuditReference: 'ref', ...body }).expect(200);
+    await update({ status: 'IN_REVIEW', identityVerified: true });
+    expect(await prisma.notification.count({ where: { userId: user.id } })).toBe(0);
+    await update({ status: 'WAITING_FOR_SUBJECT' });
+    await update({ status: 'IN_REVIEW', delayReason: 'Busy', estimatedResponseAt: new Date(due + 86_400_000).toISOString() });
+    await update({ status: 'COMPLETED', decision: 'FULFILLED', decisionReason: 'Secret answer' });
+    const alerts = await prisma.notification.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'asc' } });
+    expect(alerts.map(alert => alert.title)).toEqual(['We need something from you for your privacy request', 'Your privacy request will take longer', 'Your privacy request was answered']);
+    const sent = [...await mailTo(operator.email), ...await mailTo(user.email!)];
+    expect(sent).toHaveLength(5);
+    expect(JSON.stringify(sent)).not.toMatch(/Secret/);
   });
 
   it('rejects privacy requests from an unverified account', async () => {

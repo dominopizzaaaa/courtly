@@ -56,3 +56,14 @@ it('closes purchases nobody paid for', async () => {
   expect(await closeAbandonedOrders({ businessId: sample.club.id, now: inDays(2) })).toBe(1);
   expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('CANCELLED');
 });
+
+it('emails people about their own credits and membership before their address is confirmed', async () => {
+  const buyer = await prisma.$transaction(tx => createSampleClub(tx));
+  await prisma.user.update({ where: { id: buyer.player.id }, data: { emailVerifiedAt: null } });
+  await prisma.$transaction(tx => grantCredits(tx, { businessId: buyer.club.id, userId: buyer.player.id }, { amount: 1000, source: 'ADMIN', label: 'Autumn', usableFor: [], expiresAt: inDays(20) }));
+  await recordCounterSale(buyer.club, buyer.player.id, { item: { kind: 'PASS', passPlanId: buyer.passPlan.id }, amount: 0, note: '' }, buyer.owner);
+  await warnExpiringCredits({ now: inDays(10), businessId: buyer.club.id });
+  await warnEndingPasses({ now: inDays(28), businessId: buyer.club.id });
+  const emails = await prisma.outboundDelivery.findMany({ where: { businessId: buyer.club.id, eventType: 'CREDITS_EXPIRING' } });
+  expect(emails.map(email => email.status)).toEqual(['QUEUED', 'QUEUED']);
+});

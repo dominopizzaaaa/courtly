@@ -9,7 +9,7 @@ import { CoachingChooser } from './coaching-chooser';
 import { TableChooser } from './table-chooser';
 import { Button } from '@/components/ui/button';
 import { Card, EmptyState, Loading, LoadError, Notice, PageHeader } from '@/components/ui/surface';
-import { apiPost, errorCode, errorMessage } from '@/lib/api';
+import { apiPost, errorCode, errorMessage, unknownWriteMessage } from '@/lib/api';
 import { readCoachingChoices, readTableChoices } from '@/lib/booking/choices';
 import { useChoices } from '@/lib/booking/use-choices';
 import { moment, moveDifference, moveProblem, tableText } from '@/lib/booking/words';
@@ -43,7 +43,7 @@ function MoveTable({ booking, club }: { booking: MyBooking; club: ClubSite }) {
   // Start from the same kind of table. "Any" is then something they asked for.
   if (!params.has('tier')) choices.tierId = club.outlets.flatMap(outlet => outlet.floors).flatMap(floor => floor.tables).find(table => table.id === booking.tables[0]?.id)?.tierId ?? null;
   const change = (changes: Parameters<typeof set>[0]) => set('tier' in changes && !changes.tier ? { ...changes, tier: 'any' } : changes);
-  return <TableChooser moving={booking.placeId} club={club} today={today} choices={choices} onChange={change}>{choice => choice
+  return <TableChooser moving={booking.placeId} keepTableId={booking.tables[0]?.id} club={club} today={today} choices={choices} onChange={change}>{choice => choice
     ? <MoveTableConfirm key={`${choice.startAt}:${choice.table?.id ?? choices.tierId}`} booking={booking} club={club} minutes={minutes} startAt={choice.startAt} tableId={choice.table?.id ?? null} tierId={choices.tierId} />
     : <p className="border-t border-line py-6 text-muted">Pick a new time to see what changes.</p>}</TableChooser>;
 }
@@ -64,7 +64,9 @@ function MoveTableConfirm({ booking, club, startAt, minutes, tableId, tierId }: 
   if (startAt === booking.startAt && quote.table?.id === booking.tables[0]?.id) return <p className="border-t border-line py-6 text-muted">That is the time and table you have now. Pick another.</p>;
   const tier = club.tiers.find(item => item.id === quote.table?.tierId)?.name ?? '';
   const name = quote.table ? tableText([{ ...quote.table, tierName: tier }]) : null;
-  return <MoveSubmit booking={booking} to={[moment(startAt, club.timezone), name].filter(Boolean).join(', ')} note={moveDifference(booking, quote.price)} problem={moveProblem(booking, quote)} action="Move booking"
+  const now = booking.tables[0];
+  const changed = name && now && quote.table!.id !== now.id ? `Your table changes from ${tableText([now])} to ${name}${!tableId && now.tierName === tier ? `, because ${tableText([now])} isn’t free then` : ''}.` : null;
+  return <MoveSubmit booking={booking} to={[moment(startAt, club.timezone), name].filter(Boolean).join(', ')} note={moveDifference(booking, quote.price)} changed={changed} problem={moveProblem(booking, quote, club)} action="Move booking"
     body={{ startAt, tableId: quote.table?.id ?? tableId, expectedPrice: quote.price }} onStale={() => { setQuote(null); setRound(round + 1); }} />;
 }
 
@@ -79,7 +81,7 @@ function MoveCoaching({ booking, club }: { booking: MyBooking; club: ClubSite })
     : <p className="border-t border-line py-6 text-muted">{choice ? 'That is the time you have now. Pick another.' : 'Pick a new time to ask for.'}</p>}</CoachingChooser>;
 }
 
-function MoveSubmit({ booking, to, note, problem = null, action, body, onStale }: { booking: MyBooking; to: string; note: string; /** Why this can't be done, known before asking. */ problem?: string | null; action: string; body: MoveBookingInput; onStale: () => void }) {
+function MoveSubmit({ booking, to, note, changed = null, problem = null, action, body, onStale }: { booking: MyBooking; to: string; note: string; /** Another table than they have now. */ changed?: string | null; /** Why this can't be done, known before asking. */ problem?: string | null; action: string; body: MoveBookingInput; onStale: () => void }) {
   const router = useRouter();
   const { refresh } = useSession();
   const [busy, setBusy] = useState(false);
@@ -95,7 +97,7 @@ function MoveSubmit({ booking, to, note, problem = null, action, body, onStale }
       if (errorCode(cause) === 'QUOTE_CHANGED') { toast.error('The price changed. Check it and try again.'); onStale(); }
     }
   }
-  return <Card className="mb-6 border-brand"><h2 className="text-lg font-semibold tracking-tight">New time: {to}</h2>{problem ? <Notice tone="warning" className="mt-3">{problem}</Notice> : <p className="mt-1 text-muted">{note}</p>}
-    {error && <Notice tone="danger" className="mt-4">{error}</Notice>}
+  return <Card className="mb-6 border-brand"><h2 className="text-lg font-semibold tracking-tight">New time: {to}</h2>{changed && <p className="mt-1 font-semibold">{changed}</p>}{problem ? <Notice tone="warning" className="mt-3">{problem}</Notice> : <p className="mt-1 text-muted">{note}</p>}
+    {error && <Notice tone="danger" className="mt-4">{error === unknownWriteMessage ? <>We lost the connection, so we don’t know if it moved. <Link href={`/bookings/${booking.placeId}`} className="font-semibold underline underline-offset-4">Look at your booking</Link> before you try again.</> : error}</Notice>}
     <Button size="lg" className="mt-5 w-full sm:w-auto" busy={busy} disabled={problem !== null} onClick={() => void move()}>{action}</Button></Card>;
 }

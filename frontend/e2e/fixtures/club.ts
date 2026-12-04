@@ -43,9 +43,9 @@ export const club: ClubSite = {
 
 /** A booking as the API shows it, for unit tests and the fake API. */
 export const sampleBooking = (changes: Partial<MyBooking> = {}): MyBooking => ({
-  placeId: 'place-1', kind: 'TABLE', status: 'CONFIRMED', club: { slug: club.slug, name: club.name, logoUrl: null, whatsapp: club.whatsapp, timezone: club.timezone },
+  placeId: 'place-1', kind: 'TABLE', status: 'CONFIRMED', club: { slug: club.slug, name: club.name, logoUrl: null, whatsapp: club.whatsapp, timezone: club.timezone, live: true },
   title: 'Table booking', startAt: '2026-12-11T11:30:00.000Z', endAt: '2026-12-11T12:30:00.000Z',
   outlet: { id: 'outlet-bm', name: 'Bukit Merah', address: '1 Sample Road, Singapore 150001', mapsUrl: '' }, tables: [{ id: 'table-3', number: 3, tierName: 'Normal' }],
   coachName: null, coaching: null, guestName: '', method: 'CREDITS', price: 1200, holdExpiresAt: null, orderId: null, moveToStartAt: null,
-  canCancel: true, canMove: true, freeCancelUntil: '2026-12-08T11:30:00.000Z', creditsBackNow: 1200, cancelledBy: null, cancelReason: '', lateCancel: false, attendance: 'UNMARKED', ...changes,
+  canCancel: true, canMove: true, freeCancelUntil: '2026-12-08T11:30:00.000Z', creditsBackNow: 1200, creditsReturned: 0, moneyReturned: 0, passDailyLimit: null, cancelledBy: null, cancelReason: '', lateCancel: false, attendance: 'UNMARKED', ...changes,
 });

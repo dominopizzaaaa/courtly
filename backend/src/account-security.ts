@@ -8,7 +8,7 @@ import { config, skipRateLimits } from './config.js';
 import { newPassword } from './password.js';
 import { disconnectCalendarInTransaction } from './calendar-sync.js';
 import { accountKey, sharedRateLimit } from './rate-limit.js';
-import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from './http.js';
+import { asyncRoute, HttpError, requireRecentAuth, signedOut, type AuthRequest } from './http.js';
 import { DATA_PROTECTION_OFFICER } from './legal-policy.js';
 import { lockAccountEmailClaim, normalizedAccountEmail } from './account-email-claim.js';
 import {
@@ -27,9 +27,11 @@ const MFA_CHALLENGE_LIFETIME_MS = 5 * 60_000;
 const MFA_WRONG_CODES_A_DAY = 20;
 const tokenSchema = z.string().trim().min(32).max(200).regex(/^[A-Za-z0-9_-]+$/);
 const otpSchema = z.string().trim().min(6).max(32);
+/** Per network address, which a whole club's Wi-Fi can share. The limit below is
+ * the one that protects a mailbox. */
 const passwordResetRequestLimit = sharedRateLimit({
   name: 'password-reset-request',
-  windowMs: 60 * 60_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false,
+  windowMs: 60 * 60_000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false,
   skip: skipRateLimits, message: { error: 'Too many security requests. Please try again later.' },
 });
 /** Keeps one mailbox from being flooded from many network addresses. It counts
@@ -96,6 +98,15 @@ async function recordSecurityEvent(
   } });
 }
 
+/** Tells the account's owner that its second step changed, in case it wasn't them. */
+async function mailSecurityNotice(tx: SecurityTx, userId: string, title: string, message: string) {
+  const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, name: true } });
+  await queueOutboundEmail(tx, {
+    eventType: 'ACCOUNT_SECURITY_NOTICE', category: 'SECURITY', dedupeKey: `account-security:${randomUUID()}`,
+    recipientEmail: user.email, recipientName: user.name, recipientUserId: userId, title, message: `${message} ${NOT_YOU}`,
+  });
+}
+
 async function verifySecondFactor(
   tx: SecurityTx, userId: string, input: string, now = new Date(),
   method?: 'TOTP' | 'RECOVERY_CODE',
@@ -126,6 +137,7 @@ async function verifySecondFactor(
   });
   if (consumed.count === 1) {
     await recordSecurityEvent(tx, userId, 'MFA_RECOVERY_CODE_USED', { metadata: { recoveryCodeId: matching.id } });
+    await mailSecurityNotice(tx, userId, 'A recovery code was used', `Someone typed one of your Courtly recovery codes to confirm it’s you. ${codes.length - 1} ${codes.length === 2 ? 'is' : 'are'} left.`);
   }
   return consumed.count === 1;
 }
@@ -170,7 +182,7 @@ export async function consumeMfaLoginChallenge(
     await tx.mfaLoginChallenge.update({ where: { id: challenge.id }, data: { consumedAt: now } });
     return { valid: true as const, userId: challenge.userId, authenticatedAt: now };
   });
-  if (!result.valid) throw new HttpError(401, 'That code isn’t right. Type the newest one.', { code: 'MFA_CODE_INVALID' });
+  if (!result.valid) throw new HttpError(401, method === 'RECOVERY_CODE' ? 'That recovery code isn’t right or was already used.' : 'That code isn’t right. Type the newest one.', { code: 'MFA_CODE_INVALID' });
   return result;
 }
 
@@ -355,7 +367,7 @@ accountSecurityRouter.post('/recent-auth', recentAuthAttemptLimit, asyncRoute(as
         const live = await tx.authSession.updateMany({
           where: { id: req.auth.session.id, userId: req.auth.user.id }, data: { recentAuthAt },
         });
-        if (!live.count) throw new HttpError(401, 'Session expired. Please sign in again');
+        if (!live.count) throw signedOut();
         await recordSecurityEvent(tx, req.auth.user.id, 'RECENT_AUTH_SUCCEEDED', {
           sessionPublicId: req.auth.session.publicId, metadata: { mfaUsed: true },
         });
@@ -444,7 +456,7 @@ accountSecurityRouter.post('/mfa/enrollment', requireRecentAuth, asyncRoute(asyn
 }));
 
 accountSecurityRouter.post('/mfa/enable', requireRecentAuth, asyncRoute(async (req, res) => {
-  const { enrollmentId, code } = z.object({ enrollmentId: z.string().uuid(), code: otpSchema }).strict().parse(req.body);
+  const { enrollmentId, code } = z.object({ enrollmentId: z.guid(), code: otpSchema }).strict().parse(req.body);
   assertSecurityAvailable();
   const recoveryCodes = generateRecoveryCodes();
   const enabledAt = new Date();
@@ -478,6 +490,7 @@ accountSecurityRouter.post('/mfa/enable', requireRecentAuth, asyncRoute(async (r
       userId: req.auth.user.id, keyId, codeHash: recoveryCodeDigest(req.auth.user.id, value, keyId),
     })) });
     await recordSecurityEvent(tx, req.auth.user.id, 'MFA_ENABLED', { sessionPublicId: req.auth.session.publicId });
+    await mailSecurityNotice(tx, req.auth.user.id, 'Two-step sign-in is on', 'Courtly now asks for a code from your authenticator app after your password. Keep your recovery codes somewhere safe.');
     return true;
   });
   if (!enabled) throw new HttpError(400, 'That code isn’t right. Type the newest one.', { code: 'MFA_CODE_INVALID' });
@@ -506,7 +519,7 @@ accountSecurityRouter.post('/mfa/recovery-codes', requireRecentAuth, asyncRoute(
 accountSecurityRouter.delete('/mfa', requireRecentAuth, asyncRoute(async (req, res) => {
   z.object({}).strict().parse(req.body ?? {});
   await prisma.$transaction(async tx => {
-    await tx.accountMfaCredential.deleteMany({ where: { userId: req.auth.user.id } });
+    const { count } = await tx.accountMfaCredential.deleteMany({ where: { userId: req.auth.user.id } });
     await tx.accountMfaEnrollment.updateMany({
       where: { userId: req.auth.user.id, consumedAt: null, revokedAt: null }, data: { revokedAt: new Date() },
     });
@@ -514,6 +527,7 @@ accountSecurityRouter.delete('/mfa', requireRecentAuth, asyncRoute(async (req, r
     await tx.mfaLoginChallenge.updateMany({ where: { userId: req.auth.user.id, consumedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
     await tx.authSession.deleteMany({ where: { userId: req.auth.user.id, id: { not: req.auth.session.id } } });
     await recordSecurityEvent(tx, req.auth.user.id, 'MFA_DISABLED', { sessionPublicId: req.auth.session.publicId });
+    if (count) await mailSecurityNotice(tx, req.auth.user.id, 'Two-step sign-in is off', 'Your password alone is now enough to sign in to Courtly.');
   });
   res.json({ ok: true });
 }));

@@ -10,15 +10,7 @@ let failed = false;
 // advisory in one package, says why it is tolerable, and stops working on its
 // expiry date so the decision is made again rather than forgotten. Prefer an
 // upgrade or a compatible override; never add an entry without a review.
-const acceptedAdvisories = [
-  {
-    directory: 'backend', package: 'zod', advisory: 'GHSA-mrhx-c7xc-m3w5',
-    reviewed: '2026-12-04', expires: '2027-02-01',
-    reason: 'Only fixed in zod 4.6.6, a major migration of every request schema. The flaw collects one issue per '
-      + 'invalid array element; request bodies are capped at 100 kB uncompressed and rate limited, so one request '
-      + 'costs a bounded burst of memory instead of exhausting the process.',
-  },
-];
+const acceptedAdvisories = [];
 const today = new Date().toISOString().slice(0, 10);
 
 /** The live exceptions covering every high/critical advisory of a package, or null when any is uncovered. */

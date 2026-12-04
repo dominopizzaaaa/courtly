@@ -14,12 +14,13 @@ export const bookingInclude = {
   coachMember: { include: { user: { select: { id: true, name: true } } } },
   places: {
     orderBy: { createdAt: 'asc' },
-    include: { user: { select: { id: true, name: true, phone: true } }, orders: { where: { status: { in: ['PENDING', 'PAID'] } }, include: { creditLot: { select: { id: true } } } } },
+    include: { user: { select: { id: true, name: true, phone: true } }, pass: { select: { maxBookingsPerDay: true } }, orders: { where: { status: { in: ['PENDING', 'PAID'] } }, include: { creditLot: { select: { id: true } } } } },
   },
 } satisfies Prisma.BookingInclude;
 /** The part of it a calendar shows. A week at a large club is over a thousand
  * bookings, so lists of them load no more than this. */
 export const calendarInclude = {
+  business: { select: { tableCancelHours: true, classCancelHours: true, coachingCancelHours: true } },
   tables: { include: { table: { select: { id: true, number: true } } }, orderBy: { table: { number: 'asc' } } },
   classType: { select: { name: true } }, coachingType: { select: { name: true } }, coachMember: { select: { id: true, user: { select: { name: true } } } },
   places: { orderBy: { createdAt: 'asc' }, include: { user: { select: { name: true, phone: true } } } },
@@ -35,56 +36,74 @@ export const kindName = (booking: Pick<CalendarRow, 'kind' | 'title' | 'classTyp
     : booking.title || (booking.kind === 'BLOCK' ? 'Blocked' : 'Table booking');
 
 /** In time, or not yet agreed to by the coach or club. */
-export const comesBack = (booking: FullBooking, place: Pick<Place, 'status'>, now: Date) =>
-  place.status !== 'CONFIRMED' || booking.kind === 'BLOCK' || now <= freeCancelUntil(booking.business, booking.kind, booking.startAt);
+export const comesBack = (booking: FullBooking, place: Pick<Place, 'status' | 'cancelHours'>, now: Date) =>
+  place.status !== 'CONFIRMED' || booking.kind === 'BLOCK' || now <= freeCancelUntil(booking.business, booking.kind, booking.startAt, place.cancelHours);
 /** A table booking on one table, or a 1-1 that is not already being moved. */
 export const canMove = (booking: FullBooking, place: Place, now: Date) =>
   booking.business.status === 'LIVE' && place.status === 'CONFIRMED' && comesBack(booking, place, now) && booking.startAt > now && !place.moveToStartAt
   && (booking.kind === 'TABLE' ? booking.tables.length === 1 : booking.kind === 'COACHING');
 
-/** `worth` is placeValue(), what cancelling in time would give back. */
-export function myBookingJson(booking: FullBooking, place: FullPlace, worth: number, now: Date): MyBooking {
+/** A hold that has run out: the place is anyone's, also before the sweep ends it. */
+const ranOut = (place: Pick<Place, 'status' | 'holdExpiresAt'>, now: Date) => place.status !== 'CANCELLED' && place.holdExpiresAt !== null && place.holdExpiresAt <= now;
+
+/** The part that names a booking, also for a short mention of it. */
+type Brief = Parameters<typeof kindName>[0] & Pick<Booking, 'startAt' | 'endAt'> & {
+  coachMember: { user: { name: string } } | null; tables: Array<{ table: { id: string; number: number; tier: { name: string } } }>;
+};
+export const bookingBrief = (booking: Brief, place: Pick<Place, 'id' | 'status' | 'guestName'>) => ({
+  placeId: place.id, kind: booking.kind as MyBooking['kind'], status: place.status, title: kindName(booking), startAt: booking.startAt.toISOString(), endAt: booking.endAt.toISOString(),
+  tables: booking.tables.map(({ table }) => ({ id: table.id, number: table.number, tierName: table.tier.name })), coachName: booking.coachMember?.user.name ?? null, guestName: place.guestName,
+});
+
+/** `worth` is placeValue(), what cancelling in time would give back, and
+ * `returned` is placeReturned(), what did come back. */
+export function myBookingJson(booking: FullBooking, place: FullPlace, worth: number, returned: { credits: number; money: number }, now: Date): MyBooking {
   const club = booking.business;
   if (booking.kind === 'BLOCK') throw new Error('A block has no places');
   const canCancel = place.status !== 'CANCELLED' && booking.startAt > now;
   return {
-    placeId: place.id, kind: booking.kind, status: place.status,
-    club: { slug: club.slug, name: club.name, logoUrl: clubImageUrl(club.images[0]?.id), whatsapp: club.whatsapp, timezone: club.timezone },
-    title: kindName(booking), startAt: booking.startAt.toISOString(), endAt: booking.endAt.toISOString(), outlet: booking.outlet,
-    tables: booking.tables.map(({ table }) => ({ id: table.id, number: table.number, tierName: table.tier.name })),
-    coachName: booking.coachMember?.user.name ?? null, guestName: place.guestName,
+    ...bookingBrief(booking, place),
+    club: { slug: club.slug, name: club.name, logoUrl: clubImageUrl(club.images[0]?.id), whatsapp: club.whatsapp, timezone: club.timezone, live: club.status === 'LIVE' },
+    outlet: booking.outlet,
     coaching: booking.coachingTypeId && booking.coachMemberId ? { coachingTypeId: booking.coachingTypeId, memberId: booking.coachMemberId } : null,
     method: place.method, price: place.price, holdExpiresAt: iso(place.holdExpiresAt),
-    orderId: place.status === 'AWAITING_PAYMENT' ? place.orders.find(order => order.status === 'PENDING')?.id ?? null : null,
+    orderId: place.status === 'AWAITING_PAYMENT' && !ranOut(place, now) ? place.orders.find(order => order.status === 'PENDING')?.id ?? null : null,
     moveToStartAt: iso(place.moveToStartAt), canCancel, canMove: canMove(booking, place, now),
-    freeCancelUntil: freeCancelUntil(club, booking.kind, booking.startAt).toISOString(),
-    creditsBackNow: canCancel && comesBack(booking, place, now) ? worth : 0,
+    freeCancelUntil: freeCancelUntil(club, booking.kind, booking.startAt, place.cancelHours).toISOString(),
+    creditsBackNow: canCancel && comesBack(booking, place, now) ? worth : 0, creditsReturned: returned.credits, moneyReturned: returned.money,
+    passDailyLimit: place.method === 'PASS' ? place.pass?.maxBookingsPerDay ?? null : null,
     cancelledBy: place.cancelledBy, cancelReason: place.cancelReason, lateCancel: place.lateCancel, attendance: place.attendance,
   };
 }
 
-const managePlaceJson = (place: CalendarRow['places'][number]): ManagePlace => ({
+const managePlaceJson = (booking: CalendarRow, place: CalendarRow['places'][number]): ManagePlace => ({
   id: place.id, userId: place.userId, name: place.user?.name ?? place.guestName, guestName: place.user ? place.guestName : '', guestAge: place.guestAge,
   phone: place.user?.phone ?? '', status: place.status, method: place.method, price: place.price, attendance: place.attendance,
   holdExpiresAt: iso(place.holdExpiresAt), moveToStartAt: iso(place.moveToStartAt), ...(place.lateCancel ? { lateCancel: true } : {}),
+  freeCancelUntil: booking.kind === 'BLOCK' ? null : freeCancelUntil(booking.business, booking.kind, booking.startAt, place.cancelHours).toISOString(),
 });
 
 /** Who may see who is in a booking: BOOKINGS staff, and the coach teaching it. */
 export const seesDetails = (viewer: ClubMember, booking: Pick<Booking, 'coachMemberId'>) => can(viewer, 'BOOKINGS') || booking.coachMemberId === viewer.id;
 
+const whenAndWhere = (booking: CalendarRow) => ({
+  id: booking.id, startAt: booking.startAt.toISOString(), endAt: booking.endAt.toISOString(), outletId: booking.outletId,
+  tables: booking.tables.map(({ table }) => ({ id: table.id, number: table.number })), ...(booking.status === 'CANCELLED' ? { cancelled: true } : {}),
+});
+/** With every detail, for someone already known to be allowed them. */
+export const openBookingJson = (booking: CalendarRow, options: { cancelledPlaces?: boolean } = {}): CalendarBooking => ({
+  ...whenAndWhere(booking), kind: booking.kind, title: kindName(booking),
+  coach: booking.coachMember ? { memberId: booking.coachMember.id, name: booking.coachMember.user.name } : null,
+  classTypeId: booking.classTypeId, coachingTypeId: booking.coachingTypeId, capacity: booking.capacity, seriesId: booking.seriesId, notes: booking.notes,
+  places: booking.places.filter(place => place.status !== 'CANCELLED' || options.cancelledPlaces).map(place => managePlaceJson(booking, place)), detailsHidden: false,
+});
+
 export function calendarBookingJson(booking: CalendarRow, viewer: ClubMember, options: { cancelledPlaces?: boolean } = {}): CalendarBooking {
-  const shared = {
-    id: booking.id, startAt: booking.startAt.toISOString(), endAt: booking.endAt.toISOString(), outletId: booking.outletId,
-    tables: booking.tables.map(({ table }) => ({ id: table.id, number: table.number })), ...(booking.status === 'CANCELLED' ? { cancelled: true } : {}),
-  };
   if (!seesDetails(viewer, booking)) {
-    return { ...shared, kind: 'BLOCK', title: 'Busy', coach: null, classTypeId: null, coachingTypeId: null, capacity: null, seriesId: null, notes: '', places: [], detailsHidden: true };
+    return { ...whenAndWhere(booking), kind: 'BLOCK', title: 'Busy', coach: null, classTypeId: null, coachingTypeId: null, capacity: null, seriesId: null, notes: '', places: [], detailsHidden: true };
   }
   return {
-    ...shared, kind: booking.kind, title: kindName(booking),
-    coach: booking.coachMember ? { memberId: booking.coachMember.id, name: booking.coachMember.user.name } : null,
-    classTypeId: booking.classTypeId, coachingTypeId: booking.coachingTypeId, capacity: booking.capacity, seriesId: booking.seriesId, notes: booking.notes,
-    places: booking.places.filter(place => place.status !== 'CANCELLED' || options.cancelledPlaces).map(managePlaceJson), detailsHidden: false,
+    ...openBookingJson(booking, options),
     ...(booking.coachMemberId && can(viewer, 'MONEY') ? { coachPayDue: booking.coachPayDue } : {}),
   };
 }

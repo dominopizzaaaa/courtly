@@ -1,6 +1,7 @@
 'use client';
 
 import { apiDelete, apiPatch, apiPost } from '@/lib/api';
+import type { EditInput } from '@/lib/contract';
 import { useApi } from '@/lib/use-api';
 
 /** One list of things a club sells. They all load, save and archive alike. */
@@ -16,7 +17,7 @@ export function useCatalogue<Item extends { id: string; active: boolean }, Input
   return {
     items: list.data?.filter(item => item.active) ?? null, archived: list.data?.filter(item => !item.active) ?? [],
     error: list.error, reload: list.reload,
-    save: async (id: string | null, input: Input) => replace(await (id ? apiPatch<Item>(`${base}/${id}`, input) : apiPost<Item>(base, input))),
+    save: async (id: string | null, input: Input | EditInput<Input>) => replace(await (id ? apiPatch<Item>(`${base}/${id}`, input) : apiPost<Item>(base, input))),
     archive: async (id: string) => replace(await apiDelete<Item>(`${base}/${id}`)),
     restore: async (id: string) => replace(await apiPatch<Item>(`${base}/${id}`, { active: true })),
   };

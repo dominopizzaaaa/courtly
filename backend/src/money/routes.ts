@@ -36,6 +36,7 @@ const orderItem = z.discriminatedUnion('kind', [
 ]);
 /** Typos of a few extra zeros should not become a million credits. */
 const MOST_CENTS = 5_000_000;
+const idempotencyKey = z.string().min(8).max(100).optional();
 const futureDate = z.string().datetime({ offset: true }).refine(value => new Date(value) > new Date(), 'Choose a date in the future').nullable();
 
 /* ---- The player's own wallet, orders and receipts ------------------------ */
@@ -136,7 +137,7 @@ moneyTeamRouter.patch('/players/:userId', players, asyncRoute<TeamRequest>(async
 }));
 moneyTeamRouter.post('/players/:userId/credits', players, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
   const input = z.object({
-    amount: z.number().int().min(-MOST_CENTS).max(MOST_CENTS).refine(value => value !== 0, 'Enter how many credits'),
+    idempotencyKey, amount: z.number().int().min(-MOST_CENTS).max(MOST_CENTS).refine(value => value !== 0, 'Enter how many credits'),
     note: note.min(1, 'Say why, so the player understands'), expiresAt: futureDate.optional(),
     usableFor: z.array(z.enum(['TABLE', 'CLASS', 'COACHING'])).max(3).transform(uses => [...new Set(uses)]).optional(),
   }).strict().parse(req.body);
@@ -149,7 +150,7 @@ moneyTeamRouter.patch('/credit-lots/:id', players, requireRecentAuth, asyncRoute
 }));
 moneyTeamRouter.get('/sellable', players, asyncRoute<TeamRequest>(async (req, res) => { res.json(await sellable(prisma, req.club.id)); }));
 moneyTeamRouter.post('/players/:userId/sales', players, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
-  const input = z.object({ item: orderItem, amount: z.number().int().min(0).max(MOST_CENTS), note }).strict().parse(req.body);
+  const input = z.object({ idempotencyKey, item: orderItem, amount: z.number().int().min(0).max(MOST_CENTS), note }).strict().parse(req.body);
   await recordCounterSale(req.club, req.params.userId!, input, req.auth.user);
   res.status(201).json(await playerDetail(req.club, req.params.userId!));
 }));

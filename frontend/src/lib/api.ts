@@ -1,10 +1,13 @@
 import { isRecentAuthRequired } from './account-security';
 import { requestRecentAuthentication } from './recent-auth-coordinator';
+import { askToSignIn } from './sign-in-coordinator';
+import { watchPage } from './still-here';
 
 /**
  * The only way the browser talks to the API. It sends the session, limits how
  * long a request may hang, asks for the password again when a sensitive action
- * needs it, and turns every failure into a sentence a person can act on.
+ * needs it, asks to sign in again when the session has ended, and turns every
+ * failure into a sentence a person can act on.
  */
 
 export class ApiError extends Error {
@@ -24,13 +27,15 @@ export const writeTimeoutMs = 60_000;
 
 const isJson = (response: Response) => response.headers.get('content-type')?.includes('application/json') ?? false;
 const isRead = (options: RequestInit) => /^(GET|HEAD)$/iu.test(options.method ?? 'GET');
-// Signing in or out twice is harmless, so those never need a "was it saved?" check.
-const repeatableWrites = new Set(['/auth/login', '/auth/logout', '/account/security/recent-auth']);
-const isRepeatable = (path: string, options: RequestInit) => isRead(options) || repeatableWrites.has(path);
+// Signing in or out twice is harmless, and a quote or a preview saves nothing,
+// so those never need a "was it saved?" check.
+const repeatableWrites = /^\/(?:auth\/(?:login|logout)|account\/security\/recent-auth|clubs\/[^/]+\/(?:quote|manage\/bookings\/preview))$/u;
+const isRepeatable = (path: string, options: RequestInit) => isRead(options) || repeatableWrites.test(path);
+const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 // Status 502/504 rather than 0, because callers that keep a checkout key after
 // an unclear result decide that with `status >= 500`.
 const unansweredError = (path: string, options: RequestInit, timedOut: boolean) => new ApiError(
-  !isRepeatable(path, options) ? unknownWriteMessage : timedOut ? readTimeoutMessage : typeof navigator !== 'undefined' && navigator.onLine === false ? offlineMessage : serviceUnavailableMessage,
+  !isRepeatable(path, options) ? unknownWriteMessage : timedOut ? readTimeoutMessage : isOffline() ? offlineMessage : serviceUnavailableMessage,
   timedOut ? 504 : 502,
 );
 
@@ -40,6 +45,8 @@ const unansweredError = (path: string, options: RequestInit, timedOut: boolean) 
  * A caller's own abort is rethrown untouched, so cancelled loads stay silent.
  */
 async function sendOnce<T>(path: string, options: RequestInit, read: (response: Response) => Promise<T>): Promise<{ response: Response; body: T }> {
+  // Nothing was sent, so nothing can have been saved.
+  if (!isRepeatable(path, options) && isOffline()) throw new ApiError(offlineMessage, 502);
   const controller = new AbortController();
   const caller = options.signal;
   const forwardAbort = () => controller.abort(caller?.reason);
@@ -62,15 +69,35 @@ async function sendOnce<T>(path: string, options: RequestInit, read: (response: 
   }
 }
 
-/** The time limit covers each attempt, never the wait for someone to confirm their identity. */
-async function apiFetch<T>(path: string, options: RequestInit, read: (response: Response) => Promise<T>, allowRecentAuthRetry = true): Promise<{ response: Response; body: T }> {
-  const result = await sendOnce(path, options, read);
-  if (allowRecentAuthRetry && path !== '/account/security/recent-auth' && result.response.status === 428
-    && isRecentAuthRequired({ status: 428, details: result.body })
-    && await requestRecentAuthentication()) {
-    return apiFetch(path, options, read, false);
-  }
-  return result;
+/** A refused request did nothing, so after signing in again it can be sent as it
+ * was. Not when someone else signed in, and nothing is changed from a tab that
+ * merely noticed a sign-in elsewhere. The session check itself never asks. */
+async function maySendAgain(path: string, options: RequestInit, result: { response: Response; body: unknown }) {
+  if (result.response.status !== 401 || (path === '/auth/me' && isRead(options)) || (result.body as { code?: unknown } | undefined)?.code !== 'SIGNED_OUT') return false;
+  const how = await askToSignIn();
+  if (how === 'someone-else') throw new ApiError('You’re signed in as someone else now, so this was not sent.', 401);
+  if (how === 'elsewhere' && !isRead(options)) throw new ApiError('You’re signed in again. Press the button once more to go on.', 401);
+  return how !== null;
+}
+
+/** The time limit covers each attempt, never the wait for someone to sign in or confirm their identity. */
+async function apiFetch<T>(path: string, options: RequestInit, read: (response: Response) => Promise<T>): Promise<{ response: Response; body: T }> {
+  const page = watchPage();
+  // A read may go on: it only shows something. A change belongs to the page it was made on.
+  const mayGoOn = () => { if (!isRead(options) && !page.stillHere()) throw new ApiError('You left that page, so nothing was sent.', 401); };
+  try {
+    let result = await sendOnce(path, options, read);
+    let askedToSignIn = false;
+    let askedWho = false;
+    for (;;) {
+      if (!askedToSignIn && await maySendAgain(path, options, result)) askedToSignIn = true;
+      else if (!askedWho && path !== '/account/security/recent-auth' && result.response.status === 428
+        && isRecentAuthRequired({ status: 428, details: result.body }) && await requestRecentAuthentication()) askedWho = true;
+      else return result;
+      mayGoOn();
+      result = await sendOnce(path, options, read);
+    }
+  } finally { page.stop(); }
 }
 
 /**

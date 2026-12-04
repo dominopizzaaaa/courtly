@@ -10,6 +10,7 @@ import { Badge, Card, LoadError, Loading, Notice, PageHeader } from '@/component
 import { apiPost, errorCode, errorMessage } from '@/lib/api';
 import type { CheckoutReview, CheckoutSession, OrderDetail } from '@/lib/contract';
 import { safeLocalReturnPath } from '@/lib/account-security';
+import { bookAgainHref, cameBackText } from '@/lib/booking/words';
 import { longDate, orderState } from '@/lib/money-text';
 import { POLICY_PATHS } from '@/lib/policies';
 import { useApi } from '@/lib/use-api';
@@ -75,12 +76,20 @@ function Pay({ order, failed, reload, onChange, onPaid }: {
     } finally { setBusy(false); }
   }
 
-  const back = <Link href={`/c/${order.club.slug}`} className="font-semibold underline underline-offset-4">Back to {order.club.name}</Link>;
+  const back = order.club.live ? <Link href={`/c/${order.club.slug}`} className="font-semibold underline underline-offset-4">Back to {order.club.name}</Link> : order.club.name;
   if (over || review.error) return <>
     <PageHeader title={order.description} description={back} />
     <Notice tone="warning" title={over ? 'The time to pay ran out' : 'This can’t be paid here right now'}>{over
-      ? 'This place was released, so please book again. If you had already paid, all of it is returned automatically.' : review.error}</Notice>
+      ? <><p>This place was released. If you had already paid, you get the place or all of your money back.</p>{order.place && order.club.live && <Button asChild className="mt-4"><Link href={bookAgainHref(order.club.slug, order.place.kind)}>Book again</Link></Button>}</> : review.error}</Notice>
   </>;
+  /** Another tab may have paid this, and then the form here can only fail. */
+  async function settledElsewhere() {
+    try {
+      const latest = await apiPost<OrderDetail>(`/me/orders/${order.id}/checkout/refresh`);
+      if (latest.status !== 'PENDING') onChange(latest);
+      return latest.status !== 'PENDING';
+    } catch { return false; }
+  }
   if (!review.data) return <Loading />;
   const { merchant, item, cancellation } = review.data;
   return <>
@@ -98,7 +107,7 @@ function Pay({ order, failed, reload, onChange, onPaid }: {
         <p className="mt-2 text-sm text-muted">{merchant.gstRegistrationNumber ? `The price includes GST. GST number ${merchant.gstRegistrationNumber}.` : 'The club says it is not registered for GST.'} The club sells this and handles refunds. Courtly only provides the booking site.</p>
       </Card>
       <Card>{session
-        ? <><h2 className="mb-4 text-lg font-semibold">How would you like to pay?</h2><PaymentForm session={session} amount={order.amount} currency={order.currency} onPaid={onPaid} />
+        ? <><h2 className="mb-4 text-lg font-semibold">How would you like to pay?</h2><PaymentForm session={session} amount={order.amount} currency={order.currency} onPaid={onPaid} onFailed={settledElsewhere} />
           <Button variant="ghost" className="mt-2 w-full" onClick={() => setSession(null)}>Go back</Button></>
         : <form onSubmit={event => void start(event)}>
           <h2 className="mb-4 text-lg font-semibold">Total {money(order.amount, order.currency)}</h2>
@@ -148,10 +157,17 @@ function Settled({ order, next }: { order: OrderDetail; next: string | null }) {
   const state = orderState(order);
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
-  const returning = order.refundPending || order.status === 'REFUNDED';
+  const { place } = order;
+  const returning = order.status === 'REFUNDED' || (order.refundPending > 0 && order.refundPending + order.refundedAmount >= order.amount);
+  const cancelled = place?.status === 'CANCELLED';
+  // The price row and the refund rows say what happened to the money itself.
+  const cameBack = cancelled && !returning && place.cancelledBy !== 'SYSTEM' ? cameBackText({ ...place, method: order.method, price: order.amount, moneyReturned: order.refundedAmount + order.refundPending, passDailyLimit: null }, order.currency) : null;
+  const title = order.status === 'CANCELLED' ? 'This purchase was closed'
+    : returning ? order.method === 'CARD' ? 'Your money is coming back' : 'This was refunded'
+      : cancelled ? 'This booking was cancelled' : order.kind === 'PLACE' ? 'You’re booked' : 'Thank you, it’s yours';
   return <div ref={heading} tabIndex={-1} className="outline-none">
-    <PageHeader title={order.status === 'CANCELLED' ? 'This purchase was closed' : returning ? 'Your money is coming back' : order.kind === 'PLACE' ? 'You’re booked' : 'Thank you, it’s yours'}
-      description={<Link href={`/c/${order.club.slug}`} className="font-semibold underline underline-offset-4">{order.club.name}</Link>} />
+    <PageHeader title={title}
+      description={order.club.live ? <Link href={`/c/${order.club.slug}`} className="font-semibold underline underline-offset-4">{order.club.name}</Link> : order.club.name} />
     <Card className="max-w-xl">
       <div className="flex items-start justify-between gap-4"><h2 className="text-lg font-semibold">{order.description}</h2><Badge tone={state.tone}>{state.label}</Badge></div>
       <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
@@ -161,13 +177,17 @@ function Settled({ order, next }: { order: OrderDetail; next: string | null }) {
         {order.refundPending > 0 && <><dt className="text-muted">On its way back</dt><dd>{money(order.refundPending, order.currency)}</dd></>}
       </dl>
       {order.status === 'CANCELLED' && <p className="mt-4 text-sm">{order.kind === 'PLACE' ? 'The place was released before it was paid.' : 'It wasn’t paid in time, or you started again.'} If a payment still arrives, all of it is returned automatically.</p>}
+      {cameBack && <p className="mt-4 text-sm">{cameBack}</p>}
+      {returning && cancelled && place.cancelledBy === 'SYSTEM' && <p className="mt-4 text-sm">Your payment came after the time to pay had ended and the place was released, so it couldn’t be used.</p>}
+      {returning && place && !cancelled && <p className="mt-4 text-sm">You still have this booking. Cancel it if you don’t need it.</p>}
       {returning && order.method === 'CARD' && <p className="mt-4 text-sm">It goes back to how you paid. Banks can take up to 10 days to show it.</p>}
       <div className="mt-6 flex flex-wrap gap-2">
         {next && order.status === 'PAID' && <Button asChild><Link href={next}>Continue booking</Link></Button>}
-        {order.status === 'PAID' && (order.placeId
-          ? <Button asChild><Link href={`/bookings/${order.placeId}`}>See your booking</Link></Button>
-          : <Button asChild variant={next ? 'outline' : 'default'}><Link href="/wallet">See your credits</Link></Button>)}
-        {order.status === 'CANCELLED' && <Button asChild><Link href={`/c/${order.club.slug}${order.kind === 'PLACE' ? '' : '/pricing'}`}>{order.kind === 'PLACE' ? 'Book again' : 'See prices'}</Link></Button>}
+        {order.status !== 'CANCELLED' && (order.placeId
+          ? <Button asChild variant={cancelled ? 'outline' : 'default'}><Link href={`/bookings/${order.placeId}`}>See your booking</Link></Button>
+          : order.status === 'PAID' && <Button asChild variant={next ? 'outline' : 'default'}><Link href="/wallet">See your credits</Link></Button>)}
+        {place && order.club.live && (order.status === 'CANCELLED' || cancelled) && <Button asChild><Link href={bookAgainHref(order.club.slug, place.kind)}>Book again</Link></Button>}
+        {!place && order.club.live && order.status === 'CANCELLED' && <Button asChild><Link href={`/c/${order.club.slug}/pricing`}>See prices</Link></Button>}
         {order.receiptId && <Button asChild variant="outline"><Link href={`/orders/${order.id}/receipt`}>Receipt</Link></Button>}
       </div>
     </Card>

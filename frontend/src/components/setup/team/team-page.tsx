@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { CheckRow, Field } from '@/components/ui/form';
 import { Badge, Card, LoadError, Loading, Notice, PageHeader } from '@/components/ui/surface';
 import { apiDelete, apiPatch } from '@/lib/api';
-import type { ClassTypeInput, ClubMember, CoachingTypeInput, ManageClassType, ManageCoachingType, MyClubRole, UpdateMemberInput } from '@/lib/contract';
+import type { ClassTypeInput, ClubMember, CoachingTypeInput, ManageClassType, ManageCoachingType, MemberInput, MyClubRole } from '@/lib/contract';
 import { useSession } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { initials } from '@/lib/utils';
@@ -16,6 +16,7 @@ import { CoachRatesDialog } from '../classes/coach-rates';
 import { ConfirmDialog, FormDialog } from '../form-dialog';
 import { ImagePicker } from '../image-picker';
 import { useCatalogue } from '../use-catalogue';
+import { asTyped, useItemForm } from '../use-item-form';
 import { useSave } from '../use-save';
 import { Invitations } from './invites';
 import { permissionLabel, RoleFields } from './permissions';
@@ -49,9 +50,9 @@ export function TeamPage() {
       </Section>
       <Invitations role={role} adding={inviting} onAdd={() => setInviting(true)} onDone={() => setInviting(false)} />
     </div>
-    {editing?.part === 'role' && <RoleDialog base={base} me={role} member={editing.member} onSaved={change} onClose={close} />}
-    {editing?.part === 'card' && <CardDialog slug={slug} base={base} member={editing.member} onSaved={change} onClose={close} />}
-    {editing?.part === 'rates' && <CoachRatesDialog slug={slug} member={editing.member} classes={classes.items ?? []} coaching={coaching.items ?? []} onSaved={change} onClose={close} />}
+    {editing?.part === 'role' && <RoleDialog base={base} me={role} member={editing.member} reload={members.reload} onSaved={change} onClose={close} />}
+    {editing?.part === 'card' && <CardDialog slug={slug} base={base} member={editing.member} reload={members.reload} onSaved={change} onClose={close} />}
+    {editing?.part === 'rates' && <CoachRatesDialog slug={slug} member={editing.member} classes={classes.items ?? []} coaching={coaching.items ?? []} reload={members.reload} onSaved={change} onClose={close} />}
     {editing?.part === 'remove' && <RemoveDialog base={base} member={editing.member} onSaved={change} onClose={close} />}
   </>;
 }
@@ -77,27 +78,33 @@ function MemberCard({ member, me, onEdit }: { member: ClubMember; me: MyClubRole
 
 type DialogProps = { base: string; member: ClubMember; onSaved: (member: ClubMember) => void; onClose: () => void };
 
-function RoleDialog({ base, me, member, onSaved, onClose }: DialogProps & { me: MyClubRole }) {
-  const [access, setAccess] = useState({ isCoach: member.isCoach, permissions: member.permissions });
-  const save = useSave();
-  const input: UpdateMemberInput = member.isOwner ? { isCoach: access.isCoach } : access;
-  return <FormDialog open onClose={onClose} title={member.isOwner ? 'Do you coach here?' : `What ${member.name} can do`} description={member.isOwner ? 'As the owner you always have access to everything.' : 'We tell them when this changes.'} save={save}
-    onSave={() => void save.run(async () => onSaved(await apiPatch<ClubMember>(`${base}/${member.id}`, input)), 'Saved').then(done => { if (done) onClose(); })}>
-    {member.isOwner ? <CheckRow label="I’m also a coach" hint="Players can book you, and you get a coach card on your club’s page" checked={access.isCoach} onChange={event => setAccess({ ...access, isCoach: event.target.checked })} /> : <RoleFields me={me} value={access} onChange={setAccess} />}
+type Access = Pick<MemberInput, 'isCoach' | 'permissions'>;
+type Card = Pick<MemberInput, 'coachTitle' | 'coachBio'>;
+
+function RoleDialog({ base, me, member, reload, onSaved, onClose }: DialogProps & { me: MyClubRole; reload: () => unknown }) {
+  const { value: access, edit: setAccess, save, news, store } = useItemForm<Access, Access>({
+    // An owner always has every access, so only coaching is theirs to change.
+    item: member, read: ({ isCoach, permissions }) => ({ isCoach, permissions }), write: form => (member.isOwner ? { isCoach: form.isCoach } as Access : form), reload,
+    say: { isCoach: ['Coach', coaches => (coaches ? 'Yes' : 'No')], permissions: ['Access', list => list.map(permissionLabel).join(', ') || 'None'] },
+  });
+  return <FormDialog open onClose={onClose} title={member.isOwner ? 'Do you coach here?' : `What ${member.name} can do`} description={member.isOwner ? 'As the owner you always have access to everything.' : 'We tell them when this changes.'} save={save} news={news}
+    onSave={() => void store(async input => onSaved(await apiPatch<ClubMember>(`${base}/${member.id}`, input)), 'Saved').then(done => { if (done) onClose(); })}>
+    {member.isOwner ? <CheckRow label="I’m also a coach" hint="Players can book you, and you get a coach card on your club’s page" checked={access.isCoach} onChange={event => setAccess({ isCoach: event.target.checked })} /> : <RoleFields me={me} value={access} onChange={setAccess} />}
   </FormDialog>;
 }
 
-function CardDialog({ slug, base, member, onSaved, onClose }: DialogProps & { slug: string }) {
-  const [coachTitle, setTitle] = useState(member.coachTitle);
-  const [coachBio, setBio] = useState(member.coachBio);
+function CardDialog({ slug, base, member, reload, onSaved, onClose }: DialogProps & { slug: string; reload: () => unknown }) {
+  const { value, edit, save, news, store } = useItemForm<Card, Card>({
+    item: member, read: ({ coachTitle, coachBio }) => ({ coachTitle, coachBio }), write: form => form, reload,
+    say: { coachTitle: ['Title', asTyped], coachBio: ['About this coach', asTyped] },
+  });
   const [photoUrl, setPhoto] = useState(member.photoUrl);
-  const save = useSave();
-  return <FormDialog open onClose={onClose} title={`${member.name}’s coach card`} description="Players see this when they choose a coach." save={save}
-    onSave={() => void save.run(async () => onSaved(await apiPatch<ClubMember>(`${base}/${member.id}`, { coachTitle, coachBio })), 'Coach card saved').then(done => { if (done) onClose(); })}>
+  return <FormDialog open onClose={onClose} title={`${member.name}’s coach card`} description="Players see this when they choose a coach." save={save} news={news}
+    onSave={() => void store(async input => onSaved(await apiPatch<ClubMember>(`${base}/${member.id}`, input)), 'Coach card saved').then(done => { if (done) onClose(); })}>
     <ImagePicker slug={slug} kind="COACH" memberId={member.id} label="Photo" imageId={photoUrl?.split('/').at(-1) ?? null} url={photoUrl} className="h-24 w-24 rounded-full"
       onChange={image => { setPhoto(image?.url ?? null); onSaved({ ...member, photoUrl: image?.url ?? null }); }} />
-    <Field label="Title" optional hint="Such as Head coach"><input value={coachTitle} onChange={event => setTitle(event.target.value)} maxLength={80} /></Field>
-    <Field label="About this coach" optional hint="Experience, who they teach, languages"><textarea rows={5} value={coachBio} onChange={event => setBio(event.target.value)} maxLength={1500} /></Field>
+    <Field label="Title" optional hint="Such as Head coach"><input value={value.coachTitle} onChange={event => edit({ coachTitle: event.target.value })} maxLength={80} /></Field>
+    <Field label="About this coach" optional hint="Experience, who they teach, languages"><textarea rows={5} value={value.coachBio} onChange={event => edit({ coachBio: event.target.value })} maxLength={1500} /></Field>
   </FormDialog>;
 }
 
