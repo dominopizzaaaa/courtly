@@ -457,6 +457,7 @@ export type ClubToday = {
   requests: CalendarBooking[];
   sessionsToday: CalendarBooking[];
   owedToCoaches: number | null;
+  /** Money paid since the 1st, less refunds of it. */
   takenThisMonth: number | null;
   mySessions: CalendarBooking[];
 };
@@ -485,7 +486,12 @@ export type Sellable = { packages: PackageOffer[]; passPlans: PassPlan[] };
 export type CounterSaleInput = { item: OrderItem; amount: number; note: string };
 
 /* Money (MONEY) */
-/** GET /manage/orders?status=&search=&from=&to=&cursor= -> Page<ManageOrder>; GET /manage/orders.csv */
+/** GET /manage/orders?status=&search=&from=&to=&cursor= -> ManageOrders; GET /manage/orders.csv.
+ *  Dates are when it was paid, or started when it is not paid. */
+export type ManageOrders = Page<ManageOrder> & {
+  /** Money taken less money refunded, for everything the filter matches. */
+  taken: number;
+};
 export type ManageOrder = OrderDetail & {
   playerName: string; playerUserId: string | null; recordedBy: string | null; note: string;
   /** Credits from this order that a refund would take back. Null when it gave none. */

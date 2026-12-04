@@ -5,6 +5,7 @@ import { clubDate } from '../club-time.js';
 import type { ClubToday } from '../contract.js';
 import { prisma } from '../db.js';
 import { owedToCoaches } from '../money/coach-pay.js';
+import { moneyTaken } from '../money/orders.js';
 import { addDays, dayWindow, livePlace } from './availability.js';
 import { bookingInclude, calendarBookingJson, isWaiting } from './json.js';
 
@@ -36,7 +37,7 @@ async function figures(club: Business, now: Date) {
   const monthStart = DateTime.fromJSDate(now, { zone: club.timezone }).startOf('month').toJSDate();
   const [owed, taken] = await Promise.all([
     owedToCoaches(club.id),
-    prisma.order.aggregate({ where: { businessId: club.id, status: { in: ['PAID', 'REFUNDED'] }, paidAt: { gte: monthStart } }, _sum: { amount: true, refundedAmount: true } }),
+    moneyTaken(prisma, { businessId: club.id, paidAt: { gte: monthStart } }),
   ]);
-  return { owed, taken: (taken._sum.amount ?? 0) - (taken._sum.refundedAmount ?? 0) };
+  return { owed, taken };
 }

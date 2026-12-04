@@ -5,12 +5,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { app } from '../src/app.js';
 import { prisma } from '../src/db.js';
 import { config } from '../src/config.js';
-import type { CheckoutSession, ManageOrder, OrderDetail, PlayerDetail, Wallet } from '../src/contract.js';
+import type { CheckoutSession, ManageOrder, ManageOrders, OrderDetail, PlayerDetail, Wallet } from '../src/contract.js';
 import { grantCredits, spendCredits } from '../src/money/credits.js';
 import { moneyHeldForPlace, recordCounterPlaceOrder } from '../src/money/orders.js';
 import { PaymentProviderError } from '../src/payments/provider.js';
 import { createPerson, createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { acceptCards, acceptance, deliver, heldPlace, releasePlace, succeededEvent, useFakeStripe, type FakeStripe } from './helpers/payments.js';
+import { clubHour } from './helpers/bookings.js';
 import { signIn } from './helpers/session.js';
 
 
@@ -268,6 +269,21 @@ describe('at the counter', () => {
     expect(csv.text).toContain("'=Walk In");
     expect(csv.text).toContain('15.00');
     await refund(order.id, 1500).expect(200);
+  });
+
+  it('adds sales up by the day they were paid, the same as Today', async () => {
+    const fresh = await prisma.$transaction(tx => createSampleClub(tx));
+    const boss = await signIn(fresh.owner);
+    const list = async (filter = '') => (await boss.get(manage(`/orders${filter}`, fresh)).expect(200)).body as ManageOrders;
+    const sale = async (amount: number) => ((await boss.post(manage(`/players/${fresh.player.id}/sales`, fresh)).send({ item: { kind: 'PACKAGE', packageId: fresh.package.id }, amount, note: '' }).expect(201)).body as PlayerDetail).orders[0]!;
+    const first = await sale(12_000); await sale(5_000);
+    await boss.post(manage(`/orders/${first.id}/refund`, fresh)).send({ amount: 2_000, reason: 'Part' }).expect(200);
+    // Started long ago and paid today, so it belongs to today.
+    await prisma.order.update({ where: { id: first.id }, data: { createdAt: new Date(Date.now() - 60 * 86_400_000) } });
+    const today = clubHour(fresh, 0, 0).date;
+    expect(await list(`?from=${today}&to=${today}`)).toMatchObject({ taken: 15_000, items: [{}, {}] });
+    expect(await list(`?to=${clubHour(fresh, -1, 0).date}`)).toMatchObject({ taken: 0, items: [] });
+    expect((await boss.get(manage('/today', fresh)).expect(200)).body.takenThisMonth).toBe((await list('?status=PAID')).taken);
   });
 
   it('adds and takes credits with a reason, an end date and a limit', async () => {

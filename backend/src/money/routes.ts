@@ -1,9 +1,10 @@
 import { Router, type Request, type RequestHandler } from 'express';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { can, requireLiveClub, requirePermission, type ClubRequest, type TeamRequest } from '../access.js';
 import { atClubMinute, clubDate } from '../club-time.js';
 import { config, skipRateLimits } from '../config.js';
-import type { CheckoutSession, OrderDetail, Page } from '../contract.js';
+import type { CheckoutSession, ManageOrders, OrderDetail, Page } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from '../http.js';
 import { pageOf, pageQuery } from '../paging.js';
@@ -16,7 +17,7 @@ import { paymentRuntime, providerHttpError } from '../payments/runtime.js';
 import { sharedRateLimit } from '../rate-limit.js';
 import { coachPayDetail, coachPaySummary, recordPayout, reversePayout } from './coach-pay.js';
 import { manageOrderJson, orderInclude, orderJson, ordersCsv } from './order-json.js';
-import { openOrder, recordCounterSale, sellable } from './orders.js';
+import { moneyTaken, openOrder, recordCounterSale, sellable } from './orders.js';
 import { addPlayer, adjustCredits, listPlayers, playerDetail, setLotExpiry, setPlayerNotes } from './players.js';
 import { creditHistory, walletClubSelect, walletJson, walletsFor } from './wallet.js';
 
@@ -159,21 +160,25 @@ const money = requirePermission('MONEY');
 const ordersQuery = z.object({
   status: z.enum(['PENDING', 'PAID', 'CANCELLED', 'REFUNDED']).optional(), search: z.string().trim().max(100).optional(), from: date.optional(), to: date.optional(),
 });
-function ordersWhere({ club }: TeamRequest, query: z.infer<typeof ordersQuery>) {
+function ordersWhere({ club }: TeamRequest, query: z.infer<typeof ordersQuery>): Prisma.OrderWhereInput {
   const contains = { contains: query.search, mode: 'insensitive' as const };
+  const between = { gte: query.from ? atClubMinute(club, query.from, 0) : undefined, lt: query.to ? atClubMinute(club, query.to, 1440) : undefined };
   return {
     businessId: club.id, status: query.status,
-    createdAt: { gte: query.from ? atClubMinute(club, query.from, 0) : undefined, lt: query.to ? atClubMinute(club, query.to, 1440) : undefined },
+    // The date the list shows: when the money came in, not when someone started paying.
+    ...(query.from || query.to ? { AND: [{ OR: [{ paidAt: between }, { paidAt: null, createdAt: between }] }] } : {}),
     ...(query.search ? { OR: [{ description: contains }, { note: contains }, { user: { name: contains } }, { user: { email: contains } }, { place: { guestName: contains } }, { receipt: { receiptNumber: contains } }] } : {}),
   };
 }
 moneyTeamRouter.get('/orders', money, asyncRoute<TeamRequest>(async (req, res) => {
   const { cursor, take, ...query } = ordersQuery.merge(pageQuery).parse(req.query);
-  const rows = await prisma.order.findMany({
-    where: ordersWhere(req, query), include: orderInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-  });
+  const where = ordersWhere(req, query);
+  const [rows, taken] = await Promise.all([
+    prisma.order.findMany({ where, include: orderInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) }),
+    moneyTaken(prisma, where),
+  ]);
   const page = pageOf(rows, take, row => row);
-  res.json({ items: await Promise.all(page.items.map(row => manageOrderJson(prisma, row))), nextCursor: page.nextCursor });
+  res.json({ items: await Promise.all(page.items.map(row => manageOrderJson(prisma, row))), nextCursor: page.nextCursor, taken } satisfies ManageOrders);
 }));
 moneyTeamRouter.get('/orders.csv', money, asyncRoute<TeamRequest>(async (req, res) => {
   const query = ordersQuery.parse(req.query);

@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Field, MoneyInput, Segmented } from '@/components/ui/form';
 import { Badge, Card, EmptyState, LoadError, Loading, Notice, PageHeader } from '@/components/ui/surface';
 import { apiPost, downloadFile, errorMessage, query } from '@/lib/api';
-import type { ManageOrder, OrderStatus } from '@/lib/contract';
+import type { ManageOrder, ManageOrders, OrderStatus } from '@/lib/contract';
 import { longDate, orderState } from '@/lib/money-text';
 import { may } from '@/lib/session';
 import { usePages } from '@/lib/use-pages';
@@ -26,7 +26,7 @@ export function SalesPage() {
   const search = useDeferredValue(typed.trim());
   const filter = query({ status: status === 'ALL' ? '' : status, search, from, to });
   const base = `/clubs/${role.slug}/manage`;
-  const orders = usePages<ManageOrder>(`${base}/orders${filter}`);
+  const orders = usePages<ManageOrder, ManageOrders>(`${base}/orders${filter}`);
   const [refunding, setRefunding] = useState<ManageOrder | null>(null);
   const [downloading, setDownloading] = useState(false);
   async function download() {
@@ -50,7 +50,7 @@ export function SalesPage() {
     </div>
     {orders.error && !orders.items ? <LoadError message={orders.error} retry={orders.reload} /> : !orders.items ? <Loading />
       : !orders.items.length ? <EmptyState title="Nothing to show">{search || from || to || status !== 'PAID' ? 'Try other dates or another search.' : 'Sales appear here once a player pays online or you record one at the counter.'}</EmptyState>
-        : <Card className="py-1"><ul className="divide-y divide-line">{orders.items.map(order => <Row key={order.id} order={order} playerHref={order.playerUserId && may(role, 'PLAYERS') ? `/manage/${role.slug}/players/${order.playerUserId}` : null} onRefund={() => setRefunding(order)} />)}</ul></Card>}
+        : <>{status !== 'PENDING' && orders.first && <p className="mb-3" aria-live="polite"><strong className="text-lg tabular-nums">{money(orders.first.taken)}</strong> <span className="text-muted">taken, less refunds{from || to ? ' for these dates' : ''}</span></p>}<Card className="py-1"><ul className="divide-y divide-line">{orders.items.map(order => <Row key={order.id} order={order} playerHref={order.playerUserId && may(role, 'PLAYERS') ? `/manage/${role.slug}/players/${order.playerUserId}` : null} onRefund={() => setRefunding(order)} />)}</ul></Card></>}
     {orders.items && <ShowMore list={orders} />}
     <RefundDialog order={refunding} onClose={() => setRefunding(null)} onSubmit={async input => {
       const refunded = await apiPost<ManageOrder>(`${base}/orders/${refunding!.id}/refund`, input);
