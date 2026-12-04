@@ -978,7 +978,9 @@ model Booking {
   coachUser           User?                     @relation("BookingCoach", fields: [coachUserId], references: [id], onDelete: Restrict)
   /// Cents owed to the coach once the session has ended. Snapshotted.
   coachPay            Int                       @default(0)
-  /// False when the club decided this session pays nothing.
+  /// False when this session pays nothing. Cancelling sets it to false, except
+  /// a late cancellation at a club that still pays for those, so it alone says
+  /// whether the pay is owed, whatever the booking's status.
   coachPayDue         Boolean                   @default(true)
   coachPayoutId       String?
   coachPayout         CoachPayout?              @relation(fields: [coachPayoutId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
@@ -1053,39 +1055,44 @@ enum CancelledBy {
 
 /// One person in a booking, and how it was paid.
 model Place {
-  id            String        @id @default(cuid())
-  businessId    String
-  business      Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  bookingId     String
-  booking       Booking       @relation(fields: [bookingId, businessId], references: [id, businessId], onDelete: Cascade, onUpdate: NoAction)
+  id              String        @id @default(cuid())
+  businessId      String
+  business        Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookingId       String
+  booking         Booking       @relation(fields: [bookingId, businessId], references: [id, businessId], onDelete: Cascade, onUpdate: NoAction)
   /// The account that booked and pays. Null for a walk-in typed by an admin.
-  userId        String?
-  user          User?         @relation("PlacePlayer", fields: [userId], references: [id], onDelete: Restrict)
+  userId          String?
+  user            User?         @relation("PlacePlayer", fields: [userId], references: [id], onDelete: Restrict)
   /// Who plays when it is not the account holder: a child or a walk-in.
-  guestName     String        @default("")
-  guestAge      Int?
-  status        PlaceStatus
+  guestName       String        @default("")
+  guestAge        Int?
+  status          PlaceStatus
   /// Coaching only: a move the coach has not accepted yet. Null when none.
-  moveToStartAt DateTime?
-  method        PaymentMethod
+  moveToStartAt   DateTime?
+  /// When that move was asked for, so an unanswered one can lapse.
+  moveRequestedAt DateTime?
+  method          PaymentMethod
   /// Cents. What was paid, or is being paid, for this place.
-  price         Int
-  passId        String?
-  pass          Pass?         @relation(fields: [passId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  price           Int
+  passId          String?
+  pass            Pass?         @relation(fields: [passId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
   /// When REQUESTED or AWAITING_PAYMENT ends by itself.
-  holdExpiresAt DateTime?
-  attendance    Attendance    @default(UNMARKED)
-  cancelledAt   DateTime?
-  cancelledBy   CancelledBy?
+  holdExpiresAt   DateTime?
+  attendance      Attendance    @default(UNMARKED)
+  cancelledAt     DateTime?
+  cancelledBy     CancelledBy?
   /// Cancelled after the limit: nothing was returned automatically.
-  lateCancel    Boolean       @default(false)
-  cancelReason  String        @default("")
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  creditEntries CreditEntry[]
-  orders        Order[]
+  lateCancel      Boolean       @default(false)
+  cancelReason    String        @default("")
+  /// Sent by the browser, so retrying a booking finds it instead of making two.
+  idempotencyKey  String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  creditEntries   CreditEntry[]
+  orders          Order[]
 
   @@unique([id, businessId])
+  @@unique([businessId, userId, idempotencyKey])
   @@index([bookingId])
   @@index([userId, createdAt])
   @@index([status, holdExpiresAt])

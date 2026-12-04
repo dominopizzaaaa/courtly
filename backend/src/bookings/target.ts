@@ -1,0 +1,149 @@
+import type { Business, ClassType, CoachingType, User } from '@prisma/client';
+import type { BookingTarget, Quote } from '../contract.js';
+import { clubWhen } from '../club-time.js';
+import { HttpError, slotTaken } from '../http.js';
+import { creditBalance } from '../money/credits.js';
+import { usablePasses } from '../money/passes.js';
+import { coachedTerms, SLOT_MINUTES, tablePrice } from '../pricing.js';
+import {
+  ANSWER_LEAD, ANSWER_TIME, earliestStart, HOUR, isBookableTime, isOnGrid, livePlace, loadCommitments, loadOutletTimes, overlaps, plus, type Db, type PricedTable,
+} from './availability.js';
+import { takesCards } from './online-payment.js';
+
+/** A booking a player could make right now, fully worked out. */
+export type Decision = {
+  price: number; startAt: Date; endAt: Date; outletId: string;
+  needsApproval: Quote['needsApproval'];
+} & (
+  | { kind: 'TABLE'; table: PricedTable; minutes: number }
+  | { kind: 'CLASS'; bookingId: string; classType: ClassType }
+  | { kind: 'COACHING'; table: PricedTable; coachingType: CoachingType; coach: { memberId: string; userId: string; name: string }; coachPay: number });
+
+const CANCEL_HOURS = { TABLE: 'tableCancelHours', CLASS: 'classCancelHours', COACHING: 'coachingCancelHours' } as const;
+/** Last moment to cancel or move without losing anything. */
+export const freeCancelUntil = (club: Business, kind: keyof typeof CANCEL_HOURS, startAt: Date) => new Date(startAt.getTime() - club[CANCEL_HOURS[kind]] * HOUR);
+/** When an unanswered request ends by itself. */
+export const answerBy = (startAt: Date, now: Date) => new Date(Math.min(now.getTime() + ANSWER_TIME, startAt.getTime() - ANSWER_LEAD));
+
+export const listPrice = (club: Business, tables: PricedTable[], startAt: Date, minutes: number) =>
+  tables.reduce((sum, table) => sum + tablePrice(club, table.tier, startAt, minutes), 0);
+
+/** Say why a player cannot start then. Staff skip this. */
+export function assertBookableTime(club: Business, startAt: Date, now: Date, needsAnswer = false) {
+  if (isBookableTime(club, startAt, now, needsAnswer)) return;
+  if (!isOnGrid(club, startAt)) throw new HttpError(400, `Start times are every ${SLOT_MINUTES} minutes.`);
+  if (startAt <= now) throw slotTaken('That time has already started. Please pick another.');
+  if (startAt < earliestStart(club, now, needsAnswer)) {
+    throw slotTaken(needsAnswer ? 'That is too soon for the coach to answer. Please pick a later time, or contact the club.' : 'That is too soon to book online. Please pick a later time, or contact the club.');
+  }
+  throw slotTaken(`You can book up to ${club.advanceDays} days ahead. Please pick an earlier date.`);
+}
+export function assertBookableLength(club: Business, minutes: number) {
+  if (minutes % SLOT_MINUTES || minutes < club.minBookingMinutes || minutes > club.maxBookingMinutes) {
+    throw new HttpError(400, `Bookings are ${club.minBookingMinutes / 60} to ${club.maxBookingMinutes / 60} hours, in half hours.`);
+  }
+}
+
+/**
+ * Work out a target: is it free, what does it cost, who must agree. Quotes call
+ * it on its own; the engine calls it again while holding the locks, so both
+ * follow exactly the same rules.
+ */
+export async function decide(db: Db, club: Business, user: Pick<User, 'id'>, target: BookingTarget, now: Date): Promise<Decision> {
+  if (target.kind === 'CLASS') return decideClass(db, club, target.bookingId, now);
+  const startAt = new Date(target.startAt);
+  if (target.kind === 'TABLE') {
+    const { minutes } = target;
+    assertBookableLength(club, minutes);
+    assertBookableTime(club, startAt, now);
+    const endAt = plus(startAt, minutes);
+    const times = await loadOutletTimes(db, club, target.outletId, { startAt, endAt }, { now });
+    if (!times) throw new HttpError(404, 'Outlet not found');
+    if (!times.isOpen(startAt, minutes)) throw slotTaken('The club is closed then. Please pick another time.');
+    const free = times.freeTables({ startAt, endAt }, target.tierId);
+    const table = target.tableId ? free.find(candidate => candidate.id === target.tableId) : cheapest(free);
+    if (!table) {
+      if (target.tableId && !times.tables.some(candidate => candidate.id === target.tableId)) throw new HttpError(404, 'Table not found');
+      throw slotTaken(target.tableId ? 'That table was just taken. Please pick another.' : 'Every table is taken then. Please pick another time.');
+    }
+    return { kind: 'TABLE', price: listPrice(club, [table], startAt, minutes), startAt, endAt, outletId: target.outletId, needsApproval: null, table, minutes };
+  }
+  const { type, coach } = await coachedType(db, club, target.coachingTypeId, target.memberId);
+  if (coach.userId === user.id) throw new HttpError(400, 'You can’t book a session with yourself.');
+  assertBookableTime(club, startAt, now, true);
+  const endAt = plus(startAt, type.minutes);
+  const table = await freeCoachingTable(db, club, { outletId: target.outletId, coachUserId: coach.userId, coachName: coach.name, startAt, endAt, minutes: type.minutes, tierId: type.tierId }, { now });
+  return { kind: 'COACHING', ...coachedTerms(type, coach.memberId), startAt, endAt, outletId: target.outletId, needsApproval: 'COACH', table, coachingType: type, coach };
+}
+
+const cheapest = (tables: PricedTable[]) => [...tables].sort((a, b) => a.tier.hourlyPrice - b.tier.hourlyPrice || a.number - b.number)[0];
+
+/** One of the club's coaches with the coaching type they would teach. */
+export async function coachedType(db: Db, club: Business, coachingTypeId: string, memberId: string) {
+  const [type, member] = await Promise.all([
+    db.coachingType.findFirst({ where: { id: coachingTypeId, businessId: club.id, active: true }, include: { coachRates: true } }),
+    db.clubMember.findFirst({ where: { id: memberId, businessId: club.id, active: true, isCoach: true }, include: { user: { select: { name: true } } } }),
+  ]);
+  if (!type) throw new HttpError(404, 'That kind of session is no longer offered.');
+  if (!member) throw new HttpError(404, 'Coach not found');
+  return { type, coach: { memberId: member.id, userId: member.userId, name: member.user.name } };
+}
+
+/** The club is open, the coach is free everywhere and a suitable table is free:
+ * the table the session has now when possible, otherwise the cheapest. */
+export async function freeCoachingTable(db: Db, club: Business, session: {
+  outletId: string; coachUserId: string; coachName: string; startAt: Date; endAt: Date; minutes: number; tierId: string | null;
+}, options: { now: Date; ignoreBookingIds?: string[]; preferTableId?: string }) {
+  const { startAt, endAt } = session;
+  const [times, busy] = await Promise.all([
+    loadOutletTimes(db, club, session.outletId, session, options),
+    loadCommitments(db, session.coachUserId, session, { ...options, google: true }),
+  ]);
+  if (!times) throw new HttpError(404, 'Outlet not found');
+  if (!times.isOpen(startAt, session.minutes)) throw slotTaken('The club is closed then. Please pick another time.');
+  if (busy.some(commitment => overlaps(commitment, { startAt, endAt }))) throw slotTaken(`${session.coachName} is no longer free then. Please pick another time.`);
+  const free = times.freeTables({ startAt, endAt }, session.tierId);
+  const table = free.find(candidate => candidate.id === options.preferTableId) ?? cheapest(free);
+  if (!table) throw slotTaken('Every suitable table is taken then. Please pick another time.');
+  return table;
+}
+
+async function decideClass(db: Db, club: Business, bookingId: string, now: Date): Promise<Decision> {
+  const session = await db.booking.findFirst({
+    where: { id: bookingId, businessId: club.id, kind: 'CLASS', status: 'ACTIVE' },
+    include: { classType: true, _count: { select: { places: { where: livePlace(now) } } } },
+  });
+  if (!session) throw new HttpError(404, 'That class is no longer on.');
+  if (session.startAt <= now) throw slotTaken('That class has already started. Please pick another date.');
+  if (session._count.places >= session.capacity!) throw slotTaken('That class is full. Please pick another date.');
+  const classType = session.classType!;
+  if (classType.requiresApproval && answerBy(session.startAt, now) <= now) throw slotTaken('That class starts too soon for the club to answer. Please contact the club.');
+  return {
+    kind: 'CLASS', price: classType.price, startAt: session.startAt, endAt: session.endAt, outletId: session.outletId,
+    needsApproval: classType.requiresApproval ? 'CLUB' : null, bookingId: session.id, classType,
+  };
+}
+
+export async function quote(db: Db, club: Business, user: Pick<User, 'id'>, target: BookingTarget, now: Date): Promise<Quote> {
+  const decision = await decide(db, club, user, target, now);
+  const { price } = decision;
+  const [balance, card, passes] = await Promise.all([
+    creditBalance(db as Parameters<typeof creditBalance>[0], { businessId: club.id, userId: user.id }, now),
+    takesCards(db, club, price),
+    decision.kind === 'TABLE' ? usablePasses(db as Parameters<typeof usablePasses>[0], club, user.id, { tierId: decision.table.tierId, startAt: decision.startAt, minutes: decision.minutes }) : [],
+  ]);
+  const enough = balance >= price;
+  const byCredits = { method: 'CREDITS' as const, balance, enough };
+  return {
+    price, startAt: decision.startAt.toISOString(), endAt: decision.endAt.toISOString(),
+    table: decision.kind === 'TABLE' ? { id: decision.table.id, number: decision.table.number, tierId: decision.table.tierId } : null,
+    methods: [
+      ...passes.map(pass => ({ method: 'PASS' as const, passId: pass.id, name: pass.name })),
+      ...(enough ? [byCredits] : []), ...(card ? [{ method: 'CARD' as const }] : []), ...(enough ? [] : [byCredits]),
+    ],
+    needsApproval: decision.needsApproval, freeCancelUntil: freeCancelUntil(club, decision.kind, decision.startAt).toISOString(),
+  };
+}
+
+/** "Table 3, Fri 4 Dec, 7:00 pm": what a receipt or a clash calls it. */
+export const named = (club: Business, what: string, startAt: Date) => `${what}, ${clubWhen(club, startAt)}`;

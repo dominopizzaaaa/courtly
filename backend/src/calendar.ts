@@ -62,9 +62,8 @@ async function connectionStatus(req: AuthRequest, connection?: PublicConnection)
   const current = connection === undefined
     ? await prisma.calendarConnection.findUnique({ where: { userId: req.auth.user.id } })
     : connection;
-  const accountEligible = eligible(req);
   if (!current) return {
-    configured: config.googleCalendar.enabled, eligible: accountEligible, provider: 'GOOGLE' as const,
+    configured: config.googleCalendar.enabled, eligible: true, provider: 'GOOGLE' as const,
     state: 'DISCONNECTED' as const, connected: false, email: null, calendarName: null,
     syncEnabled: false, busyCheckEnabled: false, connectedAt: null, lastSyncedAt: null,
     lastBusyAt: null, busyCacheExpiresAt: null, error: null,
@@ -73,7 +72,7 @@ async function connectionStatus(req: AuthRequest, connection?: PublicConnection)
     ? new Date(current.busyLastRefreshedAt.getTime() + config.googleCalendar.busyCacheMinutes * 60_000)
     : null;
   return {
-    configured: config.googleCalendar.enabled, eligible: accountEligible, provider: 'GOOGLE' as const,
+    configured: config.googleCalendar.enabled, eligible: true, provider: 'GOOGLE' as const,
     state: current.status as 'ACTIVE' | 'REAUTH_REQUIRED' | 'DISCONNECTING',
     connected: current.status !== 'DISCONNECTING',
     email: current.providerEmail, calendarName: 'Primary calendar',
@@ -135,7 +134,7 @@ calendarRouter.post('/google/connect', requireRecentAuth, asyncRoute(async (req,
 }));
 
 calendarRouter.get('/google/callback', asyncRoute(async (req, res) => {
-  if (!config.googleCalendar.enabled || !eligible(req)) {
+  if (!config.googleCalendar.enabled) {
     res.redirect(303, fallbackCallbackRedirect('error'));
     return;
   }

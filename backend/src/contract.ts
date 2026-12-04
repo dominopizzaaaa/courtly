@@ -346,21 +346,29 @@ export type Invite = InviteInput & { id: string; expiresAt: string; link?: strin
 /** GET /api/invites/:token -> InvitePreview; POST /api/invites/:token/accept -> Me */
 export type InvitePreview = { clubName: string; email: string; isCoach: boolean; permissions: ClubPermission[]; expiresAt: string };
 
-/** GET /manage/calendar?from=&to=&outletId=&memberId= (BOOKINGS; a coach gets
- *  full details of their own sessions, and other bookings as BUSY only). */
+/** GET /manage/calendar?from=&to=&outletId=&memberId= -> { bookings: CalendarBooking[] }.
+ *  Both dates are included, at most 42 days. BOOKINGS sees everything; a coach
+ *  gets full details of their own sessions, and other bookings as busy only. */
 export type CalendarBooking = {
   id: string; kind: BookingKind; startAt: string; endAt: string; outletId: string;
   tables: Array<{ id: string; number: number }>;
   title: string; coach: { memberId: string; name: string } | null;
   classTypeId: string | null; coachingTypeId: string | null; capacity: number | null;
   seriesId: string | null; notes: string;
-  /** Empty when the viewer may only see that the time is taken. */
+  /** Empty when the viewer may only see that the time is taken. Cancelled
+   * places are only listed by GET /manage/bookings/:id. */
   places: ManagePlace[]; detailsHidden: boolean;
+  /** Left out where it is not cancelled. */
+  cancelled?: boolean;
+  /** MONEY only: whether this session still pays its coach. */
+  coachPayDue?: boolean;
 };
 export type ManagePlace = {
   id: string; userId: string | null; name: string; guestName: string; guestAge: number | null; phone: string;
   status: PlaceStatus; method: PaymentMethod; price: number; attendance: Attendance;
   holdExpiresAt: string | null; moveToStartAt: string | null;
+  /** Cancelled after the limit, and nothing has been given back. */
+  lateCancel?: boolean;
 };
 /** GET /manage/bookings/:id -> CalendarBooking */
 
@@ -368,13 +376,14 @@ export type ManagePlace = {
 export type BookFor = { userId: string; guest?: { name: string; age: number | null } } | { walkIn: string };
 /** POST /manage/bookings -> { bookings: CalendarBooking[] }. All dates or none;
  *  a clash answers 409 SLOT_TAKEN and names every date that clashes. BOOKINGS,
- *  except a coach may create COACHING for themselves with method CREDITS. */
+ *  except a coach may create COACHING for themselves with method CREDITS. Empty
+ *  `tableIds` picks a free table, for COACHING only. */
 export type StaffBookingInput = {
   outletId: string; startAt: string; tableIds: string[];
   /** Same weekday and time each week, this many times in all. 1 is a single booking. */
   weeks: number; notes: string;
 } & (
-  | { kind: 'TABLE'; minutes: number; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; /** COUNTER only: what was taken. */ price?: number }
+  | { kind: 'TABLE'; minutes: number; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; /** COUNTER only: what was taken for each date. */ price?: number }
   | { kind: 'BLOCK'; minutes: number; title: string }
   | { kind: 'CLASS'; classTypeId: string; memberId: string | null }
   | { kind: 'COACHING'; coachingTypeId: string; memberId: string; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; price?: number });
@@ -385,7 +394,8 @@ export type StaffCancelInput = { reason: string; series: boolean };
 /** POST /manage/bookings/:id/places adds someone to a class. */
 export type AddPlaceInput = { for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; price?: number };
 /** POST /manage/places/:id/accept | /decline { reason }. The session's coach, or BOOKINGS. Also answers move requests. */
-/** POST /manage/places/:id/cancel. `giveBack` overrides the cancellation limit. */
+/** POST /manage/places/:id/cancel. `giveBack` overrides the cancellation limit,
+ *  also for a place that was already cancelled late. */
 export type StaffCancelPlaceInput = { reason: string; giveBack: boolean };
 /** POST /manage/places/:id/attendance { attendance } once the session has started. */
 /** PATCH /manage/bookings/:id { notes?, coachPayDue? } */
@@ -406,7 +416,11 @@ export type ClubToday = {
 export type ClubPlayer = { userId: string; name: string; email: string; phone: string; balance: number; activePass: string | null; lastBookingAt: string | null };
 /** GET /manage/player-search?q= -> PlayerMatch[] (BOOKINGS or coach). The club's
  *  own players only. `enoughFor` is filled when ?price= is given. */
-export type PlayerMatch = { userId: string; name: string; enoughFor: boolean | null };
+export type PlayerMatch = {
+  userId: string; name: string; enoughFor: boolean | null;
+  /** "ends 4567", to tell two people with one name apart. */
+  hint?: string;
+};
 /** POST /manage/players { email } adds an existing account by its exact email. */
 /** GET /manage/players/:userId */
 export type PlayerDetail = ClubPlayer & {
