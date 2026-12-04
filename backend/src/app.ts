@@ -11,6 +11,7 @@ import { accountSecurityPublicRouter, accountSecurityRouter } from './account-se
 import { adminRouter } from './admin.js';
 import { backgroundJobsHandler } from './background-jobs.js';
 import { bookingsAccountRouter, bookingsPublicRouter, bookingsTeamRouter } from './bookings/routes.js';
+import { isImageUpload } from './clubs/images.js';
 import { clubsAccountRouter, clubsPublicRouter, clubsTeamRouter } from './clubs/routes.js';
 import { isTransactionTimeout, prisma } from './db.js';
 import { HttpError } from './http.js';
@@ -51,7 +52,7 @@ app.use('/api', (req, res, next) => {
     const origin = req.get('origin');
     const sameOrigin = `${req.protocol}://${req.get('host')}`;
     if (origin && origin !== sameOrigin && !config.origins.includes(origin)) return next(new HttpError(403, 'Request origin is not allowed'));
-    if (!req.is('application/json') && Number(req.get('content-length') || 0) > 0) return next(new HttpError(415, 'Use application/json'));
+    if (!req.is('application/json') && Number(req.get('content-length') || 0) > 0 && !isImageUpload(req.method, req.path, req.get('content-type'))) return next(new HttpError(415, 'Use application/json'));
     if (req.get('sec-fetch-site') === 'cross-site' && !origin) return next(new HttpError(403, 'Cross-site requests are not allowed'));
   }
   next();

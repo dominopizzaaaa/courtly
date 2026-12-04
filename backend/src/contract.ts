@@ -87,7 +87,8 @@ export type ClubCard = {
   fromHourlyPrice: number | null;
 };
 
-/** GET /api/public/clubs/:slug. Everything the club pages need except live times. */
+/** GET /api/public/clubs/:slug. Everything the club pages need except live times.
+ *  A club that is not LIVE answers 404 to everyone but its own team. */
 export type ClubSite = {
   slug: string; name: string; status: ClubStatus; tagline: string; description: string; brandColor: string;
   logoUrl: string | null; coverUrl: string | null; gallery: Array<{ url: string; alt: string }>;
@@ -305,7 +306,7 @@ export type ClubImage = { id: string; kind: 'LOGO' | 'COVER' | 'GALLERY' | 'COAC
 export type ManageOutlet = OutletSite & { active: boolean; closures: Closure[] };
 export type OutletInput = { name: string; address: string; directions: string; mapsUrl: string; active?: boolean; openingHours: OpeningHour[] };
 export type Closure = { id: string; startAt: string; endAt: string; reason: string };
-/** POST /manage/outlets/:id/closures, DELETE /manage/closures/:id */
+/** POST /manage/outlets/:id/closures, DELETE /manage/closures/:id. Both answer ManageOutlet. */
 export type ClosureInput = { startAt: string; endAt: string; reason: string };
 /** PUT /manage/outlets/:id/map (CATALOGUE). Saves every floor at once. Rows
  *  without an id are new. A table left out is removed, which is refused with
@@ -318,7 +319,10 @@ export type SaveMapInput = {
 };
 
 /** GET|POST /manage/tiers, PATCH|DELETE /manage/tiers/:id (CATALOGUE). The same
- *  pattern holds for classes, coaching, packages and pass-plans. DELETE archives. */
+ *  pattern holds for classes, coaching, packages and pass-plans. DELETE archives.
+ *  PATCH takes some of the same fields, and `active: true` brings an archived one
+ *  back. Lists include archived items, last. Anyone on the team may read them;
+ *  `coachPay` is 0 without CATALOGUE or MONEY. */
 export type TierInput = Omit<Tier, 'id'>;
 export type ManageTier = Tier & { active: boolean; tableCount: number };
 export type ManageClassType = ClassType & { coachPay: number; active: boolean };
@@ -330,7 +334,8 @@ export type PackageInput = Omit<PackageOffer, 'id'>;
 export type ManagePassPlan = PassPlan & { active: boolean; soldCount: number };
 export type PassPlanInput = Omit<PassPlan, 'id'>;
 
-/** GET /manage/members (TEAM, or CATALOGUE and BOOKINGS for coaches only) */
+/** GET /manage/members (TEAM; CATALOGUE, BOOKINGS and MONEY get active coaches
+ *  only, with an empty email) */
 export type ClubMember = {
   id: string; name: string; email: string; isOwner: boolean; isCoach: boolean; permissions: ClubPermission[]; active: boolean;
   coachTitle: string; coachBio: string; photoUrl: string | null;
@@ -338,12 +343,16 @@ export type ClubMember = {
   rates: CoachRate[];
 };
 export type CoachRate = { classTypeId: string | null; coachingTypeId: string | null; coachPay: number | null; price: number | null };
-/** PATCH /manage/members/:id, DELETE deactivates. PUT /manage/members/:id/rates { rates } */
+/** PATCH /manage/members/:id, DELETE deactivates (TEAM). PUT
+ *  /manage/members/:id/rates { rates } replaces them all (TEAM or MONEY). */
 export type UpdateMemberInput = { isCoach?: boolean; permissions?: ClubPermission[]; coachTitle?: string; coachBio?: string; active?: boolean };
-/** GET|POST /manage/invites, DELETE /manage/invites/:id. `link` only on creation. */
+/** GET|POST /manage/invites, DELETE /manage/invites/:id. `link` and
+ *  `emailed` (whether Courtly also sent it) only on creation. */
 export type InviteInput = { email: string; isCoach: boolean; permissions: ClubPermission[] };
-export type Invite = InviteInput & { id: string; expiresAt: string; link?: string };
-/** GET /api/invites/:token -> InvitePreview; POST /api/invites/:token/accept -> Me */
+export type Invite = InviteInput & { id: string; expiresAt: string; link?: string; emailed?: boolean };
+/** GET /api/public/invites/:token -> InvitePreview; POST /api/invites/:token/accept
+ *  -> Me. `:token` is the link's secret, or the invitation's id for someone signed
+ *  in with the invited, verified address. */
 export type InvitePreview = { clubName: string; email: string; isCoach: boolean; permissions: ClubPermission[]; expiresAt: string };
 
 /** GET /manage/calendar?from=&to=&outletId=&memberId= (BOOKINGS; a coach gets

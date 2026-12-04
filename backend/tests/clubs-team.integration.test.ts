@@ -1,0 +1,167 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import type { ClubPermission } from '@prisma/client';
+import { app } from '../src/app.js';
+import { prisma } from '../src/db.js';
+import { createPerson, createSampleClub, type SampleClub } from '../src/sample-club.js';
+import { signIn } from './helpers/session.js';
+
+type Agent = Awaited<ReturnType<typeof signIn>>;
+let sample: SampleClub; let owner: Agent; let base: string;
+beforeAll(async () => {
+  sample = await prisma.$transaction(tx => createSampleClub(tx));
+  owner = await signIn(sample.owner); base = `/api/clubs/${sample.club.slug}/manage`;
+});
+beforeEach(async () => { await prisma.rateLimitCounter.deleteMany({ where: { namespace: 'club-invitation-create' } }); });
+afterAll(() => prisma.$disconnect());
+
+const person = (name: string) => prisma.$transaction(tx => createPerson(tx, name));
+async function staff(name: string, permissions: ClubPermission[]) {
+  const user = await person(name);
+  return { user, member: await prisma.clubMember.create({ data: { businessId: sample.club.id, userId: user.id, permissions } }), agent: await signIn(user) };
+}
+const invite = (agent: Agent, email: string, role: { isCoach?: boolean; permissions?: ClubPermission[] }) => agent.post(`${base}/invites`).send({ email, isCoach: false, permissions: [], ...role });
+const tokenOf = (link: string) => link.split('/invite/')[1]!;
+
+describe('access', () => {
+  it('follows each permission', async () => {
+    const bookings = await staff('Booking Staff', ['BOOKINGS']);
+    expect((await bookings.agent.get(`${base}/settings`)).status).toBe(403);
+    expect((await bookings.agent.post(`${base}/tiers`).send({})).status).toBe(403);
+    expect((await bookings.agent.patch(`${base}/members/${sample.coachMember.id}`).send({ coachTitle: 'Me' })).status).toBe(403);
+    expect((await bookings.agent.post(`${base}/invites`).send({})).status).toBe(403);
+    // They need to know who coaches, not their email or pay.
+    const members = (await bookings.agent.get(`${base}/members`)).body;
+    expect(members).toEqual([expect.objectContaining({ id: sample.coachMember.id, email: '', rates: [] })]);
+    expect((await bookings.agent.get(`${base}/classes`)).body[0].coachPay).toBe(0);
+    const coach = await signIn(sample.coach);
+    expect((await coach.get(`${base}/members`)).status).toBe(403);
+    expect((await (await signIn(sample.player)).get(`${base}/members`)).status).toBe(404);
+  });
+
+  it('cannot be raised by someone who does not hold it', async () => {
+    const manager = await staff('Team Manager', ['TEAM', 'BOOKINGS']);
+    const peer = await staff('Peer Manager', ['TEAM']);
+    const helper = await staff('Helper', ['BOOKINGS']);
+    const patch = (agent: Agent, id: string, body: object) => agent.patch(`${base}/members/${id}`).send(body);
+    expect((await patch(manager.agent, helper.member.id, { permissions: ['BOOKINGS', 'MONEY'] })).status).toBe(403);
+    expect((await patch(manager.agent, helper.member.id, { permissions: ['TEAM'] })).status).toBe(403);
+    expect((await patch(manager.agent, manager.member.id, { permissions: ['TEAM', 'BOOKINGS', 'MONEY'] })).status).toBe(403);
+    expect((await patch(manager.agent, peer.member.id, { permissions: ['BOOKINGS'] })).status).toBe(403);
+    expect((await patch(manager.agent, peer.member.id, { coachBio: 'Rewritten' })).status).toBe(403);
+    expect((await manager.agent.delete(`${base}/members/${peer.member.id}`).send({})).status).toBe(403);
+    for (const body of [{ permissions: [] }, { active: false }, { coachBio: 'Rewritten' }]) expect((await patch(manager.agent, sample.ownerMember.id, body)).status).toBe(403);
+    expect((await manager.agent.delete(`${base}/members/${sample.ownerMember.id}`).send({})).status).toBe(403);
+    expect((await invite(manager.agent, 'a@sample.test', { permissions: ['MONEY'] })).status).toBe(403);
+    expect((await invite(manager.agent, 'a@sample.test', { permissions: ['TEAM'] })).status).toBe(403);
+    expect((await invite(manager.agent, 'a@sample.test', {})).status).toBe(400);
+    // What they hold, they may hand out.
+    expect((await patch(manager.agent, helper.member.id, { permissions: ['BOOKINGS'], isCoach: true })).body).toMatchObject({ isCoach: true });
+    expect((await patch(owner, helper.member.id, { permissions: ['BOOKINGS', 'TEAM'] })).body.permissions).toEqual(['BOOKINGS', 'TEAM']);
+    const alerts = (await helper.agent.get('/api/me/notifications')).body;
+    expect(JSON.stringify(alerts)).toContain('You are now a coach, with access to bookings and the team.');
+  });
+
+  it('needs the password again, except for a coach’s page', async () => {
+    const helper = await staff('Quiet Helper', ['BOOKINGS']);
+    const stale = await signIn(sample.owner);
+    await prisma.authSession.updateMany({ where: { userId: sample.owner.id }, data: { recentAuthAt: new Date(0) } });
+    expect((await stale.patch(`${base}/members/${helper.member.id}`).send({ permissions: [] })).body.code).toBe('RECENT_AUTH_REQUIRED');
+    expect((await stale.delete(`${base}/members/${helper.member.id}`).send({})).status).toBe(428);
+    expect((await invite(stale, 'b@sample.test', { isCoach: true })).status).toBe(428);
+    expect((await stale.patch(`${base}/members/${sample.coachMember.id}`).send({ coachBio: 'Coaches juniors.' })).body.coachBio).toBe('Coaches juniors.');
+    owner = await signIn(sample.owner);
+  });
+
+  it('lets the owner coach, and nothing else about them changes', async () => {
+    const mine = `${base}/members/${sample.ownerMember.id}`;
+    expect((await owner.patch(mine).send({ isCoach: true, coachTitle: 'Founder' })).body).toMatchObject({ isCoach: true, coachTitle: 'Founder', isOwner: true });
+    expect((await owner.delete(mine).send({})).status).toBe(409);
+    expect((await owner.patch(mine).send({ permissions: ['BOOKINGS'] })).status).toBe(409);
+  });
+});
+
+it('keeps a coach who still has sessions to come', async () => {
+  const start = Date.now() + 86_400_000;
+  const booking = await prisma.booking.create({ data: {
+    businessId: sample.club.id, outletId: sample.outlet.id, kind: 'COACHING', coachingTypeId: sample.coachingType.id, coachMemberId: sample.coachMember.id, coachUserId: sample.coach.id,
+    startAt: new Date(start), endAt: new Date(start + 3_600_000),
+  } });
+  const member = `${base}/members/${sample.coachMember.id}`;
+  const message = 'Chen Coach still has 1 session to come. Open the calendar and give it to another coach or cancel it, then try again.';
+  const removed = await owner.delete(member).send({});
+  expect([removed.status, removed.body.error]).toEqual([409, message]);
+  expect((await owner.patch(member).send({ isCoach: false, permissions: ['BOOKINGS'] })).status).toBe(409);
+  await prisma.booking.update({ where: { id: booking.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
+  expect((await owner.delete(member).send({})).body.active).toBe(false);
+  expect((await (await signIn(sample.coach)).get('/api/auth/me')).body.clubs).toEqual([]);
+  expect((await request(app).get(`/api/public/clubs/${sample.club.slug}`)).body.coaches.map((coach: { name: string }) => coach.name)).not.toContain('Chen Coach');
+  expect((await owner.patch(member).send({ active: true })).body.active).toBe(true);
+});
+
+it('gives one coach their own price and pay', async () => {
+  const url = `${base}/members/${sample.coachMember.id}/rates`;
+  const rate = { classTypeId: null, coachingTypeId: sample.coachingType.id, coachPay: 6000, price: 9500 };
+  expect((await owner.put(url).send({ rates: [rate, { classTypeId: sample.classType.id, coachingTypeId: null, coachPay: null, price: null }] })).body.rates).toEqual([rate]);
+  expect((await request(app).get(`/api/public/clubs/${sample.club.slug}`)).body.coachingTypes[0].coachPrices).toEqual([{ memberId: sample.coachMember.id, price: 9500 }]);
+  expect((await owner.put(url).send({ rates: [{ ...rate, classTypeId: sample.classType.id }] })).status).toBe(400);
+  expect((await owner.put(url).send({ rates: [{ ...rate, coachingTypeId: null, classTypeId: sample.classType.id }] })).status).toBe(400);
+  const other = await prisma.$transaction(tx => createSampleClub(tx));
+  expect((await owner.put(url).send({ rates: [{ ...rate, coachingTypeId: other.coachingType.id }] })).status).toBe(404);
+  expect((await owner.put(`${base}/members/${other.coachMember.id}/rates`).send({ rates: [] })).status).toBe(404);
+});
+
+describe('invitations', () => {
+  it('work once, for the invited address, from the link', async () => {
+    const invited = await person('Ivy Invited');
+    // The link is proof enough when the address was never verified.
+    await prisma.user.update({ where: { id: invited.id }, data: { emailVerifiedAt: null } });
+    const created = (await invite(owner, invited.email.toUpperCase(), { isCoach: true, permissions: ['BOOKINGS'] })).body;
+    expect(created).toMatchObject({ email: invited.email, emailed: false });
+    const token = tokenOf(created.link);
+    expect((await request(app).get(`/api/public/invites/${token}`)).body).toMatchObject({ clubName: sample.club.name, email: invited.email, isCoach: true, permissions: ['BOOKINGS'] });
+    expect((await owner.get(`${base}/invites`)).body).toEqual([expect.not.objectContaining({ link: expect.anything() })]);
+
+    const wrong = await (await signIn(sample.player)).post(`/api/invites/${token}/accept`).send({});
+    expect(wrong.status).toBe(403);
+    expect(wrong.body.error).toContain(`This invitation is for ${invited.email}.`);
+    const agent = await signIn(invited);
+    expect((await agent.post(`/api/invites/${created.id}/accept`).send({})).body.code).toBe('EMAIL_VERIFICATION_REQUIRED');
+    const joined = await agent.post(`/api/invites/${token}/accept`).send({});
+    expect(joined.body.clubs).toEqual([expect.objectContaining({ slug: sample.club.slug, isCoach: true, permissions: ['BOOKINGS'] })]);
+    const again = await agent.post(`/api/invites/${token}/accept`).send({});
+    expect([again.status, again.body.error]).toEqual([410, 'This invitation was already used.']);
+    expect((await request(app).get(`/api/public/invites/${token}`)).status).toBe(410);
+    expect((await invite(owner, invited.email, { isCoach: true })).status).toBe(409);
+    expect(JSON.stringify((await owner.get('/api/me/notifications')).body)).toContain('Ivy Invited joined your team');
+  });
+
+  it('reach a verified account inside Courtly, without the link', async () => {
+    const invited = await person('Vera Verified');
+    const agent = await signIn(invited);
+    const { id } = (await invite(owner, invited.email, { permissions: ['PLAYERS'] })).body;
+    expect(JSON.stringify((await agent.get('/api/me/notifications')).body)).toContain(`/invite/${id}`);
+    expect((await request(app).get(`/api/public/invites/${id}`)).status).toBe(404);
+    expect((await (await signIn(sample.player)).get(`/api/public/invites/${id}`)).status).toBe(404);
+    expect((await agent.get(`/api/public/invites/${id}`)).body.clubName).toBe(sample.club.name);
+    expect((await agent.post(`/api/invites/${id}/accept`).send({})).status).toBe(200);
+  });
+
+  it('stop working when they expire, are replaced or are cancelled', async () => {
+    const invited = await person('Late Larry'); const agent = await signIn(invited);
+    const first = (await invite(owner, invited.email, { isCoach: true })).body;
+    const second = (await invite(owner, invited.email, { isCoach: true })).body;
+    const accept = (link: string) => agent.post(`/api/invites/${tokenOf(link)}/accept`).send({});
+    expect((await accept(first.link)).body.error).toMatch(/cancelled or replaced/);
+    await prisma.clubInvite.update({ where: { id: second.id }, data: { createdAt: new Date(0), expiresAt: new Date(Date.now() - 1000) } });
+    expect((await accept(second.link)).body.error).toMatch(/has expired/);
+    expect((await owner.get(`${base}/invites`)).body).toEqual([]);
+    const third = (await invite(owner, invited.email, { isCoach: true })).body;
+    const other = await prisma.$transaction(tx => createSampleClub(tx));
+    expect((await (await signIn(other.owner)).delete(`/api/clubs/${other.club.slug}/manage/invites/${third.id}`).send({})).status).toBe(404);
+    expect((await owner.delete(`${base}/invites/${third.id}`).send({})).status).toBe(200);
+    expect((await accept(third.link)).status).toBe(410);
+    expect((await agent.get('/api/auth/me')).body.clubs).toEqual([]);
+    expect((await agent.post('/api/invites/not-a-real-token-at-all-0000000000/accept').send({})).status).toBe(404);
+  });
+});

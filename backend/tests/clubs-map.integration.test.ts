@@ -1,0 +1,98 @@
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import type { ManageOutlet, SaveMapInput } from '../src/contract.js';
+import { prisma } from '../src/db.js';
+import { createSampleClub, type SampleClub } from '../src/sample-club.js';
+import { signIn } from './helpers/session.js';
+
+let sample: SampleClub; let other: SampleClub;
+let owner: Awaited<ReturnType<typeof signIn>>;
+beforeAll(async () => {
+  [sample, other] = [await prisma.$transaction(tx => createSampleClub(tx)), await prisma.$transaction(tx => createSampleClub(tx))];
+  owner = await signIn(sample.owner);
+});
+afterAll(() => prisma.$disconnect());
+
+const base = () => `/api/clubs/${sample.club.slug}/manage`;
+const outlet = async (): Promise<ManageOutlet> => (await owner.get(`${base()}/outlets`)).body[0];
+const save = (map: SaveMapInput, outletId = sample.outlet.id) => owner.put(`${base()}/outlets/${outletId}/map`).send(map);
+const current = async (): Promise<SaveMapInput> => ({ floors: (await outlet()).floors });
+
+it('swaps two table numbers, moves, retiers and adds in one request', async () => {
+  const map = await current();
+  const [first, second, third] = map.floors[0]!.tables;
+  [first!.number, second!.number] = [2, 1];
+  Object.assign(third!, { x: 333, y: 444, rotation: 45, tierId: sample.tiers.premium.id });
+  map.floors.push({ name: 'Upstairs', width: 1000, height: 900, decorations: [{ id: 'w', type: 'WALL', x1: 0, y1: 0, x2: 500, y2: 0 }], tables: [{ number: 50, tierId: sample.tiers.private.id, x: 500, y: 400, rotation: 0 }] });
+  const response = await save(map);
+  expect(response.status).toBe(200);
+  const saved: ManageOutlet = response.body;
+  expect(saved.floors[0]!.tables.find(table => table.id === first!.id)!.number).toBe(2);
+  expect(saved.floors[0]!.tables.find(table => table.id === second!.id)!.number).toBe(1);
+  expect(saved.floors[0]!.tables.find(table => table.id === third!.id)).toMatchObject({ x: 333, y: 444, rotation: 45, tierId: sample.tiers.premium.id });
+  expect(saved.floors[1]).toMatchObject({ name: 'Upstairs', decorations: [{ type: 'WALL', x2: 500 }], tables: [{ number: 50 }] });
+  const { items } = (await owner.get(`${base()}/audit`)).body;
+  expect(items[0].summary).toBe('Map of Bukit Merah: added Table 50, renumbered Table 1 to 2, Table 2 to 1, changed Table 3 to Premium, moved 1 table and changed the rooms');
+  // Saving the same map again changes nothing and leaves no history.
+  expect((await save({ floors: saved.floors })).status).toBe(200);
+  expect((await owner.get(`${base()}/audit`)).body.items).toHaveLength(items.length);
+});
+
+it('keeps a table that has bookings to come, and removes it afterwards', async () => {
+  const map = await current();
+  const table = map.floors[0]!.tables.find(candidate => candidate.number === 8)!;
+  const booking = await prisma.booking.create({ data: {
+    businessId: sample.club.id, outletId: sample.outlet.id, kind: 'TABLE', startAt: new Date(Date.now() + 86_400_000), endAt: new Date(Date.now() + 90_000_000),
+    tables: { create: [{ tableId: table.id!, startAt: new Date(), endAt: new Date(Date.now() + 1) }] },
+  } });
+  map.floors[0]!.tables = map.floors[0]!.tables.filter(candidate => candidate !== table);
+  const refused = await save(map);
+  expect(refused.status).toBe(409);
+  expect(refused.body.error).toBe('Table 8 has 1 booking to come, so it can’t be removed yet. Move or cancel it in the calendar first.');
+  expect((await outlet()).floors[0]!.tables).toContainEqual(expect.objectContaining({ id: table.id }));
+
+  await prisma.booking.update({ where: { id: booking.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
+  // The number is free again at once, for a new table in the same request.
+  map.floors[0]!.tables.push({ number: 8, tierId: sample.tiers.normal.id, x: 900, y: 700, rotation: 0 });
+  expect((await save(map)).status).toBe(200);
+  expect(await prisma.playTable.findUniqueOrThrow({ where: { id: table.id } })).toMatchObject({ active: false, number: 8 });
+});
+
+it('removes a room while old bookings still name its tables', async () => {
+  const map = await current();
+  map.floors = map.floors.filter(floor => floor.name !== 'Upstairs');
+  expect((await save(map)).body.floors).toHaveLength(1);
+  expect(await prisma.playTable.count({ where: { outletId: sample.outlet.id, number: 50, active: false } })).toBe(1);
+});
+
+it('refuses anything that belongs to another club', async () => {
+  const map = await current();
+  const withTable = structuredClone(map);
+  withTable.floors[0]!.tables[0]!.id = other.tables[0]!.id;
+  expect((await save(withTable)).status).toBe(409);
+  const withFloor = structuredClone(map);
+  withFloor.floors[0]!.id = other.floor.id;
+  expect((await save(withFloor)).status).toBe(409);
+  const withTier = structuredClone(map);
+  withTier.floors[0]!.tables[0]!.tierId = other.tiers.normal.id;
+  expect((await save(withTier)).status).toBe(400);
+  expect((await save({ floors: [] as SaveMapInput['floors'] })).status).toBe(400);
+  expect((await save(map, other.outlet.id)).status).toBe(404);
+  expect((await owner.get(`/api/clubs/${other.club.slug}/manage/outlets`)).status).toBe(404);
+  expect(await prisma.playTable.count({ where: { outletId: other.outlet.id, active: true } })).toBe(8);
+});
+
+it('checks numbers, the edges of the room and every drawing', async () => {
+  const map = await current();
+  const refuse = async (change: (copy: SaveMapInput) => void) => {
+    const copy = structuredClone(map); change(copy);
+    const response = await save(copy);
+    expect(response.status).toBe(400);
+    return response.body.error as string;
+  };
+  expect(await refuse(copy => { copy.floors[0]!.tables[1]!.number = copy.floors[0]!.tables[0]!.number; })).toMatch(/Two tables have the number/);
+  expect(await refuse(copy => { copy.floors[0]!.tables[0]!.x = 2001; })).toMatch(/outside Main hall/);
+  expect(await refuse(copy => { copy.floors[0]!.decorations.push({ id: 'x', type: 'DOOR', x: 10, y: 1401, width: 100, rotation: 0 }); })).toMatch(/outside Main hall/);
+  expect(await refuse(copy => { copy.floors[0]!.decorations.push({ id: 'x', type: 'LABEL', x: 10, y: 10, text: ' ' }); })).toMatch(/needs some words/);
+  await refuse(copy => { (copy.floors[0]!.decorations as unknown[]).push({ id: 'x', type: 'SCRIPT', x: 1, y: 1 }); });
+  await refuse(copy => { copy.floors[0]!.tables[0]!.rotation = 360; });
+});
