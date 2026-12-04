@@ -200,9 +200,19 @@ describe.sequential('A lesson seen from every seat', () => {
     const stored = await prisma.coachInvitation.findUniqueOrThrow({ where: { id: created.body.invitation.id } });
     expect(stored.tokenHash).not.toBe(token);
 
+    // Matching the invited address proves nothing until it is verified.
+    const hidden = await request(app).get('/api/coach-invitations').set('Cookie', coachCookie);
+    expect(hidden).toMatchObject({ status: 200, body: { invitations: [], emailVerificationRequired: true } });
+    const refused = await request(app).post('/api/coach-invitations/accept')
+      .set('Cookie', coachCookie).send({ invitationId: created.body.invitation.id });
+    expect(refused).toMatchObject({ status: 403, body: { code: 'EMAIL_VERIFICATION_REQUIRED' } });
+
+    await prisma.user.update({ where: { id: coachAccount.id }, data: { emailVerifiedAt: new Date() } });
     const pending = await request(app).get('/api/coach-invitations').set('Cookie', coachCookie);
     expect(pending.status).toBe(200);
     expect(pending.body.invitations).toHaveLength(1);
+    // The secret link alone still works, which is all a club without email has.
+    await prisma.user.update({ where: { id: coachAccount.id }, data: { emailVerifiedAt: null } });
 
     const accepted = await request(app).post('/api/coach-invitations/accept')
       .set('Cookie', coachCookie).send({ token });

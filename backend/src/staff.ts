@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
-import { asyncRoute, HttpError, initials, requireClubPermission, requireRecentAuth, type AuthRequest } from './http.js';
+import { assertInvitationEmailVerified, asyncRoute, HttpError, INVITATION_EMAIL_UNVERIFIED, initials, requireClubPermission, requireRecentAuth, type AuthRequest } from './http.js';
 import { resolveRegisteredAccountIdentity } from './account-directory.js';
 
 export const staffRouter = Router();
@@ -226,6 +226,12 @@ async function acceptInvitation(
 coachInvitationRouter.get('/coach-invitations', asyncRoute(async (req, res) => {
   if (req.auth.user.accountType !== 'COACH') throw new HttpError(403, 'Coach invitations are available only to coach accounts');
   if (!req.auth.user.email) throw new HttpError(403, 'An account email is required to view coach invitations');
+  // Answer with an empty list rather than an error: the account page loads this
+  // list before it redeems a secret invitation link, which must still work.
+  if (!req.auth.user.emailVerifiedAt) {
+    res.json({ invitations: [], emailVerificationRequired: true, message: INVITATION_EMAIL_UNVERIFIED });
+    return;
+  }
   const invitations = await prisma.coachInvitation.findMany({
     where: { email: req.auth.user.email.toLowerCase(), acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
     include: { business: { select: { name: true, slug: true } } },
@@ -236,6 +242,7 @@ coachInvitationRouter.get('/coach-invitations', asyncRoute(async (req, res) => {
 
 coachInvitationRouter.post('/coach-invitations/accept', requireRecentAuth, asyncRoute(async (req, res) => {
   const input = invitationAcceptSchema.parse(req.body);
+  if ('invitationId' in input) assertInvitationEmailVerified(req.auth.user);
   const invitationId = 'invitationId' in input
     ? input.invitationId
     : (await prisma.coachInvitation.findUnique({

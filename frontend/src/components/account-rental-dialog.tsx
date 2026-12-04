@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarDays, Check, Clock3, CreditCard, Loader2, MapPin, RefreshCw, X } from 'lucide-react';
+import { RENTAL_PAYMENT_UNAVAILABLE, usePaidRentals } from '@/components/rental-payment';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { cancelRentalReservation, createRentalReservation, loadAccountRentalReservations, loadRental, loadRentalSlots } from '@/lib/api';
@@ -197,6 +198,8 @@ export function AccountRentalDialog({ rentalId, onClose }: { rentalId: string | 
   const [reserving, setReserving] = useState(false);
   const [reservation, setReservation] = useState<RentalReservation | null>(null);
   const [historyRefreshToken, setHistoryRefreshToken] = useState(0);
+  const paidRentals = usePaidRentals(!!rentalId);
+  const paymentBlocked = !!rental && (slot ? slot.price > 0 : rental.price > 0) && !paidRentals;
   const checkoutAttempt = useRef<{ signature: string; idempotencyKey: string } | null>(null);
   const confirmationRef = useRef<HTMLHeadingElement>(null);
 
@@ -249,7 +252,7 @@ export function AccountRentalDialog({ rentalId, onClose }: { rentalId: string | 
   }, [reservation]);
 
   async function reserve() {
-    if (!rentalId || !slot) return;
+    if (!rentalId || !slot || paymentBlocked) return;
     const signature = `${rentalId}:${slot.unitId}:${slot.startAt}:${duration}`;
     if (checkoutAttempt.current?.signature !== signature) {
       checkoutAttempt.current = { signature, idempotencyKey: requestId() };
@@ -292,7 +295,7 @@ export function AccountRentalDialog({ rentalId, onClose }: { rentalId: string | 
           <div className="min-w-0" aria-busy={slotsLoading}><h3 id="account-rental-times" className="text-sm font-semibold text-[#344b39]">Available times</h3><p role="status" aria-live="polite" className="sr-only">{slotStatus}</p>{slotsLoading ? <p className="mt-3 flex items-center gap-2 text-xs text-stone-500"><Loader2 size={14} className="animate-spin" />Checking every {rental.unitLabel.toLowerCase()}…</p> : slots.length ? <div role="radiogroup" aria-labelledby="account-rental-times" className="mt-3 grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3">{slots.map(candidate => { const selected = slot?.unitId === candidate.unitId && slot.startAt === candidate.startAt; return <button key={`${candidate.unitId}:${candidate.startAt}`} type="button" role="radio" aria-checked={selected} onClick={() => setSlot(candidate)} className={`min-h-14 min-w-0 rounded-lg border p-2 text-left text-xs ${selected ? 'border-[#214e3e] bg-[#214e3e] text-white' : 'border-[#dfe5df] hover:bg-[#f5f7f2]'}`}><span className="block font-semibold">{time(candidate.startAt, rental.timezone)}</span><span className={`mt-1 block break-words text-xs ${selected ? 'text-white/80' : 'text-stone-500'}`}>{candidate.unitName} · {candidate.price === 0 ? 'Free' : money(candidate.price, rental.currency)}</span></button>; })}</div> : <p className="mt-3 rounded-lg bg-stone-50 p-4 text-xs text-stone-500">No times are available for this date and duration.</p>}</div>
           {rental.rules && <details className="rounded-xl border border-[#e4e8e0] p-4 text-xs"><summary className="cursor-pointer font-semibold text-[#344b39]">Venue rules</summary><p className="mt-3 whitespace-pre-line leading-relaxed text-stone-500">{rental.rules}</p></details>}
           {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}
-          <div className="flex min-w-0 flex-col-reverse items-stretch justify-between gap-3 border-t border-[#edf0e8] pt-4 sm:flex-row sm:items-center"><p className="min-w-0 break-words text-xs leading-relaxed text-stone-500">{slot?.price === 0 ? 'This reservation is free; no payment or package credit is needed.' : 'Payment is simulated; no real card is charged.'} Cancellation closes {rental.cancellationHours} hours before the reservation.</p><Button type="button" disabled={!slot || reserving} onClick={() => void reserve()}>{reserving ? <Loader2 size={14} className="animate-spin" /> : slot?.price === 0 ? <Check size={14} /> : <CreditCard size={14} />}{slot ? slot.price === 0 ? 'Reserve for free' : `Reserve · ${money(slot.price, rental.currency)}` : 'Choose a time'}</Button></div>
+          <div className="flex min-w-0 flex-col-reverse items-stretch justify-between gap-3 border-t border-[#edf0e8] pt-4 sm:flex-row sm:items-center"><p className="min-w-0 break-words text-xs leading-relaxed text-stone-500">{(slot ?? rental).price === 0 ? 'This reservation is free; no payment or package credit is needed.' : paidRentals === false ? <strong>{RENTAL_PAYMENT_UNAVAILABLE}</strong> : paidRentals ? 'Payment is simulated; no real card is charged.' : 'Checking payment options…'} Cancellation closes {rental.cancellationHours} hours before the reservation.</p><Button type="button" disabled={!slot || reserving || paymentBlocked} onClick={() => void reserve()}>{reserving ? <Loader2 size={14} className="animate-spin" /> : slot?.price === 0 ? <Check size={14} /> : <CreditCard size={14} />}{slot ? slot.price === 0 ? 'Reserve for free' : `Reserve · ${money(slot.price, rental.currency)}` : 'Choose a time'}</Button></div>
         </div>
           : reservation ? <div role="status" aria-live="polite" className="mt-6 rounded-2xl border border-[#dbe7d2] bg-[#f2f7ed] p-6 text-center"><span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-white text-[#608053]"><Check size={22} /></span><h3 ref={confirmationRef} tabIndex={-1} className="mt-4 text-base text-[#294735] focus:outline-none">Reservation confirmed</h3><p className="mt-2 text-xs text-stone-600">{reservation.unitName} · {shortDate(reservation.startAt, reservation.timezone)} at {time(reservation.startAt, reservation.timezone)}</p><p className="mt-1 text-sm font-semibold text-[#254b38]">{reservation.price === 0 ? 'Free' : money(reservation.price, reservation.currency)}</p><p className="mt-2 text-xs text-stone-500">{reservation.price === 0 ? 'No payment or package credit was needed.' : 'Payment was simulated; no real card was charged.'}</p><Button type="button" className="mt-5" onClick={onClose}>Done</Button></div>
             : error ? <p role="alert" className="mt-5 rounded-lg bg-red-50 p-4 text-xs text-red-700">{error}</p> : null}

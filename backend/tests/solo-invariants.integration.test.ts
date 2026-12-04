@@ -6,6 +6,7 @@ import { CHECKOUT_POLICY_VERSION } from '../src/payments/compliance.js';
 import {
   TestTenants, createAccount, createSession, createStudent, prisma, verifyTestDatabase, type Fixture,
 } from './fixtures.js';
+import { useSimulatedPayments } from './helpers/payments.js';
 
 const tenants = new TestTenants();
 
@@ -16,6 +17,8 @@ function dummyBookingCheckoutAcceptance() {
     packageTermsVersion: null,
   };
 }
+
+useSimulatedPayments();
 
 describe.sequential('Solo practice invariants', () => {
   let club: Fixture;

@@ -24,7 +24,7 @@ import { clubStaffAccessRouter, clubStaffInvitationRouter } from './staff-access
 import { bookingSeriesRouter } from './booking-series.js';
 import { HttpError, requireAccountCapability, requireAccountReady } from './http.js';
 import type { AccountCapability } from './children-policy.js';
-import { prisma } from './db.js';
+import { isTransactionTimeout, prisma } from './db.js';
 import { inspectSchema } from './schema-health.js';
 import { paymentsRouter, stripeWebhookHandler } from './payments/routes.js';
 import { liveCheckoutBlockReasons } from './payments/compliance.js';
@@ -52,9 +52,11 @@ app.use(cors({ credentials: true, origin(origin, cb) { cb(null, !origin || confi
 // Readiness remains /api/health, which checks the database schema contract.
 app.get('/api/live', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true, service: 'courtly' }));
 // Signature verification must receive the exact bytes Stripe signed. This is
-// the only endpoint that bypasses the normal JSON parser.
-app.post('/api/payments/webhooks/stripe', express.raw({ type: 'application/json', limit: '256kb' }), stripeWebhookHandler);
-app.use(express.json({ limit: '100kb' }));
+// the only endpoint that bypasses the normal JSON parser. Neither Stripe nor
+// the browser client compresses request bodies, so both parsers refuse them
+// instead of spending work inflating an attacker's payload.
+app.post('/api/payments/webhooks/stripe', express.raw({ type: 'application/json', limit: '256kb', inflate: false }), stripeWebhookHandler);
+app.use(express.json({ limit: '100kb', inflate: false }));
 app.use(cookieParser());
 app.use('/api', sharedRateLimit({
   name: 'api-global',
@@ -213,12 +215,23 @@ const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
     if (['P2025', 'P2003'].includes(error.code)) { res.status(400).json({ error: 'Record not found or still in use by another record' }); return; }
     if (error.code === 'P2034') { res.status(409).json({ error: 'Another update occurred at the same time. Please try again.' }); return; }
   }
+  if (isTransactionTimeout(error)) {
+    // Still logged: a burst of these means the database is slow or saturated.
+    logUnexpectedRequestError(error, req);
+    res.status(503).set('Retry-After', '5').json({
+      error: 'This is taking longer than usual. Please try again in a moment.', code: 'TRY_AGAIN',
+    });
+    return;
+  }
   if (error instanceof SyntaxError && 'body' in error) { res.status(400).json({ error: 'Invalid JSON request body' }); return; }
   // A body larger than the parser accepts is the caller sending too much, not
   // this service failing. Reporting it as a server error would both mislead
   // the caller and raise a fault alert for someone else's oversized request.
   if (error instanceof Error && (error as { type?: string }).type === 'entity.too.large') {
     res.status(413).json({ error: 'Request body is too large' }); return;
+  }
+  if (error instanceof Error && (error as { type?: string }).type === 'encoding.unsupported') {
+    res.status(415).json({ error: 'Send the request body uncompressed' }); return;
   }
   logUnexpectedRequestError(error, req);
   res.status(500).json({ error: 'An unexpected server error occurred. Please try again.' });

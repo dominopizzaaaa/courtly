@@ -113,7 +113,7 @@ async function acceptCheckoutReview(page: Page) {
 
 async function mockMarketplace(page: Page, options: {
   bookings?: AccountBooking[]; initialPackages?: AccountPackage[]; rentalReplayRefundedAfterLostResponse?: boolean;
-  initialReservations?: RentalReservation[]; emptyClubDirectory?: boolean; freeRental?: boolean;
+  initialReservations?: RentalReservation[]; emptyClubDirectory?: boolean; freeRental?: boolean; paymentsOff?: boolean;
 } = {}) {
   let packages = [...(options.initialPackages ?? [])];
   let bookings = [...(options.bookings ?? [])];
@@ -126,10 +126,10 @@ async function mockMarketplace(page: Page, options: {
 
   await page.route('**/api/payments/capabilities', route => route.fulfill({
     json: {
-      mode: 'simulated',
-      enabled: true,
+      mode: options.paymentsOff ? 'disabled' : 'simulated',
+      enabled: !options.paymentsOff,
       liveCheckout: false,
-      simulatedCheckout: true,
+      simulatedCheckout: !options.paymentsOff,
       publishableKey: null,
     },
   }));
@@ -301,6 +301,21 @@ test('student filters rentals and completes a clearly simulated reservation', as
   });
   await dialog.getByRole('button', { name: 'Close dialog' }).click();
   await expect(page.getByRole('region', { name: 'My rental reservations' })).toContainText('Court 1');
+});
+
+test('a priced student rental says online payment is unavailable before anyone can pay', async ({ page }) => {
+  await page.clock.install({ time: new Date('2099-08-27T00:00:00.000Z') });
+  const state = await mockMarketplace(page, { paymentsOff: true });
+  await page.goto('/manage?tab=explore');
+  await page.getByRole('tab', { name: 'Venue rentals' }).click();
+  await page.getByLabel('Sport', { exact: true }).selectOption('pickleball');
+  await page.getByRole('button', { name: 'View times' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('radio', { name: '6:00 PM' }).click();
+  await expect(dialog).toContainText('Online payment for court rentals isn’t available yet.');
+  await expect(dialog.getByRole('button', { name: 'Reserve', exact: true })).toBeDisabled();
+  await expect(dialog.getByLabel('Simulated payment result')).toHaveCount(0);
+  expect(state.rentalRequest()).toBeNull();
 });
 
 test('a rental-only club exposes package offers from its rental card', async ({ page }) => {

@@ -56,6 +56,7 @@ import { PrivacyRequestsPanel } from '@/components/privacy/privacy-requests-pane
 import { NotificationPreferencesCard } from '@/components/notification-preferences';
 import { PaymentReceiptsPanel } from '@/components/payment-receipts-panel';
 import { AccountRentalHistory } from '@/components/account-rental-dialog';
+import { RENTAL_PAYMENT_UNAVAILABLE } from '@/components/rental-payment';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Disclosure, SeeMoreButton } from '@/components/ui/progressive-disclosure';
 import {
@@ -2029,15 +2030,19 @@ function PackageOffersDialog({
 
 function RentalDialog({
   open, rental, loading, error, notice, date, duration, unitId, slots, slotsLoading, selectedSlot, packages, selectedPackageId,
-  paymentOutcome, busy, onClose, onDate, onDuration, onUnit, onSlot, onPackage, onPaymentOutcome, onReserve,
+  paymentOutcome, paymentMode, busy, onClose, onDate, onDuration, onUnit, onSlot, onPackage, onPaymentOutcome, onReserve,
 }: {
-  open: boolean; rental: RentalDetail | null; loading: boolean; error: string; notice: string; date: string; duration: number; unitId: string;
+  paymentMode: PaymentUiMode; open: boolean; rental: RentalDetail | null; loading: boolean; error: string; notice: string; date: string; duration: number; unitId: string;
   slots: RentalSlot[]; slotsLoading: boolean; selectedSlot: RentalSlot | null; packages: AccountPackage[]; selectedPackageId: string;
   paymentOutcome: 'SUCCEEDED' | 'FAILED'; busy: boolean; onClose: () => void; onDate: (value: string) => void;
   onDuration: (value: number) => void; onUnit: (value: string) => void; onSlot: (value: RentalSlot | null) => void;
   onPackage: (value: string) => void; onPaymentOutcome: (value: 'SUCCEEDED' | 'FAILED') => void; onReserve: () => void;
 }) {
   if (!open) return null;
+  // Rentals have no live Stripe path, so only simulated mode can take a card.
+  const paidRentals = paymentMode === 'simulated';
+  const paymentNotice = paymentMode === 'loading' ? 'Checking payment options…' : RENTAL_PAYMENT_UNAVAILABLE;
+  const paymentBlocked = !!selectedSlot && selectedSlot.price > 0 && !selectedPackageId && !paidRentals;
   const durations = rental ? Array.from(
     { length: Math.floor((rental.maxDuration - rental.minDuration) / Math.max(1, rental.durationIncrement || rental.startInterval)) + 1 },
     (_, index) => rental.minDuration + index * Math.max(1, rental.durationIncrement || rental.startInterval),
@@ -2089,12 +2094,15 @@ function RentalDialog({
                   <>
                     <label htmlFor="rental-package" className="mt-4 block text-xs font-semibold text-[#465e4c]">Payment option</label>
                     <select id="rental-package" value={selectedPackageId} onChange={(event) => onPackage(event.target.value)} className={cn(field, 'mt-2 w-full bg-white')}>
-                      <option value="">Simulated rental checkout</option>
+                      <option value="">{paidRentals ? 'Simulated rental checkout' : 'Choose a package'}</option>
                       {packages.map((pkg) => <option key={pkg.id} value={pkg.id}>Use {pkg.name} ({pkg.remainingCredits} credits left)</option>)}
                     </select>
                   </>
                 )}
-                {selectedSlot.price > 0 && !selectedPackageId && (
+                {paymentBlocked && (
+                  <p role="status" className="mt-3 text-xs leading-relaxed text-[#59675c]"><strong>{paymentNotice}</strong>{paymentMode !== 'loading' && packages.length > 0 ? ' Choose a package above to use a credit instead.' : ''}</p>
+                )}
+                {selectedSlot.price > 0 && !selectedPackageId && paidRentals && (
                   <>
                     <p className="mt-3 text-xs leading-relaxed text-[#59675c]"><strong>Simulated rental checkout:</strong> venue rentals do not use live Stripe yet, so no real card is charged.</p>
                     <label htmlFor="rental-payment-outcome" className="mt-3 block text-xs font-semibold text-[#465e4c]">Simulated payment result</label>
@@ -2102,9 +2110,9 @@ function RentalDialog({
                   </>
                 )}
                 {error && <div className="mt-4"><ErrorNotice message={error} /></div>}
-                <button type="button" className={cn(primaryButton, 'mt-4 w-full')} disabled={busy} onClick={onReserve}>
+                <button type="button" className={cn(primaryButton, 'mt-4 w-full')} disabled={busy || paymentBlocked} onClick={onReserve}>
                   {busy ? <LoaderCircle size={15} className="animate-spin" /> : <TicketCheck size={15} />}
-                  {selectedSlot.price === 0 ? 'Reserve for free' : selectedPackageId ? 'Reserve with package credit' : 'Reserve with simulated Stripe'}
+                  {selectedSlot.price === 0 ? 'Reserve for free' : selectedPackageId ? 'Reserve with package credit' : paidRentals ? 'Reserve with simulated Stripe' : 'Reserve'}
                 </button>
               </section>
             )}
@@ -5428,6 +5436,7 @@ export function StudentApp({ slug }: { slug?: string }) {
         packages={eligibleRentalPackages}
         selectedPackageId={selectedRentalPackageId}
         paymentOutcome={rentalPaymentOutcome}
+        paymentMode={paymentMode}
         busy={rentalBookingBusy}
         onClose={closeRental}
         onDate={setRentalDate}

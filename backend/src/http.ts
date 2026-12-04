@@ -71,6 +71,16 @@ export const requireRecentAuth: RequestHandler = (req, _res, next) => {
   next();
 };
 
+/** An invitation is addressed to an email, so matching that email proves
+ * nothing until the account has verified it. The secret link is separate
+ * proof, which also keeps invitations usable where email is disabled. */
+export const INVITATION_EMAIL_UNVERIFIED =
+  'Verify your email address to see and accept invitations sent to it, or open the invitation link the club shared with you.';
+export function assertInvitationEmailVerified(user: Pick<User, 'emailVerifiedAt'>) {
+  if (user.emailVerifiedAt) return;
+  throw new HttpError(403, INVITATION_EMAIL_UNVERIFIED, { code: 'EMAIL_VERIFICATION_REQUIRED' });
+}
+
 // Provider routers are installed after requireWorkspace. Express cannot carry
 // that middleware refinement through its RequestHandler generic, so callbacks
 // use the narrowed request while AuthRequest remains truthful for account-only

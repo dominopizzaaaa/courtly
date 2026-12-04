@@ -3,12 +3,15 @@ import { DateTime } from 'luxon';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../src/app.js';
+import { config } from '../src/config.js';
 import {
   createAccount, createSession, prisma, TestTenants, verifyTestDatabase, type Fixture,
 } from './fixtures.js';
+import { useSimulatedPayments } from './helpers/payments.js';
 
 beforeAll(verifyTestDatabase, 15_000);
 afterAll(async () => { await prisma.$disconnect(); });
+useSimulatedPayments();
 
 type CheckoutPolicyKind = 'TERMS' | 'CANCELLATION_REFUNDS' | 'PACKAGE_TERMS';
 type CheckoutReviewWire = {
@@ -378,6 +381,49 @@ describe.sequential('venue rentals', () => {
     }).expect(201);
     expect(clubPaid.body.paymentIntent.status).toBe('SUCCEEDED');
     expect(await prisma.payment.count({ where: { paymentIntentId: clubPaid.body.paymentIntent.id } })).toBe(0);
+  });
+
+  it('without simulated payments refuses priced rentals but keeps free, package and cancellation paths', async () => {
+    const configured = await configure();
+    const seat = await account('STUDENT');
+    const student = await prisma.student.create({ data: {
+      businessId: club.business.id, userId: seat.user.id, name: seat.user.name, email: seat.user.email, initials: 'SR',
+    } });
+    const pkg = await prisma.lessonPackage.create({ data: {
+      businessId: club.business.id, studentId: student.id, name: 'Court pass', totalCredits: 2, price: 4_000,
+      expiresAt: new Date(Date.now() + 60 * 86_400_000), paid: true,
+      rentalLocations: { create: { locationId: club.location.id } },
+    } });
+    const reserve = (body: Record<string, unknown>) => request(app).post(`/api/rentals/${club.location.id}/reservations`)
+      .set('Cookie', seat.cookie).send({
+        unitId: configured.body.rental.units[0].id, duration: 60, simulatedOutcome: 'SUCCEEDED',
+        idempotencyKey: randomUUID(), ...body,
+      });
+    const paid = await reserve({ startAt: futureStart(9).toUTC().toISO() }).expect(201);
+
+    for (const mode of ['disabled', 'stripe'] as const) {
+      config.payments.mode = mode;
+      for (const simulatedOutcome of ['SUCCEEDED', 'FAILED']) {
+        await reserve({ startAt: futureStart(11).toUTC().toISO(), simulatedOutcome }).expect(409, {
+          error: "Online payment for court rentals isn't available yet.", code: 'RENTAL_PAYMENT_UNAVAILABLE',
+        });
+      }
+    }
+    expect(await prisma.paymentIntent.count({ where: { userId: seat.user.id } })).toBe(1);
+    const credit = await reserve({ startAt: futureStart(11).toUTC().toISO(), packageId: pkg.id }).expect(201);
+    expect(credit.body.reservation).toMatchObject({ paymentStatus: 'PACKAGE', creditConsumed: true });
+    const cancelled = await request(app).post(`/api/rentals/reservations/${paid.body.reservation.id}/cancel`)
+      .set('Cookie', seat.cookie).send({}).expect(200);
+    expect(cancelled.body.reservation).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
+
+    await prisma.location.update({ where: { id: club.location.id }, data: { rentalPrice: 0 } });
+    const free = await reserve({ startAt: futureStart(13).toUTC().toISO() }).expect(201);
+    expect(free.body.paymentIntent).toMatchObject({ amount: 0, status: 'SUCCEEDED' });
+    // Coach and club rental screens read the same capability before offering to pay.
+    for (const cookie of [club.cookie, club.coachCookie]) {
+      const capability = await request(app).get('/api/payments/capabilities').set('Cookie', cookie).expect(200);
+      expect(capability.body).toHaveProperty('simulatedCheckout');
+    }
   });
 
   it('redeems only a student-owned rental entitlement and restores exactly one credit on cancellation', async () => {

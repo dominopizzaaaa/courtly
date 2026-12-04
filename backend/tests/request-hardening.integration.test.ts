@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../src/app.js';
@@ -31,6 +32,18 @@ describe.sequential('The HTTP request envelope', () => {
         .send(JSON.stringify({ email: 'a@example.test', password: 'x'.repeat(200_000) }));
       expect(response.status).toBe(413);
       expect(response.body).toEqual({ error: 'Request body is too large' });
+    });
+
+    it('refuses a compressed body on the JSON and webhook parsers without inflating it', async () => {
+      const compressed = gzipSync(JSON.stringify({ email: 'a@example.test', password: 'x'.repeat(50) }));
+      for (const path of ['/api/auth/login', '/api/payments/webhooks/stripe']) {
+        const pending = request(app).post(path)
+          .set('Content-Type', 'application/json').set('Content-Encoding', 'gzip');
+        pending.write(compressed);
+        const response = await pending;
+        expect(response.status).toBe(415);
+        expect(response.body).toEqual({ error: 'Send the request body uncompressed' });
+      }
     });
 
     it('still accepts an ordinary body of a few kilobytes', async () => {

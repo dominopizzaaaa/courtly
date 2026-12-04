@@ -311,6 +311,9 @@ async function mockWorkspace(page: Page, accountType: 'CLUB' | 'COACH') {
 async function mockMarketplace(page: Page, options: { initialReservations?: Array<typeof reservation> } = {}) {
   let reservations = [...(options.initialReservations ?? [])];
   let cancellationCount = 0;
+  await page.route('**/api/payments/capabilities', route => fulfillJson(route, {
+    mode: 'simulated', enabled: true, liveCheckout: false, simulatedCheckout: true, publishableKey: null,
+  }));
   await page.route(/\/api\/rentals(?:\/.*)?(?:\?.*)?$/, route => {
     const request = route.request();
     const path = requestPath(request);

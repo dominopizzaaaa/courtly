@@ -147,6 +147,7 @@ backend/           Express + Prisma API (TypeScript, ESM)
     rentals.ts     Rental discovery, inventory, slots, and reservations
     payments/      Stripe provider adapter, checkout evidence, risk cases, webhooks
     rate-limit.ts  PostgreSQL-backed replica-shared abuse counters
+    startup-gates.ts Startup log of closed optional gates and why (never values)
     observability.ts Redacted request logs and bounded Prometheus metrics
     outbound-events.ts  Durable transactional-email enqueueing
     outbound-worker.ts  Leased retrying email delivery worker
@@ -211,7 +212,9 @@ sync, chat-reminder, waitlist, package-alert, and outbound-email workers in
 every API process. These workers are deliberately leased/idempotent enough for
 several replicas; there is no separate queue service. A worker change therefore
 has four likely homes: its source module, `index.ts` lifecycle wiring, config
-and health capability reporting, and focused worker tests.
+and health capability reporting, and focused worker tests. At startup
+`startup-gates.ts` logs one `optional_gate_closed` line per switched-off optional
+feature with the setting to change; add new gates there, and never log a value.
 
 `backend/src/app.ts` is the HTTP composition root. Its ordering is security
 behaviour, not housekeeping: raw Stripe webhook bytes precede JSON parsing;
@@ -258,7 +261,8 @@ make an optional capability appear ready without its actual prerequisites.
   components under `student/`; `public-booking.tsx` owns the public club flow.
   Keep role-specific price/identity redaction intact when sharing a component.
 - `scripts/` contains deliberately guarded local PostgreSQL, backup/restore,
-  static-security, dependency-audit, and showcase utilities. Read a script and
+  static-security, dependency-audit, and showcase utilities. A dependency-audit
+  exception names one advisory, its reason, and an expiry date. Read a script and
   its test before changing its safety prompt or database target validation.
 - `.github/workflows/ci.yml` is part of the release contract: CodeQL,
   dependency/static/history secret checks, backend integration tests, builds,
@@ -447,6 +451,12 @@ safe cascade from the fact that Prisma makes it easy to declare one.
   affiliation. Keep the membership and instructor IDs so historical classes
   still identify the coach for the club safeguard; re-adding the same account
   restores those retained records.
+- A coach or staff invitation is addressed to an email, so listing it or
+  accepting it by `invitationId` requires `emailVerifiedAt`. Unverified accounts
+  get an empty list flagged `emailVerificationRequired` (not an error: the
+  account page loads the list before redeeming a link) and a 403 with code
+  `EMAIL_VERIFICATION_REQUIRED` on accept-by-ID. The secret token link needs no
+  verification, so invitations still work where email is disabled.
 - Adding a coach resolves a registered account by exact username/email or an
   unambiguous exact name. Apply a supplied `Instructor.rescheduleNoticeHours`
   inside the same transaction when creating, claiming, or restoring the roster
@@ -718,7 +728,14 @@ rows. Students see those purchases as **My Packages**.
 
 `PaymentIntent` is the idempotent checkout record for `PACKAGE`, `BOOKING`, or
 `RENTAL`; the server owns amount, currency, payment route, and target. The
-legacy commerce routes and all rentals still use `SIMULATED_STRIPE`. The
+legacy commerce checkout routes use `SIMULATED_STRIPE` and answer 409 unless
+`PAYMENTS_MODE=simulated`, which production rejects. Rentals have no live
+provider: outside simulated mode `createReservation()` accepts only free and
+package-credit reservations and refuses priced ones, and all three rental
+dialogs show that from `/api/payments/capabilities` before anyone can pay.
+Paid rentals stay off until Stripe is added for them; cancelling and refunding
+existing reservations never depends on the mode. Tests that exercise simulated
+checkout must set `config.payments.mode` themselves. The
 provider-backed `/api/payments/checkout-intents` route supports only `PACKAGE`
 and `BOOKING` with Stripe. It requires `PAYMENTS_MODE=stripe` plus an externally
 provisioned `BusinessPaymentAccount` for the club whose connected account has
@@ -740,7 +757,7 @@ provider events before fulfillment. A successful result creates exactly one
 Reversing a Stripe-backed payment first creates a durable refund request, calls
 Stripe outside the transaction with a stable idempotency key, and changes local
 payment and entitlement state only after provider-confirmed success. Webhooks
-converge pending refunds. Rental checkout remains simulated, and automated
+converge pending refunds. Live rental checkout, automated
 settlement reconciliation, connected-account onboarding, coach payouts, and
 business subscription billing are not implemented.
 Only one retryable Stripe checkout intent may exist per booking participant;
@@ -764,7 +781,9 @@ edit the rest of the series. There is no bulk series update/cancel or later
 series-roster endpoint.
 
 Booking list queries are cursor-paginated and bounded. CSV export requires a
-closed date range of at most 366 days and refuses more than 10,000 rows. The
+closed date range of at most 366 days and refuses more than 10,000 rows. It
+prints times on the club's clock and prices in decimal currency units, and omits
+price and payment route whenever `hidesFinancials()` applies. The
 workspace bootstrap contains a bounded 12-week-past/548-day-future operational
 window (at most 2,000 past plus 2,000 future records); `GET /api/bookings/:id`
 loads an exact tenant-scoped record selected from paginated results or alerts.
@@ -1256,6 +1275,11 @@ duplicated into either alert store.
   sign-ups or roster edits into "Another update occurred" 409s. The callback
   may run several times: keep it database-only, with external effects in the
   outbox.
+- `db.ts` gives every interactive transaction a 30-second limit; pass a
+  different one only for a reason. `isTransactionTimeout()` errors answer a
+  retryable 503 and are still logged.
+- Both body parsers in `app.ts` set `inflate: false`, so a compressed request
+  body is a 415. Keep that for any new parser.
 - Tenancy: every query filters by `businessId`. There is no global read. Core
   tenant parents are immutable and relations use the database constraints
   described in §4.
@@ -1564,7 +1588,7 @@ quickest way to tell which mode a deployment is in.
   deferred; see `TODO.md`.
 - Live Stripe orchestration and the student Stripe Elements UI cover package
   and Class checkout only and require externally provisioned connected-account
-  rows. Rentals remain simulated. Stripe-backed reversal and eligible rental
+  rows. Paid rentals are refused outside simulated mode. Stripe-backed reversal and eligible rental
   cancellation use durable provider refunds; automated settlement/payout
   reconciliation and subscription billing are not wired.
 - A Class always reserves coach time and reserves a Courtly-managed unit only
