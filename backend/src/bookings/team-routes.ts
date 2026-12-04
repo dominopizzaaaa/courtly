@@ -98,7 +98,7 @@ const bookFor = z.union([
 ]) satisfies z.ZodType<BookFor, z.ZodTypeDef, unknown>;
 const staffMethod = z.enum(['FREE', 'CREDITS', 'COUNTER']);
 const tableIds = z.array(id).max(60);
-const common = { outletId: id, startAt: instant, tableIds, weeks: z.number().int().min(1).max(52), notes: z.string().trim().max(2000) };
+const common = { outletId: id, startAt: instant, tableIds, weeks: z.number().int().min(1).max(52), notes: z.string().trim().max(2000), leaveOut: z.array(instant).max(51).optional() };
 const create = z.discriminatedUnion('kind', [
   z.object({ ...common, kind: z.literal('TABLE'), minutes, for: bookFor, method: staffMethod, price: cents.optional() }).strict(),
   z.object({ ...common, kind: z.literal('BLOCK'), minutes: longMinutes, title: z.string().trim().max(120) }).strict(),

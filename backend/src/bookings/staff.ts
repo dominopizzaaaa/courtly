@@ -41,8 +41,11 @@ async function prepare(actor: Actor, input: StaffBookingInput, now: Date) {
   const plan = await planFor(club, input);
   const player = 'for' in input ? await whoFor(club, input.for, input.method) : null;
   if (plan.coach && player?.userId === plan.coach.userId) throw new HttpError(400, 'A coach can’t have a session with themselves.');
-  const slots: Interval[] = Array.from({ length: input.weeks }, (_, week) => { const startAt = weeksLater(club, first, week); return { startAt, endAt: plus(startAt, plan.minutes) }; });
-  return { plan, player, slots, window: { startAt: first, endAt: slots.at(-1)!.endAt } };
+  const leftOut = new Set(input.leaveOut?.map(startAt => Date.parse(startAt)));
+  const slots: Interval[] = Array.from({ length: input.weeks }, (_, week) => { const startAt = weeksLater(club, first, week); return { startAt, endAt: plus(startAt, plan.minutes) }; })
+    .filter(slot => !leftOut.has(slot.startAt.getTime()));
+  if (!slots.length) throw new HttpError(400, 'Every date is left out, so there is nothing to book.');
+  return { plan, player, slots, window: { startAt: slots[0]!.startAt, endAt: slots.at(-1)!.endAt } };
 }
 type Prepared = Awaited<ReturnType<typeof prepare>>;
 
@@ -61,17 +64,19 @@ async function workOut(db: Db, club: Business, input: StaffBookingInput, { plan,
   const total = prices.reduce((sum, price) => sum + price, 0);
   // Only ever "enough" or "not enough": coaches may not know the balance.
   const enough = 'method' in input && input.method === 'CREDITS' ? await creditBalance(db as Tx, { businessId: club.id, userId: player!.userId! }, input.kind, now) >= total : null;
-  return { clashes, tablesAt, prices, total, enough };
+  const closed = slots.flatMap(slot => { const closure = times.closureDuring(slot); return closure ? [{ startAt: slot.startAt, text: `${clubWhen(club, slot.startAt)}${closure.reason ? ` (${closure.reason})` : ''}` }] : []; });
+  return { clashes, closed, tablesAt, prices, total, enough };
 }
 
 export async function previewByStaff(actor: Actor, input: StaffBookingInput): Promise<StaffBookingPreview> {
   const now = new Date();
   const prepared = await prepare(actor, input, now);
-  const { clashes, prices, total, enough } = await workOut(prisma, actor.club, input, prepared, now);
-  return { total, enough, clashes: clashes.map(clashJson), each: prepared.slots.map((slot, index) => ({ startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(), price: prices[index]! })) };
+  const { clashes, closed, prices, total, enough } = await workOut(prisma, actor.club, input, prepared, now);
+  return { total, enough, clashes: clashes.map(clashJson), closed: closed.map(clashJson), each: prepared.slots.map((slot, index) => ({ startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(), price: prices[index]! })) };
 }
 
-/** Book several dates at once, or none: every date that clashes is named. */
+/** Book several dates at once, or none: every date that clashes is named, and
+ * staff can leave those out and try again. */
 export async function createByStaff(actor: Actor, input: StaffBookingInput): Promise<string[]> {
   const { club, user } = actor;
   const now = new Date();
@@ -102,7 +107,7 @@ export async function createByStaff(actor: Actor, input: StaffBookingInput): Pro
     const firstBooking = await reload(tx, ids[0]!);
     if (player && player.userId !== user.id) await tellConfirmed(tx, firstBooking, firstBooking.places[0]!, ids.length - 1);
     await tellCoachAssigned(tx, firstBooking, ids.length, user.id, now);
-    await audit(tx, actor, firstBooking, 'BOOKING_CREATED', `Booked ${bookingName(firstBooking)}${player ? ` for ${playerName(firstBooking.places[0]!)}` : ''}, ${bookingWhen(firstBooking)}${ids.length > 1 ? `, weekly for ${ids.length} weeks` : ''}`);
+    await audit(tx, actor, firstBooking, 'BOOKING_CREATED', `Booked ${bookingName(firstBooking)}${player ? ` for ${playerName(firstBooking.places[0]!)}` : ''}, ${bookingWhen(firstBooking)}${ids.length > 1 ? `, and ${ids.length - 1} more weekly` : ''}`);
     return ids;
   });
 }

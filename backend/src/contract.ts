@@ -418,6 +418,8 @@ export type StaffBookingInput = {
   outletId: string; startAt: string; tableIds: string[];
   /** Same weekday and time each week, this many times in all. 1 is a single booking. */
   weeks: number; notes: string;
+  /** Weekly dates to leave out, by their start, such as ones that clash. They still count as a week. */
+  leaveOut?: string[];
 } & (
   | { kind: 'TABLE'; minutes: number; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; /** COUNTER only: what was taken for each date. */ price?: number }
   | { kind: 'BLOCK'; minutes: number; title: string }
@@ -429,6 +431,8 @@ export type StaffBookingInput = {
 export type StaffBookingPreview = {
   total: number; each: Array<{ startAt: string; endAt: string; price: number }>;
   clashes: Array<{ startAt: string; reason: string }>; enough: boolean | null;
+  /** Dates in one of the outlet's closures. Staff may book them, so these only warn. */
+  closed: Array<{ startAt: string; reason: string }>;
 };
 /** POST /manage/bookings/:id/move. `series` also moves every later date by the same amount. */
 export type StaffMoveInput = { startAt: string; minutes?: number; tableIds: string[]; memberId?: string | null; series: boolean };
@@ -522,6 +526,8 @@ export type AdminClub = {
   slug: string; name: string; status: ClubStatus; statusNote: string; ownerName: string; ownerEmail: string;
   legalName: string; registrationNumber: string | null; submittedAt: string | null; createdAt: string;
   counts: { outlets: number; tables: number; players: number; bookings: number };
+  /** What its page says, because an operator cannot open the page before it is live. */
+  page: { tagline: string; description: string; contact: string[]; addresses: string[]; pictures: Array<{ url: string; alt: string }> };
 };
 /** GET /api/admin/overview */
 export type AdminOverview = { clubs: Record<ClubStatus, number>; people: number; bookingsThisWeek: number; paidOrdersThisMonth: number };
