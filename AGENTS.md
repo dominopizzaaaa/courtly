@@ -719,6 +719,10 @@ invariants most likely to affect implementation work are:
   from `createdAt`, transaction time, a caller-supplied order, or a client
   boolean. PostgreSQL serializes assignment and replaces any supplied sequence
   so concurrent transactions cannot invert the effective decision.
+- The database requires an active link whose latest decision is a grant. Which
+  policy version is current belongs to the application alone
+  (`children-policy.ts`): never pin a version in SQL, because that check scans
+  every managed child and a new version would block all Family writes.
 - DOB is a PostgreSQL `date`, parsed as strict `YYYY-MM-DD` without host-zone
   reinterpretation, and immutable after its one-time assignment. Age changes at
   midnight in `Asia/Singapore`: under 13 is `CHILD`, 13–17 is `TEEN`, and 18+
