@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -9,8 +10,8 @@ import {
   CalendarDays,
   Check,
   ChevronsUpDown,
-  Compass,
   House,
+  LayoutGrid,
   Loader2,
   MessageCircle,
   Plus,
@@ -22,13 +23,13 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { SeeMoreButton } from '@/components/ui/progressive-disclosure';
 import { ApiError, loadAuthSession, loadBooking, loadWorkspace, mutate, openBookingChat, searchAccounts, switchWorkspaceAccess } from '@/lib/api';
 import { alertsButtonLabel, chatBadge, chatTabLabel } from '@/lib/chat';
 import { destroyProductTour, startProductTour, type ProductTourContext } from '@/lib/product-tour';
 import type { AccountDirectoryUser, ClubPermission, ClubStaffWorkspaceAccess, Membership, WorkspaceResponse } from '@/lib/types';
 import { cn, initials, shortDate } from '@/lib/utils';
-import { ChatInbox, useChatInboxPrefetch } from '@/components/chat/chat-inbox';
+import { CourtlyLogo } from '@/components/courtly-logo';
+import { useChatInboxPrefetch } from '@/components/chat/use-chat-inbox-prefetch';
 import { useChatUnread } from '@/components/chat/use-chat-unread';
 import Dashboard, { CalendarView } from './dashboard';
 import { ManagementView } from './management';
@@ -43,7 +44,11 @@ import {
   isExploreView,
   PersonalProfileDialog,
   ProfileView,
+  toolGroups,
+  toolIcon,
 } from './shell-views';
+
+const ChatInbox = dynamic(() => import('@/components/chat/chat-inbox').then(module => module.ChatInbox), { loading: () => <ChatLoading /> });
 
 // Alerts is not a tab: like a notifications heart, it lives in the top bar
 // while Chat takes its place in the primary navigation.
@@ -51,7 +56,7 @@ type PrimaryTab = 'home' | 'explore' | 'chat' | 'alerts' | 'profile';
 
 const viewTitles: Record<string, string> = {
   overview: 'Home',
-  explore: 'Explore',
+  explore: 'Tools',
   chat: 'Chat',
   alerts: 'Alerts',
   profile: 'Profile',
@@ -92,6 +97,10 @@ const staffViewPermissions: Partial<Record<string, ClubPermission[]>> = {
   settings: ['SETTINGS_MANAGE'],
 };
 
+function ChatLoading() {
+  return <p role="status" className="flex min-h-64 items-center justify-center gap-2 text-xs text-[#59675c]"><Loader2 size={15} className="animate-spin" />Opening your chats…</p>;
+}
+
 function accessMode(data: WorkspaceResponse) {
   return data.accessMode ?? (data.user.accountType === 'CLUB' ? 'CLUB_ACCOUNT' : 'COACH');
 }
@@ -125,20 +134,16 @@ const staffToolDescriptions: Partial<Record<string, string>> = {
 };
 
 function StaffLanding({ data, onNavigate, home }: { data: WorkspaceResponse; onNavigate: (view: string) => void; home: boolean }) {
-  const [showAllTools, setShowAllTools] = useState(false);
-  const moreToolsId = useId();
   const tools = Object.keys(staffViewPermissions).filter(view => view !== 'settings' && canAccessWorkspaceView(data, view));
-  const primaryTools = tools.slice(0, 3);
-  const secondaryTools = tools.slice(3);
-  const hiddenCount = Math.max(0, tools.length - 3);
   return <section className="mx-auto max-w-5xl" aria-labelledby="staff-workspace-title">
     <header data-tour="workspace-home" className="section-heading"><div><p className="eyebrow">Named staff access</p><h1 id="staff-workspace-title" className="mt-2">{home ? `Welcome, ${data.user.name.split(' ')[0]}.` : 'Your club tools'}</h1><p className="mt-2 max-w-2xl text-xs leading-relaxed text-stone-500">You are working in {data.business.name} as named staff. The tools below reflect the permissions assigned by the club.</p></div></header>
-    <div data-tour="workspace-staff-tools">{tools.length ? <><div className="workspace-explore-grid grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{primaryTools.map(tool => <StaffToolButton key={tool} tool={tool} onNavigate={onNavigate} />)}</div>{hiddenCount > 0 && <><div className="my-3 flex justify-center border-y border-[#e2e7df] py-2"><SeeMoreButton expanded={showAllTools} onToggle={() => setShowAllTools(value => !value)} controls={moreToolsId} hiddenCount={hiddenCount} noun="tools" /></div><div id={moreToolsId} hidden={!showAllTools} className="workspace-explore-grid grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{secondaryTools.map(tool => <StaffToolButton key={tool} tool={tool} onNavigate={onNavigate} />)}</div></>}</> : <div className="rounded-2xl border border-[#e2e8df] bg-white p-6 text-sm text-stone-500">This role does not currently include any workspace tools. Ask the club account to review your staff access.</div>}</div>
+    <div data-tour="workspace-staff-tools">{tools.length ? <div className="workspace-explore-grid grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{tools.map(tool => <StaffToolButton key={tool} tool={tool} onNavigate={onNavigate} />)}</div> : <div className="rounded-2xl border border-[#e2e8df] bg-white p-6 text-sm text-stone-500">This role does not currently include any workspace tools. Ask the club account to review your staff access.</div>}</div>
   </section>;
 }
 
 function StaffToolButton({ tool, onNavigate }: { tool: string; onNavigate: (view: string) => void }) {
-  return <button type="button" className="workspace-explore-card group min-h-32 rounded-2xl border border-[#e2e8df] bg-white p-5 text-left transition hover:-translate-y-0.5 hover:border-[#cbd8c5] hover:shadow-sm" onClick={() => onNavigate(tool)}><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#edf2e7] text-[#66805a]"><Compass size={17} /></span><span className="mt-4 block text-sm font-semibold text-[#294735]">{viewTitles[tool] ?? tool}</span><span className="mt-2 block text-[11px] leading-relaxed text-stone-500">{staffToolDescriptions[tool]}</span></button>;
+  const Icon = toolIcon(tool);
+  return <button type="button" className="workspace-explore-card group min-h-32 rounded-2xl border border-[#e2e8df] bg-white p-5 text-left transition hover:-translate-y-0.5 hover:border-[#cbd8c5] hover:shadow-sm" onClick={() => onNavigate(tool)}><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#edf2e7] text-[#66805a]"><Icon size={17} /></span><span className="mt-4 block text-sm font-semibold text-[#294735]">{viewTitles[tool] ?? tool}</span><span className="mt-2 block text-[11px] leading-relaxed text-stone-500">{staffToolDescriptions[tool]}</span></button>;
 }
 
 function routeView(data: WorkspaceResponse) {
@@ -507,7 +512,7 @@ export default function WorkspaceApp() {
   }
 
   if (!data) {
-    return <div className="grid min-h-screen place-items-center p-6"><div className="w-full max-w-md text-center"><div className="wordmark justify-center"><span className="brand-mark" />courtly<span className="ml-[-5px] text-[#9cad76]">.</span></div>{error ? <><h1 className="mt-7 !text-2xl">Let’s get you connected.</h1><p role="alert" className="mt-3 text-sm leading-relaxed text-stone-500">{error}</p><div className="mt-6 flex justify-center gap-3"><Button onClick={() => void initialize()}>Try again</Button><Button variant="outline" asChild><Link href="/login">Sign in</Link></Button></div></> : <><div className="mt-9 flex items-center justify-center gap-2 text-xs text-stone-400"><Loader2 size={15} className="animate-spin" />Getting your day in a good place…</div><p className="mt-3 text-[10px] text-stone-400">Preparing your private demo workspace.</p><div className="mt-8 grid grid-cols-3 gap-3"><div className="skeleton h-20" /><div className="skeleton h-20" /><div className="skeleton h-20" /></div></>}</div></div>;
+    return <div className="grid min-h-screen place-items-center p-6"><div className="w-full max-w-md text-center"><CourtlyLogo />{error ? <><h1 className="!mt-7 !text-2xl">We couldn’t open your workspace.</h1><p role="alert" className="!mt-3 text-sm leading-relaxed text-[#59675c]">{error}</p><div className="mt-6 flex justify-center gap-3"><Button onClick={() => void initialize()}>Try again</Button><Button variant="outline" asChild><Link href="/login">Sign in</Link></Button></div></> : <><div className="mt-9 flex items-center justify-center gap-2 text-xs text-[#59675c]"><Loader2 size={15} className="animate-spin" />Opening your workspace…</div><div className="mt-8 grid grid-cols-3 gap-3"><div className="skeleton h-20" /><div className="skeleton h-20" /><div className="skeleton h-20" /></div></>}</div></div>;
   }
 
   const unread = data.notifications.filter(notification => !notification.read).length;
@@ -540,39 +545,54 @@ export default function WorkspaceApp() {
     }
   }
 
-  const primaryNavigation = [
-    { id: 'home' as const, label: 'Home', icon: House, action: () => navigate('overview') },
-    { id: 'explore' as const, label: 'Explore', icon: Compass, action: () => navigate('explore') },
-    { id: 'chat' as const, label: 'Chat', icon: MessageCircle, action: () => navigate('chat') },
-    { id: 'profile' as const, label: 'Profile', icon: UserRound, action: () => navigate('profile') },
-  ];
+  const sidebarGroups = toolGroups
+    .map(group => ({ ...group, ids: group.ids.filter(id => canAccessWorkspaceView(data, id)) }))
+    .filter(group => group.ids.length > 0);
+  const canViewCalendar = canAccessWorkspaceView(data, 'calendar');
+  const createLabel = isCoach ? 'Book' : 'Create';
+  const openCreate = () => isCoach ? setBookingOpen(true) : setCreateOpen(true);
+  const chatLink = <button type="button" className={`nav-link workspace-primary-tab workspace-primary-tab-chat ${view === 'chat' ? 'active' : ''}`} aria-current={view === 'chat' ? 'page' : undefined} aria-label={chatTabLabel(chatUnread)} onClick={() => navigate('chat')}><MessageCircle size={18} strokeWidth={1.65} /><span>Chat</span>{chatUnread > 0 && <span className="nav-count workspace-tab-badge !bg-[#b3483a] !text-white" aria-hidden="true">{chatBadge(chatUnread)}</span>}</button>;
+  const sidebarLink = (id: string, label: string, Icon: typeof House, current: boolean) => <button key={id} type="button" className={`nav-link workspace-primary-tab workspace-primary-tab-${id} ${current ? 'active' : ''}`} aria-current={current ? 'page' : undefined} onClick={() => navigate(id)}><Icon size={18} strokeWidth={1.65} /><span>{label}</span></button>;
+  const phoneTab = (id: string, label: string, Icon: typeof House, current: boolean) => <button type="button" className={`workspace-primary-tab workspace-primary-tab-${id} ${current ? 'active' : ''}`} aria-current={current ? 'page' : undefined} onClick={() => navigate(id)}><Icon size={20} strokeWidth={1.7} /><span>{label}</span></button>;
+  // On phones the calendar has its own tab, so Profile moves to the avatar in
+  // the top bar. Staff who cannot see bookings keep Profile in the tab bar.
+  const scheduleView = view === 'calendar' || view === 'bookings';
+  const toolsTab = phoneTab('explore', 'Tools', LayoutGrid, primaryTab === 'explore' && !(canViewCalendar && scheduleView));
 
   return <div className="app-shell workspace-shell">
     <aside className="sidebar workspace-sidebar desktop-only" aria-label="Workspace navigation" aria-hidden={isMobile ? true : undefined} inert={isMobile ? true : undefined}>
-      <button className="wordmark" onClick={() => navigate('overview')} aria-label="Courtly home"><span className="brand-mark" />courtly<span className="ml-[-6px] text-[#9cad76]">.</span></button>
+      <button className="self-start" onClick={() => navigate('overview')} aria-label="Courtly home"><CourtlyLogo /></button>
       {/* A club account operates one club, so the sidebar shows the club
           rather than a switcher that can only lead back to itself. */}
       {clubAccount
         ? <div className="workspace-switch text-left"><span className="business-avatar">{initials(data.business.name)}</span><span className="min-w-0 flex-1"><span className="block truncate text-[11px] font-semibold">{data.business.name}</span><span className="mt-1 block text-[9px] text-[#59675c]">{data.business.isDemo ? 'Demo workspace' : 'Club account'}</span></span></div>
         : <button className="workspace-switch text-left" aria-haspopup="dialog" onClick={() => setWorkspaceOpen(true)}><span className="business-avatar">{initials(data.business.name)}</span><span className="min-w-0 flex-1"><span className="block truncate text-[11px] font-semibold">{data.business.name}</span><span className="mt-1 block text-[9px] text-[#59675c]">{data.business.isDemo ? 'Demo workspace' : workspaceAccessCount > 1 ? `${workspaceAccessCount} workspace roles` : isStaff ? 'Staff workspace' : 'Coach workspace'}</span></span><ChevronsUpDown size={12} className="text-[#59675c]" /></button>}
-      <nav data-tour="workspace-navigation" className="workspace-primary-nav workspace-primary-nav-desktop mt-5 flex-1" aria-label="Primary">
-        {primaryNavigation.slice(0, 2).map(item => <button key={item.id} type="button" className={`nav-link workspace-primary-tab workspace-primary-tab-${item.id} ${primaryTab === item.id ? 'active' : ''}`} aria-current={primaryTab === item.id ? 'page' : undefined} onClick={item.action}><item.icon size={18} strokeWidth={1.65} /><span>{item.label}</span></button>)}
-        {canCreateBooking && <button data-tour="workspace-create" type="button" className="nav-link workspace-primary-tab workspace-primary-tab-create" aria-haspopup="dialog" aria-expanded={isCoach ? bookingOpen : createOpen} onClick={() => isCoach ? setBookingOpen(true) : setCreateOpen(true)}><Plus size={19} strokeWidth={1.8} /><span>{isCoach ? 'Book' : 'Create'}</span></button>}
-        {primaryNavigation.slice(2).map(item => <button key={item.id} type="button" className={`nav-link workspace-primary-tab workspace-primary-tab-${item.id} ${primaryTab === item.id ? 'active' : ''}`} aria-current={primaryTab === item.id ? 'page' : undefined} aria-label={item.id === 'chat' ? chatTabLabel(chatUnread) : undefined} onClick={item.action}><item.icon size={18} strokeWidth={1.65} /><span>{item.label}</span>{item.id === 'chat' && chatUnread > 0 && <span className="nav-count workspace-tab-badge !bg-[#b3483a] !text-white" aria-hidden="true">{chatBadge(chatUnread)}</span>}</button>)}
+      <nav data-tour="workspace-navigation" className="workspace-primary-nav workspace-primary-nav-desktop mt-4 flex-1" aria-label="Primary">
+        {sidebarLink('overview', 'Home', House, view === 'overview')}
+        {canCreateBooking && <button data-tour="workspace-create" type="button" className="nav-link workspace-primary-tab workspace-primary-tab-create" aria-haspopup="dialog" aria-expanded={isCoach ? bookingOpen : createOpen} onClick={openCreate}><Plus size={18} strokeWidth={1.8} /><span>{createLabel}</span></button>}
+        {chatLink}
+        {sidebarGroups.map(group => {
+          const captionId = `sidebar-${group.title.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+          return <div key={group.title} role="group" aria-labelledby={captionId}>
+            <p id={captionId} className="nav-caption">{group.title}</p>
+            {group.ids.map(id => sidebarLink(id, viewTitles[id], toolIcon(id), view === id))}
+          </div>;
+        })}
+        <div className="mt-3 border-t border-[#e9ece2] pt-2">{sidebarLink('profile', 'Profile', UserRound, primaryTab === 'profile')}</div>
       </nav>
-      <div className="sidebar-bottom">
-        <div className="plan-card"><p className="text-[10px] font-semibold text-[#4f6847]">{data.business.isDemo ? 'A space to try things out' : 'Your workspace, your rhythm'}</p><p className="mt-2 text-[10px] leading-[1.65] text-[#59675c]">{data.business.isDemo ? 'Explore a real, private demo. Your changes stay here.' : 'Home, tools, updates, and your profile—all close by.'}</p></div>
-      </div>
     </aside>
 
     <div className="main-shell">
-      <header className="topbar"><div className="topbar-context flex min-w-0 items-center gap-2"><button className="mobile-workspace-context mobile-menu min-w-0 items-center gap-2 rounded-xl px-1.5 py-1 text-left" onClick={() => canSwitchWorkspace ? setWorkspaceOpen(true) : navigate('profile')} aria-label={canSwitchWorkspace ? `Current workspace ${data.business.name}. Switch workspace` : `Current workspace ${data.business.name}. Open profile`}><span className="business-avatar !h-8 !w-8 shrink-0">{initials(data.business.name)}</span><span className="min-w-0"><span className="block truncate text-[11px] font-semibold text-[#304b39]">{data.business.name}</span><span className="block truncate text-[10px] text-[#59675c]">{title}</span></span>{canSwitchWorkspace && <ChevronsUpDown size={12} className="shrink-0 text-[#71806e]" />}</button><span className="desktop-only truncate text-[12px] font-semibold">{title}</span><span className="desktop-only ml-1 text-[#d4d9cb]">/</span><span className="desktop-only text-[11px] text-[#59675c]">{primaryTab === 'home' ? 'A little clarity for your day' : primaryTab === 'explore' ? 'Everything your business needs' : primaryTab === 'alerts' ? `${unread} unread update${unread === 1 ? '' : 's'}` : primaryTab === 'chat' ? 'Conversations with players, coaches and clubs' : 'Account and workspace'}</span></div><div className="topbar-actions flex items-center gap-2"><span className="desktop-only mr-3 text-[10px] text-[#59675c]">{formatInTimeZone(new Date(), data.business.timezone, 'EEEE, d MMM yyyy')}</span><div className="desktop-only mr-3 h-4 w-px bg-[#e9ece2]" /><button aria-label="Search workspace" className="topbar-action text-[#8a967b]" onClick={() => setSearchOpen(true)}><Search size={18} strokeWidth={1.7} /></button><button type="button" aria-label={alertsButtonLabel(unread)} aria-current={view === 'alerts' ? 'page' : undefined} className={cn('topbar-action topbar-alerts relative text-[#59675c]', view === 'alerts' && 'active')} onClick={() => navigate('alerts')}><Bell size={19} strokeWidth={view === 'alerts' ? 2.2 : 1.7} aria-hidden="true" />{unread > 0 && <span className="topbar-badge" aria-hidden="true">{chatBadge(unread)}</span>}</button><button aria-label="Profile" onClick={() => navigate('profile')} className="topbar-action desktop-only"><span className="tiny-avatar !h-7 !w-7 !bg-[#e8dccc] !text-[#6f5738]">{initials(data.user.name)}</span></button></div></header>
+      <header className="topbar"><div className="topbar-context flex min-w-0 items-center gap-2"><button className="mobile-workspace-context mobile-menu min-w-0 items-center gap-2 rounded-xl px-1.5 py-1 text-left" onClick={() => canSwitchWorkspace ? setWorkspaceOpen(true) : navigate('profile')} aria-label={canSwitchWorkspace ? `Current workspace ${data.business.name}. Switch workspace` : `Current workspace ${data.business.name}. Open profile`}><span className="business-avatar !h-8 !w-8 shrink-0">{initials(data.business.name)}</span><span className="min-w-0"><span className="block truncate text-[11px] font-semibold text-[#304b39]">{data.business.name}</span><span className="block truncate text-[10px] text-[#59675c]">{title}</span></span>{canSwitchWorkspace && <ChevronsUpDown size={12} className="shrink-0 text-[#71806e]" />}</button><span className="desktop-only truncate text-[12px] font-semibold">{title}</span><span className="desktop-only ml-1 text-[#d4d9cb]">/</span><span className="desktop-only text-[11px] text-[#59675c]">{primaryTab === 'home' ? 'A little clarity for your day' : primaryTab === 'explore' ? 'Everything your business needs' : primaryTab === 'alerts' ? `${unread} unread update${unread === 1 ? '' : 's'}` : primaryTab === 'chat' ? 'Conversations with players, coaches and clubs' : 'Account and workspace'}</span></div><div className="topbar-actions flex items-center gap-2"><span className="desktop-only mr-3 text-[10px] text-[#59675c]">{formatInTimeZone(new Date(), data.business.timezone, 'EEEE, d MMM yyyy')}</span><div className="desktop-only mr-3 h-4 w-px bg-[#e9ece2]" /><button aria-label="Search workspace" className="topbar-action text-[#8a967b]" onClick={() => setSearchOpen(true)}><Search size={18} strokeWidth={1.7} /></button><button type="button" aria-label={alertsButtonLabel(unread)} aria-current={view === 'alerts' ? 'page' : undefined} className={cn('topbar-action topbar-alerts relative text-[#59675c]', view === 'alerts' && 'active')} onClick={() => navigate('alerts')}><Bell size={19} strokeWidth={view === 'alerts' ? 2.2 : 1.7} aria-hidden="true" />{unread > 0 && <span className="topbar-badge" aria-hidden="true">{chatBadge(unread)}</span>}</button><button aria-label="Profile" aria-current={primaryTab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')} className="topbar-action"><span className="tiny-avatar !h-7 !w-7 !bg-[#e8dccc] !text-[#6f5738]">{initials(data.user.name)}</span></button></div></header>
       <main ref={mainRef} tabIndex={-1} aria-label={`${title} workspace view`} className={`content view-${view} ${view === 'calendar' || view === 'bookings' ? 'max-sm:[&>.section-heading>button]:hidden' : ''}`}>
-        {isExploreView(view) && (
-          <nav aria-label="Explore navigation" className="mb-4">
+        {canViewCalendar && scheduleView && <nav aria-label="Schedule" className="tab-bar mobile-only mb-5">
+          {(['calendar', 'bookings'] as const).map(id => <button key={id} type="button" className={`flex-1 ${view === id ? 'active' : ''}`} aria-current={view === id ? 'page' : undefined} onClick={() => navigate(id)}>{viewTitles[id]}</button>)}
+        </nav>}
+        {isExploreView(view) && !scheduleView && (
+          <nav aria-label="Tools navigation" className="mobile-only mb-4">
             <Button type="button" variant="ghost" size="sm" className="-ml-3 text-[#59675c]" onClick={() => navigate('explore')}>
               <ArrowLeft size={14} aria-hidden="true" />
-              Back to Explore
+              All tools
             </Button>
           </nav>
         )}
@@ -607,11 +627,11 @@ export default function WorkspaceApp() {
     </div>
 
     <nav data-tour="workspace-navigation" className="mobile-bottom workspace-primary-nav workspace-primary-nav-mobile" aria-label="Mobile navigation">
-      <button type="button" className={`workspace-primary-tab workspace-primary-tab-home ${primaryTab === 'home' ? 'active' : ''}`} aria-current={primaryTab === 'home' ? 'page' : undefined} onClick={() => navigate('overview')}><House size={20} strokeWidth={1.7} /><span>Home</span></button>
-      <button type="button" className={`workspace-primary-tab workspace-primary-tab-explore ${primaryTab === 'explore' ? 'active' : ''}`} aria-current={primaryTab === 'explore' ? 'page' : undefined} onClick={() => navigate('explore')}><Compass size={20} strokeWidth={1.7} /><span>Explore</span></button>
-      {canCreateBooking && <button data-tour="workspace-create" type="button" className="mobile-bottom-new workspace-primary-tab workspace-primary-tab-create" aria-label={isCoach ? 'Book' : 'Create'} aria-haspopup="dialog" aria-expanded={isCoach ? bookingOpen : createOpen} onClick={() => isCoach ? setBookingOpen(true) : setCreateOpen(true)}><span className="mobile-bottom-new-icon"><Plus size={23} strokeWidth={2} /></span><span>{isCoach ? 'Book' : 'Create'}</span></button>}
+      {phoneTab('overview', 'Home', House, view === 'overview')}
+      {canViewCalendar ? phoneTab('calendar', 'Calendar', CalendarDays, scheduleView) : toolsTab}
+      {canCreateBooking && <button data-tour="workspace-create" type="button" className="mobile-bottom-new workspace-primary-tab workspace-primary-tab-create" aria-label={createLabel} aria-haspopup="dialog" aria-expanded={isCoach ? bookingOpen : createOpen} onClick={openCreate}><span className="mobile-bottom-new-icon"><Plus size={23} strokeWidth={2} /></span><span>{createLabel}</span></button>}
       <button type="button" className={`workspace-primary-tab workspace-primary-tab-chat relative ${primaryTab === 'chat' ? 'active' : ''}`} aria-current={primaryTab === 'chat' ? 'page' : undefined} aria-label={chatTabLabel(chatUnread)} onClick={() => navigate('chat')}><MessageCircle size={20} strokeWidth={1.7} aria-hidden="true" /><span>Chat</span>{chatUnread > 0 && <span className="workspace-tab-badge absolute right-[24%] top-1.5 grid h-4 min-w-4 place-items-center rounded-full border-2 border-white bg-[#b3483a] px-0.5 text-[8px] font-bold leading-none text-white" aria-hidden="true">{chatBadge(chatUnread)}</span>}</button>
-      <button type="button" className={`workspace-primary-tab workspace-primary-tab-profile ${primaryTab === 'profile' ? 'active' : ''}`} aria-current={primaryTab === 'profile' ? 'page' : undefined} onClick={() => navigate('profile')}><UserRound size={20} strokeWidth={1.7} /><span>Profile</span></button>
+      {canViewCalendar ? toolsTab : phoneTab('profile', 'Profile', UserRound, primaryTab === 'profile')}
     </nav>
 
     {!isCoach && canCreateBooking && <CreateDialog open={createOpen} onOpenChange={setCreateOpen} data={data} onNewBooking={() => setBookingOpen(true)} onNavigate={navigate} />}

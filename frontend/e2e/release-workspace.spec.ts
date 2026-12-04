@@ -435,16 +435,16 @@ test('coach navigation opens a private-only booking form and books as the curren
   }));
   await page.route('**/api/bookings', route => fulfillJson(route, { bookings: [] }, 201));
 
-  await page.goto('/');
+  await page.goto('/?tab=home');
   await expect(page.getByRole('main')).toBeVisible();
 
-  const expectedCoachTabs = ['Home', 'Explore', 'Book', 'Chat', 'Profile'];
   const desktopNavigation = page.locator('nav[aria-label="Primary"]');
   const mobileNavigation = page.locator('nav[aria-label="Mobile navigation"]');
-  for (const navigation of [desktopNavigation, mobileNavigation]) {
-    await expect(navigation.locator('button')).toHaveCount(5);
-    await expect(navigation.locator('button').allTextContents()).resolves.toEqual(expectedCoachTabs);
-  }
+  await expect(mobileNavigation.locator('button')).toHaveText(['Home', 'Calendar', 'Book', 'Chat', 'Tools']);
+  // A coach sees every tool the club lets them use, and none of the club's own.
+  await expect(desktopNavigation.locator('button')).toHaveText([
+    'Home', 'Book', 'Chat', 'Calendar', 'Bookings', 'Availability', 'Students', 'Locations', 'Rent a court', 'Profile',
+  ]);
 
   const mobileViewport = (page.viewportSize()?.width ?? 0) < 1024;
   await expect(mobileViewport ? mobileNavigation : desktopNavigation).toBeVisible();
@@ -520,8 +520,7 @@ test('club catalog calls lessons Classes and submits only roster-owned coach det
   });
 
   await page.goto('/?tab=explore');
-  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /^See \d+ more tools$/ }).click();
+  await expect(page.getByRole('heading', { name: 'Tools', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open Classes', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open Services', exact: true })).toHaveCount(0);
 
@@ -654,7 +653,7 @@ test('manager booking choices require an active location and active assigned coa
   }));
   await page.route(`**/api/public/${business.slug}/slots?*`, route => fulfillJson(route, { slots: [] }));
 
-  await page.goto('/');
+  await page.goto('/?tab=home');
   const navigation = page.locator(
     'nav[aria-label="Mobile navigation"]:visible, nav[aria-label="Primary"]:visible',
   );
@@ -701,7 +700,7 @@ test('club booking offers only packages whose immutable scopes cover the selecte
     slots: [{ startAt: bookingStart, endAt: '2026-09-26T03:00:00.000Z', available: true, placesRemaining: 1 }],
   }));
 
-  await page.goto('/');
+  await page.goto('/?tab=home');
   // Wait for whichever navigation this viewport shows; checking visibility
   // before the workspace has loaded would pick the hidden desktop sidebar.
   const navigation = page.locator(
@@ -1024,7 +1023,6 @@ test('package offers submit both class and rental eligibility scopes', async ({ 
   });
 
   await page.goto('/?tab=explore');
-  await page.getByRole('button', { name: /^See \d+ more tools$/ }).click();
   await page.getByRole('button', { name: 'Open Packages', exact: true }).click();
   await expect(page.locator('main').getByRole('heading', { name: 'Package offers', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Create offer', exact: true }).first().click();
@@ -1061,8 +1059,7 @@ test('rental marketplace loads details and submits the selected slot reservation
   const requests = await mockMarketplace(page);
 
   await page.goto('/?tab=explore');
-  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /^See \d+ more tools$/ }).click();
+  await expect(page.getByRole('heading', { name: 'Tools', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Open Rent a court', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Explore training grounds', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: rental.name, exact: true })).toBeVisible();
@@ -1116,7 +1113,6 @@ test('an affiliated coach can view and cancel account-wide rental history from w
   const requests = await mockMarketplace(page, { initialReservations: [otherClubReservation] });
 
   await page.goto('/?tab=explore');
-  await page.getByRole('button', { name: /^See \d+ more tools$/ }).click();
   await page.getByRole('button', { name: 'Open Rent a court', exact: true }).click();
   const history = page.getByRole('region', { name: 'My rental reservations', exact: true });
   await expect(history).toContainText(otherClubReservation.locationName);
@@ -1149,7 +1145,6 @@ test('workspace rental retry rotates the checkout key after a definitive failure
   });
 
   await page.goto('/?tab=explore');
-  await page.getByRole('button', { name: /^See \d+ more tools$/ }).click();
   await page.getByRole('button', { name: 'Open Rent a court', exact: true }).click();
   await page.getByRole('button', { name: `View times for ${rental.name}`, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: rental.name });
@@ -1179,7 +1174,7 @@ test('global account search accepts names, usernames, and emails while coach swi
   });
   await mockDisconnectedCalendar(page);
 
-  await page.goto('/');
+  await page.goto('/?tab=home');
   await page.getByRole('button', { name: 'Search workspace', exact: true }).click();
   const searchDialog = page.getByRole('dialog', { name: 'Search workspace' });
   const searchInput = searchDialog.getByLabel('Search people, students, and bookings', { exact: true });
@@ -1226,7 +1221,7 @@ test('integrity reviews live in Alerts and expose their evidence and actions the
   }));
 
   await page.goto('/?tab=explore');
-  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tools', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Integrity/ })).toHaveCount(0);
 
   await page.goto('/?tab=profile');

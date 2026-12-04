@@ -166,12 +166,13 @@ backend/           Express + Prisma API (TypeScript, ESM)
   tests/           Vitest; integration tests need a local PostgreSQL
 
 frontend/          Next.js App Router (TypeScript, Tailwind)
-  src/app/         Routes: / (workspace), /manage (student), /book/[slug],
+  src/app/         Routes: / (landing page or workspace), /manage (student), /book/[slug],
                    /login, /signup, /account, /account/action-required,
                    /family, /family/handover, /legal/*, /admin, /manage/[token]
   src/lib/
     types.ts       Shared API contract types — change with the backend
-    api.ts         Every API call lives here, typed
+    api.ts         Every API call lives here, typed; also time limits and outage wording
+    site.ts        Public origin, sitemap paths, and what `/` shows a visitor
     alerts.ts      Alert icon/tone vocabulary shared by both apps
     chat.ts        Chat list/thread wording and grouping helpers
     chat-cache.ts  Per-account, page-memory inbox and conversation cache
@@ -180,6 +181,9 @@ frontend/          Next.js App Router (TypeScript, Tailwind)
     booking-links.ts  Re-book and search-result links into /book/[slug] preselection
   src/components/
     ui/progressive-disclosure.tsx  Shared bounded-list and secondary-content controls
+    landing-page.tsx        Server-rendered home page for signed-out visitors
+    courtly-logo.tsx        The one logo; imports nothing, so small pages stay small
+    status-page.tsx         Shared look of the not-found and error pages
     calendar-connection-card.tsx  Shared student/coach personal integration UI
     chat/                   Account/session inbox, discovery, assignment, proposals
     student-app.tsx         The student app (/manage) — five-tab shell
@@ -238,6 +242,25 @@ liveness; `/api/health` performs database/schema readiness and reports
 configuration-derived capabilities. Do not make liveness query PostgreSQL or
 make an optional capability appear ready without its actual prerequisites.
 
+`/` is decided on the server by `homeDestination()` in `frontend/src/lib/site.ts`.
+A session cookie (either name the API sets) or a `tab`/`view` query renders the
+workspace app; anyone else gets the landing page. The cookie is only a hint for
+what to paint: the app still loads the session and sends a 401 to `/login`. A
+browser test that mocks the API has no cookie, so it must open `/?tab=home`.
+Keep the landing page factual: no invented customers, numbers, quotes or prices.
+
+`frontend/src/lib/api.ts` is also the outage boundary. A failure without a JSON
+`error` sentence did not come from Courtly's API (for example Railway's
+`Application not found` 404), so it reads "Courtly is temporarily unavailable"
+and its 404 becomes a 502, never a missing record. The API's generic 500
+sentence is replaced the same way; deliberate 502/503 sentences are kept.
+Reads stop after 30 seconds and writes after 60, longer than the server's own
+30-second transaction limit. A write that got no answer says its result is
+unknown and to check before repeating it. These errors use status 502/504
+because checkout keeps its idempotency key for `status >= 500`. The time limit
+covers each attempt, never the wait for step-up, and a caller's own abort is
+rethrown untouched.
+
 ### Important source directories omitted by a shallow feature search
 
 - `backend/src/payments/` splits checkout, policy evidence, provider calls,
@@ -286,6 +309,8 @@ make an optional capability appear ready without its actual prerequisites.
 | Change training groups or club growth insights | `backend/src/training-groups.ts`, `insights.ts`, `club-metrics.ts`, then the workspace views |
 | Change Google Calendar OAuth/sync | `backend/src/calendar.ts`, `calendar-sync.ts`, `google-calendar.ts`, then `frontend/src/components/calendar-connection-card.tsx` |
 | Change provider UI | `frontend/src/components/workspace/` |
+| Change club tools or their grouping | `toolGroups` and `canAccessExploreView()` in `workspace/shell-views.tsx`, `canAccessWorkspaceView()` in `workspace/app.tsx`, then the product tour |
+| Change the landing page, page titles, sitemap or share image | `frontend/src/components/landing-page.tsx`, `frontend/src/lib/site.ts`, and the metadata files in `frontend/src/app/` |
 | Change slot / conflict rules | `backend/src/scheduling.ts` |
 | Change finite booking series | `backend/src/booking-series.ts`, then the booking dialog/types |
 | Change Class/rental court allocation | `backend/src/venue-allocations.ts`, then `scheduling.ts` and `rentals.ts` |
@@ -447,6 +472,12 @@ safe cascade from the fact that Prisma makes it easy to declare one.
   affiliation. Keep the membership and instructor IDs so historical classes
   still identify the coach for the club safeguard; re-adding the same account
   restores those retained records.
+- Invitation links are `/signup?next=/account?invite=…` (coach) and
+  `…?staffInvite=…` (staff). `invitationKind()` in
+  `frontend/src/lib/account-security.ts` recognises them. Sign-up, sign-in, MFA
+  and a 401 on `/account` must all carry the `next` path back to `/account`,
+  whatever the account type, because that page accepts the invitation or
+  explains why this kind of account cannot.
 - Adding a coach resolves a registered account by exact username/email or an
   unambiguous exact name. Apply a supplied `Instructor.rescheduleNoticeHours`
   inside the same transaction when creating, claiming, or restoring the roster
@@ -468,9 +499,17 @@ safe cascade from the fact that Prisma makes it easy to declare one.
   response public-safe and use booking history only to distinguish "Your clubs"
   from clubs the student has not booked with yet.
 - Student Book uses that same complete club directory; a first-time student
-  does not need booking history or a pasted club URL. Provider Explore is the
-  grouped workspace tool hub, with owned-venue discovery under the named
-  **Rent a court** destination.
+  does not need booking history or a pasted club URL. On a computer the
+  provider sidebar lists every permitted tool directly, grouped by `toolGroups`.
+  On a phone the five tabs are Home, Calendar, Create (Book for a coach), Chat
+  and Tools. Calendar and Bookings switch between each other, Tools shows every
+  permitted tool at once, and Profile is the avatar in the top bar. Staff who
+  cannot see bookings get a Profile tab instead of Calendar. URLs keep
+  `tab=explore&view=…`. Owned-venue discovery is the **Rent a court** tool.
+- The student app loads the full club directory only when Explore, Book or the
+  home calendar opens, and rentals only when Explore opens. Stripe and the chat
+  screen load on demand; `frontend/tests/site.test.ts` fails if a shell imports
+  them statically again.
 
 ### Training companion: feedback, waitlists, credits, discovery
 
@@ -529,6 +568,9 @@ It is an engineering and operational baseline, not legal advice or a claim of
 certification. Keep unknown entity, vendor, tax, safeguarding, insurance, and
 response-ownership facts marked `BLOCKED` or `OPEN`; do not turn draft wording
 or a technical gate into evidence that an accountable person approved it.
+
+Legal pages show three states: approved, not approved, and “couldn’t check” when
+the API gives no readable answer. Only `approved` uses the approved wording.
 
 Production registration, online checkout, and Family consent writes remain
 closed until `LEGAL_DOCUMENTS_APPROVED_VERSION` and
@@ -1201,8 +1243,8 @@ sort unread-first, cap the list at `alertPageSize`, shade unread rows, and open
 a detail dialog that links through to the subject.
 
 Alerts are not a tab. Both apps reach them from the bell at the top right of
-the header, at every width, and keep the `?tab=alerts` route; Chat occupies the
-primary-navigation slot Alerts used to hold. Chat activity is deliberately not
+the header, at every width, and keep the `?tab=alerts` route; Chat is in the
+primary navigation. Chat activity is deliberately not
 duplicated into either alert store.
 
 ---
@@ -1281,6 +1323,13 @@ duplicated into either alert store.
   would with `openDisclosure()` or `revealChoice()` from
   `frontend/e2e/progressive-disclosure.ts`; when a UI change collapses content,
   update every journey that reads it in the same commit.
+- Every route sets a short `title`; the root layout adds `| Courtly`. Pages that
+  need sign-in or carry a token set `robots: { index: false, follow: false }`
+  and are not blocked in `robots.ts`, because a crawler must read a page to see
+  its `noindex`. Add a new public page to `PUBLIC_PAGE_PATHS` in `lib/site.ts`.
+- Browser tests reach workspace tools with `openWorkspaceTool()` from
+  `frontend/e2e/workspace-navigation.ts`, which uses the sidebar or the phone's
+  Tools page as a person would.
 - Product tours are versioned per account and role context in
   `frontend/src/lib/product-tour.ts`. New signups set a session hint, unseen
   tour versions launch after their destination shell is ready, and Profile
@@ -1525,6 +1574,7 @@ with real data, since only the second exercises repair and historical audits.
 | `CALENDAR_TOKEN_ENCRYPTION_KEYS` | backend | Comma-separated `keyId:base64` keys; each decodes to 32 bytes |
 | `CALENDAR_TOKEN_ACTIVE_KEY_ID` | backend | Key ID used to encrypt new OAuth tokens |
 | `BACKEND_URL` | frontend | Server-side rewrite target; build-time |
+| `PUBLIC_APP_ORIGIN` | frontend | Optional public web address for canonical links, share previews, robots and sitemap; build-time. Falls back to `VERCEL_PROJECT_PRODUCTION_URL`, then `http://localhost:3000` |
 | `ELEVER_RESET_CONFIRMATION` | one-off CLI | Exact destructive-operation phrase required by `demo:elever` |
 | `ELEVER_EXPECTED_DATABASE_SHA256` | one-off CLI | SHA-256 fingerprint of the exact `DATABASE_URL` targeted by `demo:elever` |
 | `ELEVER_CLUB_PASSWORD`, `ELEVER_LOH_PASSWORD`, `ELEVER_ENG_PASSWORD`, `ELEVER_DOMINIC_PASSWORD`, `ELEVER_STUDENT_PASSWORD` | one-off CLI | Distinct 12–72-byte passwords used only while provisioning/verifying the Elever fixture |

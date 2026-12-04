@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { COURTLY_CONTACT_EMAIL } from '@/lib/policies';
 
 export const metadata: Metadata = {
-  title: 'Security reporting | Courtly',
+  title: 'Report a security issue',
   description: 'How to report a potential Courtly security issue.',
 };
 

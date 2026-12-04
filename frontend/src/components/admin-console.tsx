@@ -8,7 +8,7 @@ import {
   adminBusinesses, adminDeleteBusiness, adminLogin, adminLogout, adminOverview, adminPurgeDemos, adminSession,
   ApiError, type AdminAuthMode, type AdminBusiness, type AdminOperator, type AdminOverview,
 } from '@/lib/api';
-import { CourtlyLogo } from '@/components/public-booking';
+import { CourtlyLogo } from '@/components/courtly-logo';
 import { ChatInbox } from '@/components/chat/chat-inbox';
 import { SafeguardingReportQueue } from '@/components/safeguarding/safeguarding-report-queue';
 import { PrivacyOperatorQueue } from '@/components/privacy/privacy-operator-queue';

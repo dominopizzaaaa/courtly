@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { LegacyBooking } from '@/components/legacy-booking';
 
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: 'Manage your booking', robots: { index: false, follow: false } };
 
 export default async function LegacyManageBookingPage({
   params,

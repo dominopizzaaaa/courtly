@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import policies from '../src/content/policies.json';
 import {
   COURTLY_CONTACT_EMAIL,
@@ -13,7 +13,7 @@ import {
   POLICY_EFFECTIVE_DATE,
   CURRENT_LEGAL_POLICY_SET_HASH,
 } from '../src/lib/policies';
-import { isExactLegalPublicationApproval } from '../src/lib/legal-publication';
+import { isExactLegalPublicationApproval, loadLegalPublicationStatus } from '../src/lib/legal-publication';
 
 describe('public policy contract', () => {
   it('publishes one complete, versioned policy set at stable paths', () => {
@@ -69,8 +69,8 @@ describe('public policy contract', () => {
     );
     expect(indexSource).toContain('Policy set under review');
     expect(indexSource).toContain('exact version and content hash');
-    expect(pageSource).toContain(`approved ? 'Effective' : 'Proposed effective date'`);
-    expect(pageSource).toContain(`approved ? 'Approved current policy' : 'Review draft; production acceptance is closed'`);
+    expect(pageSource).toContain(`status === 'approved' ? 'Effective'`);
+    expect(pageSource).toContain(`'not-approved': 'Review draft; production acceptance is closed'`);
     expect(pageSource).not.toContain('Offers and delivers the Class');
   });
 
@@ -84,6 +84,23 @@ describe('public policy contract', () => {
     expect(isExactLegalPublicationApproval({ legalPublication: {
       approved: false, version: POLICY_EFFECTIVE_DATE, contentHash: CURRENT_LEGAL_POLICY_SET_HASH,
     } })).toBe(false);
+  });
+
+  it('tells an unreadable status apart from an unapproved one', async () => {
+    const reply = (body: unknown, status = 200) => vi.stubGlobal('fetch', vi.fn(async () => Response.json(body, { status })));
+    const legalPublication = { approved: true, version: POLICY_EFFECTIVE_DATE, contentHash: CURRENT_LEGAL_POLICY_SET_HASH };
+    try {
+      reply({ legalPublication });
+      expect(await loadLegalPublicationStatus()).toBe('approved');
+      reply({ legalPublication: { ...legalPublication, approved: false } });
+      expect(await loadLegalPublicationStatus()).toBe('not-approved');
+      reply({ status: 'error', code: 404, message: 'Application not found' }, 404);
+      expect(await loadLegalPublicationStatus()).toBe('unknown');
+      reply({ ok: true });
+      expect(await loadLegalPublicationStatus()).toBe('unknown');
+      vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed'); }));
+      expect(await loadLegalPublicationStatus()).toBe('unknown');
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('includes the supplied Data Protection contact and no placeholder legal identity', () => {

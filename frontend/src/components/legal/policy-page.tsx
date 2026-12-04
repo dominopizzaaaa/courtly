@@ -1,15 +1,22 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { AlertTriangle, ArrowLeft, CircleDot, Info, Mail, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Info, Mail, ShieldCheck } from 'lucide-react';
+import type { LegalPublicationStatus } from '@/lib/legal-publication';
 import { COURTLY_CONTACT_EMAIL, POLICY_EFFECTIVE_DATE, POLICY_EFFECTIVE_DATE_LABEL } from '@/lib/policies';
 
 export type PolicySectionLink = { id: string; label: string };
 
-export function PolicyPage({ title, description, version, approved, sections, children }: {
+const publicationStatusLabel: Record<LegalPublicationStatus, string> = {
+  approved: 'Approved current policy',
+  'not-approved': 'Review draft; production acceptance is closed',
+  unknown: 'We couldn’t check the status just now. Please reload the page later.',
+};
+
+export function PolicyPage({ title, description, version, status, sections, children }: {
   title: string;
   description: string;
   version: string;
-  approved: boolean;
+  status: LegalPublicationStatus;
   sections: readonly PolicySectionLink[];
   children: ReactNode;
 }) {
@@ -23,8 +30,8 @@ export function PolicyPage({ title, description, version, approved, sections, ch
       <p className="!mt-5 max-w-3xl text-base leading-7 text-[#58675d] sm:text-lg">{description}</p>
       <dl id="version-information" className="mt-7 flex flex-wrap gap-x-8 gap-y-3 border-t border-[#e8ece5] pt-5 text-sm">
         <div><dt className="font-semibold text-[#314b3b]">Version</dt><dd className="mt-1 text-[#59675c]">{version}</dd></div>
-        <div><dt className="font-semibold text-[#314b3b]">{approved ? 'Effective' : 'Proposed effective date'}</dt><dd className="mt-1 text-[#59675c]"><time dateTime={POLICY_EFFECTIVE_DATE}>{POLICY_EFFECTIVE_DATE_LABEL}</time></dd></div>
-        <div><dt className="font-semibold text-[#314b3b]">Publication status</dt><dd className="mt-1 text-[#59675c]">{approved ? 'Approved current policy' : 'Review draft; production acceptance is closed'}</dd></div>
+        <div><dt className="font-semibold text-[#314b3b]">{status === 'approved' ? 'Effective' : status === 'unknown' ? 'Effective date on this version' : 'Proposed effective date'}</dt><dd className="mt-1 text-[#59675c]"><time dateTime={POLICY_EFFECTIVE_DATE}>{POLICY_EFFECTIVE_DATE_LABEL}</time></dd></div>
+        <div><dt className="font-semibold text-[#314b3b]">Publication status</dt><dd className="mt-1 text-[#59675c]">{publicationStatusLabel[status]}</dd></div>
       </dl>
     </header>
     <div className="mt-8 grid items-start gap-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-12">
@@ -77,8 +84,4 @@ export function ContactBlock({ privacy = false }: { privacy?: boolean }) {
       <div><h3 className="!mt-0 !text-base !font-semibold">{privacy ? 'Data Protection contact' : 'Contact Courtly'}</h3><p className="!mt-2 text-sm">Email <a href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a>. Please do not include passwords, full payment-card details, or unnecessary sensitive information.</p></div>
     </div>
   </div>;
-}
-
-export function LegalBrand() {
-  return <span className="inline-flex items-center gap-2 text-xl font-bold tracking-[-0.8px] text-[#174c3c]"><span className="grid h-8 w-8 place-items-center rounded-full bg-[#174c3c] text-[#d8e9bb]"><CircleDot size={25} strokeWidth={1.4} aria-hidden="true" /></span>Courtly<span aria-hidden="true" className="mt-2 h-1.5 w-1.5 rounded-full bg-[#a6bb7d]" /></span>;
 }

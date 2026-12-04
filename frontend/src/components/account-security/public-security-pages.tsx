@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowRight, Check, KeyRound, Loader2, LockKeyhole, MailCheck, ShieldCheck } from 'lucide-react';
-import { CourtlyLogo } from '@/components/public-booking';
+import { CourtlyLogo } from '@/components/courtly-logo';
 import { Button } from '@/components/ui/button';
 import {
   ApiError, completeMfaLogin, confirmAccountEmailChange, requestPasswordReset, resetAccountPassword,

@@ -55,6 +55,7 @@ import {
   registerStudentAccount,
   requestAccountReschedule,
 } from "@/lib/api";
+import { CourtlyLogo } from '@/components/courtly-logo';
 import { storeMfaLoginChallenge } from '@/lib/account-security';
 import type {
   AccountBooking,
@@ -530,30 +531,6 @@ function StudentAccountAccess({
         </p>
       </form>
     </section>
-  );
-}
-export function CourtlyLogo({ light = false }: { light?: boolean }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-2 text-[22px] font-bold tracking-[-1px] sm:gap-2.5 sm:text-[27px] sm:tracking-[-1.2px]",
-        light ? "text-white" : "text-[#174c3c]",
-      )}
-    >
-      <span
-        className={cn(
-          "flex h-7 w-7 items-center justify-center rounded-full sm:h-8 sm:w-8",
-          light ? "bg-[#d6e7b7] text-[#174c3c]" : "bg-[#174c3c] text-[#d8e9bb]",
-        )}
-      >
-        <CircleDot
-          className="h-6 w-6 sm:h-[26px] sm:w-[26px]"
-          strokeWidth={1.4}
-        />
-      </span>
-      Courtly
-      <span className="-ml-1 mt-2 h-1.5 w-1.5 rounded-full bg-[#a6bb7d]" />
-    </span>
   );
 }
 export function PublicShell({

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRight, BookOpenText, ShieldCheck } from 'lucide-react';
 import { POLICY_DOCUMENTS, POLICY_EFFECTIVE_DATE, POLICY_EFFECTIVE_DATE_LABEL } from '@/lib/policies';
-import { loadLegalPublicationApproval } from '@/lib/legal-publication';
+import { loadLegalPublicationStatus } from '@/lib/legal-publication';
 
 export const metadata: Metadata = {
   title: 'Legal & policies',
@@ -19,14 +19,14 @@ const descriptions = {
 } satisfies Record<(typeof POLICY_DOCUMENTS)[number]['key'], string>;
 
 export default async function LegalIndexPage() {
-  const approved = await loadLegalPublicationApproval();
+  const status = await loadLegalPublicationStatus();
   return <div className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8 sm:py-14 lg:px-10">
     <header className="max-w-3xl">
       <span className="grid h-12 w-12 place-items-center rounded-2xl border border-[#dce6d5] bg-[#edf3e7] text-[#54704c]"><BookOpenText size={23} aria-hidden="true" /></span>
       <p className="!mt-6 text-xs font-semibold uppercase tracking-[0.16em] text-[#596f4f]">Clear rules, shared court</p>
       <h1 className="!mt-2 !text-4xl !font-semibold !leading-tight !tracking-[-1px] text-[#183c2e] sm:!text-5xl">Legal &amp; policies</h1>
       <p className="!mt-5 text-base leading-7 text-[#58675d] sm:text-lg">These documents describe Courtly’s product functions and the selected club information recorded for bookings, facility rentals, and Packages. Product labels do not decide unresolved contracting, supply, payment-recipient, refund, or tax roles.</p>
-      <p className="!mt-3 text-sm text-[#647267]">{approved ? <>Current approved set: version {POLICY_EFFECTIVE_DATE}, effective <time dateTime={POLICY_EFFECTIVE_DATE}>{POLICY_EFFECTIVE_DATE_LABEL}</time>.</> : <>Policy set under review: version {POLICY_EFFECTIVE_DATE}, proposed effective date <time dateTime={POLICY_EFFECTIVE_DATE}>{POLICY_EFFECTIVE_DATE_LABEL}</time>. Production acceptance is closed until the backend confirms this exact version and content hash.</>}</p>
+      <p className="!mt-3 text-sm text-[#647267]">{status === 'approved' ? <>Current approved set: version {POLICY_EFFECTIVE_DATE}, effective <time dateTime={POLICY_EFFECTIVE_DATE}>{POLICY_EFFECTIVE_DATE_LABEL}</time>.</> : status === 'unknown' ? <>Version {POLICY_EFFECTIVE_DATE}, dated <time dateTime={POLICY_EFFECTIVE_DATE}>{POLICY_EFFECTIVE_DATE_LABEL}</time>. We couldn’t check whether this set is currently approved. Please reload the page later.</> : <>Policy set under review: version {POLICY_EFFECTIVE_DATE}, proposed effective date <time dateTime={POLICY_EFFECTIVE_DATE}>{POLICY_EFFECTIVE_DATE_LABEL}</time>. Production acceptance is closed until the backend confirms this exact version and content hash.</>}</p>
     </header>
     <div className="mt-10 grid gap-4 md:grid-cols-2">
       {POLICY_DOCUMENTS.map(document => <Link key={document.key} href={document.path} className="group flex min-h-40 flex-col rounded-2xl border border-[#dee6da] bg-white p-6 shadow-[0_12px_34px_rgba(31,69,51,0.04)] transition hover:border-[#b8cbaa] hover:shadow-[0_16px_40px_rgba(31,69,51,0.08)]">

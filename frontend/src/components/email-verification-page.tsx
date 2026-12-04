@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Loader2, MailCheck, RefreshCw } from 'lucide-react';
-import { CourtlyLogo } from '@/components/public-booking';
+import { CourtlyLogo } from '@/components/courtly-logo';
 import { Button } from '@/components/ui/button';
 import { ApiError, resendAccountEmailVerification, verifyAccountEmail } from '@/lib/api';
 import { consumeWindowVerificationToken, releaseWindowVerificationToken } from '@/lib/email-verification';

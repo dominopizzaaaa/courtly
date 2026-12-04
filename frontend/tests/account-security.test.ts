@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  authDestination, clearMfaLoginChallenge, consumeFragmentToken, isRecentAuthRequired, readMfaLoginChallenge,
-  safeLocalReturnPath, storeMfaLoginChallenge,
+  accountLoginHref, authDestination, clearMfaLoginChallenge, consumeFragmentToken, invitationKind, isRecentAuthRequired, readMfaLoginChallenge,
+  safeLocalReturnPath, storeMfaLoginChallenge, suggestedAccountType,
 } from '../src/lib/account-security';
 import { registerRecentAuthHandler, requestRecentAuthentication } from '../src/lib/recent-auth-coordinator';
 import type { AuthSession, MfaLoginChallenge } from '../src/lib/types';
@@ -48,6 +48,36 @@ describe('MFA login challenge storage', () => {
     const storage = { getItem: () => JSON.stringify({ ...challenge, expiresAt: '2000-01-01T00:00:00.000Z' }) };
     expect(readMfaLoginChallenge(storage)).toBeNull();
     expect(readMfaLoginChallenge({ getItem: () => '{not json' })).toBeNull();
+  });
+});
+
+describe('club invitations', () => {
+  const coachPath = '/account?invite=abc_123';
+
+  it('recognises only an invitation that returns to the account page', () => {
+    expect(invitationKind(coachPath)).toBe('coach');
+    expect(invitationKind('/account?staffInvite=abc')).toBe('staff');
+    for (const path of ['/account', '/account?invite=', '/manage?invite=abc', '//evil.test/account?invite=abc', null]) expect(invitationKind(path)).toBeNull();
+  });
+
+  it('keeps the invitation when a signed-out person is sent to sign in', () => {
+    expect(accountLoginHref('?invite=abc_123')).toBe('/login?next=%2Faccount%3Finvite%3Dabc_123');
+    expect(accountLoginHref('?calendar=connected')).toBe('/login');
+  });
+
+  it('takes every account type back to the invitation, even one with its own workspace', () => {
+    const coach = { user: { accountType: 'COACH' }, business: { kind: 'CLUB', legacyReadOnly: false }, accessMode: 'COACH' } as AuthSession;
+    expect(authDestination(coach, coachPath)).toBe(coachPath);
+    expect(authDestination({ ...coach, user: { ...coach.user, accountType: 'CLUB' } }, coachPath)).toBe(coachPath);
+    expect(authDestination(coach, '/account')).toBe('/');
+  });
+
+  it('starts sign-up on the account type its link implies', () => {
+    expect(suggestedAccountType('?as=club', coachPath)).toBe('COACH');
+    expect(suggestedAccountType('', '/book/baseline')).toBe('STUDENT');
+    expect(suggestedAccountType('?as=club', null)).toBe('CLUB');
+    expect(suggestedAccountType('?as=player', null)).toBe('STUDENT');
+    expect(suggestedAccountType('?as=owner', null)).toBeNull();
   });
 });
 
