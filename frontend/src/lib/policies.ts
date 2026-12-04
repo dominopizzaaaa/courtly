@@ -1,6 +1,6 @@
 /** Names the exact text. A second set on the same day gets ".2", so the version
  * and the day it takes effect are two facts. */
-export const POLICY_VERSION = '2026-12-04.2' as const;
+export const POLICY_VERSION = '2026-12-04.3' as const;
 export const POLICY_EFFECTIVE_DATE = '2026-12-04' as const;
 export const POLICY_EFFECTIVE_DATE_LABEL = '4 December 2026' as const;
 
@@ -14,19 +14,19 @@ export const CURRENT_PACKAGE_TERMS_VERSION = POLICY_VERSION;
 // src/content/policies.json. Checkout records can retain these content-derived
 // identifiers even when a stable policy URL later serves a newer version.
 export const POLICY_CONTENT_HASHES = {
-  privacy: '2c8fda0b454d1ad1fb32f1d3324321f09fb4607ca3463fbc85d9f540f78843d8',
-  terms: 'c712a1b7f58905b5793546e46503b8e2bf1e9412063c3ca81058c46627222484',
-  acceptableUse: 'ff459740e633cc28989026fff9eb1c058f0a82c3dc3ae00c225e8d6ea123aa90',
-  cancellationRefunds: '1b4aa8bd77967b3f4a6e20afa2c2f22620adbcb938c0180331572b3d08de8ca7',
-  packageTerms: '3b1339667a8e258a638e62be815eabe647f5759795ef3a76b42f7e4d0e26feb5',
+  privacy: '6afd6d2b04cb521fe014a76c9473695b3d3830f8ea2a4bd4d0cc5c6e88725464',
+  terms: '4b0e87a8541816780e54955a404c790723c3426dcc7b51e2de258a59c82a09f7',
+  acceptableUse: 'd767e468aaff2574073f00f39eb212834dcf57bbaf2b8d2441310aa67011f4fb',
+  cancellationRefunds: '9e3051f45f881547ab578ab7983732021e52cfee2d25d246090b4e4f46d549ce',
+  packageTerms: 'a68b18cdc53b52c21089c93813c1d2c589b8a1a6e40e09552dec21d83b2e043c',
 } as const;
 
 // SHA-256 of the canonical ordered map { policyKey: { version, hash } }. The
 // backend requires this exact value as well as the version before production
 // acceptance paths are opened.
-export const CURRENT_LEGAL_POLICY_SET_HASH = '4539cf0c5aaad4da0a44a245ddec9ae05d774591d333b6d95f434ffc7cbce676' as const;
+export const CURRENT_LEGAL_POLICY_SET_HASH = 'e370e3ce9dd80d0ae34f0c9deeca1278a2667001a9e5a7de532182e16b8e4471' as const;
 
-export const COURTLY_CONTACT_EMAIL = 'domksj23@gmail.com' as const;
+export const COURTLY_CONTACT_EMAIL = 'courtly.sg@gmail.com' as const;
 
 export const POLICY_PATHS = {
   privacy: '/legal/privacy',

@@ -54,7 +54,7 @@ describe.sequential('privacy operations', () => {
   it('publishes DPO contact, legal routes, versions, and request tracking time', async () => {
     const response = await request(app).get('/api/public/compliance').expect(200);
     expect(response.body).toMatchObject({
-      dataProtectionOfficer: { email: 'domksj23@gmail.com' },
+      dataProtectionOfficer: { email: 'courtly.sg@gmail.com' },
       legal: {
         terms: { version: CURRENT_TERMS_VERSION, path: '/legal/terms' },
         privacy: { version: CURRENT_PRIVACY_NOTICE_VERSION, path: '/legal/privacy' },

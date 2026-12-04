@@ -21,7 +21,7 @@ describe('public security configuration', () => {
 
   it('publishes a bounded, non-HTTP security contact', () => {
     const contents = readFileSync(resolve('public/.well-known/security.txt'), 'utf8');
-    expect(contents).toContain('Contact: mailto:domksj23@gmail.com');
+    expect(contents).toContain('Contact: mailto:courtly.sg@gmail.com');
     expect(contents).toMatch(/Expires: \d{4}-\d{2}-\d{2}T00:00:00Z/);
     expect(contents).not.toMatch(/https?:\/\/localhost|response|SLA/i);
   });

@@ -1,8 +1,8 @@
 import { config, production } from './config.js';
 
-export const CURRENT_TERMS_VERSION = '2026-12-04.2' as const;
-export const CURRENT_PRIVACY_NOTICE_VERSION = '2026-12-04.2' as const;
-export const CURRENT_LEGAL_POLICY_SET_HASH = '4539cf0c5aaad4da0a44a245ddec9ae05d774591d333b6d95f434ffc7cbce676' as const;
+export const CURRENT_TERMS_VERSION = '2026-12-04.3' as const;
+export const CURRENT_PRIVACY_NOTICE_VERSION = '2026-12-04.3' as const;
+export const CURRENT_LEGAL_POLICY_SET_HASH = 'e370e3ce9dd80d0ae34f0c9deeca1278a2667001a9e5a7de532182e16b8e4471' as const;
 
 export const LEGAL_ROUTES = Object.freeze({
   terms: '/legal/terms',
@@ -13,7 +13,7 @@ export const LEGAL_ROUTES = Object.freeze({
 });
 
 export const DATA_PROTECTION_OFFICER = Object.freeze({
-  email: 'domksj23@gmail.com',
+  email: 'courtly.sg@gmail.com',
 });
 
 export function legalDocumentsApproved(input: { version: string; hash: string }) {

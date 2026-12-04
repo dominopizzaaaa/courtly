@@ -4,7 +4,7 @@ Effective internal baseline: 2026-09-29
 
 Policy owner: `TBD`
 
-DPO approver contact: `domksj23@gmail.com`; named approver and dated approval remain `TBD`
+DPO approver contact: `courtly.sg@gmail.com`; named approver and dated approval remain `TBD`
 
 Status: `BLOCKED` for marketing campaigns
 

@@ -23,7 +23,7 @@ on-call system and retain a dated export or exercise record.
 | --- | --- | --- | --- | --- | --- |
 | Accountable executive | `TBD` | `TBD` | `TBD` | Business decisions and regulator notifications | `TBD` |
 | Incident commander | `TBD` | `TBD` | `TBD` | Coordinate, assign, declare severity, close | `TBD` |
-| DPO / privacy lead | `domksj23@gmail.com` (public contact; named individual not recorded) | `TBD` | `TBD` | PDPA assessment and notices | `TBD` |
+| DPO / privacy lead | `courtly.sg@gmail.com` (public contact; named individual not recorded) | `TBD` | `TBD` | PDPA assessment and notices | `TBD` |
 | Security/engineering lead | `TBD` | `TBD` | `TBD` | Containment, evidence, recovery | `TBD` |
 | Safeguarding lead | `TBD` | `TBD` | `TBD` | Child/adult safety and external referral | `TBD` |
 | WSH owner / relevant club | `TBD` | `TBD` | `TBD` | Care, scene control, MOM/WICA/insurer decision | `TBD` |

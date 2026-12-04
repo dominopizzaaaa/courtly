@@ -4,7 +4,7 @@ Snapshot date: 2026-09-29
 
 Register owner: `TBD`
 
-DPO public contact: `domksj23@gmail.com`; named approver and dated approval remain `TBD`
+DPO public contact: `courtly.sg@gmail.com`; named approver and dated approval remain `TBD`
 
 Overall status: `UNVERIFIED/TBD`
 

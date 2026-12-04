@@ -3,7 +3,7 @@
     "key": "privacy",
     "title": "Privacy Notice",
     "summary": "What Courtly knows about you, why, who sees it, and the choices you have. It includes a short version for anyone under 18.",
-    "version": "2026-12-04.2",
+    "version": "2026-12-04.3",
     "effectiveDate": "2026-12-04",
     "sections": [
       {
@@ -208,7 +208,7 @@
     "key": "terms",
     "title": "Terms of Service",
     "summary": "The agreement for using Courtly: what Courtly provides, what clubs are responsible for, and the limits on Courtly’s liability.",
-    "version": "2026-12-04.2",
+    "version": "2026-12-04.3",
     "effectiveDate": "2026-12-04",
     "sections": [
       {
@@ -512,7 +512,7 @@
     "key": "acceptableUse",
     "title": "Acceptable Use & Safeguarding Policy",
     "summary": "Rules for respectful, lawful use of Courtly, and who is responsible for keeping children and vulnerable people safe.",
-    "version": "2026-12-04.2",
+    "version": "2026-12-04.3",
     "effectiveDate": "2026-12-04",
     "sections": [
       {
@@ -605,7 +605,7 @@
           },
           {
             "kind": "paragraph",
-            "text": "For a concern about a session, coach, or venue, contact the club as soon as it is safe. Also contact Courtly at [domksj23@gmail.com](mailto:domksj23@gmail.com) when the concern involves a Courtly account, club page, booking, privacy issue, or misuse of the platform. Include the account or club, the approximate time, and a short description. Do not email passwords, full card details, or unnecessary intimate material."
+            "text": "For a concern about a session, coach, or venue, contact the club as soon as it is safe. Also contact Courtly at [courtly.sg@gmail.com](mailto:courtly.sg@gmail.com) when the concern involves a Courtly account, club page, booking, privacy issue, or misuse of the platform. Include the account or club, the approximate time, and a short description. Do not email passwords, full card details, or unnecessary intimate material."
           }
         ]
       },
@@ -638,7 +638,7 @@
     "key": "cancellationRefunds",
     "title": "Cancellation & Refund Policy",
     "summary": "What you get back when you, the club, or the coach cancels or moves a booking. Refunds are the responsibility of the club that sold it.",
-    "version": "2026-12-04.2",
+    "version": "2026-12-04.3",
     "effectiveDate": "2026-12-04",
     "sections": [
       {
@@ -759,7 +759,7 @@
     "key": "packageTerms",
     "title": "Package & Membership Terms",
     "summary": "How credits, packages, and memberships at a club work: what you buy, where you can use it, and when it ends.",
-    "version": "2026-12-04.2",
+    "version": "2026-12-04.3",
     "effectiveDate": "2026-12-04",
     "sections": [
       {
@@ -826,7 +826,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Each package shows how long its credits last, or that they do not expire. The expiry date of every lot is shown under Credits. Credits cannot be used after they expire, and they are not refunded or extended automatically. We try to email you before credits expire, but check the date yourself. You can ask the club for more time, and the club decides. Mandatory legal rights still apply."
+            "text": "Each package shows how long its credits last, or that they do not expire. You can see when your credits expire under Credits. Credits cannot be used after they expire, and they are not refunded or extended automatically. We try to email you before credits expire, but check the date yourself. You can ask the club for more time, and the club decides. Mandatory legal rights still apply."
           }
         ]
       },
@@ -840,7 +840,7 @@
               "A membership lets you book certain table types, inside certain days and hours, for one fixed period, without paying for each booking. The club may limit how many bookings you can make per day. All of this is shown before you buy.",
               "It covers tables only. Classes and 1-1 coaching are paid for separately.",
               "It ends by itself on the date shown. It does not renew, and you are not charged again.",
-              "It is for your account only and cannot be moved to another person or club. It does not guarantee that a table will be free."
+              "It belongs to your account and cannot be moved to another person or club. You may use it to book a table for someone else. It does not guarantee that a table will be free."
             ]
           }
         ]

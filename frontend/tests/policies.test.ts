@@ -106,7 +106,7 @@ describe('public policy contract', () => {
 
   it('includes the supplied Data Protection contact and no placeholder legal identity', () => {
     const content = JSON.stringify(policies);
-    expect(COURTLY_CONTACT_EMAIL).toBe('domksj23@gmail.com');
+    expect(COURTLY_CONTACT_EMAIL).toBe('courtly.sg@gmail.com');
     expect(content).toContain(COURTLY_CONTACT_EMAIL);
     expect(content).not.toMatch(/\b(?:TBD|TODO|INSERT|PLACEHOLDER)\b/i);
   });

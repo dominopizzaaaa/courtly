@@ -264,7 +264,7 @@ to a different product, RallyOne.
 ## 6. Legal and payment gates
 
 - Policies live in `frontend/src/content/policies.json`. The version names the
-  text (`2026-12-04.2` is the second set that day) and `effectiveDate` is the day.
+  text (`2026-12-04.3` is the third set that day) and `effectiveDate` is the day.
   Their version and
   content hash are repeated in `frontend/src/lib/policies.ts`,
   `backend/src/legal-policy.ts` and `backend/src/payments/compliance.ts`; tests
