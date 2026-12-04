@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.2.1** · Last updated 2026-12-04
+**Version 5.3.0** · Last updated 2026-12-04
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -126,6 +126,14 @@ frontend/               Next.js App Router, Tailwind
   whatever its status: cancelling clears it unless the club pays for late ones.
 - An expired hold stops counting at once; `livePlace()` and `holdsItsTime()` are
   the filters. The sweep only tidies up.
+- A place's own `cancelHours` decides when it was free to cancel, through
+  `freeCancelUntil()`. What came back is `placeReturned()` in `bookings/ending.ts`:
+  never show the price instead.
+- `TIME_NOT_BOOKABLE` means nobody took that time (closed, too soon, too far).
+  `SLOT_TAKEN` means someone did. The page's heading follows the code.
+- A staff write that moves money carries an `idempotencyKey`; `alreadyDone()` claims
+  it in the same transaction. `mapVersion()` is worked out from the stored map, and a
+  map save without the current one answers 409.
 - Integer cents everywhere, credits included. Never a float.
 - Every query about a club filters by `businessId`. Ids from the browser are
   looked up inside that club before use, and the wrong club answers 404.
@@ -161,7 +169,13 @@ frontend/               Next.js App Router, Tailwind
   page goes in `PUBLIC_PAGE_PATHS`.
 - Stripe and the map editor load on demand, not with every page.
 - What a player has chosen lives in the address, so it survives signing in.
-  Names and ages of guests never do.
+  Names and ages of guests never do: `lib/booking/guest.ts` keeps them in the tab
+  until booked or signed out. Anything that signs a person out calls `forgetGuest()`.
+- `StartAtTop` in the root layout makes every opened page start at its top.
+- A form with its own Save calls `useUnsaved(changed)` from `shell/unsaved-guard.tsx`,
+  and a settings form sends only what changed (`useEdits`). A dialog people type in
+  spreads `useKeepTyped().guard`. A date box in the calendar is `calendar/date-input.tsx`:
+  a controlled `type=date` loses what people type.
 - A table is called by its tier and number, "Normal Table 4", everywhere
   (`tableName`, also in `backend/src/money/format.ts` for emails). The map and the list always offer the same choice.
 - The price shown while choosing is a preview of `backend/src/pricing.ts`, and a
@@ -204,10 +218,10 @@ credentials into it, its issues, its pull requests, or its CI logs.
 
 | Part | Where |
 | --- | --- |
-| Website | Vercel project `booking-website`, root `frontend`, `https://booking-website-xi.vercel.app` |
+| Website | Vercel project `booking-website`, root `frontend`, region `sin1`, `https://booking-website-xi.vercel.app` |
 | API | Vercel project `courtly-api`, root `backend`, region `sin1`, `https://courtly-api.vercel.app` |
 | Database | Neon `courtly-db`, free plan, Singapore, provisioned through the Vercel Marketplace and connected only to `courtly-api` production |
-| Background jobs | `.github/workflows/background-jobs.yml` every 30 minutes, plus a daily Vercel cron |
+| Background jobs | 24 daily Vercel crons in `backend/vercel.json`, one each hour, plus `.github/workflows/background-jobs.yml` as an extra |
 | Payments | Courtly's own Stripe sandbox; see below |
 
 - Pushing `main` deploys the website to production. The API is **not** connected
@@ -230,8 +244,8 @@ credentials into it, its issues, its pull requests, or its CI logs.
   calls a provider starts no new call after `until`: Vercel ends the function at
   60 seconds and the other jobs need their share.
 - `CRON_SECRET` must match in the `courtly-api` environment and the GitHub
-  Actions secret. GitHub disables scheduled workflows after 60 days without
-  repository activity; re-enable this one if reminders stop.
+  Actions secret. Vercel's free plan allows each cron once a day, so there is one
+  per hour. Never depend on the GitHub schedule: it had not run once on its first day.
 - Production builds of `courtly-api` migrate over `DATABASE_URL_UNPOOLED`.
   Runtime uses the pooled `DATABASE_URL`, so use only transaction-scoped
   advisory locks (`pg_advisory_xact_lock`), never session-scoped ones.
@@ -302,6 +316,15 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.3.0 — 2026-12-04
+
+Fixes from a pre-launch check of the whole product. Places keep the cancellation
+limit they were booked under; clubs without online payment say how to pay before
+sign-up; background work runs every hour; retries after a lost answer never book,
+sell or give credits twice; people stay where they were when a session ends; maps,
+settings and series changes no longer overwrite each other; privacy requests reach
+the operator; and keyboard, zoom, iPhone and light-colour problems are gone.
 
 ### 5.2.1 — 2026-12-04
 
