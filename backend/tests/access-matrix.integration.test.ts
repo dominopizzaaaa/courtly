@@ -47,7 +47,7 @@ const manage: Record<string, Audience> = {
   // These show a person only what calendarBookingJson() lets them see.
   'GET /calendar': 'TEAM', 'GET /bookings/:id': 'TEAM', 'GET /today': 'TEAM', 'GET /booking-options': 'TEAM',
   'GET /live': ['BOOKINGS'], 'GET /player-search': 'OWN',
-  'POST /bookings': 'OWN', 'POST /bookings/preview': 'OWN', 'PATCH /bookings/:id': 'OWN', 'POST /bookings/:id/move': 'OWN', 'POST /bookings/:id/cancel': 'OWN',
+  'POST /bookings': 'OWN', 'POST /bookings/preview': 'OWN', 'PATCH /bookings/:id': 'OWN', 'POST /bookings/:id/move': 'OWN', 'GET /bookings/:id/cancel': 'OWN', 'POST /bookings/:id/cancel': 'OWN',
   'POST /places/:id/accept': 'OWN', 'POST /places/:id/decline': 'OWN', 'POST /places/:id/attendance': 'OWN',
   'POST /bookings/:id/places': ['BOOKINGS'], 'POST /places/:id/cancel': ['BOOKINGS'],
   'GET /players': ['PLAYERS'], 'POST /players': ['PLAYERS'], 'GET /players/:userId': ['PLAYERS'], 'PATCH /players/:userId': ['PLAYERS'],

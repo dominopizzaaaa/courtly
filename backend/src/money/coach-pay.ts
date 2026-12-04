@@ -15,8 +15,9 @@ type Tx = Prisma.TransactionClient;
  * it here, so this is bookkeeping: no money moves.
  *
  * `ended` is the one definition of a session that can earn pay: a class that
- * ran, or a 1-1 whose place was confirmed or cancelled too late. Whether it
- * does is `coachPayDue`. The booking slice clears that for every cancellation
+ * ran, a 1-1 whose place was confirmed or cancelled too late, or anything
+ * cancelled that staff chose to pay for. Whether it does is `coachPayDue`. The
+ * booking slice clears that for every cancellation
  * except a late one the club still pays for (payCoachForLateCancel), and staff
  * can set it either way for one session. Giving a late cancellation back to the
  * player is between them and the club, so it changes nothing here.
@@ -26,8 +27,9 @@ const ended = (businessId: string, now: Date): Prisma.BookingWhereInput => ({
   OR: [
     { kind: 'CLASS', status: 'ACTIVE' },
     { kind: 'COACHING', status: 'ACTIVE', places: { some: { status: 'CONFIRMED' } } },
-    // Cancelled too late, which also ended the booking.
-    { kind: 'COACHING', status: 'CANCELLED', OR: [{ coachPayDue: true }, { places: { some: { lateCancel: true } } }] },
+    // Cancelling clears coachPayDue, unless it was too late or staff set it again.
+    { status: 'CANCELLED', coachPayDue: true },
+    { kind: 'COACHING', status: 'CANCELLED', places: { some: { lateCancel: true } } },
   ],
 });
 /** Earned and in no payout that still stands. */
@@ -79,7 +81,8 @@ export async function coachPayDetail(club: Business, memberId: string): Promise<
     const place = session.kind === 'COACHING' ? session.places[0] : undefined;
     const extra = place ? `${place.guestName || place.user?.name || ''}${place.lateCancel ? ' (cancelled late)' : place.attendance === 'ABSENT' ? ' (did not come)' : ''}` : '';
     const name = session.classType?.name ?? session.coachingType?.name ?? 'Session';
-    return { bookingId: session.id, title: extra ? `${name}, ${extra}` : name, startAt: session.startAt.toISOString(), pay: session.coachPay, due: session.coachPayDue };
+    const called = session.status === 'CANCELLED' && !place?.lateCancel ? ' (cancelled)' : '';
+    return { bookingId: session.id, title: `${extra ? `${name}, ${extra}` : name}${called}`, startAt: session.startAt.toISOString(), pay: session.coachPay, due: session.coachPayDue };
   });
   return {
     memberId: member.id, name: member.user.name, owed: unpaid.reduce((sum, session) => sum + (session.due ? session.pay : 0), 0), unpaid,

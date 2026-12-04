@@ -2,7 +2,7 @@ import { Router, type Request } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { can, requirePermission, type TeamRequest } from '../access.js';
-import type { AddPlaceInput, BookFor, CalendarBooking, CalendarRange, LiveTables, PlayerMatch, StaffBookingInput, StaffCancelInput, StaffCancelPlaceInput, StaffMoveInput } from '../contract.js';
+import type { AddPlaceInput, BookFor, CalendarBooking, CalendarRange, LiveTables, PlayerMatch, StaffBookingInput, StaffCancelInput, StaffCancelPlaceInput, StaffCancelPreview, StaffMoveInput } from '../contract.js';
 import { clubDate } from '../club-time.js';
 import { closureJson } from '../clubs/json.js';
 import { prisma } from '../db.js';
@@ -13,7 +13,7 @@ import { addDays, dayWindow, during, holdsItsTime } from './availability.js';
 import { cents, date, guest, id, instant, longMinutes, minutes, nothing, reason } from './input.js';
 import { calendarBookingJson, calendarInclude, seesDetails } from './json.js';
 import { acceptPlace, cancelPlaceByStaff, declinePlace, markAttendance, type Actor } from './places.js';
-import { addPlace, cancelByStaff, createByStaff, moveByStaff, previewByStaff, updateBooking } from './staff.js';
+import { addPlace, cancelByStaff, createByStaff, moveByStaff, previewByStaff, previewCancelByStaff, updateBooking } from './staff.js';
 import { bookingOptions } from './options.js';
 import { clubToday } from './today.js';
 
@@ -117,7 +117,7 @@ const create = z.discriminatedUnion('kind', [
   z.object({ ...common, kind: z.literal('CLASS'), classTypeId: id, memberId: id.nullable() }).strict(),
   z.object({ ...common, kind: z.literal('COACHING'), coachingTypeId: id, memberId: id, for: bookFor, method: staffMethod, price: cents.optional() }).strict(),
 ]) satisfies z.ZodType<StaffBookingInput, z.ZodTypeDef, unknown>;
-const move = z.object({ startAt: instant, minutes: longMinutes.optional(), tableIds, memberId: id.nullable().optional(), series: z.boolean() }).strict() satisfies z.ZodType<StaffMoveInput, z.ZodTypeDef, unknown>;
+const move = z.object({ startAt: instant, minutes: longMinutes.optional(), tableIds, memberId: id.nullable().optional(), series: z.boolean(), was: z.object({ startAt: instant, endAt: instant, tableIds, memberId: id.nullable() }).strict().optional() }).strict() satisfies z.ZodType<StaffMoveInput, z.ZodTypeDef, unknown>;
 const cancel = z.object({ reason, series: z.boolean() }).strict() satisfies z.ZodType<StaffCancelInput, z.ZodTypeDef, unknown>;
 const placeInput = z.object({ for: bookFor, method: staffMethod, price: cents.optional() }).strict() satisfies z.ZodType<AddPlaceInput, z.ZodTypeDef, unknown>;
 const cancelPlace = z.object({ reason, giveBack: z.boolean() }).strict() satisfies z.ZodType<StaffCancelPlaceInput, z.ZodTypeDef, unknown>;
@@ -129,12 +129,13 @@ bookingsTeamRouter.post('/bookings', asyncRoute<TeamRequest>(async (req, res) =>
 }));
 bookingsTeamRouter.post('/bookings/preview', asyncRoute<TeamRequest>(async (req, res) => { res.json(await previewByStaff(actorOf(req), create.parse(req.body))); }));
 bookingsTeamRouter.patch('/bookings/:id', asyncRoute<TeamRequest>(async (req, res) => {
-  const input = z.object({ notes: z.string().trim().max(2000).optional(), coachPayDue: z.boolean().optional() }).strict().parse(req.body);
+  const input = z.object({ notes: z.string().trim().max(2000).optional(), notesWere: z.string().max(2000).optional(), coachPayDue: z.boolean().optional() }).strict().parse(req.body);
   res.json(await bookingJson(req, await updateBooking(actorOf(req), param(req, 'id'), input)));
 }));
 bookingsTeamRouter.post('/bookings/:id/move', asyncRoute<TeamRequest>(async (req, res) => {
   res.json(await bookingJson(req, await moveByStaff(actorOf(req), param(req, 'id'), move.parse(req.body))));
 }));
+bookingsTeamRouter.get('/bookings/:id/cancel', asyncRoute<TeamRequest>(async (req, res) => { res.json(await previewCancelByStaff(actorOf(req), param(req, 'id')) satisfies StaffCancelPreview); }));
 bookingsTeamRouter.post('/bookings/:id/cancel', asyncRoute<TeamRequest>(async (req, res) => {
   res.json(await bookingJson(req, await cancelByStaff(actorOf(req), param(req, 'id'), cancel.parse(req.body))));
 }));

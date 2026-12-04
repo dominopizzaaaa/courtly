@@ -44,7 +44,7 @@ describe('what a club owes a coach', () => {
     const off = await session('COACHING', 'CAME', { due: false });
     for (const outcome of ['FREE_CANCEL', 'CLUB_CANCELLED', 'REQUESTED'] as const) await session('COACHING', outcome);
     await session('CLASS', 'CAME', { future: true });
-    await session('CLASS', 'CLUB_CANCELLED');
+    const calledOff = await session('CLASS', 'CLUB_CANCELLED');
 
     const all = await detail();
     expect(new Set(all.unpaid.filter(row => row.due).map(row => row.bookingId))).toEqual(new Set([...earns, ...depends].map(row => row.id)));
@@ -53,6 +53,15 @@ describe('what a club owes a coach', () => {
     expect(all.owed).toBe(2 * 8000 + 3 * 5000);
     expect(await summary()).toMatchObject({ owed: all.owed, sessionCount: 5, paidThisYear: 0 });
     expect(await owedToCoaches(sample.club.id)).toBe(all.owed);
+
+    // Staff can still decide to pay for a class that was called off.
+    expect(all.unpaid.map(row => row.bookingId)).not.toContain(calledOff.id);
+    const payAnyway = (coachPayDue: boolean) => owner.patch(manage(`/bookings/${calledOff.id}`)).send({ coachPayDue }).expect(200);
+    await payAnyway(true);
+    expect((await detail()).unpaid).toContainEqual(expect.objectContaining({ bookingId: calledOff.id, title: 'Beginner class (cancelled)', due: true, pay: 8000 }));
+    expect([(await detail()).owed, await owedToCoaches(sample.club.id)]).toEqual([all.owed + 8000, all.owed + 8000]);
+    await payAnyway(false);
+    expect((await detail()).owed).toBe(all.owed);
 
     // What the booking slice does when the club does not pay for these.
     await prisma.booking.updateMany({ where: { id: { in: depends.map(row => row.id) } }, data: { coachPayDue: false } });
