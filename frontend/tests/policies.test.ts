@@ -50,16 +50,17 @@ describe('public policy contract', () => {
     );
   });
 
-  it('qualifies unresolved commercial roles and labels age thresholds as product rules', () => {
+  it('names the club as the seller and keeps the liability limits lawful', () => {
     const content = JSON.stringify(policies);
     expect(content).toContain('one-year period before the request');
     expect(content).toContain('Under Courtly’s current product rules');
     expect(content).toContain('Under Courtly’s product rules');
-    expect(content).toContain('do not by themselves decide the contracting seller');
-    expect(content).toContain('does not decide who legally owes a refund');
-    expect(content).not.toContain('The identified club—not Courtly—offers and delivers');
-    expect(content).not.toContain('Ask the selling club');
-    expect(content).not.toContain('is responsible for service delivery and any money refund owed');
+    expect(content).toContain('The club named in Courtly offers, sells, and delivers its Classes, rentals, and Packages.');
+    expect(content).toContain('is responsible for delivering it and for any refund it owes you');
+    // These carve-outs are what keeps the rest of the section enforceable.
+    expect(content).toContain('death or personal injury caused by our negligence, for fraud');
+    expect(content).toContain('Your mandatory consumer rights remain.');
+    expect(content).not.toContain('do not by themselves decide the contracting seller');
   });
 
   it('keeps legal pages in review-draft language until exact backend approval', () => {

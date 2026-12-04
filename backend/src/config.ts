@@ -367,6 +367,9 @@ export const config = {
   // and AES-256-GCM encryption for account MFA secrets. Retired keys must be
   // retained while any claim, MFA credential, or recovery code references one.
   accountSecurityKeys,
+  // Owner-controlled. When false, people may register while no verification
+  // email can be sent; their address stays unverified and grants nothing.
+  signupRequiresEmailVerification: featureFlag(process.env.SIGNUP_REQUIRES_EMAIL_VERIFICATION, true),
   publicAppOrigin: publicAppOriginConfiguration(email.enabled),
   // Public policy publication and signup acceptance are production-disabled
   // until an accountable owner records approval of this exact version and

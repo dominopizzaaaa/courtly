@@ -43,4 +43,11 @@ describe('email verification claims', () => {
     expect(() => assertSignupEmailVerificationAvailable(false, false, { enabled: false, activeKeyId: '', keys: new Map() }))
       .not.toThrow();
   });
+
+  it('opens production signup without email only when the owner says so, and still needs the keyring', () => {
+    const keyring = { enabled: true, activeKeyId: 'v2', keys };
+    expect(() => assertSignupEmailVerificationAvailable(true, false, keyring, false)).not.toThrow();
+    expect(() => assertSignupEmailVerificationAvailable(true, false, { enabled: false, activeKeyId: '', keys: new Map() }, false))
+      .toThrowError(expect.objectContaining({ status: 503 }));
+  });
 });

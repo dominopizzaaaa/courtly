@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 4.13.0** · Last updated 2026-12-04
+**Version 4.14.0** · Last updated 2026-12-04
 
 Orientation for coding agents working on this repository. Read this before
 exploring; it exists so you do not start cold. **Update it in the same commit
@@ -595,6 +595,14 @@ to matter:
 
 ### Legal publication and compliance records
 
+The owner decided on 2026-12-04 that the published terms name the club as seller
+and provider of its activities and the party that owes refunds, with Courtly as
+the booking platform only. Keep product copy, checkout text, and the policies
+consistent with that. Keep the carve-outs for negligence causing death or
+injury, fraud, and mandatory consumer rights: Singapore law requires them, and
+removing them puts the whole limit at risk. GST treatment and the legal entity
+that operates Courtly remain **OPEN**.
+
 The public policy set is authored once in `frontend/src/content/policies.json`
 and exposed at stable `/legal/*` routes. `frontend/src/lib/policies.ts` and
 `backend/src/legal-policy.ts` must agree on each published version and exact
@@ -624,9 +632,17 @@ campaign-approval, and suppression design is implemented and reviewed.
 Every registration must submit the exact current Terms version, Privacy Notice
 version, and policy-set content hash. `SignupAcceptanceEvidence` is append-only
 and mirrors the immutable version, timestamp, and hash fields on `User`; child
-consent remains a separate record. Production signup fails closed unless
+consent remains a separate record. By default production signup fails closed unless
 transactional email, a canonical HTTPS `PUBLIC_APP_ORIGIN`, and the active
 `EMAIL_VERIFICATION_TOKEN_KEYS` key are usable.
+
+The owner may set `SIGNUP_REQUIRES_EMAIL_VERIFICATION=false` to open signup
+while no email can be sent (decision of 2026-12-04). The verification keyring
+and the legal gate still apply. Accounts then stay unverified, and **an
+unverified email is only a login name**: never grant access, link a record, or
+disclose anything because it matches. Password reset is unavailable in that
+mode, and the browser learns this from `accountEmailAvailable` on
+`GET /api/public/compliance`. Turn verification back on once email works.
 
 Email-verification claims store only a digest and key ID. The worker derives the
 bearer immediately before dispatch, links place it in a URL fragment, and the
@@ -1670,6 +1686,7 @@ with real data, since only the second exercises repair and historical audits.
 | `ACCOUNT_SECURITY_KEYS`, `ACCOUNT_SECURITY_ACTIVE_KEY_ID` | backend | Separate versioned 32-byte keyring for recovery claims, TOTP-secret encryption, and recovery-code digests |
 | `RATE_LIMIT_HASH_KEY` | backend | Deployment-wide 32-byte HMAC key for privacy-preserving shared rate-limit identifiers |
 | `OBSERVABILITY_TOKEN` | backend | Optional bearer for the otherwise hidden `/api/metrics` endpoint |
+| `SIGNUP_REQUIRES_EMAIL_VERIFICATION` | backend | Defaults to `true`; `false` lets people register in production while email is off |
 | `CRON_SECRET` | backend, GitHub Actions | Bearer that lets a scheduler run background jobs on serverless hosting; the endpoint is hidden without it |
 | `DATABASE_URL_UNPOOLED` | backend build | Direct connection used only by production migrations on Vercel |
 | `HTTP_LOGGING` | backend | Enables the redacted bounded-route request log; defaults on in production |
@@ -1736,6 +1753,15 @@ quickest way to tell which mode a deployment is in.
 ---
 
 ## Changelog
+
+### 4.14.0 — 2026-12-04
+
+Rewrote the Terms around the owner's decision that clubs sell and deliver their
+activities and Courtly only provides the platform, with lawful liability limits,
+club duties, and an indemnity. Checkout and policy-page wording now match, and
+the whole policy set moved to version 2026-12-04. Added an owner-controlled
+switch that opens production signup without email delivery, and honest password
+recovery copy for that mode.
 
 ### 4.13.0 — 2026-12-04
 

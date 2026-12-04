@@ -260,7 +260,10 @@ export function assertSignupEmailVerificationAvailable(
   isProduction = production,
   emailEnabled = config.email.enabled,
   keyring = configuredEmailVerificationKeyring(),
+  required = config.signupRequiresEmailVerification,
 ) {
+  // The keyring is still needed: every account gets a claim it can verify later.
+  if (!required && keyring.enabled && keyring.keys.has(keyring.activeKeyId)) return;
   if (!isProduction || (emailEnabled && keyring.enabled && keyring.keys.has(keyring.activeKeyId))) return;
   throw new HttpError(503, 'Account registration is temporarily unavailable because email verification is not configured.', {
     code: 'SIGNUP_EMAIL_VERIFICATION_UNAVAILABLE',

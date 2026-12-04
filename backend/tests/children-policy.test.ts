@@ -288,8 +288,8 @@ describe('evaluateAccountPolicy', () => {
 
   it('keeps the action code and current privacy policy version stable', () => {
     expect(ACCOUNT_ACTION_REQUIRED).toBe('ACCOUNT_ACTION_REQUIRED');
-    expect(CURRENT_PRIVACY_POLICY_VERSION).toBe('2026-09-29');
-    expect(isCurrentPrivacyPolicyVersion('2026-09-29')).toBe(true);
+    expect(CURRENT_PRIVACY_POLICY_VERSION).toBe('2026-12-04');
+    expect(isCurrentPrivacyPolicyVersion('2026-12-04')).toBe(true);
     expect(isCurrentPrivacyPolicyVersion('2026-09-28')).toBe(false);
     expect(isCurrentPrivacyPolicyVersion(null)).toBe(false);
   });

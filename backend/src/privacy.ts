@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { config } from './config.js';
 import { prisma } from './db.js';
 import { asyncRoute, HttpError, requireRecentAuth } from './http.js';
 import {
@@ -158,6 +159,9 @@ privacyPublicRouter.get('/compliance', asyncRoute(async (req, res) => {
   empty.parse(req.query);
   res.json({
     dataProtectionOfficer: DATA_PROTECTION_OFFICER,
+    // False only where the owner opened sign-up without email delivery, so the
+    // browser does not promise a reset or verification message.
+    accountEmailAvailable: config.email.enabled || config.signupRequiresEmailVerification,
     legalPublication: {
       approved: LEGAL_DOCUMENTS_APPROVED, version: CURRENT_TERMS_VERSION,
       contentHash: CURRENT_LEGAL_POLICY_SET_HASH,

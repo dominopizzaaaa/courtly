@@ -7,12 +7,13 @@ import { ArrowRight, Check, KeyRound, Loader2, LockKeyhole, MailCheck, ShieldChe
 import { CourtlyLogo } from '@/components/courtly-logo';
 import { Button } from '@/components/ui/button';
 import {
-  ApiError, completeMfaLogin, confirmAccountEmailChange, requestPasswordReset, resetAccountPassword,
+  ApiError, completeMfaLogin, confirmAccountEmailChange, isAccountEmailAvailable, requestPasswordReset, resetAccountPassword,
 } from '@/lib/api';
 import {
   authDestination, clearMfaLoginChallenge, consumeWindowFragmentToken, readMfaLoginChallenge,
   releaseWindowFragmentToken,
 } from '@/lib/account-security';
+import { COURTLY_CONTACT_EMAIL } from '@/lib/policies';
 import type { MfaMethod } from '@/lib/types';
 
 const field = '!min-h-12 !rounded-xl !border-[#dfe5df] !px-3.5 !text-base';
@@ -32,6 +33,12 @@ export function ForgotPasswordPage() {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
+  const [available, setAvailable] = useState(true);
+  useEffect(() => {
+    let current = true;
+    void isAccountEmailAvailable().then(value => { if (current) setAvailable(value); });
+    return () => { current = false; };
+  }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -42,6 +49,9 @@ export function ForgotPasswordPage() {
     catch (cause) { setError(cause instanceof Error ? cause.message : 'We could not send password reset instructions.'); }
     finally { setBusy(false); }
   }
+  if (!available) return <SecurityShell eyebrow="Account recovery" heading="Reset your password" description="Courtly can’t send password reset emails yet.">
+    <p className="mt-7 text-sm leading-relaxed text-[#59675c]">Write to <a className="font-semibold text-[#356148] underline" href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a> from your sign-in email address and we’ll help. Never send us your password.</p>
+  </SecurityShell>;
   return <SecurityShell eyebrow="Account recovery" heading="Reset your password" description="Enter the sign-in email for your Courtly account.">
     {sent ? <div className="mt-7"><span className="grid h-12 w-12 place-items-center rounded-full bg-[#edf5e4] text-[#4f6847]"><MailCheck size={22} /></span><h2 className="mt-4 text-lg font-semibold">Check your inbox</h2><p role="status" className="mt-2 text-sm leading-relaxed text-[#59675c]">If an eligible account exists for <strong className="break-all text-[#304b39]">{email.trim()}</strong>, a one-time reset link is on its way. For privacy, Courtly gives the same answer for every address.</p><Button asChild className="mt-6 w-full"><Link href="/login">Return to sign in<ArrowRight size={15} /></Link></Button></div>
       : <form className="mt-7 space-y-5" onSubmit={submit} noValidate><div><label htmlFor="forgot-password-email">Email address</label><input id="forgot-password-email" className={field} type="email" autoComplete="email" inputMode="email" maxLength={254} required autoFocus value={email} onChange={event => { setEmail(event.target.value); setError(''); }} disabled={busy} /></div>{error && <ErrorNotice>{error}</ErrorNotice>}<Button type="submit" size="lg" className="w-full" disabled={busy}>{busy ? <Loader2 size={16} className="animate-spin" /> : <MailCheck size={16} />}{busy ? 'Sending securely…' : 'Send reset link'}</Button><p className="text-center text-xs text-[#59675c]"><Link href="/login" className="font-semibold underline underline-offset-2">Back to sign in</Link></p></form>}
