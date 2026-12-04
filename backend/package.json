@@ -39,6 +39,12 @@
     "typescript": "^5.9.2",
     "vitest": "^3.2.4"
   },
+  "overrides": {
+    "@prisma/config": {
+      "deepmerge-ts": "^8.0.2",
+      "effect": "^3.22.6"
+    }
+  },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
   }
