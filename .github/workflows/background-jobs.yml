@@ -1,7 +1,7 @@
 name: Background jobs
 
-# Vercel's free plan runs cron jobs once a day. This keeps reminders, waitlist
-# offers, package alerts and email retries moving between those runs. Every 30
+# Vercel's free plan runs cron jobs once a day. This keeps reminders, expired
+# holds, credit alerts and email retries moving between those runs. Every 30
 # minutes leaves the free Neon database time to sleep.
 on:
   schedule:
