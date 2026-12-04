@@ -69,15 +69,22 @@ bookingsPublicRouter.get('/clubs/:slug/coaching-slots', requireLiveClub, optiona
   const query = z.object({ coachingTypeId: id, memberId: id, outletId: id, date, moving: optionalId }).parse(req.query);
   const now = new Date();
   const { type, coach } = await coachedType(prisma, club, query.coachingTypeId, query.memberId);
-  const day = dayWindow(club, query.date);
-  const window = { startAt: day.startAt, endAt: plus(day.endAt, type.minutes) };
   const options = await timesFor(req, query.moving, now);
-  const [times, commitments] = await Promise.all([
-    loadOutletTimes(prisma, club, query.outletId, window, options), loadCommitments(prisma, coach.userId, window, { ...options, google: true }),
-  ]);
-  if (!times) throw noOutlet();
+  /** Free starts for each date, from one load of the whole stretch. */
+  const startsOn = async (dates: string[]) => {
+    const window = { startAt: dayWindow(club, dates[0]!).startAt, endAt: plus(dayWindow(club, dates.at(-1)!).endAt, type.minutes) };
+    const [times, commitments] = await Promise.all([
+      loadOutletTimes(prisma, club, query.outletId, window, options), loadCommitments(prisma, coach.userId, window, { ...options, google: true }),
+    ]);
+    if (!times) throw noOutlet();
+    return (day: string) => coachingStarts(club, times, commitments, day, type, now);
+  };
+  const slots = (await startsOn([query.date]))(query.date);
+  const today = clubDate(club, now);
+  const after = Array.from({ length: 28 }, (_, index) => addDays(query.date < today ? today : query.date, index + (query.date < today ? 0 : 1))).filter(day => isBookableDate(club, day, now));
+  const laterStarts = !slots.length && after.length ? await startsOn(after) : null;
   res.json({
-    date: query.date, minutes: type.minutes, price: coachedTerms(type, coach.memberId).price,
-    slots: coachingStarts(club, times, commitments, query.date, type, now).map(startAt => ({ startAt: startAt.toISOString() })),
+    date: query.date, minutes: type.minutes, price: coachedTerms(type, coach.memberId).price, slots: slots.map(startAt => ({ startAt: startAt.toISOString() })),
+    nextDate: laterStarts ? after.find(day => laterStarts(day).length) ?? null : null,
   } satisfies CoachingSlots);
 }));

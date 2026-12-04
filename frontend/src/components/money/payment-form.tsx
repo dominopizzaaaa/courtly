@@ -18,7 +18,7 @@ function stripeFor(session: CheckoutSession) {
   if (!loaded.has(key)) loaded.set(key, loadStripe(session.publishableKey, { stripeAccount: session.stripeAccountId }).catch(() => null));
   return loaded.get(key)!;
 }
-type Props = { session: CheckoutSession; amount: number; currency: string; onPaid: () => void };
+type Props = { session: CheckoutSession; amount: number; currency: string; onPaid: () => void; /** Answers true when the order turned out to be settled already, for example in another tab. */ onFailed: () => Promise<boolean> };
 
 export default function PaymentForm(props: Props) {
   const { session } = props;
@@ -32,7 +32,7 @@ export default function PaymentForm(props: Props) {
 
 const notLoaded = 'The payment form could not load, so you haven’t been charged. Check your connection or ad blocker, then reload this page.';
 
-function Form({ session, amount, currency, onPaid }: Props) {
+function Form({ session, amount, currency, onPaid, onFailed }: Props) {
   const stripe = useStripe();
   const elements = useElements();
   const [state, setState] = useState<'LOADING' | 'READY' | 'SENDING' | 'BROKEN'>('LOADING');
@@ -51,6 +51,7 @@ function Form({ session, amount, currency, onPaid }: Props) {
     // Some banks confirm on their own page and come back to this address.
     const { error: failed, paymentIntent } = await stripe.confirmPayment({ elements, confirmParams: { return_url: window.location.href }, redirect: 'if_required' });
     if (paymentIntent && ['succeeded', 'processing'].includes(paymentIntent.status)) { onPaid(); return; }
+    if (await onFailed()) return;
     setError(failed?.message ?? 'The payment wasn’t finished, so you haven’t been charged. You can try again.');
     setState('READY');
   }

@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { club, sampleBooking } from '../e2e/fixtures/club';
 import { bookingCalendarFile } from '../src/lib/booking/calendar-file';
 import { bookingLengths, chooseAgainHref, confirmHref, groupTimes, readCoachingChoices, readConfirmTarget, readTableChoices } from '../src/lib/booking/choices';
-import { approvalText, bookingStatus, cancelOutcome, freeCancelText, moveDifference, moveProblem, packagesFor, paidText, passNotCovering, tableName, tableText, timeLeft } from '../src/lib/booking/words';
-import type { BookingTarget } from '../src/lib/contract';
+import { forgetGuest, readGuest, saveGuest } from '../src/lib/booking/guest';
+import { approvalText, bookingStatus, cameBackText, cancelOutcome, freeCancelText, holdEnded, moveDifference, moveProblem, packagesFor, paidText, refusedPassText, tableName, tableText, timeLeft } from '../src/lib/booking/words';
+import type { BookingTarget, PassRefusal, Quote } from '../src/lib/contract';
 
 const today = '2026-12-04';
 const now = Date.parse('2026-12-05T00:00:00Z');
@@ -59,38 +60,91 @@ describe('what a booking says', () => {
     expect(bookingStatus(sampleBooking(), Date.parse('2026-12-12T00:00:00Z')).label).toBe('Finished');
     expect(bookingStatus(sampleBooking({ attendance: 'ABSENT' }), Date.parse('2026-12-12T00:00:00Z')).label).toBe('Missed');
     const cancelled = (changes: Parameters<typeof sampleBooking>[0]) => bookingStatus(sampleBooking({ status: 'CANCELLED', ...changes }), now).detail;
-    expect(cancelled({ cancelledBy: 'CLUB', cancelReason: 'Hall closed' })).toBe('Cancelled by the club. Reason: Hall closed. 12 credits came back to your balance.');
-    expect(cancelled({ cancelledBy: 'PLAYER' })).toBe('You cancelled this. 12 credits came back to your balance.');
+    expect(cancelled({ cancelledBy: 'CLUB', cancelReason: 'Hall closed', creditsReturned: 1200 })).toBe('Cancelled by the club. Reason: Hall closed. 12 credits came back to your balance.');
+    expect(cancelled({ cancelledBy: 'PLAYER', creditsReturned: 1200 })).toBe('You cancelled this. 12 credits came back to your balance.');
     expect(cancelled({ cancelledBy: 'PLAYER', lateCancel: true })).toBe('You cancelled this. It was after the free cancellation time, so nothing came back.');
     expect(cancelled({ cancelledBy: 'SYSTEM', cancelReason: 'Not paid in time', method: 'CARD' })).toBe('Not paid in time, so it was released.');
+  });
+  it('says what came back, with the amount, however it was paid', () => {
+    const back = (changes: Parameters<typeof sampleBooking>[0]) => cameBackText(sampleBooking({ status: 'CANCELLED', ...changes }));
+    for (const method of ['CREDITS', 'CARD', 'COUNTER'] as const) {
+      expect(back({ method, price: 8000, creditsReturned: 8000 })).toBe('80 credits came back to your balance.');
+      expect(back({ method, lateCancel: true })).toBe('It was after the free cancellation time, so nothing came back.');
+    }
+    expect(back({ method: 'CREDITS', creditsReturned: 700 })).toBe('7 credits came back to your balance.');
+    expect(back({ method: 'CREDITS' })).toBe('Nothing came back, because the club had already refunded those credits.');
+    expect(back({ method: 'CARD', lateCancel: true, moneyReturned: 500 })).toBe('S$5 was refunded to how you paid.');
+    expect(back({ method: 'COUNTER', moneyReturned: 1200 })).toBe('S$12 was refunded by the club.');
+    expect(back({ method: 'CARD' })).toBeNull(); // released before it was paid
+    const pass = { method: 'PASS', price: 0 } as const;
+    expect(back({ ...pass })).toBe('Nothing was charged.');
+    expect(back({ ...pass, passDailyLimit: 2 })).toBe('Nothing was charged, and it doesn’t count as a booking for that day.');
+    expect(back({ ...pass, passDailyLimit: 2, lateCancel: true })).toContain('it still counts as one of your 2 membership bookings that day.');
+  });
+  it('stops asking for money or an answer once the time is over', () => {
+    const unpaid = sampleBooking({ status: 'AWAITING_PAYMENT', method: 'CARD', holdExpiresAt: new Date(now).toISOString() });
+    expect([holdEnded(unpaid, now - 1), holdEnded(unpaid, now), holdEnded(sampleBooking(), now)]).toEqual([false, true, false]);
+    expect(bookingStatus(unpaid, now).label).toBe('Not paid in time');
+    expect(bookingStatus({ ...unpaid, status: 'REQUESTED', method: 'CREDITS' }, now).detail).toBe('Nobody answered in time, so this request has ended. Your credits come back by themselves.');
   });
   it('says exactly what cancelling gives back', () => {
     expect(cancelOutcome(sampleBooking(), now)).toEqual({ losesMoney: false, text: 'You get 12 credits back at Bukit Merah Table Tennis.' });
     expect(cancelOutcome(sampleBooking({ method: 'CARD' }), now).text).toContain('which don’t expire. The money does not go back to your card.');
     expect(cancelOutcome(sampleBooking({ creditsBackNow: 0 }), Date.parse('2026-12-10T00:00:00Z'))).toEqual({ losesMoney: true, text: 'Free cancellation ended Tue, 8 Dec, 7:30 pm. You get nothing back: the 12 credits you paid are not returned.' });
-    expect(cancelOutcome(sampleBooking({ method: 'PASS', price: 0, creditsBackNow: 0 }), now).losesMoney).toBe(false);
+    expect(cancelOutcome(sampleBooking({ method: 'PASS', price: 0, creditsBackNow: 0, passDailyLimit: 2 }), now)).toEqual({ losesMoney: false, text: 'Nothing was charged for this booking. Your table is released.' });
+    const late = Date.parse('2026-12-10T00:00:00Z');
+    expect(cancelOutcome(sampleBooking({ method: 'PASS', price: 0, creditsBackNow: 0, passDailyLimit: 2 }), late)).toEqual({ losesMoney: true, text: 'Free cancellation ended Tue, 8 Dec, 7:30 pm. Nothing was charged, but this still counts as one of your 2 membership bookings that day.' });
+    expect(cancelOutcome(sampleBooking({ method: 'PASS', price: 0, creditsBackNow: 0 }), late).losesMoney).toBe(false);
+    expect(cancelOutcome(sampleBooking({ method: 'CARD', creditsBackNow: 0, moneyReturned: 1200 }), late).text).toBe('There is nothing more to give back: the club already refunded what you paid.');
     expect(cancelOutcome(sampleBooking({ status: 'AWAITING_PAYMENT', method: 'CARD', creditsBackNow: 0 }), now).text).toContain('You haven’t paid');
   });
+  const quoted = (price: number, methods: Quote['methods']) => ({ price, methods, startAt: '2026-12-11T11:30:00Z', table: { id: 'table-3', number: 3, tierId: 'tier-premium' }, refusedPasses: [] });
   it('explains limits, approval, moving and payment', () => {
     expect(freeCancelText('2026-12-08T11:30:00Z', club.timezone, now)).toBe('Free to cancel until Tue, 8 Dec, 7:30 pm. After that you get nothing back.');
     expect(freeCancelText('2026-12-01T11:30:00Z', club.timezone, now)).toContain('too close to the start');
+    expect(freeCancelText('2026-12-08T11:30:00Z', club.timezone, now, { method: 'CARD', price: 1200 })).toBe('Free to cancel until Tue, 8 Dec, 7:30 pm: the S$12 then becomes credits at this club, not money back. After that you get nothing back.');
     expect(approvalText('COACH', 'Chen Coach', 'CARD')).toMatch(/^Chen Coach has to say yes first\..*You pay only after a yes\.$/u);
     expect(approvalText('CLUB', null, 'CREDITS')).toBe('The club has to say yes first. Your place is held while you wait. If the answer is no, you get everything back.');
     expect(moveDifference(sampleBooking(), 1800)).toBe('The new time costs 6 credits more, taken from your credits.');
     expect(moveDifference(sampleBooking(), 1100)).toBe('The new time costs less. You get 1 credit back.');
     expect(moveDifference(sampleBooking({ method: 'PASS', price: 0 }), 1800)).toBe('Moving costs nothing.');
-    expect(moveProblem(sampleBooking({ method: 'PASS', price: 0 }), { price: 1200, methods: [{ method: 'CREDITS', balance: 0, enough: false }] })).toContain('doesn’t cover that time or table');
-    expect(moveProblem(sampleBooking({ method: 'PASS', price: 0 }), { price: 1200, methods: [{ method: 'PASS', passId: 'p', name: 'Off-peak' }] })).toBeNull();
-    expect(moveProblem(sampleBooking(), { price: 1800, methods: [{ method: 'CREDITS', balance: 500, enough: false }] })).toBe('The new time costs 6 credits more, and you have 5 credits for tables. Buy more, or pick a time that costs less.');
-    expect(moveProblem(sampleBooking(), { price: 1800, methods: [{ method: 'CREDITS', balance: 600, enough: false }] })).toBeNull();
-    expect(passNotCovering({ id: 'p', name: 'Off-peak membership', startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-31T00:00:00Z', windows: club.passPlans[0]!.windows, tierIds: ['tier-normal'], maxBookingsPerDay: 2 }, club.tiers))
-      .toBe('Your Off-peak membership doesn’t cover this booking. It works for Normal tables, Mon to Fri, 8 am to 12 pm, up to 2 a day.');
+    expect(moveProblem(sampleBooking({ method: 'PASS', price: 0 }), quoted(1200, [{ method: 'CREDITS', balance: 0, enough: false }]), club)).toContain('doesn’t cover that time or table');
+    expect(moveProblem(sampleBooking({ method: 'PASS', price: 0 }), quoted(1200, [{ method: 'PASS', passId: 'p', name: 'Off-peak' }]), club)).toBeNull();
+    expect(moveProblem(sampleBooking(), quoted(1800, [{ method: 'CREDITS', balance: 500, enough: false }]), club)).toBe('The new time costs 6 credits more, and you have 5 credits for tables. Buy more, or pick a time that costs less.');
+    expect(moveProblem(sampleBooking(), quoted(1800, [{ method: 'CREDITS', balance: 600, enough: false }]), club)).toBeNull();
+    const pass = { id: 'p', name: 'Off-peak membership', startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-31T00:00:00Z', windows: club.passPlans[0]!.windows, tierIds: ['tier-normal'], maxBookingsPerDay: 2 };
+    const why = (reason: PassRefusal) => refusedPassText({ pass, reason }, quoted(1200, []), club);
+    expect(why('TIER')).toBe('Your Off-peak membership doesn’t cover Premium tables. It works for Normal tables.');
+    expect(why('TIME')).toBe('Your Off-peak membership doesn’t cover this time. It works Mon to Fri, 8 am to 12 pm.');
+    expect(why('DATES')).toBe('Your Off-peak membership ends Thu, 31 Dec, 8:00 am, before this booking is over.');
+    expect(why('IN_USE')).toBe('Your Off-peak membership already covers another table you have at this time. It covers one table at a time.');
+    expect(why('DAY_LIMIT')).toBe('You’ve used the 2 bookings a day your Off-peak membership covers. One you cancelled too late counts too.');
     expect(paidText(sampleBooking({ method: 'CARD' }))).toBe('S$12, paid online');
     expect([45_000, 600_000, 3_600_000 + 300_000, 5 * 3_600_000].map(ms => timeLeft(new Date(now + ms).toISOString(), now))).toEqual(['45 seconds left', '10:00 left', '1 hour 5 min left', '5 hours left']);
   });
   it('offers only packages that pay for this kind of booking', () => {
     expect(packagesFor(club.packages, 'TABLE').map(item => item.id)).toEqual(['package-12', 'package-any']);
     expect(packagesFor(club.packages, 'COACHING').map(item => item.id)).toEqual(['package-any']);
+  });
+});
+
+describe('who a booking is for', () => {
+  const kept = new Map<string, string>();
+  const store = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) };
+  const child = { forOther: true, name: 'Little One', age: '8' };
+  it('survives leaving the page, for the same person and the same kind of booking only', () => {
+    saveGuest('ann:club:CLASS', child, store);
+    expect(readGuest('ann:club:CLASS', store)).toEqual(child);
+    expect(readGuest('ben:club:CLASS', store)).toBeNull();
+    expect(kept.size).toBe(0); // someone else on this tab, so it is gone
+  });
+  it('is forgotten when it is booked, or no longer for someone else', () => {
+    saveGuest('ann:club:CLASS', child, store); forgetGuest(store);
+    expect(kept.size).toBe(0);
+    saveGuest('ann:club:CLASS', child, store); saveGuest('ann:club:CLASS', { ...child, forOther: false }, store);
+    expect(kept.size).toBe(0);
+    store.setItem('courtly:booking-guest', 'not json');
+    expect(readGuest('ann:club:CLASS', store)).toBeNull();
   });
 });
 

@@ -11,7 +11,7 @@ import { Segmented } from '@/components/ui/form';
 import { EmptyState, Loading, LoadError, Notice } from '@/components/ui/surface';
 import { query } from '@/lib/api';
 import { bookingLengths, lastDate, outletsWithTables, type TableChoices } from '@/lib/booking/choices';
-import { previewTablePrice } from '@/lib/booking/price-preview';
+import { cheapestTable, previewTablePrice } from '@/lib/booking/price-preview';
 import { tableName } from '@/lib/booking/words';
 import type { ClubSite, MapTable, OpenDates, TableSlots } from '@/lib/contract';
 import { useApi } from '@/lib/use-api';
@@ -25,11 +25,11 @@ export const TABLE_STEP = 'which-table';
  * Where, how long, which day, what kind, what time, which table. Booking and
  * moving use the same one; moving fixes the place and the length.
  */
-export function TableChooser({ club, today, choices, onChange, moving, children }: {
+export function TableChooser({ club, today, choices, onChange, moving, keepTableId, children }: {
   club: ClubSite; today: string; choices: TableChoices;
   onChange: (changes: Partial<Record<'outlet' | 'minutes' | 'date' | 'tier' | 'start' | 'table', string | number | null>>) => void;
   /** The place being moved. */
-  moving?: string; children: (choice: TableChoice | null) => ReactNode;
+  moving?: string; /** The table it has now, kept unless they pick another. */ keepTableId?: string; children: (choice: TableChoice | null) => ReactNode;
 }) {
   const outlets = outletsWithTables(club);
   const outlet = outlets.find(item => item.id === choices.outletId) ?? outlets[0];
@@ -51,9 +51,9 @@ export function TableChooser({ club, today, choices, onChange, moving, children 
     const tier = club.tiers.find(candidate => candidate.id === item.tierId);
     return tier ? previewTablePrice(tier, startAt, choices.minutes, club.timezone) : null;
   };
-  const prices = chosen ? chosen.free.map(id => price(tables.get(id)!, chosen.startAt)).filter(value => value !== null) : [];
-  const cheapest = prices.length ? Math.min(...prices) : null;
-  const choice: TableChoice | null = chosen ? { startAt: chosen.startAt, table, tableName: table && tableName(table, club.tiers.find(tier => tier.id === table.tierId)?.name), price: table ? price(table, chosen.startAt) : cheapest, canPick: chosen.free.length > 1 } : null;
+  const keep = chosen && keepTableId && chosen.free.includes(keepTableId) ? tables.get(keepTableId)! : null;
+  const anyPrice = !chosen ? null : keep ? price(keep, chosen.startAt) : cheapestTable(club, chosen.free.map(id => tables.get(id)!), chosen.startAt, choices.minutes)?.price ?? null;
+  const choice: TableChoice | null = chosen ? { startAt: chosen.startAt, table, tableName: table && tableName(table, club.tiers.find(tier => tier.id === table.tierId)?.name), price: table ? price(table, chosen.startAt) : anyPrice, canPick: chosen.free.length > 1 } : null;
   const nextOpen = open.data?.dates.find(day => day.open && day.date > choices.date)?.date;
 
   return <div>
@@ -72,8 +72,8 @@ export function TableChooser({ club, today, choices, onChange, moving, children 
             {choices.tierId ? 'Try another kind of table, a shorter time or another day.' : 'Try a shorter time or another day.'}</EmptyState>}
       {choices.startAt && !chosen && slots.data && <Notice tone="warning" className="mt-4">That time isn’t free any more. Pick another one.</Notice>}
     </Step></div>
-    {chosen && <Step id={TABLE_STEP} title="Which table" hint="Choose it on the map or by name, or take any and we’ll pick the cheapest.">
-      <TablePick key={outlet.id} outlet={outlet} tiers={tiers} free={new Set(chosen.free)} selected={table} cheapest={cheapest}
+    {chosen && <Step id={TABLE_STEP} title="Which table" hint={keep ? 'Keep the one you have, or choose another on the map or by name.' : 'Choose it on the map or by name, or take any and we’ll pick the cheapest.'}>
+      <TablePick key={outlet.id} outlet={outlet} tiers={tiers} free={new Set(chosen.free)} selected={table} keep={keep} anyPrice={anyPrice}
         tierFilter={choices.tierId} price={item => price(item, chosen.startAt)} currency={club.currency} onSelect={item => onChange({ table: item?.id ?? null })} />
       {choices.tableId && !table && <Notice tone="warning" className="mt-4">The table you picked isn’t free at this time. Pick another, or we’ll choose one.</Notice>}
     </Step>}
@@ -99,8 +99,8 @@ function useTableView() {
 
 /** The map and the list do the same job and always show the same choice. A
  * computer has both side by side; a phone switches between them. */
-function TablePick({ outlet, tiers, free, selected, cheapest, tierFilter, price, currency, onSelect }: {
-  outlet: ClubSite['outlets'][number]; tiers: ClubSite['tiers']; free: ReadonlySet<string>; selected: MapTable | null; cheapest: number | null;
+function TablePick({ outlet, tiers, free, selected, keep, anyPrice, tierFilter, price, currency, onSelect }: {
+  outlet: ClubSite['outlets'][number]; tiers: ClubSite['tiers']; free: ReadonlySet<string>; selected: MapTable | null; keep: MapTable | null; anyPrice: number | null;
   tierFilter: string | null; price: (table: MapTable) => number | null; currency: string; onSelect: (table: MapTable | null) => void;
 }) {
   const name = useId();
@@ -122,7 +122,7 @@ function TablePick({ outlet, tiers, free, selected, cheapest, tierFilter, price,
   const row = (active: boolean) => cn('relative flex min-h-12 items-center gap-3 rounded-xl border px-3.5 py-2 text-base font-medium transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand', active ? 'border-brand bg-brand-soft' : 'border-line bg-surface hover:bg-sunken');
   const listed = floors.flatMap(item => item.tables).filter(table => free.has(table.id)).sort((a, b) => a.number - b.number);
   return <fieldset className="min-w-0"><legend className="sr-only">Table</legend>
-    <label className={row(!selected)}><input type="radio" name={name} checked={!selected} onChange={() => onSelect(null)} /><span className="flex-1">Any free table</span>{cheapest !== null && <span className="text-sm font-normal text-muted">{money(cheapest, currency)}</span>}</label>
+    <label className={row(!selected)}><input type="radio" name={name} checked={!selected} onChange={() => onSelect(null)} /><span className="flex-1">{keep ? `Keep ${tableName(keep, tierOf(keep)?.name)}` : 'Any free table'}</span>{anyPrice !== null && <span className="text-sm font-normal text-muted">{money(anyPrice, currency)}</span>}</label>
     <Segmented label="Show tables as" className="mt-4 md:hidden [&>div]:grid [&>div]:grid-cols-2 [&_label]:justify-center" value={view} onChange={setView} options={[
       { value: 'map', label: <span className="flex items-center gap-2"><Map size={18} aria-hidden />Map</span> }, { value: 'list', label: <span className="flex items-center gap-2"><List size={18} aria-hidden />List</span> },
     ]} />

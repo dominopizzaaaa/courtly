@@ -32,8 +32,9 @@ function WalletCard({ wallet }: { wallet: Wallet }) {
       {wallet.lots.length > 0 && <div className="mt-4 border-t border-line"><LotList lots={wallet.lots} /></div>}
       {wallet.passes.length > 0 && <><h3 className="mt-5 font-semibold">Memberships</h3><PassList passes={wallet.passes} /></>}
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button asChild><Link href={`/c/${club.slug}/pricing`}>Buy more<span className="sr-only"> at {club.name}</span></Link></Button>
-        <Button asChild variant="outline"><Link href={`/c/${club.slug}`}>Book<span className="sr-only"> at {club.name}</span></Link></Button>
+        {club.live ? <><Button asChild><Link href={`/c/${club.slug}/pricing`}>Buy more<span className="sr-only"> at {club.name}</span></Link></Button>
+          <Button asChild variant="outline"><Link href={`/c/${club.slug}`}>Book<span className="sr-only"> at {club.name}</span></Link></Button></>
+          : <p className="w-full text-sm text-muted">This club isn’t taking bookings on Courtly at the moment. What you have here is kept, with the same end dates.</p>}
         <Button variant="ghost" aria-expanded={open} aria-controls={`history-${club.slug}`} onClick={() => setOpen(!open)}>{open ? 'Hide history' : 'History'}<span className="sr-only"> at {club.name}</span></Button>
       </div>
       <div id={`history-${club.slug}`} hidden={!open} className="mt-4 border-t border-line pt-2">{open && <History slug={club.slug} />}</div>

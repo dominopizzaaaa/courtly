@@ -47,7 +47,7 @@ export class FakeApi {
       if (rest === '/classes') return ok(this.classes(url.searchParams.get('from')!, Number(url.searchParams.get('days'))));
       if (rest === '/coaching-slots') return ok(this.coachingSlots(url.searchParams));
       if (rest === '/wallet') return ok(this.wallet());
-      if (rest === '/quote' && method === 'POST') return this.quote((input as { target: BookingTarget }).target);
+      if (rest === '/quote' && method === 'POST') return this.quote((input as { target: BookingTarget }).target, (input as { moving?: string }).moving);
       if (rest === '/bookings' && method === 'POST') return this.book(input as CreateBookingInput);
       if (rest === '/orders' && method === 'POST') return ok(this.order(), 201);
     }
@@ -102,19 +102,19 @@ export class FakeApi {
   private coachingPrice(memberId: string) { return memberId === 'coach-lin' ? 9000 : 8000; }
   private coachingSlots(params: URLSearchParams): CoachingSlots {
     const date = params.get('date')!;
-    return { date, minutes: 60, price: this.coachingPrice(params.get('memberId')!), slots: this.closed(date) ? [] : [600, 660, 900, 1080].map(minute => ({ startAt: atClubMinute(date, minute, zone).toISOString() })).filter(slot => Date.parse(slot.startAt) > Date.now()) };
+    return { date, minutes: 60, price: this.coachingPrice(params.get('memberId')!), nextDate: this.closed(date) ? addDaysKey(date, 1) : null, slots: this.closed(date) ? [] : [600, 660, 900, 1080].map(minute => ({ startAt: atClubMinute(date, minute, zone).toISOString() })).filter(slot => Date.parse(slot.startAt) > Date.now()) };
   }
   private wallet(): Wallet {
     return {
-      club: { slug: club.slug, name: club.name, logoUrl: null }, balance: this.flexible + this.tablesOnly, usable: { TABLE: this.flexible + this.tablesOnly, CLASS: this.flexible, COACHING: this.flexible },
+      club: { slug: club.slug, name: club.name, logoUrl: null, live: true }, balance: this.flexible + this.tablesOnly, usable: { TABLE: this.flexible + this.tablesOnly, CLASS: this.flexible, COACHING: this.flexible },
       lots: [{ id: 'lot-1', label: 'Welcome credits', usableFor: [], remaining: this.flexible, granted: 20_000, expiresAt: null }, { id: 'lot-2', label: 'Table credits', usableFor: ['TABLE'], remaining: this.tablesOnly, granted: 3_200, expiresAt: null }], passes: [],
     };
   }
-  private quote(target: BookingTarget): FakeAnswer {
+  private quote(target: BookingTarget, moving?: string): FakeAnswer {
     let price: number, startAt: string, minutes: number, table: Quote['table'] = null, cancelHours: number;
     if (target.kind === 'TABLE') {
       const free = tables.filter(item => this.freeAt(target.startAt).includes(item.id) && (!target.tierId || item.tierId === target.tierId));
-      const found = target.tableId ? free.find(item => item.id === target.tableId) : free[0];
+      const found = target.tableId ? free.find(item => item.id === target.tableId) : free.find(item => this.bookings.some(booking => booking.placeId === moving && booking.tables[0]?.id === item.id)) ?? free[0];
       if (!found) {
         const own = this.bookings.find(item => item.status !== 'CANCELLED' && item.startAt === target.startAt && item.tables[0]?.id === target.tableId);
         return own ? fail(409, { error: 'It is held for you until you pay.', code: 'ALREADY_YOURS', placeId: own.placeId }) : taken();
@@ -127,8 +127,10 @@ export class FakeApi {
       ({ startAt, price } = session); minutes = 120; cancelHours = club.rules.classCancelHours;
     } else { startAt = target.startAt; price = this.coachingPrice(target.memberId); minutes = 60; cancelHours = club.rules.coachingCancelHours; }
     const balance = this.wallet().usable[target.kind];
+    const endAt = new Date(Date.parse(startAt) + minutes * 60_000).toISOString();
+    const overlapping = this.bookings.find(item => item.placeId !== moving && item.status !== 'CANCELLED' && item.kind !== 'CLASS' && item.startAt < endAt && item.endAt > startAt) ?? null;
     return ok<Quote>({
-      price, startAt, endAt: new Date(Date.parse(startAt) + minutes * 60_000).toISOString(), table,
+      price, startAt, endAt, table, refusedPasses: [], overlapping,
       methods: [{ method: 'CREDITS', balance, enough: balance >= price }, { method: 'CARD' }], needsApproval: target.kind === 'COACHING' ? 'COACH' : null, freeCancelUntil: new Date(Date.parse(startAt) - cancelHours * HOUR).toISOString(),
     });
   }
@@ -166,7 +168,7 @@ export class FakeApi {
   private replace(booking: MyBooking) { this.bookings = this.bookings.map(item => item.placeId === booking.placeId ? booking : item); return booking; }
   private cancel(booking: MyBooking) {
     this.flexible += booking.creditsBackNow;
-    return this.replace({ ...booking, status: 'CANCELLED', canCancel: false, canMove: false, lateCancel: booking.creditsBackNow === 0 && booking.method === 'CREDITS', creditsBackNow: 0 });
+    return this.replace({ ...booking, status: 'CANCELLED', canCancel: false, canMove: false, lateCancel: booking.creditsBackNow === 0 && booking.method === 'CREDITS', creditsReturned: booking.creditsBackNow, cancelledBy: 'PLAYER', creditsBackNow: 0 });
   }
   private move(booking: MyBooking, input: MoveBookingInput) {
     if (booking.kind === 'COACHING') return this.replace({ ...booking, status: 'CONFIRMED', holdExpiresAt: null, moveToStartAt: input.startAt });
@@ -175,6 +177,6 @@ export class FakeApi {
     return this.replace({ ...booking, startAt: input.startAt, endAt: new Date(Date.parse(input.startAt) + Date.parse(booking.endAt) - Date.parse(booking.startAt)).toISOString(), price: input.expectedPrice, creditsBackNow: input.expectedPrice, tables: [{ id: table.id, number: table.number, tierName: club.tiers.find(tier => tier.id === table.tierId)!.name }] });
   }
   private order(): OrderDetail {
-    return { id: 'order-9', kind: 'PACKAGE', status: 'PENDING', method: 'CARD', description: '100 credits', amount: 9500, refundedAmount: 0, refundPending: 0, currency: 'SGD', club: { slug: club.slug, name: club.name }, paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: null, payBefore: null };
+    return { id: 'order-9', kind: 'PACKAGE', status: 'PENDING', method: 'CARD', description: '100 credits', amount: 9500, refundedAmount: 0, refundPending: 0, currency: 'SGD', club: { slug: club.slug, name: club.name }, paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: null, payBefore: null, place: null };
   }
 }

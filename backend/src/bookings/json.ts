@@ -14,7 +14,7 @@ export const bookingInclude = {
   coachMember: { include: { user: { select: { id: true, name: true } } } },
   places: {
     orderBy: { createdAt: 'asc' },
-    include: { user: { select: { id: true, name: true, phone: true } }, orders: { where: { status: { in: ['PENDING', 'PAID'] } }, include: { creditLot: { select: { id: true } } } } },
+    include: { user: { select: { id: true, name: true, phone: true } }, pass: { select: { maxBookingsPerDay: true } }, orders: { where: { status: { in: ['PENDING', 'PAID'] } }, include: { creditLot: { select: { id: true } } } } },
   },
 } satisfies Prisma.BookingInclude;
 /** The part of it a calendar shows. A week at a large club is over a thousand
@@ -43,23 +43,35 @@ export const canMove = (booking: FullBooking, place: Place, now: Date) =>
   booking.business.status === 'LIVE' && place.status === 'CONFIRMED' && comesBack(booking, place, now) && booking.startAt > now && !place.moveToStartAt
   && (booking.kind === 'TABLE' ? booking.tables.length === 1 : booking.kind === 'COACHING');
 
-/** `worth` is placeValue(), what cancelling in time would give back. */
-export function myBookingJson(booking: FullBooking, place: FullPlace, worth: number, now: Date): MyBooking {
+/** A hold that has run out: the place is anyone's, also before the sweep ends it. */
+const ranOut = (place: Pick<Place, 'status' | 'holdExpiresAt'>, now: Date) => place.status !== 'CANCELLED' && place.holdExpiresAt !== null && place.holdExpiresAt <= now;
+
+/** The part that names a booking, also for a short mention of it. */
+type Brief = Parameters<typeof kindName>[0] & Pick<Booking, 'startAt' | 'endAt'> & {
+  coachMember: { user: { name: string } } | null; tables: Array<{ table: { id: string; number: number; tier: { name: string } } }>;
+};
+export const bookingBrief = (booking: Brief, place: Pick<Place, 'id' | 'status' | 'guestName'>) => ({
+  placeId: place.id, kind: booking.kind as MyBooking['kind'], status: place.status, title: kindName(booking), startAt: booking.startAt.toISOString(), endAt: booking.endAt.toISOString(),
+  tables: booking.tables.map(({ table }) => ({ id: table.id, number: table.number, tierName: table.tier.name })), coachName: booking.coachMember?.user.name ?? null, guestName: place.guestName,
+});
+
+/** `worth` is placeValue(), what cancelling in time would give back, and
+ * `returned` is placeReturned(), what did come back. */
+export function myBookingJson(booking: FullBooking, place: FullPlace, worth: number, returned: { credits: number; money: number }, now: Date): MyBooking {
   const club = booking.business;
   if (booking.kind === 'BLOCK') throw new Error('A block has no places');
   const canCancel = place.status !== 'CANCELLED' && booking.startAt > now;
   return {
-    placeId: place.id, kind: booking.kind, status: place.status,
-    club: { slug: club.slug, name: club.name, logoUrl: clubImageUrl(club.images[0]?.id), whatsapp: club.whatsapp, timezone: club.timezone },
-    title: kindName(booking), startAt: booking.startAt.toISOString(), endAt: booking.endAt.toISOString(), outlet: booking.outlet,
-    tables: booking.tables.map(({ table }) => ({ id: table.id, number: table.number, tierName: table.tier.name })),
-    coachName: booking.coachMember?.user.name ?? null, guestName: place.guestName,
+    ...bookingBrief(booking, place),
+    club: { slug: club.slug, name: club.name, logoUrl: clubImageUrl(club.images[0]?.id), whatsapp: club.whatsapp, timezone: club.timezone, live: club.status === 'LIVE' },
+    outlet: booking.outlet,
     coaching: booking.coachingTypeId && booking.coachMemberId ? { coachingTypeId: booking.coachingTypeId, memberId: booking.coachMemberId } : null,
     method: place.method, price: place.price, holdExpiresAt: iso(place.holdExpiresAt),
-    orderId: place.status === 'AWAITING_PAYMENT' ? place.orders.find(order => order.status === 'PENDING')?.id ?? null : null,
+    orderId: place.status === 'AWAITING_PAYMENT' && !ranOut(place, now) ? place.orders.find(order => order.status === 'PENDING')?.id ?? null : null,
     moveToStartAt: iso(place.moveToStartAt), canCancel, canMove: canMove(booking, place, now),
     freeCancelUntil: freeCancelUntil(club, booking.kind, booking.startAt, place.cancelHours).toISOString(),
-    creditsBackNow: canCancel && comesBack(booking, place, now) ? worth : 0,
+    creditsBackNow: canCancel && comesBack(booking, place, now) ? worth : 0, creditsReturned: returned.credits, moneyReturned: returned.money,
+    passDailyLimit: place.method === 'PASS' ? place.pass?.maxBookingsPerDay ?? null : null,
     cancelledBy: place.cancelledBy, cancelReason: place.cancelReason, lateCancel: place.lateCancel, attendance: place.attendance,
   };
 }

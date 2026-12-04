@@ -1,4 +1,4 @@
-import type { ClubSite, CreditUse, MyBooking, PackageOffer, PassSummary, Quote } from '../contract';
+import type { ClubSite, CreditUse, MyBooking, PackageOffer, Quote } from '../contract';
 import type { Tone } from '@/components/ui/surface';
 import { windowText } from '../money-text';
 import { credits, duration, money, shortDate, time } from '../utils';
@@ -8,10 +8,17 @@ import { credits, duration, money, shortDate, time } from '../utils';
 
 export const moment = (at: string, timezone: string) => `${shortDate(at, timezone)}, ${time(at, timezone)}`;
 const ended = (booking: Pick<MyBooking, 'endAt'>, now: number) => Date.parse(booking.endAt) <= now;
+/** The time to pay or to answer is over. The place is anyone's from that moment,
+ * although it is only tidied up a little later. */
+export const holdEnded = (booking: Pick<MyBooking, 'status' | 'holdExpiresAt'>, now: number) =>
+  (booking.status === 'AWAITING_PAYMENT' || booking.status === 'REQUESTED') && booking.holdExpiresAt !== null && Date.parse(booking.holdExpiresAt) <= now;
 
 export function bookingStatus(booking: MyBooking, now = Date.now()): { label: string; tone: Tone; detail: string | null } {
   const zone = booking.club.timezone;
   if (booking.status === 'CANCELLED') return { label: 'Cancelled', tone: 'neutral', detail: cancelledText(booking) };
+  if (holdEnded(booking, now)) return booking.status === 'REQUESTED'
+    ? { label: 'Not answered in time', tone: 'neutral', detail: `Nobody answered in time, so this request has ended.${booking.method === 'CREDITS' ? ' Your credits come back by themselves.' : ''}` }
+    : { label: 'Not paid in time', tone: 'neutral', detail: 'The time to pay ran out, so this place is no longer held for you. If you did pay, you get the place or all of your money back.' };
   if (booking.status === 'REQUESTED') {
     const who = booking.kind === 'COACHING' ? booking.coachName ?? 'the coach' : 'the club';
     return {
@@ -27,15 +34,32 @@ export function bookingStatus(booking: MyBooking, now = Date.now()): { label: st
   return { label: 'Booked', tone: 'success', detail: null };
 }
 
-/** Who ended it, why, and where the credits went. */
+const dailyBookings = (limit: number) => limit === 1 ? 'your one membership booking' : `one of your ${limit} membership bookings`;
+/** What someone got back for a booking that was cancelled: the amounts
+ * themselves, however it was paid and whenever they came back. */
+export function cameBackText(booking: Pick<MyBooking, 'method' | 'price' | 'lateCancel' | 'creditsReturned' | 'moneyReturned' | 'passDailyLimit'>, currency = 'SGD') {
+  const late = 'It was after the free cancellation time, so';
+  if (booking.method === 'PASS') {
+    if (booking.passDailyLimit === null) return 'Nothing was charged.';
+    return booking.lateCancel ? `Nothing was charged. ${late} it still counts as ${dailyBookings(booking.passDailyLimit)} that day.` : 'Nothing was charged, and it doesn’t count as a booking for that day.';
+  }
+  if (!booking.price) return null;
+  const back = [
+    booking.creditsReturned > 0 && `${credits(booking.creditsReturned)} came back to your balance.`,
+    booking.moneyReturned > 0 && `${money(booking.moneyReturned, currency)} was refunded${booking.method === 'COUNTER' ? ' by the club' : ' to how you paid'}.`,
+  ].filter(Boolean);
+  if (back.length) return back.join(' ');
+  if (booking.lateCancel) return `${late} nothing came back.`;
+  return booking.method === 'CREDITS' ? 'Nothing came back, because the club had already refunded those credits.' : null;
+}
+
+/** Who ended it, why, and what came back. */
 function cancelledText(booking: MyBooking) {
   const reason = booking.cancelReason.trim().replace(/[.!?]$/u, '');
-  const back = booking.lateCancel ? 'It was after the free cancellation time, so nothing came back.'
-    : booking.method === 'CREDITS' && booking.price > 0 ? `${credits(booking.price)} came back to your balance.` : null;
   // Staff can also cancel for someone who called, and then they give a reason.
   const who = booking.cancelledBy === 'SYSTEM' ? `${reason || 'It ran out of time'}, so it was released.`
     : [booking.cancelledBy === 'CLUB' ? 'Cancelled by the club.' : !reason && 'You cancelled this.', reason && `Reason: ${reason}.`].filter(Boolean).join(' ');
-  return [who, back].filter(Boolean).join(' ');
+  return [who, cameBackText(booking)].filter(Boolean).join(' ');
 }
 
 /** What a table is called everywhere: "Normal Table 4". */
@@ -69,20 +93,25 @@ export function cancelOutcome(booking: MyBooking, now = Date.now()): { losesMone
     text: booking.method === 'CREDITS' ? `You get ${credits(booking.creditsBackNow)} back at ${booking.club.name}.`
       : `You get ${credits(booking.creditsBackNow)} at ${booking.club.name}, which don’t expire. The money does not go back to your card.`,
   };
-  if (booking.method === 'PASS') return { losesMoney: false, text: 'Nothing was charged for this booking. Your table is released.' };
-  if (booking.method === 'FREE' || booking.price === 0) return { losesMoney: false, text: 'This booking was free. Your place is released.' };
   const deadline = Date.parse(booking.freeCancelUntil);
+  const tooLate = deadline <= now ? `Free cancellation ended ${moment(booking.freeCancelUntil, booking.club.timezone)}. ` : '';
+  if (booking.method === 'PASS') return tooLate && booking.status === 'CONFIRMED' && booking.passDailyLimit !== null
+    ? { losesMoney: true, text: `${tooLate}Nothing was charged, but this still counts as ${dailyBookings(booking.passDailyLimit)} that day.` }
+    : { losesMoney: false, text: 'Nothing was charged for this booking. Your table is released.' };
+  if (booking.method === 'FREE' || booking.price === 0) return { losesMoney: false, text: 'This booking was free. Your place is released.' };
+  if (!tooLate || booking.moneyReturned >= booking.price) return { losesMoney: false, text: `There is nothing more to give back: the club already refunded ${booking.method === 'CREDITS' ? 'the credits you used' : 'what you paid'}.` };
   return {
     losesMoney: true,
-    text: `${deadline <= now ? `Free cancellation ended ${moment(booking.freeCancelUntil, booking.club.timezone)}. ` : ''}You get nothing back: ${booking.method === 'CREDITS' ? `the ${credits(booking.price)} you paid are` : `the ${money(booking.price)} you paid is`} not returned.`,
+    text: `${tooLate}You get nothing back: ${booking.method === 'CREDITS' ? `the ${credits(booking.price)} you paid are` : `the ${money(booking.price - booking.moneyReturned)} you paid is`} not returned.`,
   };
 }
 
-/** The free-cancellation promise on the confirm step. */
-export function freeCancelText(until: string, timezone: string, now = Date.now()) {
-  return Date.parse(until) > now
-    ? `Free to cancel until ${moment(until, timezone)}. After that you get nothing back.`
-    : 'It’s too close to the start to cancel for free. If you cancel, you get nothing back.';
+/** The free-cancellation promise. How it is paid decides what comes back. */
+export function freeCancelText(until: string, timezone: string, now = Date.now(), paid?: Pick<MyBooking, 'method' | 'price'>) {
+  const nothing = paid?.method === 'PASS' ? 'it can still count as one of your membership bookings that day.' : 'you get nothing back.';
+  if (Date.parse(until) <= now) return `It’s too close to the start to cancel for free. If you cancel, ${nothing}`;
+  const back = paid && (paid.method === 'CARD' || paid.method === 'COUNTER') && paid.price ? `: the ${money(paid.price)} then becomes credits at this club, not money back` : '';
+  return `Free to cancel until ${moment(until, timezone)}${back}. After that ${nothing}`;
 }
 export function approvalText(needs: NonNullable<Quote['needsApproval']>, coachName: string | null, method: 'CREDITS' | 'CARD' | 'PASS' | null) {
   const who = needs === 'COACH' ? coachName ?? 'The coach' : 'The club';
@@ -91,12 +120,16 @@ export function approvalText(needs: NonNullable<Quote['needsApproval']>, coachNa
   return `${who} has to say yes first. ${held}${ending} ${method === 'CARD' ? 'You pay only after a yes.' : 'If the answer is no, you get everything back.'}`;
 }
 
-/** Why a membership someone has isn't offered for this table. */
-export const passNotCovering = (pass: PassSummary, tiers: ClubSite['tiers']) =>
-  `Your ${pass.name} doesn’t cover this booking. It works for ${[
-    `${tiers.filter(tier => pass.tierIds.includes(tier.id)).map(tier => tier.name).join(' and ') || 'chosen'} tables`,
-    ...(pass.windows.length ? pass.windows.map(windowText) : ['any opening time']), ...(pass.maxBookingsPerDay ? [`up to ${pass.maxBookingsPerDay} a day`] : []),
-  ].join(', ')}.`;
+/** The rule that keeps a membership someone has from paying for this table. */
+export function refusedPassText({ pass, reason }: Quote['refusedPasses'][number], quote: Pick<Quote, 'startAt' | 'table'>, club: Pick<ClubSite, 'tiers' | 'timezone'>) {
+  const your = `Your ${pass.name}`;
+  if (reason === 'IN_USE') return `${your} already covers another table you have at this time. It covers one table at a time.`;
+  if (reason === 'DAY_LIMIT') return `You’ve used ${pass.maxBookingsPerDay === 1 ? 'the one booking' : `the ${pass.maxBookingsPerDay} bookings`} a day your ${pass.name} covers. One you cancelled too late counts too.`;
+  if (reason === 'DATES') return Date.parse(pass.startsAt) > Date.parse(quote.startAt) ? `${your} only starts ${moment(pass.startsAt, club.timezone)}.` : `${your} ends ${moment(pass.endsAt, club.timezone)}, before this booking is over.`;
+  if (reason === 'TIME') return `${your} doesn’t cover this time. It works ${new Intl.ListFormat('en-SG').format(pass.windows.map(windowText))}.`;
+  const covered = club.tiers.filter(tier => pass.tierIds.includes(tier.id)).map(tier => tier.name);
+  return `${your} doesn’t cover ${club.tiers.find(tier => tier.id === quote.table?.tierId)?.name ?? 'these'} tables. It works for ${covered.length ? new Intl.ListFormat('en-SG').format(covered) : 'other'} tables.`;
+}
 
 /** What moving a paid booking does to someone's credits. */
 export function moveDifference(booking: Pick<MyBooking, 'method' | 'price'>, newPrice: number) {
@@ -107,8 +140,9 @@ export function moveDifference(booking: Pick<MyBooking, 'method' | 'price'>, new
 }
 
 /** Why this booking can't move there, when the quote already says so. */
-export function moveProblem(booking: Pick<MyBooking, 'method' | 'price'>, quote: Pick<Quote, 'price' | 'methods'>) {
-  if (booking.method === 'PASS') return quote.methods.some(method => method.method === 'PASS') ? null : 'Your membership doesn’t cover that time or table. Pick another, or cancel and book again.';
+export function moveProblem(booking: Pick<MyBooking, 'method' | 'price'>, quote: Pick<Quote, 'price' | 'methods' | 'startAt' | 'table' | 'refusedPasses'>, club: Pick<ClubSite, 'tiers' | 'timezone'>) {
+  if (booking.method === 'PASS') return quote.methods.some(method => method.method === 'PASS') ? null
+    : `${quote.refusedPasses[0] ? refusedPassText(quote.refusedPasses[0], quote, club) : 'Your membership doesn’t cover that time or table.'} Pick another, or cancel and book again.`;
   if (booking.method === 'FREE') return null;
   const balance = quote.methods.find(method => method.method === 'CREDITS')?.balance ?? 0;
   const extra = quote.price - booking.price;
@@ -122,4 +156,6 @@ export function timeLeft(until: string, now: number) {
   if (seconds >= 3600) return `1 hour ${Math.floor((seconds - 3600) / 60)} min left`;
   return seconds >= 60 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} left` : `${seconds} seconds left`;
 }
+/** Where the same kind of booking is made again. */
+export const bookAgainHref = (slug: string, kind: MyBooking['kind']) => `/c/${slug}/${kind === 'TABLE' ? 'tables' : kind === 'CLASS' ? 'classes' : 'coaching'}`;
 export const sessionLength = (startAt: string, endAt: string) => duration(Math.round((Date.parse(endAt) - Date.parse(startAt)) / 60_000));

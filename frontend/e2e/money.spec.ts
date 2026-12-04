@@ -96,7 +96,7 @@ test('a buyer checks, accepts and pays, and every other outcome is explained', a
   await signIn(page, 'player');
   const order: OrderDetail = {
     id: 'ord_1', kind: 'PLACE', status: 'PENDING', method: 'CARD', description: 'Normal Table 4', amount: 1200, refundedAmount: 0, refundPending: 0, currency: 'SGD',
-    club: { slug: CLUB, name: 'Bukit Merah Table Tennis' }, paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: 'place_1', payBefore: new Date(Date.now() + 25 * 60_000).toISOString(),
+    club: { slug: CLUB, name: 'Bukit Merah Table Tennis' }, paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: 'place_1', place: { kind: 'TABLE', status: 'AWAITING_PAYMENT', cancelledBy: null, lateCancel: false, creditsReturned: 0 }, payBefore: new Date(Date.now() + 25 * 60_000).toISOString(),
   };
   const review: CheckoutReview = {
     reviewHash: 'a'.repeat(64), amount: 1200, currency: 'SGD', termsVersion: '2026-12-04', packageTermsVersion: null,

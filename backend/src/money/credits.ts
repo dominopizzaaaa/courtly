@@ -95,6 +95,20 @@ export async function creditsGrantedForPlace(tx: Tx, placeId: string) {
   return total._sum.delta ?? 0;
 }
 
+/** Credits that came back in all because of this place: to the lots they were
+ * spent from, and as new lots made of its money, less what a refund took again. */
+export async function creditsReturnedForPlace(tx: Tx, placeId: string) {
+  const back = await tx.creditEntry.aggregate({ where: { placeId, reason: { in: ['RETURN', 'REVOKE'] } }, _sum: { delta: true } });
+  const made = await tx.creditEntry.aggregate({
+    where: { lot: { entries: { some: { placeId, reason: 'GRANT' } } }, OR: [{ reason: { in: ['GRANT', 'REVOKE'] } }, { reason: 'ADJUST', note: REFUND_UNDONE_NOTE }] }, _sum: { delta: true },
+  });
+  return (back._sum.delta ?? 0) + (made._sum.delta ?? 0);
+}
+export async function creditsSpentOnPlace(tx: Tx, placeId: string) {
+  const spent = await tx.creditEntry.aggregate({ where: { placeId, reason: 'SPEND' }, _sum: { delta: true } });
+  return -(spent._sum.delta ?? 0);
+}
+
 /**
  * Give back credits a place used, to the lots they came from. Defaults to all
  * of them; pass `amount` when a move made the booking cheaper. Safe to repeat:
