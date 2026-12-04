@@ -12,7 +12,7 @@ export const PAYMENT_COMMERCIAL_APPROVAL_VERSION = CHECKOUT_POLICY_VERSION;
 export const CHECKOUT_POLICIES = Object.freeze({
   terms: {
     kind: 'TERMS' as const, label: 'Terms of Service', version: CHECKOUT_POLICY_VERSION,
-    hash: '137b5e254b7426f53b0407888f6b72dcc4d45eba033d20f0df070d79da731b41',
+    hash: 'adb66b31fc554319edb50005839fbe053871301b2dbe9c1a958768aecc88d127',
     path: '/legal/terms',
   },
   cancellationRefunds: {

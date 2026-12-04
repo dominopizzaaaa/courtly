@@ -60,6 +60,8 @@ describe('public policy contract', () => {
     // These carve-outs are what keeps the rest of the section enforceable.
     expect(content).toContain('death or personal injury caused by our negligence, for fraud');
     expect(content).toContain('Your mandatory consumer rights remain.');
+    expect(content).toContain('mean RallyOne Pte. Ltd., the Singapore company that operates the Courtly platform');
+    expect(content).not.toContain('S$100');
     expect(content).not.toContain('do not by themselves decide the contracting seller');
   });
 

@@ -600,8 +600,9 @@ and provider of its activities and the party that owes refunds, with Courtly as
 the booking platform only. Keep product copy, checkout text, and the policies
 consistent with that. Keep the carve-outs for negligence causing death or
 injury, fraud, and mandatory consumer rights: Singapore law requires them, and
-removing them puts the whole limit at risk. GST treatment and the legal entity
-that operates Courtly remain **OPEN**.
+removing them puts the whole limit at risk. RallyOne Pte. Ltd. operates
+Courtly and is named in the Terms. They exclude Courtly's liability entirely as
+far as the law allows, with no money cap. GST treatment remains **OPEN**.
 
 The public policy set is authored once in `frontend/src/content/policies.json`
 and exposed at stable `/legal/*` routes. `frontend/src/lib/policies.ts` and
@@ -1555,11 +1556,14 @@ to a different product, RallyOne.
   never choose a RallyOne account, sandbox, or "Test mode" for Courtly, and
   never copy keys, webhook secrets, customers, or connected accounts between
   the two products.
-- Courtly's sandbox is `acct_1UinyaE96vs7QYvC` (test data only). It was created
-  unclaimed and **expires on 2026-12-11 unless the owner claims it**. Until
-  then its key is limited and `PAYMENTS_MODE` stays `disabled` in production.
-  Claim it into a new Courtly account, not into RallyOne's. If the account ID
-  changes, update the wrapper and this line together.
+- Courtly has its own Stripe login and live account, `acct_1UioyDE37JOsQjtV`
+  (Singapore, not yet activated), although RallyOne Pte. Ltd. runs both
+  products. Testing uses its sandbox, `acct_1UinyaE96vs7QYvC` (SGD).
+- `PAYMENTS_MODE` stays `disabled` in production until clubs can connect their
+  own Stripe accounts in the product.
+- Email uses Courtly's own Resend account, sending from `courtly.rallyone.sg`.
+  Its DNS records live with `rallyone.sg` at Exabytes: never edit RallyOne's
+  `mail.rallyone.sg` records for Courtly.
 - Live keys need the owner's explicit request and the existing legal and
   commercial gates.
 
@@ -1757,8 +1761,8 @@ quickest way to tell which mode a deployment is in.
 ### 4.14.0 — 2026-12-04
 
 Rewrote the Terms around the owner's decision that clubs sell and deliver their
-activities and Courtly only provides the platform, with lawful liability limits,
-club duties, and an indemnity. Checkout and policy-page wording now match, and
+activities and Courtly only provides the platform, with liability excluded as
+far as the law allows, RallyOne Pte. Ltd. named as operator, club duties, and an indemnity. Checkout and policy-page wording now match, and
 the whole policy set moved to version 2026-12-04. Added an owner-controlled
 switch that opens production signup without email delivery, and honest password
 recovery copy for that mode.

@@ -12,7 +12,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "This notice applies when you use the Courtly website, create a Courtly account, communicate through Courtly, or use Courtly to find, book, manage, or pay for a club activity. ‘Courtly’ is the product name used in this notice. The approved publication record must identify the legal person operating the platform and any registration or address details that law requires; a product name does not determine that identity."
+            "text": "Courtly is operated by RallyOne Pte. Ltd. This notice applies when you use the Courtly website, create a Courtly account, communicate through Courtly, or use Courtly to find, book, manage, or pay for a club activity. ‘Courtly’ is the product name used in this notice. The approved publication record must identify the legal person operating the platform and any registration or address details that law requires; a product name does not determine that identity."
           },
           {
             "kind": "roles"
@@ -358,7 +358,7 @@
           },
           {
             "kind": "paragraph",
-            "text": "In these Terms, “Courtly”, “we”, and “us” mean the person or company that operates the Courtly platform. If you use Courtly for a club or other business, you confirm that you have authority to bind it, and “you” includes that business. If you do not agree, do not create an account or use Courtly."
+            "text": "In these Terms, “Courtly”, “we”, and “us” mean RallyOne Pte. Ltd., the Singapore company that operates the Courtly platform. If you use Courtly for a club or other business, you confirm that you have authority to bind it, and “you” includes that business. If you do not agree, do not create an account or use Courtly."
           }
         ]
       },
@@ -543,7 +543,7 @@
       },
       {
         "id": "responsibility",
-        "title": "Limits on Courtly’s liability",
+        "title": "Courtly is not liable",
         "blocks": [
           {
             "kind": "callout",
@@ -554,7 +554,7 @@
           },
           {
             "kind": "paragraph",
-            "text": "Subject to that, and to the maximum extent permitted by law, Courtly is not liable for:"
+            "text": "Subject to that, and to the maximum extent permitted by law, Courtly is not liable to you for any loss, damage, injury, claim, or cost of any kind connected with the service, these Terms, or anything arranged through Courtly, whatever its cause and however the claim is made. This includes:"
           },
           {
             "kind": "list",
@@ -568,11 +568,11 @@
           },
           {
             "kind": "paragraph",
-            "text": "Subject to the same exceptions, Courtly’s total liability to you for all claims connected with the service or these Terms is limited to the greater of S$100 and the platform fees you paid to Courtly, if any, in the 12 months before the event giving rise to the claim. Amounts you paid to a club are not platform fees."
+            "text": "If a court decides that Courtly is liable despite this section, that liability is limited to the smallest amount and narrowest scope the law allows. Money you paid to a club is never money Courtly owes you."
           },
           {
             "kind": "paragraph",
-            "text": "These limits also protect Courtly’s owners, directors, employees, contractors, and agents, who may rely on and enforce this section and the next one. They have no personal liability to you in connection with the service, except where the law does not allow that to be excluded. They may not otherwise enforce these Terms, and we may change these Terms without their consent."
+            "text": "This section also protects Courtly’s owners, directors, employees, contractors, and agents, who may rely on and enforce this section and the next one. They have no personal liability to you in connection with the service, except where the law does not allow that to be excluded. They may not otherwise enforce these Terms, and we may change these Terms without their consent."
           }
         ]
       },
