@@ -23,7 +23,7 @@ export const bookingInclude = {
  * bookings, so lists of them load no more than this. */
 export const calendarInclude = {
   business: { select: { tableCancelHours: true, classCancelHours: true, coachingCancelHours: true } },
-  tables: { include: { table: { select: { id: true, number: true } } }, orderBy: { table: { number: 'asc' } } },
+  tables: { include: { table: { select: { id: true, number: true, tier: { select: { name: true } } } } }, orderBy: { table: { number: 'asc' } } },
   classType: { select: { name: true } }, coachingType: { select: { name: true } }, coachMember: { select: { id: true, user: { select: { name: true } } } },
   places: { orderBy: { createdAt: 'asc' }, include: { user: { select: { name: true, phone: true } } } },
 } satisfies Prisma.BookingInclude;
@@ -107,7 +107,7 @@ export const seesDetails = (viewer: ClubMember, booking: Pick<Booking, 'coachMem
 
 const whenAndWhere = (booking: CalendarRow) => ({
   id: booking.id, startAt: booking.startAt.toISOString(), endAt: booking.endAt.toISOString(), outletId: booking.outletId,
-  tables: booking.tables.map(({ table }) => ({ id: table.id, number: table.number })), ...(booking.status === 'CANCELLED' ? { cancelled: true } : {}),
+  tables: booking.tables.map(({ table }) => ({ id: table.id, number: table.number, tierName: table.tier.name })), ...(booking.status === 'CANCELLED' ? { cancelled: true } : {}),
 });
 /** With every detail, for someone already known to be allowed them. */
 export const openBookingJson = (booking: CalendarRow, options: { cancelledPlaces?: boolean } = {}): CalendarBooking => ({

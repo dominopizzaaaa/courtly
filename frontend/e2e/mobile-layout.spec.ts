@@ -35,7 +35,7 @@ const walkIn = (tableId: string): CalendarBooking => {
   const now = Date.now();
   return {
     id: 'mobile-layout-walk-in', kind: 'TABLE', startAt: new Date(now - 1_800_000).toISOString(), endAt: new Date(now + 1_800_000).toISOString(),
-    outletId: '', tables: [{ id: tableId, number: 2 }], title: 'Table booking', coach: null, classTypeId: null, coachingTypeId: null, capacity: null,
+    outletId: '', tables: [{ id: tableId, number: 2, tierName: 'Normal' }], title: 'Table booking', coach: null, classTypeId: null, coachingTypeId: null, capacity: null,
     seriesId: null, notes: '', detailsHidden: false,
     places: [{ id: 'mobile-layout-place', userId: null, name: longName, guestName: '', guestAge: null, phone: '', status: 'CONFIRMED', method: 'COUNTER',
       price: 1200, attendance: 'UNMARKED', holdExpiresAt: null, moveToStartAt: null, freeCancelUntil: null }],

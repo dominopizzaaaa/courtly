@@ -1,6 +1,6 @@
 import type { CalendarBooking } from '@/lib/contract';
 import { cn, time, timeRange } from '@/lib/utils';
-import { bookingLabel, bookingNote, tableList, waitingPlaces } from './shared';
+import { bookingLabel, bookingNote, tableList, tableShort, waitingPlaces } from './shared';
 
 /** How each kind looks on every calendar: classes are solid, 1-1 outlined,
  * tables tinted, anything waiting amber, blocks and hidden ones grey. */
@@ -16,7 +16,7 @@ const full = (booking: CalendarBooking, timezone: string) => [bookingLabel(booki
 /** A booking in a list: the phone agenda, the week and Today. */
 export function BookingRow({ booking, timezone, onOpen, compact }: { booking: CalendarBooking; timezone: string; onOpen: () => void; compact?: boolean }) {
   return <button type="button" onClick={onOpen} aria-label={full(booking, timezone)} className={cn('w-full rounded-xl border text-left hover:brightness-[.97]', compact ? 'px-2.5 py-2 text-sm' : 'flex items-center gap-4 px-4 py-3', blockLook(booking))}>
-    {compact ? <><span className="block text-xs">{time(booking.startAt, timezone)} · {tableList(booking)}</span><span className="block truncate font-semibold">{bookingLabel(booking)}</span>{booking.kind === 'CLASS' && <span className="block text-xs">{bookingNote(booking)}</span>}</>
+    {compact ? <><span className="block text-xs">{time(booking.startAt, timezone)} · {tableShort(booking)}</span><span className="block truncate font-semibold">{bookingLabel(booking)}</span>{booking.kind === 'CLASS' && <span className="block text-xs">{bookingNote(booking)}</span>}</>
       : <><span className="w-20 shrink-0 text-sm font-semibold tabular-nums">{time(booking.startAt, timezone)}<span className="block font-normal">{time(booking.endAt, timezone)}</span></span>
         <span className="min-w-0 flex-1"><span className="block font-semibold">{bookingLabel(booking)}</span><span className="block text-sm">{[bookingNote(booking), tableList(booking)].filter(Boolean).join(' · ')}</span></span></>}
   </button>;

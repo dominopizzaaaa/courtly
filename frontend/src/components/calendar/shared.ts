@@ -1,5 +1,6 @@
 import type { BookingOptions, CalendarBooking, ManagePlace, MapTable, PlaceStatus } from '@/lib/contract';
 import type { Tone } from '@/components/ui/surface';
+import { tableText } from '@/lib/booking/words';
 import { atClubMinute, credits, dateKey, money, shortDate, time } from '@/lib/utils';
 
 /** Small facts about bookings that every staff screen words the same way. */
@@ -13,8 +14,11 @@ export const tablesOf = (options: BookingOptions, outletId: string): TableOption
     return { ...table, tierName: tier?.name ?? '', color: tier?.color ?? '#566459', floorName: floor.name };
   })).sort((a, b) => a.number - b.number);
 };
-export const tableList = (booking: Pick<CalendarBooking, 'tables'>) => booking.tables.length
-  ? `${booking.tables.length > 1 ? 'Tables' : 'Table'} ${booking.tables.map(table => table.number).join(', ')}` : 'No table';
+/** "Normal Table 3 and Premium Table 5", as everywhere else. */
+export const tableList = (booking: Pick<CalendarBooking, 'tables'>) => tableText(booking.tables) ?? 'No table';
+/** Only for a calendar block too small for the full names. */
+export const tableShort = (booking: Pick<CalendarBooking, 'tables'>) => booking.tables.length
+  ? `${booking.tables.length > 1 ? 'Tables' : 'Table'} ${[...booking.tables].sort((a, b) => a.number - b.number).map(table => table.number).join(', ')}` : 'No table';
 
 export const personName = (place: ManagePlace) => place.guestName ? `${place.guestName} (booked by ${place.name})` : place.name;
 const people = (booking: CalendarBooking) => booking.places.filter(place => place.status !== 'CANCELLED');
@@ -27,7 +31,11 @@ export const bookingLabel = (booking: CalendarBooking) => {
 export const bookingNote = (booking: CalendarBooking) => booking.detailsHidden || booking.kind === 'BLOCK' ? '' : booking.cancelled ? `${booking.title}, ${booking.places.some(place => place.lateCancel) ? 'cancelled late' : 'cancelled'}`
   : booking.kind === 'CLASS' ? `${people(booking).length} of ${booking.capacity} places` : booking.kind === 'COACHING' ? `${booking.title} with ${booking.coach?.name ?? 'a coach'}` : 'Table booking';
 
-export const waitingPlaces = (booking: CalendarBooking) => booking.places.filter(place => place.status === 'REQUESTED' || (place.moveToStartAt && place.status === 'CONFIRMED'));
+/** Requests still waiting for an answer, and moves asked for. A request whose
+ * hold has run out stopped counting at once, before any sweep ends it, as on the
+ * server (`isWaiting`); a lapsed move already comes without its time. */
+export const waitingPlaces = (booking: CalendarBooking, now = Date.now()) => booking.places.filter(place =>
+  (place.status === 'REQUESTED' && (!place.holdExpiresAt || Date.parse(place.holdExpiresAt) > now)) || (place.moveToStartAt && place.status === 'CONFIRMED'));
 export const statusText: Record<PlaceStatus, { label: string; tone: Tone }> = {
   REQUESTED: { label: 'Waiting for an answer', tone: 'warning' }, AWAITING_PAYMENT: { label: 'Waiting for payment', tone: 'warning' },
   CONFIRMED: { label: 'Confirmed', tone: 'success' }, CANCELLED: { label: 'Cancelled', tone: 'neutral' },

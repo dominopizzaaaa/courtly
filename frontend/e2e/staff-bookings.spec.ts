@@ -46,7 +46,7 @@ test('the booking desk books, moves and cancels from the calendar', async ({ pag
   await dialog.getByRole('button', { name: 'Book', exact: true }).click();
   await expect(dialog).toBeHidden();
 
-  const booking = page.getByRole('button', { name: /^Pat Player, Table booking, Table 2, 7:00 pm/ });
+  const booking = page.getByRole('button', { name: /^Pat Player, Table booking, Normal Table 2, 7:00 pm/ });
   await booking.click();
   const drawer = page.getByRole('dialog', { name: 'Table booking' });
   await expect(drawer.getByText('Confirmed')).toBeVisible();

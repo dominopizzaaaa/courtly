@@ -444,7 +444,8 @@ export type InvitePreview = { clubName: string; email: string; isCoach: boolean;
 export type CalendarRange = { bookings: CalendarBooking[]; cancelled: CalendarBooking[]; closures: Closure[] };
 export type CalendarBooking = {
   id: string; kind: BookingKind; startAt: string; endAt: string; outletId: string;
-  tables: Array<{ id: string; number: number }>;
+  /** `tierName` names a table the way people do: "Normal Table 4". */
+  tables: Array<{ id: string; number: number; tierName: string }>;
   title: string; coach: { memberId: string; name: string } | null;
   classTypeId: string | null; coachingTypeId: string | null; capacity: number | null;
   seriesId: string | null; notes: string;
