@@ -8,6 +8,7 @@ import { config } from '../src/config.js';
 import type { CheckoutSession, ManageOrder, ManageOrders, OrderDetail, PlayerDetail, Wallet } from '../src/contract.js';
 import { grantCredits, spendCredits } from '../src/money/credits.js';
 import { moneyHeldForPlace, recordCounterPlaceOrder } from '../src/money/orders.js';
+import { sweepStripePayments } from '../src/payments/sweep.js';
 import { PaymentProviderError } from '../src/payments/provider.js';
 import { createPerson, createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { acceptCards, acceptance, deliver, heldPlace, releasePlace, succeededEvent, useFakeStripe, type FakeStripe } from './helpers/payments.js';
@@ -47,7 +48,7 @@ async function paidPackage() {
   await deliver('payment_intent.succeeded', account, succeededEvent(stripe.intents.get(remote)!, session.intentId)).expect(200);
   return { order, remote, intentId: session.intentId };
 }
-const refund = (orderId: string, amount: number, reason = 'Asked for it') => owner.post(manage(`/orders/${orderId}/refund`)).send({ amount, reason });
+const refund = (orderId: string, amount: number, reason = 'Asked for it') => owner.post(manage(`/orders/${orderId}/refund`)).send({ idempotencyKey: randomUUID(), amount, reason });
 const lotOf = (orderId: string) => prisma.creditLot.findUniqueOrThrow({ where: { orderId } });
 
 describe('buying online', () => {
@@ -176,7 +177,7 @@ describe('refunds', () => {
     expect(await prisma.businessAuditEvent.count({ where: { businessId: sample.club.id, action: 'ORDER_REFUNDED', resourceId: order.id } })).toBe(2);
   });
 
-  it('gives everything back when Stripe refuses, and continues the same refund when it did not answer', async () => {
+  it('gives everything back when Stripe refuses, and the worker finishes an unanswered refund', async () => {
     const { order } = await paidPackage();
     vi.mocked(stripe.provider.createRefund).mockRejectedValueOnce(new PaymentProviderError('PROVIDER_REJECTED', { status: 400, providerCode: 'insufficient_funds' }));
     expect((await refund(order.id, 12000)).status).toBe(400);
@@ -187,7 +188,8 @@ describe('refunds', () => {
     expect((await refund(order.id, 12000).expect(200)).body).toMatchObject({ status: 'PAID', refundPending: 12000 });
     expect((await lotOf(order.id)).remaining).toBe(0);
     expect((await refund(order.id, 6000)).status).toBe(409);
-    expect((await refund(order.id, 12000).expect(200)).body).toMatchObject({ status: 'REFUNDED', refundedAmount: 12000 });
+    await sweepStripePayments(stripe.provider, { businessIds: [sample.club.id], now: new Date(Date.now() + 6 * 60_000) });
+    expect((await player.get(`/api/me/orders/${order.id}`).expect(200)).body).toMatchObject({ status: 'REFUNDED', refundedAmount: 12000 });
     const keys = vi.mocked(stripe.provider.createRefund).mock.calls.map(([input]) => input.idempotencyKey);
     expect(keys[2]).toBe(keys[1]);
     expect(stripe.refunds.size).toBe(1);
@@ -291,7 +293,7 @@ describe('at the counter', () => {
     const list = async (filter = '') => (await boss.get(manage(`/orders${filter}`, fresh)).expect(200)).body as ManageOrders;
     const sale = async (amount: number) => ((await boss.post(manage(`/players/${fresh.player.id}/sales`, fresh)).send({ item: { kind: 'PACKAGE', packageId: fresh.package.id }, amount, note: '' }).expect(201)).body as PlayerDetail).orders[0]!;
     const first = await sale(12_000); await sale(5_000);
-    await boss.post(manage(`/orders/${first.id}/refund`, fresh)).send({ amount: 2_000, reason: 'Part' }).expect(200);
+    await boss.post(manage(`/orders/${first.id}/refund`, fresh)).send({ idempotencyKey: randomUUID(), amount: 2_000, reason: 'Part' }).expect(200);
     // Started long ago and paid today, so it belongs to today.
     await prisma.order.update({ where: { id: first.id }, data: { createdAt: new Date(Date.now() - 60 * 86_400_000) } });
     const today = clubHour(fresh, 0, 0).date;
@@ -338,7 +340,7 @@ describe('who may do what', () => {
     const stranger = await signIn(other.owner);
     const lot = await lotOf(order.id);
     for (const club of [sample, other]) {
-      expect((await stranger.post(manage(`/orders/${order.id}/refund`, club)).send({ amount: 1, reason: 'x' })).status).toBe(404);
+      expect((await stranger.post(manage(`/orders/${order.id}/refund`, club)).send({ idempotencyKey: randomUUID(), amount: 1, reason: 'x' })).status).toBe(404);
       expect((await stranger.get(manage(`/players/${sample.player.id}`, club))).status).toBe(404);
       expect((await stranger.post(manage(`/players/${sample.player.id}/credits`, club)).send({ amount: 100, note: 'x' })).status).toBe(404);
       expect((await stranger.patch(manage(`/credit-lots/${lot.id}`, club)).send({ expiresAt: null })).status).toBe(404);
@@ -351,7 +353,7 @@ describe('who may do what', () => {
 
     // A coach without permissions sees none of it.
     for (const path of ['/players', `/players/${sample.player.id}`, '/orders', '/orders.csv', '/coach-pay', '/stripe']) expect((await coach.get(manage(path))).status).toBe(403);
-    expect((await coach.post(manage(`/orders/${order.id}/refund`)).send({ amount: 1, reason: 'x' })).status).toBe(403);
+    expect((await coach.post(manage(`/orders/${order.id}/refund`)).send({ idempotencyKey: randomUUID(), amount: 1, reason: 'x' })).status).toBe(403);
     // PLAYERS does not open the money pages, and MONEY does not open players.
     const desk = await prisma.$transaction(tx => createPerson(tx, 'Desk Staff'));
     const member = await prisma.clubMember.create({ data: { businessId: sample.club.id, userId: desk.id, permissions: ['PLAYERS'] } });
@@ -367,7 +369,7 @@ describe('who may do what', () => {
     const session = await prisma.authSession.findFirstOrThrow({ where: { userId: sample.owner.id }, orderBy: { createdAt: 'desc' } });
     await prisma.authSession.update({ where: { id: session.id }, data: { recentAuthAt: new Date(0) } });
     for (const [path, body] of [
-      [`/orders/${order.id}/refund`, { amount: 1, reason: 'x' }], [`/players/${sample.player.id}/credits`, { amount: 100, note: 'x' }],
+      [`/orders/${order.id}/refund`, { idempotencyKey: randomUUID(), amount: 1, reason: 'x' }], [`/players/${sample.player.id}/credits`, { amount: 100, note: 'x' }],
       [`/players/${sample.player.id}/sales`, {}], [`/coach-pay/${sample.coachMember.id}/payouts`, {}], ['/payouts/x/reverse', {}], ['/stripe/switch', { on: false }],
     ] as const) expect((await stale.post(manage(path)).send(body)).body.code).toBe('RECENT_AUTH_REQUIRED');
     // Ending credits tomorrow takes them away just as surely.

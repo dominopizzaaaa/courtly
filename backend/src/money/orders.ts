@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Business, Order, Place, Prisma, PrismaClient, User } from '@prisma/client';
 import { recordAudit } from '../audit.js';
@@ -148,6 +149,17 @@ export function recordCounterSale(club: Business, userId: string, sale: CounterS
 export async function alreadyDone(tx: Tx, businessId: string, idempotencyKey: string | undefined) {
   if (!idempotencyKey) return false;
   return (await tx.staffWrite.createMany({ data: [{ businessId, idempotencyKey }], skipDuplicates: true })).count === 0;
+}
+
+/** A keyed action also remembers its input and result. The unique receipt
+ * serializes concurrent tries, including actions aimed at different resources. */
+export async function claimStaffWrite(tx: Tx, businessId: string, idempotencyKey: string, request: unknown, resultId: string) {
+  const requestHash = createHash('sha256').update(JSON.stringify(request)).digest('hex');
+  const { count } = await tx.staffWrite.createMany({ data: [{ businessId, idempotencyKey, requestHash, resultId }], skipDuplicates: true });
+  if (count) return { replay: false, resultId };
+  const original = await tx.staffWrite.findUniqueOrThrow({ where: { businessId_idempotencyKey: { businessId, idempotencyKey } } });
+  if (original.requestHash !== requestHash || !original.resultId) throw new HttpError(409, 'This request was already used for a different change. Start a new action.');
+  return { replay: true, resultId: original.resultId };
 }
 
 export async function assertPlayer(tx: Tx, businessId: string, userId: string) {

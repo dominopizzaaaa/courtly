@@ -9,7 +9,7 @@ import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockCoaches, lockOutlets, lockWallet } from '../locks.js';
 import { creditBalance, spendCredits } from '../money/credits.js';
-import { recordCounterPlaceOrder } from '../money/orders.js';
+import { claimStaffWrite, recordCounterPlaceOrder } from '../money/orders.js';
 import { usablePasses } from '../money/passes.js';
 import { coachedTerms, SLOT_MINUTES } from '../pricing.js';
 import { clashText, DAY, isOnGrid, loadCommitments, loadOutletTimes, overlaps, plus, type Commitment, type Db, type Interval, type OutletTimes, type PricedTable } from './availability.js';
@@ -395,6 +395,9 @@ export async function addPlace(actor: Actor, bookingId: string, input: AddPlaceI
   await retryingTransaction(async tx => {
     const now = new Date();
     const booking = await lockBooking(tx, bookingId, { walletUserIds: player.userId ? [player.userId] : [] });
+    const receipt = await claimStaffWrite(tx, actor.club.id, input.idempotencyKey,
+      ['ADD_CLASS_PLACE', actor.user.id, bookingId, player.userId, player.guestName, player.guestAge, input.method, input.price ?? null], bookingId);
+    if (receipt.replay) return;
     if (booking.status === 'CANCELLED') throw new HttpError(409, 'This class was cancelled.');
     const places = booking.places.filter(place => place.status !== 'CANCELLED');
     if (places.length >= booking.capacity!) throw new HttpError(409, 'This class is full.');

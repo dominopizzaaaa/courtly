@@ -1334,6 +1334,8 @@ model Order {
 model StaffWrite {
   businessId     String
   idempotencyKey String
+  requestHash    String?
+  resultId       String?
   createdAt      DateTime @default(now())
 
   @@id([businessId, idempotencyKey])

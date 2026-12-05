@@ -40,6 +40,17 @@ it('names every rule that is missing, so the API refuses to start', async () => 
   for (const name of REQUIRED_RULES.indexes) await without(name, () => `DROP INDEX "${name}"`);
 });
 
+it('keeps legacy staff receipts and requires complete fingerprints for new receipts', async () => {
+  const data = { businessId: sample.club.id, idempotencyKey: 'legacy-receipt' };
+  await prisma.staffWrite.create({ data });
+  for (const extra of [{ requestHash: 'a'.repeat(64) }, { resultId: 'one' }, { requestHash: 'invalid', resultId: 'one' }, { requestHash: 'a'.repeat(64), resultId: '' }]) {
+    await expect(prisma.staffWrite.create({ data: { ...data, idempotencyKey: JSON.stringify(extra), ...extra } })).rejects.toThrow(/StaffWrite_receipt_shape_check/);
+  }
+  const receipt = { ...data, idempotencyKey: 'complete-receipt', requestHash: 'b'.repeat(64), resultId: 'original-result' };
+  await prisma.staffWrite.create({ data: receipt });
+  await expect(prisma.staffWrite.create({ data: receipt })).rejects.toMatchObject({ code: 'P2002' });
+});
+
 describe('double booking', () => {
   it('is impossible for a table, but back-to-back is fine', async () => {
     const first = await book(1, 3, 0);

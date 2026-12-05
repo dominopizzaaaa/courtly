@@ -224,7 +224,7 @@ describe('changing bookings', () => {
     const before = await balanceOf(sample, sample.player.id);
     await topUp(sample.player.id, 14_000);
     const weekly = await created(owner, { kind: 'CLASS', startAt: clubHour(sample, 1, 6).at, classTypeId: sample.classType.id, memberId: sample.coachMember.id, weeks: 2, tableIds: tables(7) });
-    for (const session of weekly) await owner.post(url(`/bookings/${session.id}/places`)).send({ for: { userId: sample.player.id }, method: 'CREDITS' }).expect(201);
+    for (const session of weekly) await owner.post(url(`/bookings/${session.id}/places`)).send({ idempotencyKey: retryKey(), for: { userId: sample.player.id }, method: 'CREDITS' }).expect(201);
     expect(await balanceOf(sample, sample.player.id)).toBe(before);
     const cancelled = await owner.post(url(`/bookings/${weekly[0]!.id}/cancel`)).send({ reason: 'Coach is ill', series: true });
     expect(cancelled.body).toMatchObject({ cancelled: true, places: [{ status: 'CANCELLED' }] });
@@ -239,7 +239,7 @@ describe('changing bookings', () => {
     const other = await newPerson('Later Player'); await prisma.clubPlayer.create({ data: { businessId: sample.club.id, userId: other.id } });
     await topUp(sample.player.id, 14_000);
     const weekly = await created(owner, { kind: 'CLASS', startAt: clubHour(sample, day, 6).at, classTypeId: sample.classType.id, memberId: null, weeks: 4, tableIds: tables(7) });
-    const add = (index: number, body: object) => owner.post(url(`/bookings/${weekly[index]!.id}/places`)).send(body).expect(201);
+    const add = (index: number, body: object) => owner.post(url(`/bookings/${weekly[index]!.id}/places`)).send({ idempotencyKey: retryKey(), ...body }).expect(201);
     const preview = async (index = 0) => (await owner.get(url(`/bookings/${weekly[index]!.id}/cancel`)).expect(200)).body as StaffCancelPreview;
     const nobody = { bookedDates: 0, players: [], givesBack: false, moneyBecomesCredits: false, walkIns: [] };
     expect(await preview()).toEqual({ one: { dates: 1, ...nobody }, series: { dates: 4, ...nobody } });
@@ -298,7 +298,7 @@ describe('changing bookings', () => {
     await topUp(sample.player.id, 10_000);
     // Tomorrow, so the player’s own cancelling would be too late.
     const [session] = await created(owner, { kind: 'CLASS', startAt: clubHour(sample, 1, 15).at, classTypeId: sample.classType.id, memberId: sample.coachMember.id, tableIds: tables(6) });
-    const add = async (who: object, method: string) => (await owner.post(url(`/bookings/${session!.id}/places`)).send({ for: who, method }).expect(201)).body as CalendarBooking;
+    const add = async (who: object, method: string) => (await owner.post(url(`/bookings/${session!.id}/places`)).send({ idempotencyKey: retryKey(), for: who, method }).expect(201)).body as CalendarBooking;
     await add({ walkIn: 'Wendy' }, 'FREE');
     const before = await balanceOf(sample, sample.player.id);
     const place = (await add({ userId: sample.player.id, guest: { name: 'Ann', age: null } }, 'CREDITS')).places.find(row => row.userId)!;

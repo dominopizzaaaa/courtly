@@ -5,7 +5,7 @@ import { can, requireLiveClub, requirePermission, type ClubRequest, type TeamReq
 import { date, id } from '../bookings/input.js';
 import { atClubMinute, clubDate } from '../club-time.js';
 import { config } from '../config.js';
-import type { CheckoutSession, ManageOrders, OrderDetail, Page } from '../contract.js';
+import type { CheckoutSession, ManageOrders, OrderDetail, Page, RefundOrderInput } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from '../http.js';
 import { pageOf, pageQuery } from '../paging.js';
@@ -197,7 +197,8 @@ moneyTeamRouter.get('/orders.csv', money, asyncRoute<TeamRequest>(async (req, re
   res.attachment(`${req.club.slug}-sales-${clubDate(req.club, new Date())}.csv`).type('text/csv; charset=utf-8').send(ordersCsv(rows));
 }));
 moneyTeamRouter.post('/orders/:id/refund', money, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
-  const input = z.object({ amount: z.number().int().min(0).max(MOST_CENTS), reason: note.min(1, 'Say why you are refunding this') }).strict().parse(req.body);
+  const schema = z.object({ idempotencyKey: idempotencyKey.nonoptional(), amount: z.number().int().min(0).max(MOST_CENTS), reason: note.min(1, 'Say why you are refunding this') }).strict() satisfies z.ZodType<RefundOrderInput, unknown>;
+  const input = schema.parse(req.body);
   await refundOrder(req.club.id, req.params.id!, input, req.auth.user);
   res.json(await manageOrderJson(prisma, await prisma.order.findFirstOrThrow({ where: { id: req.params.id!, businessId: req.club.id }, include: orderInclude })));
 }));

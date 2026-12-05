@@ -1,10 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import type { Order, PaymentIntent, PaymentRefund, Prisma, User } from '@prisma/client';
+import type { RefundOrderInput } from '../contract.js';
 import { recordAudit } from '../audit.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockOrder } from '../locks.js';
 import { formatMoney } from '../money/format.js';
-import { DUPLICATE_PAYMENT, giveBackOrder, ownRefunds, settleRefunds, takeBackOrder } from '../money/orders.js';
+import { claimStaffWrite, DUPLICATE_PAYMENT, giveBackOrder, ownRefunds, settleRefunds, takeBackOrder } from '../money/orders.js';
 import { notify, teamWith } from '../notify.js';
 import { PaymentProviderError, type PaymentProvider, type ProviderRefund } from './provider.js';
 import { paymentRuntime, providerHttpError } from './runtime.js';
@@ -38,21 +40,26 @@ export function resumableRefund(refund: Pick<PaymentRefund, 'id' | 'amount'>, in
 
 /**
  * Staff give money back. Answers the Stripe refund to run next, or null when
- * the money was handed over at the counter and everything is already recorded.
+ * the action is a replay or counter money is already recorded.
  */
-export function prepareRefund(businessId: string, orderId: string, input: { amount: number; reason: string }, actor: User) {
+export function prepareRefund(businessId: string, orderId: string, input: RefundOrderInput, actor: User) {
   return retryingTransaction(async tx => {
     await lockOrder(tx, orderId);
     const order = await tx.order.findFirst({ where: { id: orderId, businessId }, include: { user: true, place: true, business: true } });
     if (!order) throw new HttpError(404, 'Order not found');
+    const receipt = await claimStaffWrite(tx, businessId, input.idempotencyKey,
+      ['REFUND_ORDER', actor.id, orderId, input.amount, input.reason], input.amount ? randomUUID() : order.id);
+    if (receipt.replay) {
+      const original = input.amount ? await tx.paymentRefund.findFirstOrThrow({ where: { id: receipt.resultId, businessId, orderId } }) : null;
+      if (original && ['FAILED', 'CANCELLED'].includes(original.status)) throw new HttpError(409, 'This refund did not go through. Start a new refund to try again.');
+      // Pending refunds belong to the existing sweep, even if the first caller
+      // lost its answer or stopped before reaching Stripe.
+      return null;
+    }
     if (order.status === 'REFUNDED') throw new HttpError(409, 'All of this was already refunded.');
     if (order.status !== 'PAID') throw new HttpError(409, 'Only a paid order can be refunded.');
     const pending = await tx.paymentRefund.findFirst({ where: { ...ownRefunds(orderId), status: 'PENDING' } });
-    if (pending) {
-      // Trying again after Stripe did not answer must continue the same refund.
-      if (pending.amount !== input.amount) throw new HttpError(409, `A refund of ${formatMoney(pending.amount, order.currency)} is still on its way. Wait for it to finish first.`);
-      return resumableRefund(pending, await tx.paymentIntent.findUniqueOrThrow({ where: { id: pending.paymentIntentId! } }));
-    }
+    if (pending) throw new HttpError(409, `A refund of ${formatMoney(pending.amount, order.currency)} is still on its way. Wait for it to finish first.`);
     const left = order.amount - order.refundedAmount;
     if (input.amount > left) throw new HttpError(409, `You can give back up to ${formatMoney(left, order.currency)}.`);
     if (!input.amount && order.amount) throw new HttpError(400, 'Enter how much to give back.');
@@ -64,7 +71,7 @@ export function prepareRefund(businessId: string, orderId: string, input: { amou
     });
     if (order.method === 'COUNTER') {
       if (input.amount) {
-        const refund = await tx.paymentRefund.create({ data: { businessId, orderId, amount: input.amount, reason: input.reason, requestedByUserId: actor.id, status: 'SUCCEEDED', succeededAt: new Date() } });
+        const refund = await tx.paymentRefund.create({ data: { id: receipt.resultId, businessId, orderId, amount: input.amount, reason: input.reason, requestedByUserId: actor.id, status: 'SUCCEEDED', succeededAt: new Date() } });
         await notifyRefunded(tx, refund, order);
       }
       await settleRefunds(tx, order);
@@ -73,14 +80,14 @@ export function prepareRefund(businessId: string, orderId: string, input: { amou
     const intent = await tx.paymentIntent.findFirst({ where: { orderId, status: 'SUCCEEDED', failureCode: null } });
     if (!intent) throw new HttpError(409, 'This card payment cannot be refunded here. Use the club’s Stripe Dashboard.');
     return resumableRefund(await tx.paymentRefund.create({ data: {
-      businessId, orderId, paymentIntentId: intent.id, amount: input.amount, reason: input.reason, requestedByUserId: actor.id,
+      id: receipt.resultId, businessId, orderId, paymentIntentId: intent.id, amount: input.amount, reason: input.reason, requestedByUserId: actor.id,
     } }), intent);
   });
 }
 
 /** Refund an order and wait for Stripe's answer. No answer is not a failure:
  * the refund stays pending and the sweep finishes it. */
-export async function refundOrder(businessId: string, orderId: string, input: { amount: number; reason: string }, actor: User, provider: PaymentProvider = paymentRuntime.provider) {
+export async function refundOrder(businessId: string, orderId: string, input: RefundOrderInput, actor: User, provider: PaymentProvider = paymentRuntime.provider) {
   const prepared = await prepareRefund(businessId, orderId, input, actor);
   if (!prepared) return;
   try { await executePreparedRefund(prepared, provider); }

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useDeferredValue, useEffect, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { FormDialog } from '@/components/money/form-dialog';
@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Field, MoneyInput, Segmented } from '@/components/ui/form';
 import { Badge, Card, EmptyState, LoadError, Loading, Notice, PageHeader } from '@/components/ui/surface';
 import { apiPost, downloadFile, errorMessage, query } from '@/lib/api';
-import type { ManageOrder, ManageOrders, OrderStatus } from '@/lib/contract';
+import type { ManageOrder, ManageOrders, OrderStatus, RefundOrderInput } from '@/lib/contract';
 import { longDate, orderState } from '@/lib/money-text';
 import { may } from '@/lib/session';
 import { usePages } from '@/lib/use-pages';
@@ -73,16 +73,22 @@ function Row({ order, playerHref, onRefund }: { order: ManageOrder; playerHref: 
   </li>;
 }
 
-function RefundDialog({ order, onClose, onSubmit }: { order: ManageOrder | null; onClose: () => void; onSubmit: (input: { amount: number; reason: string }) => Promise<void> }) {
+function RefundDialog({ order, onClose, onSubmit }: { order: ManageOrder | null; onClose: () => void; onSubmit: (input: RefundOrderInput) => Promise<void> }) {
   const left = order ? order.amount - order.refundedAmount : 0;
   const [amount, setAmount] = useState<number | null>(null);
   const [reason, setReason] = useState('');
-  useEffect(() => { if (order) { setAmount(order.amount - order.refundedAmount); setReason(''); } }, [order]);
+  const attempt = useRef<{ body: string; key: string } | null>(null);
+  useEffect(() => { if (order) { setAmount(order.amount - order.refundedAmount); setReason(''); attempt.current = null; } }, [order]);
   const free = order?.amount === 0;
   const tooMuch = amount !== null && amount > left;
   return <FormDialog open={order !== null} onClose={onClose} danger title={free ? 'Take this back' : 'Refund'} submitLabel={free ? 'Take back' : `Refund ${money(amount ?? 0, order?.currency)}`} disabled={!reason.trim() || tooMuch || (!free && !amount)}
     description={order && <>{order.description} for {order.playerName}{!free && <>. {money(order.amount, order.currency)} was paid {order.method === 'CARD' ? 'online' : 'at the counter'}.</>}</>}
-    onSubmit={() => onSubmit({ amount: amount ?? 0, reason: reason.trim() })}>
+    onSubmit={() => {
+      const input = { amount: amount ?? 0, reason: reason.trim() };
+      const body = JSON.stringify(input);
+      if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() };
+      return onSubmit({ ...input, idempotencyKey: attempt.current.key });
+    }}>
     {!free && <Field label="How much" hint={`Up to ${money(left, order?.currency)}.`} error={tooMuch ? 'That is more than is left.' : null}><MoneyInput required value={amount} onChange={setAmount} /></Field>}
     <Field label="Reason" hint="Kept in your records."><input required maxLength={300} value={reason} onChange={event => setReason(event.target.value)} /></Field>
     {order && <Notice tone="warning"><ul className="list-disc space-y-1 pl-4">

@@ -503,7 +503,7 @@ describe('what came back', () => {
     await cancel(agent, placeId);
     expect(await shown(agent, placeId)).toEqual([1200, 0]);
     const order = await prisma.order.findFirstOrThrow({ where: { placeId } });
-    await owner.post(manage(`/orders/${order.id}/refund`)).send({ amount: 500, reason: 'Sorry' }).expect(200);
+    await owner.post(manage(`/orders/${order.id}/refund`)).send({ idempotencyKey: retryKey(), amount: 500, reason: 'Sorry' }).expect(200);
     expect(await balanceOf(sample, person.id)).toBe(0);
     expect(await shown(agent, placeId)).toEqual([0, 500]);
   });
