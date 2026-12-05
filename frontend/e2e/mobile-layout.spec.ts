@@ -1,0 +1,124 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { CalendarBooking, ClubMember, ClubToday, LiveTables } from '../src/lib/contract';
+
+/**
+ * Phone layouts with real-world content: long names, a long table kind and
+ * text enlarged in the phone's settings. Runs against the seeded sample club;
+ * only what is shown is lengthened, by changing the API's answers on the way in.
+ */
+const club = 'sample-club';
+const longName = 'Alexandra Bartholomew Longname-Fernandez de la Cruz';
+const longWord = 'Christopher Wolfeschlegelsteinhausenbergerdorff';
+
+test.use({ contextOptions: { reducedMotion: 'reduce' } });
+test.skip(({ viewport }) => (viewport?.width ?? 1440) >= 768, 'Phone layouts only');
+
+const signIn = async (page: Page, who: 'owner' | 'player') => {
+  expect((await page.request.post('/api/auth/login', { data: { email: `${who}@sample.test`, password: 'courtly-sample' } })).ok()).toBe(true);
+};
+/** Nothing on the page is wider than the screen, and the page does not pan sideways. */
+const fitsScreen = async (page: Page) => {
+  const wide = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    return [...document.querySelectorAll('main *, nav *')].filter(element => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.right > width + 1 && getComputedStyle(element).visibility !== 'hidden';
+    }).map(element => (element as HTMLElement).innerText?.slice(0, 40) || element.tagName).slice(0, 5);
+  });
+  expect(wide, 'wider than the screen').toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'scrolls sideways').toBeLessThanOrEqual(0);
+};
+const largeText = (page: Page) => page.addStyleTag({ content: 'html { font-size: 200% !important }' });
+/** A walk-in on Table 2 from a little while ago until a little later today. */
+const walkIn = (tableId: string): CalendarBooking => {
+  const now = Date.now();
+  return {
+    id: 'mobile-layout-walk-in', kind: 'TABLE', startAt: new Date(now - 1_800_000).toISOString(), endAt: new Date(now + 1_800_000).toISOString(),
+    outletId: '', tables: [{ id: tableId, number: 2 }], title: 'Table booking', coach: null, classTypeId: null, coachingTypeId: null, capacity: null,
+    seriesId: null, notes: '', detailsHidden: false,
+    places: [{ id: 'mobile-layout-place', userId: null, name: longName, guestName: '', guestAge: null, phone: '', status: 'CONFIRMED', method: 'COUNTER',
+      price: 1200, attendance: 'UNMARKED', holdExpiresAt: null, moveToStartAt: null, freeCancelUntil: null }],
+  };
+};
+
+test('the desk reads long names whole on Today and Tables now', async ({ page }) => {
+  await signIn(page, 'owner');
+  let tableId = '';
+  await page.route(`**/api/clubs/${club}/manage/live?*`, async route => {
+    const live: LiveTables = await (await route.fetch()).json();
+    tableId = live.tables[1]!.tableId;
+    live.tables[1]!.current = walkIn(tableId);
+    await route.fulfill({ json: live });
+  });
+  await page.goto(`/manage/${club}/live`);
+  const row = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Open the booking on Table 2' }) });
+  const until = row.getByText(`${longName} until`);
+  await expect(until).toBeVisible();
+  // The end time is the point of the line: it must not be cut off.
+  expect(await until.evaluate(line => line.scrollWidth - line.clientWidth)).toBeLessThanOrEqual(0);
+  await fitsScreen(page);
+
+  await page.route(`**/api/clubs/${club}/manage/today`, async route => {
+    const today: ClubToday = await (await route.fetch()).json();
+    today.sessionsToday = [walkIn(tableId || 'table'), ...today.sessionsToday];
+    await route.fulfill({ json: today });
+  });
+  await page.goto(`/manage/${club}`);
+  await expect(page.getByRole('button', { name: new RegExp(`^${longName}`, 'u') })).toBeVisible();
+  await fitsScreen(page);
+  // Big enough to press with a finger.
+  for (const name of ['See sales', 'See coach pay', 'Open calendar']) expect((await page.getByRole('link', { name }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
+test('a single very long word in a name never widens a 320px page', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await signIn(page, 'owner');
+  await page.route(`**/api/clubs/${club}/manage/members`, async route => {
+    const members: ClubMember[] = await (await route.fetch()).json();
+    await route.fulfill({ json: members.map(member => ({ ...member, name: longWord })) });
+  });
+  await page.goto(`/manage/${club}/team`);
+  await expect(page.getByText(longWord).first()).toBeVisible();
+  await fitsScreen(page);
+});
+
+test('with text enlarged, every club link and the day arrows stay on a 360px screen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto(`/c/${club}/tables`);
+  await largeText(page);
+  const width = 360;
+  const links = page.getByRole('navigation', { name: /Bukit Merah/u }).getByRole('link');
+  for (const link of await links.all()) {
+    const box = (await link.boundingBox())!;
+    expect(box.x + box.width, `${await link.innerText()} is off the screen`).toBeLessThanOrEqual(width);
+  }
+  for (const name of ['Earlier days', 'Later days']) {
+    const box = (await page.getByRole('button', { name }).boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+  }
+  await fitsScreen(page);
+  // The links still lead where they say.
+  await links.filter({ hasText: '1-1' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: '1-1 coaching' })).toBeVisible();
+});
+
+test('with text enlarged, club setup stays inside the screen', async ({ page }) => {
+  await signIn(page, 'owner');
+  await page.goto(`/manage/${club}/settings`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await largeText(page);
+  await fitsScreen(page);
+});
+
+test('with text enlarged, the bottom menu keeps its four links on a 320px screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await signIn(page, 'player');
+  await page.goto('/wallet');
+  await largeText(page);
+  const menu = page.getByRole('navigation', { name: 'Main' }).last();
+  for (const name of ['Clubs', 'My bookings', 'Credits', 'Account']) {
+    const box = (await menu.getByRole('link', { name }).boundingBox())!;
+    expect(box.x + box.width, `${name} is off the screen`).toBeLessThanOrEqual(320);
+  }
+  await fitsScreen(page);
+});

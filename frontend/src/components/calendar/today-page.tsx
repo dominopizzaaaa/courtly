@@ -54,7 +54,7 @@ function Today({ options }: { options: BookingOptions }) {
 const Section = ({ title, count, children, action }: { title: string; count?: number; children: ReactNode; action?: ReactNode }) =>
   <section><div className="mb-3 flex items-baseline justify-between gap-3"><h2 className="text-lg font-semibold">{title}{count ? ` (${count})` : ''}</h2>{action}</div>{children}</section>;
 const Figure = ({ label, value, href, link }: { label: string; value: string; href: string; link: string }) =>
-  <Card className="flex items-end justify-between gap-3"><div><p className="text-sm text-muted">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></div><Link href={href} className="text-sm font-semibold underline underline-offset-2">{link}</Link></Card>;
+  <Card className="flex items-end justify-between gap-3"><div><p className="text-sm text-muted">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></div><Link href={href} className="-my-2 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-2">{link}</Link></Card>;
 
 function DeskDay({ sessions, row, calendar }: { sessions: CalendarBooking[]; row: (booking: CalendarBooking) => ReactNode; calendar: string }) {
   const [all, setAll] = useState(false);
@@ -63,9 +63,9 @@ function DeskDay({ sessions, row, calendar }: { sessions: CalendarBooking[]; row
   const tables = sessions.filter(booking => booking.kind === 'TABLE');
   const left = tables.filter(booking => Date.parse(booking.endAt) > now);
   const shown = all ? tables : left.slice(0, 8);
-  const toCalendar = <Link href={calendar} className="text-sm font-semibold underline underline-offset-2">Open calendar</Link>;
+  const toCalendar = <Link href={calendar} className="-my-2 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-2">Open calendar</Link>;
   if (!sessions.length) return <EmptyState title="Nothing booked today" action={toCalendar}>Bookings show up here as they come in.</EmptyState>;
-  return <div className="grid items-start gap-8 lg:grid-cols-2">
+  return <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-2">
     <Section title="Classes and 1-1 today" action={toCalendar}>{coached.length ? <div className="space-y-2">{coached.map(row)}</div> : <p className="text-muted">None today.</p>}</Section>
     <Section title="Table bookings today" count={tables.length}>{shown.length ? <div className="space-y-2">{shown.map(row)}</div> : <p className="text-muted">{tables.length ? 'All finished for today.' : 'None today.'}</p>}
       {shown.length < tables.length && !all && <Button variant="ghost" className="mt-2" onClick={() => setAll(true)}>Show all {tables.length}</Button>}</Section>

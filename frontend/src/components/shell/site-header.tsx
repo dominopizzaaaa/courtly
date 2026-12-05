@@ -48,7 +48,7 @@ export function SiteHeader() {
     </header>
     {me && <nav aria-label="Main" className={cn('fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden', scrollsAway)}><ul className="grid grid-cols-4">
       {playerLinks.map(({ href, label, icon: Icon }) => <li key={href}><Link href={href} aria-current={isActive(pathname, href) ? 'page' : undefined}
-        className={cn('flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-medium', isActive(pathname, href) ? 'text-brand' : 'text-muted')}><Icon size={20} aria-hidden />{label}</Link></li>)}
+        className={cn('flex min-h-14 flex-col items-center justify-center gap-0.5 px-0.5 text-center text-xs font-medium', isActive(pathname, href) ? 'text-brand' : 'text-muted')}><Icon size={20} aria-hidden className="shrink-0" /><span className="max-w-full">{label}</span></Link></li>)}
     </ul></nav>}
   </>;
 }

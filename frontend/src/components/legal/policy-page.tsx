@@ -33,7 +33,7 @@ export function PolicyPage({ title, description, version, status, sections, chil
         <div><dt className="font-semibold">Publication status</dt><dd className="mt-0.5 text-muted">{publicationStatusLabel[status]}</dd></div>
       </dl>
     </header>
-    <div className="mt-8 grid items-start gap-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-12">
+    <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-12">
       <aside className="rounded-2xl bg-sunken p-5 lg:sticky lg:top-5">
         <nav aria-label={`Sections in ${title}`}>
           <h2 className="text-sm font-semibold">On this page</h2>

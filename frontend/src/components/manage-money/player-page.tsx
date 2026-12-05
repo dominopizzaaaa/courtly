@@ -30,7 +30,7 @@ export function PlayerPage({ userId }: { userId: string }) {
   return <>
     <PageHeader title={data.name} description={<><a href={`mailto:${data.email}`} className="break-all underline underline-offset-4">{data.email}</a>{data.phone && <><br /><a href={`tel:${data.phone.replace(/\s/gu, '')}`} className="underline underline-offset-4">{data.phone}</a></>}</>}
       actions={<><Button onClick={() => setDialog('SALE')}>Sell a package or membership</Button><Button variant="outline" onClick={() => setDialog('CREDITS')}>Add or take credits</Button></>} />
-    <div className="grid items-start gap-5 lg:grid-cols-2">
+    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
       <div className="space-y-5">
         <Card><h2 className="mb-2 font-semibold">Credits</h2><Balance wallet={data.wallet} />
           {data.wallet.lots.length > 0 && <div className="mt-3 border-t border-line"><LotList lots={data.wallet.lots} action={row => <Button variant="outline" size="sm" onClick={() => setLot(row)} aria-label={`Change the end date of ${row.label}`}>Change end date</Button>} /></div>}

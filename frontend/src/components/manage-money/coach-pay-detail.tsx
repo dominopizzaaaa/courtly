@@ -85,7 +85,7 @@ const SessionText = ({ session }: { session: CoachPaySession }) => <span classNa
 
 function Payouts({ payouts, onUndo }: { payouts: CoachPayDetail['payouts']; onUndo?: (payout: CoachPayDetail['payouts'][number]) => void }) {
   return <Card><h2 className="font-semibold">Paid so far</h2>{payouts.length ? <ul className="divide-y divide-line">{payouts.map(payout => <li key={payout.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-    <span className="min-w-0"><span className={payout.reversedAt ? 'block font-semibold line-through' : 'block font-semibold'}>{money(payout.amount)}</span><span className="block text-muted">{longDate(payout.paidAt)}, {sessions(payout.sessionCount)}</span>{payout.note && <span className="block break-words">{payout.note}</span>}</span>
+    <span className="min-w-0"><span className={payout.reversedAt ? 'block font-semibold line-through' : 'block font-semibold'}>{money(payout.amount)}</span><span className="block text-muted">{longDate(payout.paidAt)}, {sessions(payout.sessionCount)}</span>{payout.note && <span className="block wrap-anywhere">{payout.note}</span>}</span>
     {payout.reversedAt ? <Badge>Undone</Badge> : onUndo && <Button variant="ghost" size="sm" onClick={() => onUndo(payout)} aria-label={`Undo the ${money(payout.amount)} payment of ${longDate(payout.paidAt)}`}>Undo</Button>}
   </li>)}</ul> : <p className="mt-2 text-sm text-muted">No payments recorded yet.</p>}</Card>;
 }

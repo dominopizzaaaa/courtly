@@ -22,7 +22,7 @@ export function ClubHeader({ club, links, whatsapp }: {
         </Link>
         {whatsapp && <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border border-current px-2.5 text-sm font-semibold sm:px-4"><MessageCircle size={18} aria-hidden /><span className="max-sm:sr-only">WhatsApp</span></a>}
       </div>
-      <nav aria-label={club.name} className="mt-4 sm:mt-6"><ul className="-mx-2 flex justify-between sm:justify-start sm:gap-2">{links.map(link => {
+      <nav aria-label={club.name} className="mt-4 sm:mt-6"><ul className="-mx-2 flex flex-wrap justify-between sm:justify-start sm:gap-2">{links.map(link => {
         const href = base + link.path;
         const active = link.path ? pathname.startsWith(href) : pathname === base;
         return <li key={link.path}><Link href={href} aria-current={active ? 'page' : undefined}
