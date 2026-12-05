@@ -142,3 +142,28 @@ it('checks numbers, the edges of the room and every drawing', async () => {
   await refuse(copy => { (copy.floors[0]!.decorations as unknown[]).push({ id: 'x', type: 'SCRIPT', x: 1, y: 1 }); });
   await refuse(copy => { copy.floors[0]!.tables[0]!.rotation = 360; });
 });
+
+it('never leaves a table on a price that was archived while the map was saved', async () => {
+  const club = await prisma.$transaction(tx => createSampleClub(tx));
+  const agent = await signIn(club.owner); const at = `/api/clubs/${club.club.slug}/manage`;
+  const tier = await prisma.tableTier.create({ data: { businessId: club.club.id, name: 'Soon gone', color: '#2f7d5b', hourlyPrice: 900, sortOrder: 9 } });
+  const [shown] = (await agent.get(`${at}/outlets`)).body as ManageOutlet[];
+  const map = toInput(shown!);
+  // The first table gets the new price: a valid map in every other way.
+  map.floors[0]!.tables[0]!.tierId = tier.id;
+  // Archiving holds the club while it checks that no table uses the price.
+  let saving!: Promise<{ status: number }>;
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${club.club.id} FOR UPDATE`;
+    expect(await tx.playTable.count({ where: { tierId: tier.id, active: true } })).toBe(0);
+    saving = agent.put(`${at}/outlets/${club.outlet.id}/map`).send(map).then(response => response);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    await tx.tableTier.update({ where: { id: tier.id }, data: { active: false } });
+  });
+  const saved = await saving as { status: number; body: { error: string } };
+  expect([saved.status, saved.body.error]).toEqual([400, 'Choose a price for every table']);
+  expect(await prisma.playTable.count({ where: { tierId: tier.id, active: true } })).toBe(0);
+  // Without the race the same map saves.
+  await prisma.tableTier.update({ where: { id: tier.id }, data: { active: true } });
+  await agent.put(`${at}/outlets/${club.outlet.id}/map`).send(map).expect(200);
+});

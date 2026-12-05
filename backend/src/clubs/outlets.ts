@@ -135,6 +135,10 @@ outletsRouter.put('/outlets/:id/map', requirePermission('CATALOGUE'), asyncRoute
   const input = saveMapInput.parse(req.body);
   const businessId = req.club.id; const id = String(req.params.id);
   await prisma.$transaction(async tx => {
+    // Prices are archived holding the club, after checking no table uses them.
+    // Holding it too, before the outlet, makes the two take turns: a map never
+    // puts a table on a price archived while it was being saved.
+    await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${businessId} FOR UPDATE`;
     const outlet = await lockedOutlet(tx, businessId, id);
     const summary = await saveMap(tx, { businessId, outletId: id, outletName: outlet.name }, input);
     if (summary) await recordAudit(tx, req.auth.user, { businessId, action: 'map.saved', resourceType: 'outlet', resourceId: id, summary });

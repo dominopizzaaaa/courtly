@@ -5,8 +5,9 @@ import { HttpError } from '../http.js';
 import { id, listed, name, plural, text } from './input.js';
 import { floorJson, mapVersion, outletInclude } from './json.js';
 
-/** Saving the whole map of one outlet. The caller holds lockOutlets(), so no
- * booking can land on a table while it is being removed. */
+/** Saving the whole map of one outlet. The caller holds the club's row, then
+ * lockOutlets(): the row so no price is archived while tables are given it, the
+ * outlet so no booking can land on a table while it is being removed. */
 
 export const MAX_TABLES = 200;
 const coordinate = z.number().int().min(0).max(20_000);
