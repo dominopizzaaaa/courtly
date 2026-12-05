@@ -42,7 +42,7 @@ export async function listPlayers(club: Business, input: { search?: string; curs
   const contains = { contains: input.search, mode: 'insensitive' as const };
   const where: Prisma.ClubPlayerWhereInput = { businessId: club.id, ...(input.search ? { user: { OR: [{ name: contains }, { email: contains }, { phone: contains }] } } : {}) };
   // Another club's player as the cursor would show where they sort by name here.
-  const from = await pageFrom(input.cursor, id => prisma.clubPlayer.findFirst({ where: { AND: [where, { id }] }, select: { id: true } }));
+  const from = await pageFrom(input.cursor, id => prisma.clubPlayer.findFirst({ where: { id, businessId: club.id }, select: { id: true } }));
   if (!from) return emptyPage;
   const rows = await prisma.clubPlayer.findMany({ where, include: playerUser, orderBy: [{ user: { name: 'asc' } }, { id: 'asc' }], take: input.take + 1, ...from });
   const described = await describe(club.id, rows);

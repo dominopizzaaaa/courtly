@@ -52,7 +52,7 @@ bookingsAccountRouter.get('/me/bookings', asyncRoute(async (req, res) => {
   const now = new Date();
   const upcoming = when === 'upcoming';
   const where: Prisma.PlaceWhereInput = { userId: req.auth.user.id, ...(upcoming ? { status: { not: 'CANCELLED' }, booking: { endAt: { gt: now } } } : { OR: [{ status: 'CANCELLED' }, { booking: { endAt: { lte: now } } }] }) };
-  const from = await pageFrom(cursor, id => prisma.place.findFirst({ where: { AND: [where, { id }] }, select: { id: true } }));
+  const from = await pageFrom(cursor, id => prisma.place.findFirst({ where: { id, userId: req.auth.user.id }, select: { id: true } }));
   if (!from) { res.json(emptyPage); return; }
   const rows = await prisma.place.findMany({
     where, include: { booking: { include: bookingInclude } },
