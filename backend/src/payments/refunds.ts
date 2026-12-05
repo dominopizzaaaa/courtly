@@ -6,7 +6,8 @@ import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockOrder } from '../locks.js';
 import { formatMoney } from '../money/format.js';
-import { claimStaffWrite, DUPLICATE_PAYMENT, giveBackOrder, ownRefunds, settleRefunds, takeBackOrder } from '../money/orders.js';
+import { giveBack, lockBooking, placeIn } from '../bookings/ending.js';
+import { claimStaffWrite, DUPLICATE_PAYMENT, giveBackOrder, moneyHeldForPlace, ownRefunds, settleRefunds, takeBackOrder } from '../money/orders.js';
 import { notify, teamWith } from '../notify.js';
 import { PaymentProviderError, type PaymentProvider, type ProviderRefund } from './provider.js';
 import { paymentRuntime, providerHttpError } from './runtime.js';
@@ -129,8 +130,25 @@ async function lockedRefund(tx: Tx, refundId: string) {
  * stays ended while another refund of the same order still stands. */
 async function closeFailedRefund(tx: Tx, refund: RefundWithParts, data: { status: 'FAILED' | 'CANCELLED'; failureCode: string | null; providerRefundId?: string }) {
   await tx.paymentRefund.update({ where: { id: refund.id }, data });
+  if (!refund.requestedByUserId) return;
+  // Before giveBackOrder(): the booking's locks come before the wallet's.
+  await creditsForKeptMoney(tx, refund);
   const standing = await tx.paymentRefund.count({ where: { orderId: refund.orderId, requestedByUserId: { not: null }, status: { in: ['PENDING', 'SUCCEEDED'] } } });
-  if (refund.requestedByUserId) await giveBackOrder(tx, refund.order, refund.id, { otherRefundStands: standing > 0 });
+  await giveBackOrder(tx, refund.order, refund.id, { otherRefundStands: standing > 0 });
+}
+
+/** A booking cancelled in time while this refund was on its way turned only
+ * the money that was staying into credits. This money stays after all, so it
+ * becomes credits too, as cancelling would have made it. */
+async function creditsForKeptMoney(tx: Tx, refund: RefundWithParts) {
+  const { order } = refund;
+  if (order.kind !== 'PLACE' || !order.placeId || !order.userId) return;
+  const { bookingId } = await tx.place.findUniqueOrThrow({ where: { id: order.placeId }, select: { bookingId: true } });
+  const booking = await lockBooking(tx, bookingId);
+  const place = placeIn(booking, order.placeId);
+  if (place.status !== 'CANCELLED' || place.lateCancel) return;
+  const kept = Math.min(refund.amount, await moneyHeldForPlace(tx, place.id));
+  if (kept > 0) await giveBack(tx, booking, place, null, new Date(), kept);
 }
 
 async function recordProviderFailure(refundId: string, error: PaymentProviderError) {

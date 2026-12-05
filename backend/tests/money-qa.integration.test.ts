@@ -121,4 +121,28 @@ describe('a refund Stripe refuses', () => {
     const lot = await prisma.creditLot.findUniqueOrThrow({ where: { orderId: order.id } });
     expect(lot.expiresAt!.getTime()).toBeGreaterThan(Date.now() + 29 * 86_400_000);
   });
+  it('turns the money into credits when the booking it paid for was cancelled meanwhile', async () => {
+    for (const asked of [1600, 500]) {
+      day += 1;
+      const { user, agent } = await player(100);
+      const held = await ok<MyBooking>(book(agent, tableTarget(sample, clubHour(sample, day, 10).at, 7), 1600, 'CARD'));
+      await pay(agent, held.orderId!);
+      vi.mocked(stripe.provider.createRefund).mockImplementationOnce(async input => ({ id: `re_${retryKey()}`, paymentIntentId: input.paymentIntentId, amount: input.amount, state: 'PENDING', providerStatus: 'pending', currency: 'SGD', failureCode: null }));
+      await ok(refund(held.orderId!, asked));
+      // Cancelled in time while the money is on its way back: only the rest becomes credits.
+      await ok(agent.post(`/api/me/bookings/${held.placeId}/cancel`).send(await reviewedCancellation(agent, held.placeId)));
+      expect(await balanceOf(sample, user.id)).toBe(100 + 1600 - asked);
+      const { providerRefundId, paymentIntent } = await prisma.paymentRefund.findFirstOrThrow({ where: { orderId: held.orderId! }, include: { paymentIntent: true } });
+      const failed = { id: providerRefundId, payment_intent: paymentIntent!.providerReference, status: 'failed', amount: asked, currency: 'sgd', failure_reason: 'unknown', metadata: {} };
+      await ok(deliver('refund.failed', account, failed));
+      await ok(deliver('refund.failed', account, failed));
+      // The money stayed with the club after all, so it becomes credits like the rest.
+      expect(await balanceOf(sample, user.id)).toBe(100 + 1600);
+      const order = await ok<OrderDetail>(agent.get(`/api/me/orders/${held.orderId}`));
+      expect(order).toMatchObject({ refundedAmount: 0, refundPending: 0, place: { status: 'CANCELLED', creditsReturned: 1600 } });
+      // And refunding the card now takes those credits back.
+      await ok(refund(held.orderId!, 1600));
+      expect(await balanceOf(sample, user.id)).toBe(100);
+    }
+  });
 });
