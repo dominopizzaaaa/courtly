@@ -104,9 +104,7 @@ async function decideTarget(db: Db, club: Business, user: Pick<User, 'id'>, targ
     if (!times) throw new HttpError(404, 'Outlet not found');
     if (!times.isOpen(startAt, minutes)) throw closedThen();
     const free = times.freeTables({ startAt, endAt }, target.tierId);
-    const table = target.tableId ? free.find(candidate => candidate.id === target.tableId) :
-      // A move keeps the table they have when it is free and of the kind asked for.
-      free.find(candidate => moving?.tableIds.includes(candidate.id)) ?? cheapest(club, free, startAt, minutes);
+    const table = target.tableId ? free.find(candidate => candidate.id === target.tableId) : anyFreeTable(club, free, startAt, minutes, moving?.tableIds);
     if (!table) {
       if (target.tableId && !times.tables.some(candidate => candidate.id === target.tableId)) throw new HttpError(404, 'Table not found');
       throw slotTaken(target.tableId ? 'That table was just taken. Please pick another.' : 'Every table is taken then. Please pick another time.');
@@ -121,8 +119,11 @@ async function decideTarget(db: Db, club: Business, user: Pick<User, 'id'>, targ
   return { kind: 'COACHING', ...coachedTerms(type, coach.memberId), startAt, endAt, outletId: target.outletId, needsApproval: 'COACH', table, coachingType: type, coach };
 }
 
-/** What "any free table" means: the one that costs least at that time, peak
- * prices included, and then the lowest number. */
+/** What "any free table" means. A move keeps the table it has when that is free
+ * and of the kind asked for; otherwise it is the one that costs least at that
+ * time, peak prices included, and then the lowest number. */
+export const anyFreeTable = (club: Business, free: PricedTable[], startAt: Date, minutes: number, keep: string[] = []) =>
+  free.find(candidate => keep.includes(candidate.id)) ?? cheapest(club, free, startAt, minutes);
 const cheapest = (club: Business, tables: PricedTable[], startAt: Date, minutes: number) =>
   tables.map(table => ({ table, price: listPrice(club, [table], startAt, minutes) })).sort((a, b) => a.price - b.price || a.table.number - b.table.number)[0]?.table;
 

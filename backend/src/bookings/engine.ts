@@ -14,7 +14,7 @@ import { bookingInclude, canMove, comesBack, movePending, type FullBooking, type
 import { tellCoachPlayerLeft, tellConfirmed, tellDeskPlayerLeft, tellMoved, tellMoveRequested, tellRequested } from './news.js';
 import { takesCards } from './online-payment.js';
 import { bookingRevision } from './review.js';
-import { answerBy, assertBookableTime, cancelHoursNow, closedThen, coachedType, decide, freeCoachingTable, listPrice, named, type Decision } from './target.js';
+import { answerBy, anyFreeTable, assertBookableTime, cancelHoursNow, closedThen, coachedType, decide, freeCoachingTable, listPrice, named, type Decision } from './target.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -185,9 +185,10 @@ async function moveTable(tx: Tx, booking: FullBooking, place: FullPlace, startAt
   if (!times) throw new HttpError(409, 'This outlet is no longer open for bookings. Please contact the club.');
   if (!times.isOpen(startAt, minutes)) throw closedThen();
   const current = booking.tables[0]!.table;
+  // Without a table named, the same kind as now, picked as the quote picks it.
   const table = input.tableId
     ? times.freeTables({ startAt, endAt }).find(candidate => candidate.id === input.tableId)
-    : times.freeTables({ startAt, endAt }, current.tierId).sort((a, b) => Number(b.id === current.id) - Number(a.id === current.id))[0];
+    : anyFreeTable(club, times.freeTables({ startAt, endAt }, current.tierId), startAt, minutes, [current.id]);
   if (!table) throw slotTaken(input.tableId ? 'That table was just taken. Please pick another.' : 'No table like yours is free then. Please pick another time.');
 
   const list = listPrice(club, [table], startAt, minutes);

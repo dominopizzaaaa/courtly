@@ -237,3 +237,16 @@ describe('another club’s ids', () => {
     expect(await prisma.place.count()).toBe(before);
   });
 });
+
+describe('moving a table without naming one', () => {
+  it('lands on the table its quote showed when its own is taken then', async () => {
+    const from = clubHour(sample, day, 10).at; const to = clubHour(sample, day, 19).at;
+    const moved = await booked(player, { target: tableTarget(sample, from, 0), expectedPrice: 1200 });
+    const stranger = await newPerson('Table Taker'); await topUp(stranger.id, 5000);
+    await booked(await signIn(stranger), { target: tableTarget(sample, to, 0), expectedPrice: 1200 });
+    const quote = await player.post(`/api/clubs/${sample.club.slug}/quote`).send({ moving: moved.placeId, target: { ...tableTarget(sample, to, null), tierId: sample.tiers.normal.id } });
+    expect(quote.body.table).toMatchObject({ number: 2 });
+    const answer = await player.post(`/api/me/bookings/${moved.placeId}/move`).send(await reviewedMove(player, moved.placeId, { startAt: to, expectedPrice: quote.body.price }));
+    expect([answer.status, answer.body.tables]).toMatchObject([200, [{ number: 2 }]]);
+  });
+});
