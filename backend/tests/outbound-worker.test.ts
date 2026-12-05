@@ -189,3 +189,55 @@ describe('outbound worker', () => {
     expect(JSON.stringify(data)).not.toContain('secret body');
   });
 });
+
+describe('when the provider refuses every message for now', () => {
+  const jobs = [1, 2, 3].map(n => ({ ...job, id: `delivery-${n}`, attempts: 7, leaseToken: 'lease' }));
+  function batch() {
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    return { db: { $queryRaw: vi.fn(async () => jobs), outboundDelivery: { updateMany } } as unknown as DeliveryDb, updateMany };
+  }
+  const from = { email: 'updates@courtly.test', name: 'Courtly' };
+  const refused = (code: number, retryAfterMs?: number) => new EmailProviderError('refused', `RESEND_HTTP_${code}`, true, retryAfterMs, code === 429 ? 'RATE_LIMITED' : 'UNAUTHORISED');
+
+  it('waits out a short rate limit and sends everything, spending no tries', async () => {
+    const { db, updateMany } = batch();
+    let calls = 0;
+    const provider: EmailProvider = { kind: 'resend', send: vi.fn(async message => { calls += 1; if (calls === 2) throw refused(429, 1_000); return { providerMessageId: `sent_${message.deliveryId}`, acceptedAt: new Date() }; }) };
+    const wait = vi.fn(async () => undefined);
+    await processOutboundDeliveries({ provider, from, db, wait });
+    expect(wait).toHaveBeenCalledWith(1_000);
+    expect(updateMany.mock.calls.map(call => (call as unknown as [{ data: { status: string } }])[0].data.status)).toEqual(['ACCEPTED', 'ACCEPTED', 'ACCEPTED']);
+  });
+
+  it('puts the batch back for later on a long rate limit, keeping every message’s tries', async () => {
+    const { db, updateMany } = batch();
+    const provider: EmailProvider = { kind: 'resend', send: vi.fn(async () => { throw refused(429, 60_000); }) };
+    const now = new Date('2026-12-06T00:00:00Z');
+    expect(await processOutboundDeliveries({ provider, from, db, now: () => now })).toBe(0);
+    expect(provider.send).toHaveBeenCalledTimes(1);
+    const [[{ where, data }]] = updateMany.mock.calls as unknown as Array<[{ where: { id: { in: string[] } }; data: Record<string, unknown> }]>;
+    expect(where.id.in).toEqual(['delivery-1', 'delivery-2', 'delivery-3']);
+    expect(data).toMatchObject({ status: 'QUEUED', availableAt: new Date(now.getTime() + 60_000), lastErrorCode: 'RESEND_HTTP_429' });
+    expect(data).not.toHaveProperty('attempts');
+  });
+
+  it('keeps every message queued, and says so loudly, when the key is refused', async () => {
+    const { db, updateMany } = batch();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const provider: EmailProvider = { kind: 'resend', send: vi.fn(async () => { throw refused(401); }) };
+    await processOutboundDeliveries({ provider, from, db });
+    expect(provider.send).toHaveBeenCalledTimes(1);
+    const data = (updateMany.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0].data;
+    expect(data).toMatchObject({ status: 'QUEUED', lastErrorCode: 'RESEND_HTTP_401' });
+    expect(data).not.toHaveProperty('attempts');
+    expect(String(error.mock.calls[0]?.[0])).toContain('email_provider_refused');
+    error.mockRestore();
+  });
+
+  it('keeps to a pace between messages', async () => {
+    const { db } = batch();
+    const wait = vi.fn(async () => undefined);
+    await processOutboundDeliveries({ provider: new CaptureEmailProvider(), from, db, wait, minIntervalMs: 550 });
+    expect(wait).toHaveBeenCalledTimes(2);
+  });
+});

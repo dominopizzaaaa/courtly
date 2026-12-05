@@ -5,12 +5,13 @@ import { z } from 'zod';
 import { prisma } from './db.js';
 import { adminAuthMode, endAdminSession, issueAdminSession, readAdminSession, safeEqual, type AdminSessionContext } from './admin-session.js';
 import { config, skipRateLimits } from './config.js';
-import { accountKey, PostgresRateLimitStore, sharedRateLimit } from './rate-limit.js';
+import { accountAddressKey, accountKey, PostgresRateLimitStore, sharedRateLimit } from './rate-limit.js';
 import { takesCards } from './bookings/online-payment.js';
 import { asyncRoute, HttpError } from './http.js';
-import type { AdminClub, AdminOverview } from './contract.js';
+import type { AdminClub, AdminClubsPageSize, AdminOverview } from './contract.js';
 import { recordAudit } from './audit.js';
 import { byOrder, imageFields, imageJson } from './clubs/json.js';
+import { stillNeeded } from './clubs/settings.js';
 import { notify } from './notify.js';
 import { verifyTotp } from './account-security-crypto.js';
 
@@ -25,7 +26,14 @@ const adminLimit = sharedRateLimit({
   skip: skipRateLimits,
   message: { error: 'Too many attempts. Please try again later.' },
 });
-/** The limit above is per network address. This one belongs to the operator. */
+/** The limit above is per network address. These belong to the operator: ten
+ * from one address, so a stranger who learned the address cannot lock them out
+ * from one place, and twenty in all. The way back for a locked-out operator is
+ * an hour's wait, or deleting the "admin-login-operator" counters (README). */
+const operatorAddressLimit = sharedRateLimit({
+  name: 'admin-login-operator-address', windowMs: 60 * 60_000, limit: 10, skipSuccessfulRequests: true, keyGenerator: accountAddressKey,
+  message: { error: 'Too many wrong sign-ins for this operator from here. Please try again in an hour.' },
+});
 const operatorLimit = sharedRateLimit({
   name: 'admin-login-operator', windowMs: 60 * 60_000, limit: 20, skipSuccessfulRequests: true, keyGenerator: accountKey,
   message: { error: 'Too many wrong sign-ins for this operator. Please try again in an hour.' },
@@ -69,7 +77,7 @@ adminRouter.get('/admin/session', asyncRoute(async (req, res) => {
     operator: session?.operator ?? null, sensitiveAccess: session?.mode === 'named',
   });
 }));
-adminRouter.post('/admin/login', adminLimit, operatorLimit, asyncRoute(async (req, res) => {
+adminRouter.post('/admin/login', adminLimit, operatorAddressLimit, operatorLimit, asyncRoute(async (req, res) => {
   const mode = adminAuthMode();
   if (mode === 'disabled') throw new HttpError(503, 'Admin console is not configured');
   if (mode === 'named') {
@@ -114,9 +122,12 @@ async function adminClub(slug: string): Promise<AdminClub> {
   if (!club) throw new HttpError(404, 'Club not found');
   return club;
 }
-async function adminClubs(where: Prisma.BusinessWhereInput): Promise<AdminClub[]> {
+/** Clubs waiting come oldest first, as a queue; the others newest first. */
+const CLUBS_A_PAGE: AdminClubsPageSize = 200;
+async function adminClubs(where: Prisma.BusinessWhereInput, after?: string): Promise<AdminClub[]> {
   const clubs = await prisma.business.findMany({
-    where, orderBy: [{ submittedAt: 'asc' }, { createdAt: 'desc' }], take: 200,
+    where, take: CLUBS_A_PAGE, ...(after ? { cursor: { slug: after }, skip: 1 } : {}),
+    orderBy: where.status === 'PENDING' ? [{ submittedAt: 'asc' }, { id: 'asc' }] : [{ createdAt: 'desc' }, { id: 'desc' }],
     include: {
       members: { where: { isOwner: true }, include: { user: { select: { name: true, email: true } } } },
       outlets: { where: { active: true }, select: { name: true, address: true }, orderBy: byOrder },
@@ -136,9 +147,16 @@ async function adminClubs(where: Prisma.BusinessWhereInput): Promise<AdminClub[]
   }));
 }
 const clubStatus = z.enum(['DRAFT', 'PENDING', 'LIVE', 'SUSPENDED']);
+/** `q` finds a club by its name, address or owner's email. A full page means
+ * there may be more: ask again with `after`, the last club's slug. */
 adminRouter.get('/admin/clubs', requireAdmin, asyncRoute(async (req, res) => {
-  const { status } = z.object({ status: clubStatus.optional() }).parse(req.query);
-  res.json(await adminClubs(status ? { status } : {}));
+  const { status, q, after } = z.object({ status: clubStatus.optional(), q: z.string().trim().max(120).optional(), after: z.string().trim().max(80).optional() }).parse(req.query);
+  const search: Prisma.BusinessWhereInput = q ? { OR: [
+    { name: { contains: q, mode: 'insensitive' } }, { slug: { contains: q.toLowerCase() } },
+    { members: { some: { isOwner: true, user: { email: { contains: q.toLowerCase() } } } } },
+  ] } : {};
+  if (after && !await prisma.business.findUnique({ where: { slug: after }, select: { id: true } })) throw new HttpError(404, 'Club not found');
+  res.json(await adminClubs({ ...(status ? { status } : {}), ...search }, after || undefined));
 }));
 
 /** Said when a club goes live, because a new player would otherwise be stuck. */
@@ -157,6 +175,13 @@ for (const [action, decision] of Object.entries(decisions)) {
     await prisma.$transaction(async tx => {
       const club = await tx.business.findUnique({ where: { slug }, include: { members: { where: { isOwner: true } } } });
       if (!club) throw new HttpError(404, 'Club not found');
+      // Its team can still change it while it waits, so what was ready when it
+      // was submitted may not be now.
+      if (decision.to === 'LIVE') {
+        await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${club.id} FOR UPDATE`;
+        const missing = await stillNeeded(club.id, tx);
+        if (missing) throw new HttpError(409, `${club.name} can’t go live yet, because it no longer has everything it needs: ${missing}. Send it back with a note, or wait for its team.`);
+      }
       const changed = await tx.business.updateMany({
         where: { id: club.id, status: { in: [...decision.from] } },
         data: { status: decision.to, statusNote: note, ...(decision.to === 'LIVE' ? { approvedAt: new Date() } : {}) },

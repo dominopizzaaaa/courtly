@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { same } from '../src/clubs/changes.js';
-import type { ClubMember, ManageOutlet, ManagePackage, ManagePassPlan, ManageTier } from '../src/contract.js';
+import type { ClubMember, ClubSettings, ManageOutlet, ManagePackage, ManagePassPlan, ManageTier } from '../src/contract.js';
 import { prisma } from '../src/db.js';
 import { createPerson, createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { signIn } from './helpers/session.js';
@@ -163,4 +163,26 @@ it('still takes the whole form from a page that sends no `was`', async () => {
   expect((await staff.patch(`${base}/packages/${pack.id}`).send({ ...form, price: 16000 }).expect(200)).body.price).toBe(16000);
   expect((await history(pack.id)).at(-1)).toBe(`Changed the price of ${pack.name} from S$155 to S$160`);
   await staff.patch(`${base}/packages/${pack.id}`).send({ price: 1, was: 'everything' }).expect(400);
+});
+
+it('works for the club’s settings, nested as the form holds them', async () => {
+  const club = await prisma.$transaction(tx => createSampleClub(tx)); const at = `/api/clubs/${club.club.slug}/manage/settings`;
+  const [one, other] = [await signIn(club.owner), await signIn(club.owner)];
+  const opened = (await one.get(at)).body as ClubSettings;
+  const was = { tagline: opened.tagline, description: opened.description, rules: opened.rules, business: opened.business };
+  // Different parts: both are kept.
+  await one.patch(at).send({ tagline: 'First tagline', was }).expect(200);
+  await other.patch(at).send({ description: 'Their description', was }).expect(200);
+  // The same part: the later one is refused and sees what is saved now.
+  const clash = await other.patch(at).send({ tagline: 'Second tagline', was });
+  refused(clash, 'These settings');
+  expect(clash.body.latest).toMatchObject({ tagline: 'First tagline', description: 'Their description', rules: opened.rules });
+  // A part that belongs with another: the shortest booking with the longest one.
+  await one.patch(at).send({ rules: { maxBookingMinutes: opened.rules.maxBookingMinutes + 60 }, was }).expect(200);
+  refused(await other.patch(at).send({ rules: { minBookingMinutes: opened.rules.minBookingMinutes + 30 }, was }), 'These settings');
+  // Sending what is saved now goes through, and an old page without `was` still saves.
+  await other.patch(at).send({ tagline: 'Second tagline', was: clash.body.latest }).expect(200);
+  await other.patch(at).send({ tagline: 'Third tagline' }).expect(200);
+  expect(((await one.get(at)).body as ClubSettings).tagline).toBe('Third tagline');
+  await other.patch(at).send({ tagline: 'x', was: 'everything' }).expect(400);
 });

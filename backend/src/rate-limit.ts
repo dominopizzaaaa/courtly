@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import type { Request } from 'express';
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { rateLimit, type Options, type Store } from 'express-rate-limit';
+import { ipKeyGenerator, rateLimit, type Options, type Store } from 'express-rate-limit';
 import { prisma } from './db.js';
 import { config, skipRateLimits } from './config.js';
 import { HttpError, type AuthRequest } from './http.js';
@@ -150,6 +150,10 @@ export class RateLimitStoreUnavailableError extends HttpError {
 
 /** Before anyone is signed in: the account a request is about, real or not. */
 export const accountKey = (req: Request) => `account:${String((req.body as { email?: unknown } | undefined)?.email ?? '').trim().toLowerCase().slice(0, 254)}`;
+
+/** One account from one network address. A stranger trying an account from
+ * where they are spends this, not the account's own budget. */
+export const accountAddressKey = (req: Request) => `${accountKey(req)}:${ipKeyGenerator(req.ip ?? '')}`;
 
 /** A limit on what one signed-in person may do, wherever they call from. */
 export const personRateLimit = (options: SharedRateLimitOptions) => sharedRateLimit({ ...options, keyGenerator: req => (req as AuthRequest).auth.user.id });

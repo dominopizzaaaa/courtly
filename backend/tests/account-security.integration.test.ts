@@ -256,7 +256,7 @@ describe.sequential('account security', () => {
     expect(await prisma.accountMfaRecoveryCode.count({ where: { userId: user.id, consumedAt: null } })).toBe(9);
   });
 
-  it('confirms an email change without a session, notifies the old address, and revokes all sessions', async () => {
+  it('confirms an email change from the account’s session, notifies the old address, and revokes all sessions', async () => {
     const user = await createUser();
     const session = await sessionFor(user.id);
     const destination = `${randomUUID()}@example.test`;
@@ -264,7 +264,8 @@ describe.sequential('account security', () => {
       .send({ email: destination }).expect(202);
     const claim = await prisma.emailChangeClaim.findFirstOrThrow({ where: { userId: user.id } });
     const token = deriveSecurityClaimToken('email-change', claim.id, claim.tokenKeyId);
-    await request(app).post('/api/auth/email-change/confirm').send({ token }).expect(200, { ok: true, email: destination });
+    await request(app).post('/api/auth/email-change/confirm').send({ token }).expect(401);
+    await request(app).post('/api/auth/email-change/confirm').set('Cookie', session.cookie).send({ token }).expect(200, { ok: true, email: destination });
     const [updated] = await prisma.$queryRaw<{ email: string }[]>`SELECT "email" FROM "User" WHERE "id" = ${user.id}`;
     expect(updated!.email).toBe(destination);
     expect(await prisma.authSession.count({ where: { userId: user.id } })).toBe(0);

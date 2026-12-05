@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { generateTotpCode } from '../src/account-security-crypto.js';
+import { deriveSecurityClaimToken, generateTotpCode } from '../src/account-security-crypto.js';
 import { app } from '../src/app.js';
 import { config } from '../src/config.js';
 import { prisma } from '../src/db.js';
@@ -28,6 +28,34 @@ it('one account takes only so many wrong passwords, from however many addresses'
   expect((await tryLogin(neighbour.email, SAMPLE_PASSWORD)).status).toBe(200);
 }, 60_000);
 
+it('a stranger at one address cannot lock someone else out, and a reset opens the account again', async () => {
+  app.set('trust proxy', 1);
+  const person = await newPerson('Kept Out');
+  const from = (ip: string, password: string) => request(app).post('/api/auth/login').set('X-Forwarded-For', ip).send({ email: person.email, password });
+  // One stranger: ten wrong passwords from their address, then only they are stopped.
+  const stranger = address();
+  const answers: number[] = [];
+  for (let turn = 0; turn < 12; turn += 1) answers.push((await from(stranger, `wrong-${turn}-password`)).status);
+  expect([answers[9], answers[10], answers[11]]).toEqual([401, 429, 429]);
+  expect((await from(address(), SAMPLE_PASSWORD)).status).toBe(200);
+  // Many addresses at once stop the account for everyone, closed rather than open…
+  for (let turn = 0; turn < 50; turn += 1) await from(address(), `wrong-${turn}-again`);
+  const locked = await from(address(), SAMPLE_PASSWORD);
+  expect(locked.status).toBe(429);
+  expect(locked.body.error).toContain('reset your password');
+  // …until its owner resets the password from the mailbox.
+  const emailWas = config.email.enabled;
+  config.email.enabled = true;
+  try {
+    const owner = address();
+    await request(app).post('/api/auth/password-reset/request').set('X-Forwarded-For', owner).send({ email: person.email }).expect(202);
+    const claim = await prisma.passwordResetClaim.findFirstOrThrow({ where: { userId: person.id } });
+    await request(app).post('/api/auth/password-reset/confirm').set('X-Forwarded-For', owner)
+      .send({ token: deriveSecurityClaimToken('password-reset', claim.id, claim.tokenKeyId), password: 'A-fresh-password-123' }).expect(200);
+    expect((await from(owner, 'A-fresh-password-123')).status).toBe(200);
+  } finally { config.email.enabled = emailWas; }
+}, 60_000);
+
 it('one mailbox gets only so many reset emails, whether or not it has an account', async () => {
   app.set('trust proxy', 1);
   for (const email of [sample.player.email, 'nobody@sample.test']) {
@@ -45,6 +73,13 @@ it('one operator takes only so many wrong passwords, from however many addresses
     const answers: number[] = [];
     for (let turn = 0; turn < 21; turn += 1) answers.push((await request(app).post('/api/admin/login').set('X-Forwarded-For', address()).send({ email: 'tries@example.test', password: `wrong-${turn}` })).status);
     expect([answers[0], answers[19], answers[20]]).toEqual([401, 401, 429]);
+    // From one address, a stranger stops at ten and the operator is not locked out by them.
+    await prisma.rateLimitCounter.deleteMany();
+    const stranger = address();
+    const fromOne: number[] = [];
+    for (let turn = 0; turn < 11; turn += 1) fromOne.push((await request(app).post('/api/admin/login').set('X-Forwarded-For', stranger).send({ email: 'tries@example.test', password: `wrong-${turn}` })).status);
+    expect([fromOne[9], fromOne[10]]).toEqual([401, 429]);
+    expect((await request(app).post('/api/admin/login').set('X-Forwarded-For', address()).send({ email: 'tries@example.test', password: 'wrong-elsewhere' })).status).toBe(401);
   } finally { config.adminOperators = before; }
 }, 60_000);
 

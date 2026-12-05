@@ -110,6 +110,14 @@ describe('a new club', () => {
     expect((await owner.get(`${base}/settings`)).body).toMatchObject({ status: 'DRAFT', statusNote: 'Please add a photo.' });
 
     expect((await owner.post(`${base}/submit`).send({})).body).toMatchObject({ status: 'PENDING', statusNote: '' });
+    // Its team can still change it while it waits: approving checks again.
+    const [outlet] = (await owner.get(`${base}/outlets`)).body;
+    await owner.patch(`${base}/outlets/${outlet.id}`).send({ openingHours: [] }).expect(200);
+    const early = await admin.post(`/api/admin/clubs/${slug}/approve`).send({});
+    expect(early.status).toBe(409);
+    expect(early.body.error).toContain('set opening hours');
+    expect((await owner.get(`${base}/settings`)).body.status).toBe('PENDING');
+    await owner.patch(`${base}/outlets/${outlet.id}`).send({ openingHours: everyDay }).expect(200);
     await admin.post(`/api/admin/clubs/${slug}/approve`).send({}).expect(200);
     expect((await prisma.notification.findFirstOrThrow({ where: { business: { slug }, title: 'Your club is live' } })).body).toContain('Online payment isn’t on yet');
     expect((await request(app).get(`/api/public/clubs/${slug}`)).body).toMatchObject({ status: 'LIVE', onlinePayment: false, tiers: [{ name: 'Normal' }] });
@@ -117,6 +125,19 @@ describe('a new club', () => {
     expect(listed).toEqual([expect.objectContaining({ slug, fromHourlyPrice: 1200, outlets: [{ name: 'Toa Payoh', address: '1 Lorong 1' }] })]);
     await admin.post(`/api/admin/clubs/${slug}/suspend`).send({ note: 'Checking a report.' }).expect(200);
     expect((await request(app).get(`/api/public/clubs/${slug}`)).status).toBe(404);
+
+    // Many clubs: the newest come first, the rest a page further, and any can be found.
+    const stamp = randomBytes(3).toString('hex');
+    await prisma.business.createMany({ data: Array.from({ length: 201 }, (_, n) => ({ slug: `many-${stamp}-${n}`, name: `Many ${stamp} ${n}`, status: 'LIVE' as const, createdAt: new Date(Date.now() - (n + 1) * 60_000) })) });
+    const newest = (await admin.get('/api/admin/clubs?status=LIVE').expect(200)).body as Array<{ slug: string }>;
+    expect(newest).toHaveLength(200);
+    const all = [...newest];
+    for (let page = newest; page.length === 200;) all.push(...(page = (await admin.get(`/api/admin/clubs?status=LIVE&after=${page.at(-1)!.slug}`).expect(200)).body));
+    expect(all.filter(club => club.slug.startsWith(`many-${stamp}-`))).toHaveLength(201);
+    expect(new Set(all.map(club => club.slug)).size).toBe(all.length);
+    expect((await admin.get(`/api/admin/clubs?q=${encodeURIComponent(`Many ${stamp} 200`)}`).expect(200)).body).toEqual([expect.objectContaining({ slug: `many-${stamp}-200` })]);
+    expect((await admin.get(`/api/admin/clubs?q=${encodeURIComponent('new.owner')}`).expect(200)).body.map((club: { slug: string }) => club.slug)).toContain(slug);
+    await prisma.business.deleteMany({ where: { slug: { startsWith: `many-${stamp}-` } } });
   });
 });
 
@@ -172,7 +193,7 @@ describe('pictures', () => {
   const url = () => `/api/clubs/${sample.club.slug}/manage/images`;
   const upload = (agent: Agent, query: string, bytes: Buffer, type = 'image/png') => agent.post(`${url()}?${query}`).set('Content-Type', type).send(bytes);
 
-  it('are checked by their bytes, stored once and cached for good', async () => {
+  it('are checked by their bytes, stored once, and cached only as long as a removal may take', async () => {
     const owner = await signIn(sample.owner);
     const first = await upload(owner, 'kind=LOGO', png);
     expect(first.status).toBe(201);
@@ -180,7 +201,10 @@ describe('pictures', () => {
     expect(second.body).toMatchObject({ kind: 'LOGO', alt: 'Our logo' });
     expect((await request(app).get(first.body.url)).status).toBe(404);
     const served = await request(app).get(second.body.url);
-    expect(served.headers).toMatchObject({ 'content-type': 'image/webp', 'cache-control': 'public, max-age=31536000, s-maxage=31536000, immutable', 'x-content-type-options': 'nosniff' });
+    expect(served.headers).toMatchObject({ 'content-type': 'image/webp', 'cache-control': 'public, max-age=86400, s-maxage=3600', 'x-content-type-options': 'nosniff' });
+    // A removed picture is gone at its address, and that answer is not kept.
+    const removed = await request(app).get(first.body.url);
+    expect([removed.status, removed.headers['cache-control'] ?? '']).not.toContainEqual(expect.stringContaining('max-age'));
     expect(served.body.equals(webp)).toBe(true);
     // Another address for the same bytes would get past that cache every time.
     expect((await request(app).get(`${second.body.url}?again=1`)).status).toBe(400);
@@ -279,5 +303,35 @@ describe('what a club sells', () => {
     const { closures } = (await add(at(1), at(5))).body;
     expect(closures).toEqual([expect.objectContaining({ reason: 'New Year' })]);
     expect((await owner.delete(`${base}/closures/${closures[0].id}`).send({})).body.closures).toEqual([]);
+  });
+});
+
+describe('a page that starts after a row from another list', () => {
+  it('of the public club list is empty, so a hidden club shows nothing of where it sorts', async () => {
+    const stamp = randomBytes(3).toString('hex');
+    const club = (letter: string, status: 'LIVE' | 'DRAFT') => prisma.business.create({ data: { slug: `cursor-${stamp}-${letter}`, name: `Cursor ${stamp} ${letter}`, status } });
+    const [first, hidden, last] = [await club('a', 'LIVE'), await club('m', 'DRAFT'), await club('z', 'LIVE')];
+    try {
+      const list = (cursor: string) => request(app).get(`/api/public/clubs?search=${stamp}&take=1&cursor=${cursor}`).expect(200);
+      expect((await list(hidden.id)).body).toEqual({ items: [], nextCursor: null });
+      expect((await list(sample.club.id)).body).toEqual({ items: [], nextCursor: null });
+      expect((await list(first.id)).body.items.map((item: { slug: string }) => item.slug)).toEqual([last.slug]);
+    } finally { await prisma.business.deleteMany({ where: { slug: { startsWith: `cursor-${stamp}-` } } }); }
+  });
+
+  it('of a club’s history is empty for another club’s row, or one this person may not read', async () => {
+    const other = await prisma.$transaction(tx => createSampleClub(tx));
+    const at = `/api/clubs/${sample.club.slug}/manage/audit`;
+    const row = (businessId: string, resourceType: string, summary: string) => prisma.businessAuditEvent.create({ data: { businessId, actorName: 'Courtly', action: 'test.cursor', resourceType, summary } });
+    const older = await row(sample.club.id, 'club', 'Older page change');
+    const newer = await row(sample.club.id, 'club', 'Newer page change');
+    const team = await row(sample.club.id, 'member', 'A team change');
+    const foreign = await row(other.club.id, 'club', 'Another club’s change');
+    const pageStaff = await newPerson('Page Only');
+    await prisma.clubMember.create({ data: { businessId: sample.club.id, userId: pageStaff.id, permissions: ['SETTINGS'] } });
+    const staff = await signIn(pageStaff);
+    expect((await staff.get(`${at}?take=1&cursor=${foreign.id}`).expect(200)).body).toEqual({ items: [], nextCursor: null });
+    expect((await staff.get(`${at}?take=1&cursor=${team.id}`).expect(200)).body).toEqual({ items: [], nextCursor: null });
+    expect((await staff.get(`${at}?take=1&cursor=${newer.id}`).expect(200)).body.items.map((item: { id: string }) => item.id)).toEqual([older.id]);
   });
 });

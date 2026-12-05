@@ -9,7 +9,9 @@ import { asyncRoute, HttpError, requireRecentAuth } from '../http.js';
 import { clubImageUrl } from '../images.js';
 import { lockCoaches } from '../locks.js';
 import { notify } from '../notify.js';
+import { personRateLimit } from '../rate-limit.js';
 import { changesTo, wasInput } from './changes.js';
+import { cancelInvitesBeyond } from './invites.js';
 import { cents, id, plural, text } from './input.js';
 import { byOrder } from './json.js';
 import { assertMayChangeAccess, assertSomeRole, lockTeam, permissionList, roleWords } from './team-rules.js';
@@ -88,9 +90,10 @@ async function updateMember(req: TeamRequest, memberId: string, input: z.infer<t
     if (!Object.keys(changes).length) return;
     if (member.active && member.isCoach && (!after.isCoach || !after.active)) await assertNoSessionsAhead(tx, member);
 
-    await tx.clubMember.update({ where: { id: member.id }, data: {
+    const updated = await tx.clubMember.update({ where: { id: member.id }, data: {
       ...after, ...(input.coachTitle === undefined ? {} : { coachTitle: input.coachTitle }), ...(input.coachBio === undefined ? {} : { coachBio: input.coachBio }),
     } });
+    if (accessChanged) await cancelInvitesBeyond(tx, updated, actor);
     const who = member.user.name;
     const summary = !accessChanged ? `Changed ${who}’s coach page` : !after.active ? `Removed ${who} from the team`
       : !member.active ? `Brought ${who} back as ${roleWords(after)}` : member.isOwner ? `${after.isCoach ? 'Added' : 'Removed'} ${who} as a coach` : `Changed ${who} to ${roleWords(after)}`;
@@ -112,12 +115,14 @@ export const teamRouter = Router({ mergeParams: true });
 teamRouter.get('/members', requirePermission('TEAM', 'CATALOGUE', 'BOOKINGS', 'MONEY'), asyncRoute<TeamRequest>(async (req, res) => {
   res.json(await membersJson(req, can(req.member, 'TEAM') ? {} : { isCoach: true, active: true }));
 }));
-teamRouter.patch('/members/:id', requirePermission('TEAM'), recentAuthForAccess, asyncRoute<TeamRequest>(async (req, res) => {
+/** A change of access emails the person it is about. */
+const memberChangeLimit = personRateLimit({ name: 'club-member-change', windowMs: 60 * 60_000, limit: 60, message: { error: 'You have changed the team many times this hour. Please try again later.' } });
+teamRouter.patch('/members/:id', requirePermission('TEAM'), recentAuthForAccess, memberChangeLimit, asyncRoute<TeamRequest>(async (req, res) => {
   const { was, ...input } = updateInput.extend({ was: wasInput }).parse(req.body);
   res.json(await updateMember(req, String(req.params.id), input, was));
 }));
 /** Past sessions, payouts and history keep naming them. */
-teamRouter.delete('/members/:id', requirePermission('TEAM'), requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+teamRouter.delete('/members/:id', requirePermission('TEAM'), requireRecentAuth, memberChangeLimit, asyncRoute<TeamRequest>(async (req, res) => {
   res.json(await updateMember(req, String(req.params.id), { active: false }));
 }));
 

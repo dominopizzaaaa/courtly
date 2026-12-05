@@ -83,7 +83,7 @@ export function WebAddress({ settings, origin }: { settings: ClubSettings; origi
     <FormDialog open={open} onClose={() => setOpen(false)} title="Change your web address" description="The old address stops working, so update any links, posters and QR codes that use it." saveLabel="Change address" save={save}
       // Every address in the club tools contains the old one, so load the page
       // again at the new one instead of patching each part of the screen.
-      onSave={() => void save.run(async () => { const next = await apiPatch<ClubSettings>(`/clubs/${settings.slug}/manage/settings`, { slug }); window.location.assign(`/manage/${next.slug}/settings`); })}>
+      onSave={() => void save.run(async () => { const next = await apiPatch<ClubSettings>(`/clubs/${settings.slug}/manage/settings`, { slug, was: { slug: settings.slug } }); window.location.assign(`/manage/${next.slug}/settings`); })}>
       <Field label="New address" hint={`${origin}/c/${slug || '…'}`}><input value={slug} maxLength={60} required autoCapitalize="none" spellCheck={false} onChange={event => setSlug(event.target.value.toLowerCase().replace(/\s+/gu, '-'))} /></Field>
     </FormDialog></Card>;
 }

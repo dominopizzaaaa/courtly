@@ -1,4 +1,4 @@
-import { Router, type RequestHandler, type Response } from 'express';
+import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
 import { config, production, skipRateLimits } from './config.js';
 import type { Me } from './contract.js';
-import { accountKey, personRateLimit, sharedRateLimit } from './rate-limit.js';
+import { accountAddressKey, accountKey, personRateLimit, PostgresRateLimitStore, sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError, signedOut, type AuthRequest } from './http.js';
 import { effectivePermissions } from './access.js';
 import { clubImageUrl } from './images.js';
@@ -26,15 +26,26 @@ const cookieOptions = { httpOnly: true, secure: production, sameSite: 'lax' as c
 const dummyPasswordHash = '$2b$12$QrsSSNoV/kdmGVRTVVmoIOKhMlSeSPFjGtV8.iKB7MHYFUPprZWyK';
 const EMAIL_VERIFICATION_LIFETIME_MS = 24 * 60 * 60_000;
 
+/** What a password check read before it compared, so it can be checked again
+ * under the account's lock. Comparing takes long enough for a reset or an email
+ * change to finish meanwhile, and that one signed every device out. */
+export type CheckedCredentials = { passwordHash: string; email: string };
+export async function assertCredentialsUnchanged(tx: Prisma.TransactionClient, userId: string, checked: CheckedCredentials | undefined) {
+  if (!checked) return;
+  const now = await tx.user.findUnique({ where: { id: userId }, select: { passwordHash: true, email: true } });
+  if (now?.passwordHash !== checked.passwordHash || now.email !== checked.email) throw new HttpError(401, 'Email or password is incorrect');
+}
+
 export async function issueSession(
   userId: string, res: Response, previousToken?: string,
-  options: { recentAuthAt?: Date | null; userAgent?: string | null; mfaEnabledAt?: Date | null } = {},
+  options: { recentAuthAt?: Date | null; userAgent?: string | null; mfaEnabledAt?: Date | null; checked?: CheckedCredentials } = {},
 ) {
   const now = new Date();
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(now.getTime() + config.sessionDays * 86_400_000);
   await prisma.$transaction(async tx => {
     await lockAccountSecurity(tx, userId);
+    await assertCredentialsUnchanged(tx, userId, options.checked);
     const credential = await tx.accountMfaCredential.findUnique({ where: { userId }, select: { enabledAt: true } });
     // A password checked before MFA was enabled must not create a new session
     // after activation has revoked the old password-only sessions.
@@ -123,14 +134,32 @@ const loginLimit = sharedRateLimit({
   message: { error: 'Too many attempts. Please try again later.' },
 });
 // The limit above is per network address, and an attacker can have thousands.
-// This one belongs to the account. It is high enough that a stranger cannot
-// easily lock someone out, and far too low to guess a password.
+// The next two belong to the account. Wrong passwords for it from one address
+// stop at ten, so one stranger cannot use up the account's own fifty, which stop
+// guessing from many addresses. A password reset proves the mailbox and clears
+// both (forgetWrongPasswords), so the way back the message offers is real.
+const LOGIN_WINDOW_MS = 60 * 60_000;
+const accountAddressLoginLimit = sharedRateLimit({
+  name: 'auth-login-account-address',
+  windowMs: LOGIN_WINDOW_MS, limit: 10, skipSuccessfulRequests: true,
+  keyGenerator: accountAddressKey,
+  message: { error: 'Too many wrong passwords for this account from here. Please try again in an hour, or reset your password.' },
+});
 const accountLoginLimit = sharedRateLimit({
   name: 'auth-login-account',
-  windowMs: 60 * 60_000, limit: 50, skipSuccessfulRequests: true,
+  windowMs: LOGIN_WINDOW_MS, limit: 50, skipSuccessfulRequests: true,
   keyGenerator: accountKey,
   message: { error: 'Too many wrong passwords for this account. Please try again in an hour, or reset your password.' },
 });
+/** After a password reset: the wrong passwords counted against the account,
+ * and against it from the address the reset came from. */
+export async function forgetWrongPasswords(req: Request, email: string) {
+  const asked = { ip: req.ip, body: { email } } as Request;
+  await Promise.all([
+    new PostgresRateLimitStore('auth-login-account', prisma, LOGIN_WINDOW_MS).resetKey(accountKey(asked)),
+    new PostgresRateLimitStore('auth-login-account-address', prisma, LOGIN_WINDOW_MS).resetKey(accountAddressKey(asked)),
+  ]);
+}
 const emailVerificationLimit = personRateLimit({
   name: 'auth-verification-resend', windowMs: 60 * 60_000, limit: 5,
   message: { error: 'Too many verification emails requested. Please try again later.' },
@@ -242,7 +271,13 @@ authRouter.post('/register', registrationLimit, asyncRoute(async (req, res) => {
 const verificationToken = z.string().trim().min(20).max(200)
   .regex(/^[A-Za-z0-9_-]+$/, 'Verification token is invalid');
 
-authRouter.post('/verify-email', emailVerificationAttemptLimit, asyncRoute(async (req, res) => {
+/**
+ * The link proves the mailbox and the session proves the password: confirming
+ * needs both. Anyone can sign up with an address that isn't theirs, and the real
+ * owner opening the link must not hand that person a confirmed address. Signed
+ * out, it answers SIGNED_OUT before anything else, and the page asks to sign in.
+ */
+authRouter.post('/verify-email', requireAuth, emailVerificationAttemptLimit, asyncRoute<AuthRequest>(async (req, res) => {
   const { token } = z.object({ token: verificationToken }).strict().parse(req.body);
   const tokenHash = emailVerificationTokenDigest(token);
   const result = await serializableTransaction(async tx => {
@@ -259,11 +294,15 @@ authRouter.post('/verify-email', emailVerificationAttemptLimit, asyncRoute(async
     if (expectedToken !== token || claim.user.email !== claim.email) {
       return { code: 'EMAIL_VERIFICATION_NOT_FOUND' as const, status: 404 };
     }
+    if (claim.userId !== req.auth.user.id) return { code: 'EMAIL_VERIFICATION_OTHER_ACCOUNT' as const, status: 403 };
     const now = new Date();
     await tx.user.update({ where: { id: claim.userId }, data: { emailVerifiedAt: now } });
     await tx.emailVerificationClaim.update({ where: { id: claim.id }, data: { consumedAt: now } });
     return { code: null, status: 200, verifiedAt: now };
   });
+  if (result.code === 'EMAIL_VERIFICATION_OTHER_ACCOUNT') {
+    throw new HttpError(403, 'This link confirms the email of a different Courtly account. Sign out, then sign in with the email and password that account was made with.', { code: result.code });
+  }
   if (result.code) throw new HttpError(result.status, 'This verification link is invalid or has expired', { code: result.code });
   res.json({ ok: true, verifiedAt: result.verifiedAt.toISOString() });
 }));
@@ -302,20 +341,21 @@ authRouter.post('/email-verification/resend', requireAuth, emailVerificationLimi
   });
 }));
 
-authRouter.post('/login', loginLimit, accountLoginLimit, asyncRoute(async (req, res) => {
+authRouter.post('/login', loginLimit, accountAddressLoginLimit, accountLoginLimit, asyncRoute(async (req, res) => {
   const body = credentials.parse(req.body);
   const user = await prisma.user.findUnique({ where: { email: body.email }, include: { mfaCredential: { select: { enabledAt: true } } } });
   // Compare against a real hash either way, so timing does not reveal accounts.
   const valid = await bcrypt.compare(body.password, user?.passwordHash ?? dummyPasswordHash).catch(() => false);
   if (!user || !valid) throw new HttpError(401, 'Email or password is incorrect');
+  const checked = { passwordHash: user.passwordHash, email: user.email };
   if (user.mfaCredential?.enabledAt) {
-    const challenge = await createMfaLoginChallenge(user.id);
+    const challenge = await createMfaLoginChallenge(user.id, checked);
     res.status(202).json({
       mfaRequired: true, challengeId: challenge.challengeToken, methods: ['TOTP', 'RECOVERY_CODE'], expiresAt: challenge.expiresAt.toISOString(),
     });
     return;
   }
-  await issueSession(user.id, res, req.cookies?.[config.sessionCookie], { recentAuthAt: new Date(), userAgent: req.get('user-agent') });
+  await issueSession(user.id, res, req.cookies?.[config.sessionCookie], { recentAuthAt: new Date(), userAgent: req.get('user-agent'), checked, mfaEnabledAt: null });
   res.json(await meJson(user.id));
 }));
 
@@ -325,7 +365,7 @@ authRouter.post('/mfa/challenge', loginLimit, asyncRoute(async (req, res) => {
     method: z.enum(['TOTP', 'RECOVERY_CODE']), code: z.string().trim().min(6).max(32),
   }).strict().parse(req.body);
   const completed = await consumeMfaLoginChallenge(challengeId, method, code);
-  await issueSession(completed.userId, res, req.cookies?.[config.sessionCookie], { recentAuthAt: completed.authenticatedAt, userAgent: req.get('user-agent'), mfaEnabledAt: completed.mfaEnabledAt });
+  await issueSession(completed.userId, res, req.cookies?.[config.sessionCookie], { recentAuthAt: completed.authenticatedAt, userAgent: req.get('user-agent'), mfaEnabledAt: completed.mfaEnabledAt, checked: completed.checked });
   res.json(await meJson(completed.userId));
 }));
 

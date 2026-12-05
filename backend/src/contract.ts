@@ -18,6 +18,8 @@ export type ApiErrorCode =
   /** The session is over. The browser asks the person to sign in again. */
   | 'SIGNED_OUT'
   | 'RECENT_AUTH_REQUIRED' | 'EMAIL_VERIFICATION_REQUIRED' | 'LEGAL_DOCUMENTS_CHANGED'
+  /** An emailed link for one account was opened while signed in as another. */
+  | 'EMAIL_VERIFICATION_OTHER_ACCOUNT' | 'EMAIL_CHANGE_OTHER_ACCOUNT'
   /** Someone else took the table, or the coach is busy. Reload and pick again. */
   | 'SLOT_TAKEN'
   /** Nobody took it: the club is closed then, or it is too soon, too late or too far ahead. */
@@ -352,11 +354,14 @@ export type ClubSettings = {
   /** What is still missing before the club can be submitted. */
   checklist: Array<{ key: 'OUTLET' | 'HOURS' | 'TABLES' | 'PROFILE' | 'BUSINESS_DETAILS' | 'PAYMENTS' | 'SELLING'; label: string; done: boolean; required: boolean }>;
 };
-export type UpdateClubSettingsInput = Partial<Omit<ClubSettings, 'slug' | 'status' | 'statusNote' | 'images' | 'checklist' | 'rules' | 'business'>>
+type ClubSettingsFields = Partial<Omit<ClubSettings, 'slug' | 'status' | 'statusNote' | 'images' | 'checklist' | 'rules' | 'business'>>
   & { slug?: string; rules?: Partial<BookingRules>; business?: Partial<ClubSettings['business']> };
+/** PATCH /manage/settings. `was` works as in EditInput, with the same nesting: the
+ *  settings as the form had them. 409 CHANGED_SINCE's `latest` is ClubSettings. */
+export type UpdateClubSettingsInput = ClubSettingsFields & { was?: ClubSettingsFields };
 /** POST /manage/submit {} -> ClubSettings */
 /** POST /manage/images?kind=&memberId=&alt= with the raw image bytes; DELETE /manage/images/:id.
- *  GET /api/public/images/:id serves it with a long cache. */
+ *  GET /api/public/images/:id serves it, kept an hour by shared caches and a day by browsers. */
 export type ClubImage = { id: string; kind: 'LOGO' | 'COVER' | 'GALLERY' | 'COACH'; memberId: string | null; url: string; alt: string };
 
 /** The body of a PATCH in club setup: the fields to change and, in `was`, every
@@ -612,6 +617,10 @@ export type AuditItem = { id: string; actorName: string; summary: string; create
  * ------------------------------------------------------------------------- */
 
 /** GET /api/admin/clubs?status=; POST /api/admin/clubs/:slug/approve | /send-back | /suspend { note } */
+/** GET /api/admin/clubs?status=&q=&after= answers at most this many clubs. A full
+ *  page may have more after it: ask again with `after` set to its last slug. `q`
+ *  finds a name, web address or owner's email. */
+export type AdminClubsPageSize = 200;
 export type AdminClub = {
   slug: string; name: string; status: ClubStatus; statusNote: string; ownerName: string; ownerEmail: string;
   legalName: string; registrationNumber: string | null; submittedAt: string | null; createdAt: string;

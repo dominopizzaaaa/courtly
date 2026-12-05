@@ -42,3 +42,11 @@ describe('startup gate log', () => {
     expect(lines.join('\n')).not.toMatch(/secret-/);
   });
 });
+
+describe('the serverless entry point', () => {
+  it('logs closed gates once per instance, as the long-running one does', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const entry = await readFile(new URL('../api/index.js', import.meta.url), 'utf8');
+    expect(entry).toMatch(/^logClosedOptionalGates\(\);$/mu);
+  });
+});

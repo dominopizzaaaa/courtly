@@ -1,5 +1,5 @@
 import { Router, type RequestHandler } from 'express';
-import type { ClubInvite, Prisma } from '@prisma/client';
+import type { ClubInvite, ClubMember, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { ALL_PERMISSIONS, requirePermission, type TeamRequest } from '../access.js';
 import { recordAudit } from '../audit.js';
@@ -7,10 +7,10 @@ import { meJson, optionalAuth } from '../auth.js';
 import type { Invite, InvitePreview } from '../contract.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from '../http.js';
-import { emailClubInvitation, invitationCreateLimit } from '../invitation-mail.js';
+import { emailClubInvitation, invitationCreateLimit, invitationPersonLimit } from '../invitation-mail.js';
 import { clubInvitationUrl, invitationTokenDigest, newClubInvitationToken } from '../invitation-token.js';
 import { notify, teamWith } from '../notify.js';
-import { assertMayChangeAccess, assertSomeRole, lockTeam, permissionList, roleWords } from './team-rules.js';
+import { assertMayChangeAccess, assertSomeRole, lockTeam, mayInvite, permissionList, roleWords } from './team-rules.js';
 
 const LIFETIME_MS = 14 * 24 * 60 * 60_000;
 const inviteInput = z.object({
@@ -22,13 +22,36 @@ const inviteJson = (invite: ClubInvite): Invite => ({
 });
 const open = { acceptedAt: null, revokedAt: null } satisfies Prisma.ClubInviteWhereInput;
 
+/**
+ * An invitation gives what its sender could give when it was sent. When they can
+ * no longer give it, because they left or their access shrank, it stops working.
+ * The history row written with the invitation says who sent it.
+ */
+async function senderOf(tx: Prisma.TransactionClient, invite: Pick<ClubInvite, 'id' | 'businessId'>) {
+  const sent = await tx.businessAuditEvent.findFirst({ where: { businessId: invite.businessId, action: 'team.invited', resourceType: 'invite', resourceId: invite.id }, select: { actorUserId: true } });
+  return sent?.actorUserId ? tx.clubMember.findUnique({ where: { businessId_userId: { businessId: invite.businessId, userId: sent.actorUserId } } }) : null;
+}
+
+/** Call under the team lock after `member`'s access changed. Cancels what they
+ * invited people to that they could not give now, so the list stays true. */
+export async function cancelInvitesBeyond(tx: Prisma.TransactionClient, member: ClubMember, actor: { id: string; name: string }) {
+  const sent = await tx.businessAuditEvent.findMany({ where: { businessId: member.businessId, action: 'team.invited', resourceType: 'invite', actorUserId: member.userId }, select: { resourceId: true } });
+  const ids = sent.flatMap(row => row.resourceId ?? []);
+  if (!ids.length) return;
+  const invites = await tx.clubInvite.findMany({ where: { businessId: member.businessId, id: { in: ids }, ...open, expiresAt: { gt: new Date() } } });
+  for (const invite of invites.filter(invite => !mayInvite(member, invite))) {
+    await tx.clubInvite.update({ where: { id: invite.id }, data: { revokedAt: new Date() } });
+    await recordAudit(tx, actor, { businessId: member.businessId, action: 'team.invite-cancelled', resourceType: 'invite', resourceId: invite.id, summary: `Cancelled the invitation for ${invite.email}: whoever sent it can no longer give that access` });
+  }
+}
+
 /* The club's side */
 export const teamInvitesRouter = Router({ mergeParams: true });
 teamInvitesRouter.get('/invites', requirePermission('TEAM'), asyncRoute<TeamRequest>(async (req, res) => {
   res.json((await prisma.clubInvite.findMany({ where: { businessId: req.club.id, ...open, expiresAt: { gt: new Date() } }, orderBy: { createdAt: 'desc' }, take: 200 })).map(inviteJson));
 }));
 
-teamInvitesRouter.post('/invites', requirePermission('TEAM'), requireRecentAuth, invitationCreateLimit, asyncRoute<TeamRequest>(async (req, res) => {
+teamInvitesRouter.post('/invites', requirePermission('TEAM'), requireRecentAuth, invitationCreateLimit, invitationPersonLimit, asyncRoute<TeamRequest>(async (req, res) => {
   const input = inviteInput.parse(req.body);
   assertSomeRole(input);
   const businessId = req.club.id; const none = { isCoach: false, permissions: [] };
@@ -57,7 +80,7 @@ teamInvitesRouter.post('/invites', requirePermission('TEAM'), requireRecentAuth,
         email: null,
       });
     }
-    return { invite: created, emailed: await emailClubInvitation(tx, { invitationId: id, tokenKeyId, businessId, email: input.email, expiresAt: created.expiresAt }) };
+    return { invite: created, emailed: await emailClubInvitation(tx, { invitationId: id, tokenKeyId, businessId, email: input.email, expiresAt: created.expiresAt, invitedBy: req.auth.user.id }) };
   });
   res.status(201).json({ ...inviteJson(invite), link: clubInvitationUrl(token), emailed } satisfies Invite);
 }));
@@ -115,6 +138,8 @@ accountInvitesRouter.post('/invites/:token/accept', requireRecentAuth, asyncRout
     await lockTeam(tx, business.id);
     const invite = await findInvite(tx, String(req.params.token), req.auth);
     if (invite.email !== user.email) throw new HttpError(403, `This invitation is for ${invite.email}. Sign in with that email address to accept it, or ask the club to invite ${user.email}.`);
+    const sender = await senderOf(tx, invite);
+    if (!sender || !mayInvite(sender, invite)) throw new HttpError(410, `This invitation no longer works, because whoever sent it can no longer give this access. Ask ${business.name} for a new one.`);
     const key = { businessId_userId: { businessId: business.id, userId: user.id } };
     const current = await tx.clubMember.findUnique({ where: key });
     const role = { isCoach: invite.isCoach, permissions: permissionList(invite.permissions) };

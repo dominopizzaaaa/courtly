@@ -41,3 +41,21 @@ describe('a club waiting for a confirmed email', () => {
     expect(clubWaitsForEmail()).toBe(false);
   });
 });
+
+describe('a link opened while signed out', () => {
+  const storage = () => { const kept = new Map<string, string>(); return { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) }; };
+  it('waits in this tab for its own page, and is taken back once', async () => {
+    const { keepLinkForSignIn, takeLinkAfterSignIn } = await import('../src/lib/email-verification');
+    const tab = storage();
+    keepLinkForSignIn('/account/verify-email', 'kept_token', tab);
+    expect(takeLinkAfterSignIn('/account/confirm-email', tab)).toBe('');
+    expect(takeLinkAfterSignIn('/account/verify-email', tab)).toBe('kept_token');
+    expect(takeLinkAfterSignIn('/account/verify-email', tab)).toBe('');
+  });
+  it('lets sign-in come back to the confirming pages', async () => {
+    const { signInReturnPath } = await import('../src/lib/account-security');
+    expect(signInReturnPath('/account/verify-email')).toBe('/account/verify-email');
+    expect(signInReturnPath('/account/confirm-email')).toBe('/account/confirm-email');
+    expect(signInReturnPath('/login')).toBeNull();
+  });
+});

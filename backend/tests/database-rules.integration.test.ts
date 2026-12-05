@@ -21,6 +21,12 @@ function book(start: number, end: number, tableIndex: number, extra: { coach?: b
 }
 
 it('reports a complete schema', async () => { expect(await inspectSchema(prisma)).toEqual({ ready: true, missing: [] }); });
+it('watches the rules that keep emails, calendar copies, club players, pictures and price names single', () => {
+  expect(Object.values(REQUIRED_RULES).flat()).toEqual(expect.arrayContaining([
+    'OutboundDelivery_channel_dedupeKey_recipientKey_key', 'CalendarSyncJob_bookingId_key', 'CalendarEventProjection_connectionId_bookingId_key', 'ClubImage_shape_check',
+    'ClubImage_one_logo', 'ClubImage_one_cover', 'ClubImage_one_per_coach', 'TableTier_businessId_name_key', 'Business_rules_check', 'ClubPlayer_businessId_userId_key',
+  ]));
+});
 it('names every rule that is missing, so the API refuses to start', async () => {
   const undone = new Error('undone');
   const without = async (name: string, drop: (table: string) => string) => {

@@ -8,7 +8,9 @@ import { Loading, Notice } from '@/components/ui/surface';
 import { ApiError, errorCode, errorMessage } from '@/lib/api';
 import { signInHref } from '@/lib/account-security';
 import { resendAccountEmailVerification, verifyAccountEmail } from '@/lib/account-api';
-import { clubWaitsForEmail, consumeWindowVerificationToken, releaseWindowVerificationToken } from '@/lib/email-verification';
+import {
+  clubWaitsForEmail, consumeWindowVerificationToken, forgetLinkForSignIn, keepLinkForSignIn, releaseWindowVerificationToken, takeLinkAfterSignIn,
+} from '@/lib/email-verification';
 import { COURTLY_CONTACT_EMAIL } from '@/lib/policies';
 import { useSession } from '@/lib/session';
 
@@ -18,29 +20,41 @@ function verificationError(cause: unknown) {
   return errorMessage(cause);
 }
 
+const PAGE = '/account/verify-email';
+
 export function EmailVerificationPage() {
   const { me, refresh } = useSession();
-  const attempted = useRef(false);
-  const [token, setToken] = useState('');
-  const [state, setState] = useState<'loading' | 'verified' | 'failed'>('loading');
+  const attempted = useRef<string | null>(null);
+  // Null until the link has been read from the address, or kept from before signing in.
+  const [token, setToken] = useState<string | null>(null);
+  const [state, setState] = useState<'loading' | 'sign-in' | 'verified' | 'failed'>('loading');
   const [forClub, setForClub] = useState(false);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState('');
 
   const verify = useCallback(async (value: string) => {
-    if (!value) { setError('This link is incomplete. Open it again from the email.'); setState('failed'); return; }
     setState('loading');
-    try { await verifyAccountEmail(value); setForClub(clubWaitsForEmail()); setState('verified'); void refresh(); }
-    catch (cause) { setError(verificationError(cause)); setState('failed'); }
+    try { await verifyAccountEmail(value); forgetLinkForSignIn(); setForClub(clubWaitsForEmail()); setState('verified'); void refresh(); }
+    catch (cause) {
+      // The link proves the mailbox; the account's own session proves the rest.
+      if (cause instanceof ApiError && cause.status === 401) { keepLinkForSignIn(PAGE, value); setState('sign-in'); return; }
+      forgetLinkForSignIn(); setError(verificationError(cause)); setState('failed');
+    }
   }, [refresh]);
   useEffect(() => {
-    if (attempted.current) return;
-    attempted.current = true;
     const value = consumeWindowVerificationToken();
     releaseWindowVerificationToken(value);
-    setToken(value); void verify(value);
-  }, [verify]);
+    setToken(current => current ?? (value || takeLinkAfterSignIn(PAGE)));
+  }, []);
+  useEffect(() => {
+    if (token === null || me === undefined) return;
+    if (!token) { setError('This link is incomplete. Open it again from the email.'); setState('failed'); return; }
+    if (me === null) { keepLinkForSignIn(PAGE, token); setState('sign-in'); return; }
+    if (attempted.current === token) return;
+    attempted.current = token;
+    void verify(token);
+  }, [token, me, verify]);
   async function resend() {
     setSending(true); setSent('');
     try { setSent((await resendAccountEmailVerification()).alreadyVerified ? 'Your email is already confirmed.' : 'Sent. Open the newest email.'); }
@@ -53,6 +67,13 @@ export function EmailVerificationPage() {
     <Button asChild size="lg" className="w-full"><Link href={me ? '/create-club' : signInHref('/create-club')}>{me ? 'Create your club' : 'Sign in to create your club'}</Link></Button>
     {me && <Button asChild size="lg" variant="outline" className="w-full"><Link href="/">Not now</Link></Button>}</div></AuthShell>;
   if (confirmed) return <AuthShell title="Your email is confirmed" description="Thanks. That’s all we needed."><Button asChild size="lg" className="w-full"><Link href={me ? '/' : '/login'}>{me ? 'Go to Courtly' : 'Sign in'}</Link></Button></AuthShell>;
+  if (state === 'sign-in') return <AuthShell title="Sign in to confirm your email" description="The link shows the email is yours. Signing in shows the account is yours too. Then we confirm it straight away.">
+    <div className="grid gap-2">
+      <Button asChild size="lg" className="w-full"><Link href={signInHref(PAGE)}>Sign in</Link></Button>
+      <Button asChild size="lg" variant="outline" className="w-full"><Link href={signInHref(PAGE, '/forgot-password')}>Forgot your password?</Link></Button>
+    </div>
+    <p className="mt-5 text-sm text-muted">Didn’t make a Courtly account with this email? Someone else may have used it. Choose “Forgot your password?” to take it back: their settings are removed.</p>
+  </AuthShell>;
   if (state === 'loading') return <AuthShell title="Confirming your email"><Loading label="One moment…" /></AuthShell>;
   return <AuthShell title="That link didn’t work">
     <Notice tone="danger">{error}</Notice>

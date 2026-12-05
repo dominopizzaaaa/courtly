@@ -23,14 +23,17 @@ export function imageType(bytes: Buffer): 'image/webp' | 'image/png' | 'image/jp
   return ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP' && ['VP8 ', 'VP8L', 'VP8X'].includes(ascii(12, 16)) ? 'image/webp' : null;
 }
 
+export const IMAGE_CACHE = 'public, max-age=86400, s-maxage=3600';
 export const publicImagesRouter = Router();
 publicImagesRouter.get('/images/:id', asyncRoute(async (req, res) => {
   z.strictObject({}, 'Image not found').parse(req.query);
   const image = await prisma.clubImage.findUnique({ where: { id: String(req.params.id) }, select: { bytes: true, contentType: true } });
   if (!image) throw new HttpError(404, 'Image not found');
-  // A replaced picture gets a new id, so this address always shows the same bytes.
-  // `s-maxage` lets the host's own cache answer, not the small database.
-  res.set({ 'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable', 'Content-Type': image.contentType, 'Content-Disposition': 'inline' }).send(Buffer.from(image.bytes));
+  // A replaced picture gets a new id, so this address always shows the same bytes,
+  // but a removed one (a coach who left) must stop being shown. The host's shared
+  // cache answers for an hour, sparing the small database; a browser that already
+  // has it keeps it a day. A removed picture answers 404, which is not cached.
+  res.set({ 'Cache-Control': IMAGE_CACHE, 'Content-Type': image.contentType, 'Content-Disposition': 'inline' }).send(Buffer.from(image.bytes));
 }));
 
 /** app.ts lets exactly this route through its JSON-only rule. */

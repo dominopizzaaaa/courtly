@@ -1,3 +1,4 @@
+import cookieParser from 'cookie-parser';
 import express, { type ErrorRequestHandler } from 'express';
 import { createServer, type Server } from 'node:http';
 import request from 'supertest';
@@ -70,7 +71,11 @@ async function loadAuthHarness() {
       })),
     },
     authSession: {
-      findUnique: vi.fn(),
+      // Confirming an email needs the account's own session.
+      findUnique: vi.fn(async () => ({
+        id: 'session', userId: 'rate-limit-user', expiresAt: new Date(Date.now() + 3_600_000), lastSeenAt: new Date(),
+        user: { id: 'rate-limit-user', name: 'Rate Limit User', email: loginEmail, emailVerifiedAt: null },
+      })),
       deleteMany: vi.fn(async () => ({ count: 0 })),
       create: vi.fn(async () => ({})),
     },
@@ -96,6 +101,7 @@ async function loadAuthHarness() {
   const { authRouter } = await import('../src/auth.js');
   const app = express();
   app.use(express.json());
+  app.use(cookieParser());
   app.use('/api/auth', authRouter);
   const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
     res.status(typeof error?.status === 'number' ? error.status : 500).json({
@@ -119,12 +125,16 @@ async function loadAuthHarness() {
   return { server, compare };
 }
 
+// These are about the limit per network address, so each try names another
+// account: an account's own limits are tested in too-many-tries.
+let tries = 0;
 function login(server: Server, password: string) {
-  return request(server).post('/api/auth/login').send({ email: loginEmail, password });
+  tries += 1;
+  return request(server).post('/api/auth/login').send({ email: loginEmail.replace('@', `+${tries}@`), password });
 }
 
 function verifyEmail(server: Server, token: string) {
-  return request(server).post('/api/auth/verify-email').send({ token });
+  return request(server).post('/api/auth/verify-email').set('Cookie', 'courtly_session=signed-in').send({ token });
 }
 
 afterEach(async () => {

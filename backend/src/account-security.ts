@@ -1,9 +1,9 @@
-import { Router, type Response } from 'express';
+import { Router, type RequestHandler, type Response } from 'express';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { prisma, serializableTransaction } from './db.js';
+import { prisma, retryingTransaction, serializableTransaction } from './db.js';
 import { config, skipRateLimits } from './config.js';
 import { newPassword } from './password.js';
 import { claimMfaChange, lockAccountSecurity, requireLiveSecuritySession } from './account-security-policy.js';
@@ -11,6 +11,7 @@ import { disconnectCalendarInTransaction } from './calendar-sync.js';
 import { accountKey, sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError, requireRecentAuth, signedOut, type AuthRequest } from './http.js';
 import { DATA_PROTECTION_OFFICER } from './legal-policy.js';
+import { assertCredentialsUnchanged, forgetWrongPasswords, requireAuth, type CheckedCredentials } from './auth.js';
 import { lockAccountEmailClaim, normalizedAccountEmail } from './account-email-claim.js';
 import {
   activeSecurityClaimToken, decryptMfaSecret, deriveSecurityClaimToken, encryptMfaSecret,
@@ -143,12 +144,16 @@ async function verifySecondFactor(
   return consumed.count === 1;
 }
 
-export async function createMfaLoginChallenge(userId: string) {
+export async function createMfaLoginChallenge(userId: string, checked: CheckedCredentials) {
   assertSecurityAvailable();
   const token = randomBytes(32).toString('base64url');
   const now = new Date();
   const expiresAt = new Date(now.getTime() + MFA_CHALLENGE_LIFETIME_MS);
   await prisma.$transaction(async tx => {
+    // A reset that finished while the password was compared revoked every
+    // challenge, so this one must not appear after it.
+    await lockAccountSecurity(tx, userId);
+    await assertCredentialsUnchanged(tx, userId, checked);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:mfa-challenge:${userId}`}, 0))`;
     const wrong = await tx.mfaLoginChallenge.aggregate({ where: { userId, createdAt: { gt: new Date(now.getTime() - 24 * 60 * 60_000) } }, _sum: { attempts: true } });
     if ((wrong._sum.attempts ?? 0) >= MFA_WRONG_CODES_A_DAY) throw new HttpError(429, 'Too many wrong codes today. Please try again tomorrow.', { code: 'MFA_TOO_MANY_ATTEMPTS' });
@@ -185,7 +190,8 @@ export async function consumeMfaLoginChallenge(
     }
     await tx.mfaLoginChallenge.update({ where: { id: challenge.id }, data: { consumedAt: now } });
     const credential = await tx.accountMfaCredential.findUniqueOrThrow({ where: { userId: challenge.userId }, select: { enabledAt: true } });
-    return { valid: true as const, userId: challenge.userId, authenticatedAt: now, mfaEnabledAt: credential.enabledAt };
+    const checked = await tx.user.findUniqueOrThrow({ where: { id: challenge.userId }, select: { passwordHash: true, email: true } });
+    return { valid: true as const, userId: challenge.userId, authenticatedAt: now, mfaEnabledAt: credential.enabledAt, checked };
   });
   if (!result.valid) throw new HttpError(401, method === 'RECOVERY_CODE' ? 'That recovery code isn’t right or was already used.' : 'That code isn’t right. Type the newest one.', { code: 'MFA_CODE_INVALID' });
   return result;
@@ -237,7 +243,12 @@ accountSecurityPublicRouter.post('/password-reset/confirm', passwordResetConfirm
   const { token, password } = z.object({ token: tokenSchema, password: newPassword }).strict().parse(req.body);
   const tokenHash = securityTokenDigest(token);
   const passwordHash = await bcrypt.hash(password, 12);
-  await serializableTransaction(async tx => {
+  // Read committed, so that after waiting for the account's lock it signs out
+  // the session a sign-in made meanwhile with the old password. A serializable
+  // snapshot is taken before that wait and would not see it.
+  const resetEmail = await retryingTransaction(async tx => {
+    const owner = await tx.passwordResetClaim.findUnique({ where: { tokenHash }, select: { userId: true } });
+    if (owner) await lockAccountSecurity(tx, owner.userId);
     await tx.$queryRaw`SELECT "id" FROM "PasswordResetClaim" WHERE "tokenHash" = ${tokenHash} FOR UPDATE`;
     const claim = await tx.passwordResetClaim.findUnique({ where: { tokenHash }, include: { user: true } });
     if (!claim || claim.consumedAt || claim.revokedAt || claim.expiresAt <= new Date()
@@ -270,21 +281,39 @@ accountSecurityPublicRouter.post('/password-reset/confirm', passwordResetConfirm
       title: 'Your Courtly password was reset',
       message: `Your Courtly password was changed and every device was signed out. ${NOT_YOU}`,
     });
+    return claim.email;
   });
+  // Wrong passwords tried before do not count against the new one.
+  await forgetWrongPasswords(req, resetEmail);
   res.json({ ok: true });
 }));
 
-accountSecurityPublicRouter.post('/email-change/confirm', emailChangeConfirmLimit, asyncRoute(async (req, res) => {
+/** auth.ts imports this file, so its `requireAuth` is read when a request comes. */
+const signedIn: RequestHandler = (req, res, next) => requireAuth(req, res, next);
+
+/**
+ * The link proves the new mailbox; the session proves it is the account that
+ * asked. Without both, whoever reads that mailbox could hand a stranger's
+ * account a confirmed address they never owned. Signed out answers SIGNED_OUT
+ * before anything else, so the page asks to sign in and sends it again.
+ */
+accountSecurityPublicRouter.post('/email-change/confirm', signedIn, emailChangeConfirmLimit, asyncRoute<AuthRequest>(async (req, res) => {
   assertSecurityAvailable();
   const { token } = z.object({ token: tokenSchema }).strict().parse(req.body);
   const tokenHash = securityTokenDigest(token);
-  const email = await serializableTransaction(async tx => {
+  // Read committed after the account's lock, as for a password reset: a sign-in
+  // with the old address that finished meanwhile is signed out too.
+  const email = await retryingTransaction(async tx => {
+    await lockAccountSecurity(tx, req.auth.user.id);
     await tx.$queryRaw`SELECT "id" FROM "EmailChangeClaim" WHERE "tokenHash" = ${tokenHash} FOR UPDATE`;
     const claim = await tx.emailChangeClaim.findUnique({ where: { tokenHash }, include: { user: true } });
     if (!claim || claim.consumedAt || claim.revokedAt || claim.expiresAt <= new Date()
       || claim.user.email !== claim.oldEmail
       || !claimTokenMatches('email-change', claim.id, claim.tokenKeyId, token)) {
       throw new HttpError(410, 'This email change link is invalid or expired', { code: 'EMAIL_CHANGE_INVALID' });
+    }
+    if (claim.userId !== req.auth.user.id) {
+      throw new HttpError(403, 'This link changes the email of a different Courtly account. Sign out, then sign in with the account that asked for the change.', { code: 'EMAIL_CHANGE_OTHER_ACCOUNT' });
     }
     const now = new Date();
     await lockAccountEmailClaim(tx, claim.newEmail);

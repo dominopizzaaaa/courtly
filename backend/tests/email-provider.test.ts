@@ -40,6 +40,14 @@ describe('email providers', () => {
 
   it('classifies retryable responses without retaining provider bodies', async () => {
     const request = vi.fn<typeof fetch>().mockResolvedValue(new Response('private provider detail', { status: 429, headers: { 'retry-after': '12' } }));
-    await expect(new ResendEmailProvider({ apiKey: 'secret', fetch: request }).send(message())).rejects.toEqual(expect.objectContaining<Partial<EmailProviderError>>({ code: 'RESEND_HTTP_429', transient: true, retryAfterMs: 12_000 }));
+    await expect(new ResendEmailProvider({ apiKey: 'secret', fetch: request }).send(message())).rejects.toEqual(expect.objectContaining<Partial<EmailProviderError>>({ code: 'RESEND_HTTP_429', transient: true, retryAfterMs: 12_000, refusesAll: 'RATE_LIMITED' }));
+  });
+  it('says when the provider refuses every message, not just this one', async () => {
+    for (const status of [401, 403]) {
+      const request = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}', { status }));
+      await expect(new ResendEmailProvider({ apiKey: 'secret', fetch: request }).send(message())).rejects.toEqual(expect.objectContaining<Partial<EmailProviderError>>({ code: `RESEND_HTTP_${status}`, refusesAll: 'UNAUTHORISED' }));
+    }
+    const request = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}', { status: 422 }));
+    await expect(new ResendEmailProvider({ apiKey: 'secret', fetch: request }).send(message())).rejects.toEqual(expect.objectContaining<Partial<EmailProviderError>>({ transient: false, refusesAll: undefined }));
   });
 });

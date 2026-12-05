@@ -9,7 +9,7 @@ import { authRouter, requireAuth } from './auth.js';
 import { requireTeam } from './access.js';
 import { accountSecurityPublicRouter, accountSecurityRouter } from './account-security.js';
 import { adminRouter } from './admin.js';
-import { backgroundJobsHandler } from './background-jobs.js';
+import { backgroundJobsHandler, lastFullPassAt } from './background-jobs.js';
 import { bookingsAccountRouter, bookingsPublicRouter, bookingsTeamRouter } from './bookings/routes.js';
 import { calendarRouter } from './calendar.js';
 import { isImageUpload } from './clubs/images.js';
@@ -66,7 +66,9 @@ app.get('/api/metrics', metricsHandler(config.observability.metricsToken));
 app.get('/api/internal/background-jobs', backgroundJobsHandler(config.cronSecret));
 app.get('/api/health', async (_req, res) => {
   try {
-    const schema = await inspectSchema(prisma);
+    // Health already reads the database for the schema, so the last background
+    // pass costs no extra wake-up. /api/live is the check that never touches it.
+    const [schema, lastPass] = await Promise.all([inspectSchema(prisma), lastFullPassAt(prisma)]);
     if (!schema.ready) {
       res.status(503).json({ error: 'Database schema is out of date. Run pending migrations.', schema: 'out-of-date' });
       return;
@@ -81,6 +83,8 @@ app.get('/api/health', async (_req, res) => {
         accountSecurity: !config.accountSecurityKeys.enabled ? 'disabled' : config.email.enabled ? 'configured' : 'recovery-disabled',
         googleCalendar: config.googleCalendar.enabled ? 'configured' : 'disabled',
       },
+      // Hourly at most when the schedule works; older means it does not reach us.
+      backgroundJobs: { lastFullPassAt: lastPass?.toISOString() ?? null },
     });
   }
   catch { res.status(503).json({ error: 'Database is unavailable' }); }

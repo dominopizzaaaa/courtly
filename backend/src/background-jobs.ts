@@ -1,9 +1,10 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { RequestHandler } from 'express';
 import { adminJobs } from './admin-session.js';
 import { bookingsJobs } from './bookings/jobs.js';
 import { clubsJobs } from './clubs/jobs.js';
 import { config } from './config.js';
+import { prisma } from './db.js';
 import { createEmailProvider } from './email-provider.js';
 import type { Job } from './jobs.js';
 import { moneyJobs } from './money/jobs.js';
@@ -15,6 +16,8 @@ export function outboundWorkerOptions() {
     provider: createEmailProvider({ mode: config.email.mode, apiKey: config.email.apiKey }),
     from: { email: config.email.fromAddress || 'disabled@courtly.invalid', name: config.email.fromName },
     ...(config.email.replyTo ? { replyTo: config.email.replyTo } : {}),
+    // Resend takes two requests a second unless asked for more.
+    ...(config.email.mode === 'resend' ? { minIntervalMs: 550 } : {}),
   };
 }
 
@@ -23,10 +26,12 @@ async function sendQueuedEmail(until: number) {
   while (Date.now() < until && await processOutboundDeliveries({ ...outboundWorkerOptions(), until }) > 0);
 }
 
-// Email runs last so anything the earlier jobs queued leaves in this pass.
+const email: Job = { name: 'email', run: sendQueuedEmail, afterWrites: () => config.email.enabled };
+// Email runs first, so what a request just queued (a confirmation, a reset link)
+// never waits behind a slow calendar or Stripe call that overran its share. It
+// runs again last, so anything the other jobs queued leaves in this pass too.
 export const allJobs: Job[] = [
-  ...bookingsJobs, ...moneyJobs, ...clubsJobs, ...privacyJobs, ...adminJobs,
-  { name: 'email', run: sendQueuedEmail, afterWrites: () => config.email.enabled },
+  email, ...bookingsJobs, ...moneyJobs, ...clubsJobs, ...privacyJobs, ...adminJobs, { ...email, name: 'email (again)' },
 ];
 
 /** Vercel ends a function after 60 seconds. One call to a provider can still take
@@ -50,7 +55,33 @@ export async function runBackgroundJobs(jobs: Job[] = allJobs) {
       console.error(`Background job failed: ${job.name}`, error);
     }
   }
+  if (jobs === allJobs) await recordFullPass(failed);
   return { failed };
+}
+
+/**
+ * When the last full pass finished, so /api/health shows whether the hourly
+ * schedule still reaches the API (a wrong CRON_SECRET answers 404 and nothing
+ * else would say so). It is one row of the rate-limit table, whose `resetAt`
+ * is kept a week past the pass, which also keeps the hourly cleanup off it.
+ */
+const PASS_NAMESPACE = 'background-pass';
+// The table takes only digests as keys.
+const PASS_KEY = createHash('sha256').update('courtly:last-full-pass').digest('hex');
+const PASS_KEPT_MS = 7 * 24 * 60 * 60_000;
+async function recordFullPass(failed: string[]) {
+  try {
+    await prisma.$executeRaw`
+      INSERT INTO "RateLimitCounter" ("namespace", "keyHash", "hits", "resetAt")
+      VALUES (${PASS_NAMESPACE}, ${PASS_KEY}, 1, CURRENT_TIMESTAMP + (${PASS_KEPT_MS}::BIGINT * INTERVAL '1 millisecond'))
+      ON CONFLICT ("namespace", "keyHash") DO UPDATE SET "hits" = "RateLimitCounter"."hits" + 1, "resetAt" = EXCLUDED."resetAt"`;
+    console.log(JSON.stringify({ timestamp: new Date().toISOString(), level: failed.length ? 'warn' : 'info', event: 'background_pass_completed', failed }));
+  } catch (error) { console.error('Could not record the background pass', error); }
+}
+/** When the last full pass finished, or null when none has in the past week. */
+export async function lastFullPassAt(db: Pick<typeof prisma, '$queryRaw'> = prisma) {
+  const [row] = await db.$queryRaw<Array<{ resetAt: Date }>>`SELECT "resetAt" FROM "RateLimitCounter" WHERE "namespace" = ${PASS_NAMESPACE} AND "keyHash" = ${PASS_KEY}`;
+  return row ? new Date(row.resetAt.getTime() - PASS_KEPT_MS) : null;
 }
 
 /** Deliver work a request just queued instead of waiting for the next sweep. */
