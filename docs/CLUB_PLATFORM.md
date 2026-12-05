@@ -21,6 +21,8 @@ tennis. Do not bring them back without an owner decision.
 - Every account is a person who can play. Sign-up asks for name, email, phone,
   password and one tick box: "I'm 13 or older and I agree to the Terms and
   Privacy Notice". No username, birthday or role.
+  All are marked required. A phone has 6–15 digits; ordinary spaces, brackets,
+  plus and hyphens are accepted.
 - A club is created by a person, who becomes its **owner**. `ClubMember` links a
   person to a club: owner, coach (`isCoach`) and/or staff (`permissions`).
   A coach keeps playing and booking with the same login.
@@ -51,6 +53,14 @@ tennis. Do not bring them back without an owner decision.
   person sees what is saved now, keeps what they typed, and decides.
 - When a session ends on an open page, the person signs in again there and goes on.
   If someone else signs in, nothing the first person typed is kept or sent.
+  Explicit sign-out, password reset and confirmed email changes forget the tab's
+  guest details; an explicit sign-out reaches other open tabs, including one
+  waiting for sign-in again.
+- Turning on two-step sign-in ends every older session and preserves only the
+  session that proved enrollment. Security mutations recheck that live session
+  inside their transaction. Successful MFA changes share a persistent budget of
+  six per hour for both the person and recipient address, including an unverified
+  address. Recovery still works at the limit and sends its essential notice.
 - Booking for a child: choose "Someone else" under "Who is it for" and type their
   name, and an age if wanted. A class only asks for the name: Courtly never checks
   ages, and "Under 16" is only what the club says about it.
@@ -99,6 +109,8 @@ tennis. Do not bring them back without an owner decision.
 - Today and Sales show money paid less refunds, counted on the day it was paid.
 - `Order` is what someone bought and whether it was paid. `PaymentIntent` is
   one attempt to pay an order at Stripe. Reversals and refunds never delete.
+- Retrying one refund or staff class addition after a lost answer repeats its
+  original result, even after it completed. A deliberate new action has a new key.
 
 ## 4. Tables
 
@@ -206,6 +218,11 @@ cancelled that day. A walk-in who paid has no account, so staff hand the money
 back and record the refund under Sales. A coach may move and cancel their
 own 1-1 sessions; classes and tables belong to the booking desk.
 
+Before a player cancels, the current booking and what comes back are checked
+again. If either changes before confirmation, nothing is cancelled until the
+player has reviewed the new details. A move carries the booking the player saw,
+so an older tab cannot replace a newer move.
+
 When a player cancels an agreed booking, staff with BOOKINGS get an alert, and an
 email too if it was to start within 24 hours. Coaches are always emailed about
 their own 1-1s. Coaches edit their own photo, title and description; photos are
@@ -228,4 +245,6 @@ shrunk in the browser and the API refuses more than 600 KB.
 - Transactions that read then write a schedule or a balance take the advisory
   locks in `locks.ts`, in this order:
   order, outlet, coach, player credits.
+  Time-sensitive cancellation, move and move-acceptance checks read the clock
+  after acquiring those locks, so waiting cannot extend a deadline.
 - Provider calls (Stripe, Google, Resend) never run inside a transaction.

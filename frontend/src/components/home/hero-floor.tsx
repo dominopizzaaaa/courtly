@@ -2,7 +2,9 @@
 
 import { useState } from 'react';
 import { FloorMap } from '@/components/map/floor-map';
+import { Button } from '@/components/ui/button';
 import type { FloorMap as Floor } from '@/lib/contract';
+import { tableName } from '@/lib/booking/words';
 
 const kinds = { match: { name: 'Normal', color: '#3c7d5e' }, premium: { name: 'Premium', color: '#2f62a3' }, room: { name: 'Private', color: '#8a4b94' } } as const;
 const taken = new Set([2, 5, 8]);
@@ -23,11 +25,20 @@ export function HeroFloor() {
   const [chosen, setChosen] = useState('4');
   const table = floor.tables.find(item => item.id === chosen)!;
   const kind = (tierId: string) => kinds[tierId as keyof typeof kinds];
-  return <figure>
+  return <figure className="min-w-0">
     <FloorMap floor={floor} className="rounded-3xl" look={item => ({
-      color: kind(item.tierId).color, label: `${kind(item.tierId).name} Table ${item.number}${taken.has(item.number) ? ', taken' : ''}`,
+      color: kind(item.tierId).color, label: `${tableName(item, kind(item.tierId).name)}${taken.has(item.number) ? ', taken' : ''}`,
       state: item.id === chosen ? 'selected' : taken.has(item.number) ? 'busy' : 'free',
     })} onTable={item => setChosen(item.id)} />
-    <figcaption aria-live="polite" className="mt-3 flex flex-wrap items-baseline justify-between gap-x-4 text-sm"><span className="font-semibold">You picked {kind(table.tierId).name} Table {table.number}</span><span className="text-muted">An example floor. Try it.</span></figcaption>
+    <ul aria-label="Example tables" className="mt-4 grid grid-cols-2 gap-2">
+      {floor.tables.map(item => <li key={item.id} className="min-w-0">
+        <Button variant="outline" className={`h-full w-full min-w-0 flex-col gap-0.5 px-2 py-2 text-center ${item.id === chosen ? 'border-brand bg-brand-soft' : ''}`}
+          aria-pressed={item.id === chosen} disabled={taken.has(item.number)} onClick={() => setChosen(item.id)}>
+          <span>{tableName(item, kind(item.tierId).name)}</span>
+          <span className="text-xs font-normal text-muted">{taken.has(item.number) ? 'Taken' : item.id === chosen ? 'Selected' : 'Free'}</span>
+        </Button>
+      </li>)}
+    </ul>
+    <figcaption aria-live="polite" className="mt-3 flex flex-wrap items-baseline justify-between gap-x-4 text-sm"><span className="font-semibold">You picked {tableName(table, kind(table.tierId).name)}</span><span className="text-muted">An example floor. Try it.</span></figcaption>
   </figure>;
 }

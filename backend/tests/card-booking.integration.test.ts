@@ -1,3 +1,4 @@
+import { reviewedCancellation } from './helpers/booking-review.js';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import type { CheckoutReview, MyBooking } from '../src/contract.js';
 import { releaseExpiredHolds } from '../src/bookings/ending.js';
@@ -39,7 +40,7 @@ it('a table is held, paid, confirmed, and cancelling in time gives credits', asy
   await payInStripe(payment); await payInStripe(payment);
   expect(await detail(agent, held.placeId)).toMatchObject({ status: 'CONFIRMED', orderId: null });
   expect((await ok<{ status: string }>(agent.get(`/api/me/orders/${held.orderId}`))).status).toBe('PAID');
-  await ok(agent.post(`/api/me/bookings/${held.placeId}/cancel`).send({}));
+  await ok(agent.post(`/api/me/bookings/${held.placeId}/cancel`).send(await reviewedCancellation(agent, held.placeId)));
   expect(await balanceOf(sample, person.id)).toBe(1200);
   expect(stripe.refunds.size).toBe(0);
 });
@@ -70,8 +71,8 @@ it('a refunded payment cannot also become credits', async () => {
   const person = await newPerson('Refunded Player'); const agent = await signIn(person); const owner = await signIn(sample.owner);
   const held = await book(agent, tableTarget(sample, clubHour(sample, day + 4, 13).at), 1200);
   await payInStripe(await checkout(agent, held.orderId!));
-  await ok(owner.post(`/api/clubs/${sample.club.slug}/manage/orders/${held.orderId}/refund`).send({ amount: 1200, reason: 'Sorry' }));
+  await ok(owner.post(`/api/clubs/${sample.club.slug}/manage/orders/${held.orderId}/refund`).send({ idempotencyKey: retryKey(), amount: 1200, reason: 'Sorry' }));
   const after = await detail(agent, held.placeId);
-  if (after.status !== 'CANCELLED') await ok(agent.post(`/api/me/bookings/${held.placeId}/cancel`).send({}));
+  if (after.status !== 'CANCELLED') await ok(agent.post(`/api/me/bookings/${held.placeId}/cancel`).send(await reviewedCancellation(agent, held.placeId)));
   expect(await balanceOf(sample, person.id)).toBe(0);
 });

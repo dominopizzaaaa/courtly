@@ -1,3 +1,5 @@
+import { reviewedCancellation, reviewedMove } from './helpers/booking-review.js';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalendarBooking, CheckoutReview, CoachPayDetail, MyBooking, OrderDetail } from '../src/contract.js';
 import { config } from '../src/config.js';
@@ -38,10 +40,10 @@ const paidTable = async (agent: Agent, hour: number, table = 7, price = 1600) =>
   await pay(agent, held.orderId!);
   return { ...held, orderId: held.orderId! };
 };
-const move = (agent: Agent, placeId: string, hour: number, table: number, expectedPrice: number) =>
-  ok<MyBooking>(agent.post(`/api/me/bookings/${placeId}/move`).send({ startAt: clubHour(sample, day, hour).at, tableId: sample.tables[table]!.id, expectedPrice }));
-const cancel = (agent: Agent, placeId: string) => ok<MyBooking>(agent.post(`/api/me/bookings/${placeId}/cancel`).send({}));
-const refund = (orderId: string, amount: number) => owner.post(manage(`/orders/${orderId}/refund`)).send({ amount, reason: 'Sorry' });
+const move = async (agent: Agent, placeId: string, hour: number, table: number, expectedPrice: number) =>
+  ok<MyBooking>(agent.post(`/api/me/bookings/${placeId}/move`).send(await reviewedMove(agent, placeId, { startAt: clubHour(sample, day, hour).at, tableId: sample.tables[table]!.id, expectedPrice })));
+const cancel = async (agent: Agent, placeId: string) => ok<MyBooking>(agent.post(`/api/me/bookings/${placeId}/cancel`).send(await reviewedCancellation(agent, placeId)));
+const refund = (orderId: string, amount: number) => owner.post(manage(`/orders/${orderId}/refund`)).send({ idempotencyKey: randomUUID(), amount, reason: 'Sorry' });
 const credit = (userId: string, amount: number) => ok(owner.post(manage(`/players/${userId}/credits`)).send({ amount, note: 'Test' }));
 
 describe('a card booking', () => {

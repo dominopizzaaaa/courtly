@@ -8,15 +8,26 @@ const INK = '#1c3029';
 /** The darkest of the light backgrounds a club's colour is drawn on: --sunken. */
 const SUNKEN = '#f0f3ed';
 
-/** Put a club's colour on one wrapper. The text on it is whichever of white or
- * dark ink reads better, so any colour a club picks stays legible. What shows a
+/** Normal-sized text needs 4.5:1. Black closes the gap where neither white nor
+ * Courtly's green ink reaches that on a middle-tone colour. */
+export function readableInk(color: string): string {
+  const light = luminance(color);
+  if (contrast(light, 1) >= 4.5) return '#ffffff';
+  return contrast(light, luminance(INK)) >= 4.5 ? INK : '#000000';
+}
+
+/** A boundary must also stand out against the page around the colour. */
+export function visibleEdge(color: string): string {
+  return contrast(luminance(color), luminance(SUNKEN)) >= 3 ? color : INK;
+}
+
+/** Put a club's colour on one wrapper. Text stays legible on any colour. What shows a
  * choice, a button's edge or the keyboard focus is `--brand-edge`: the colour
  * itself, or dark ink when the colour is too light to be seen on the page. */
 export function brandStyle(color: string): CSSProperties {
   const safe = /^#[0-9a-f]{6}$/iu.test(color) ? color : '#1f5c46';
-  const light = luminance(safe);
   return {
-    '--brand': safe, '--brand-ink': contrast(light, 1) >= contrast(light, luminance(INK)) ? '#ffffff' : INK,
-    '--brand-edge': contrast(light, luminance(SUNKEN)) >= 3 ? safe : INK,
+    '--brand': safe, '--brand-ink': readableInk(safe),
+    '--brand-edge': visibleEdge(safe),
   } as CSSProperties;
 }

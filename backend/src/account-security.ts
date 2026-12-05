@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
 import { config, skipRateLimits } from './config.js';
 import { newPassword } from './password.js';
+import { claimMfaChange, lockAccountSecurity, requireLiveSecuritySession } from './account-security-policy.js';
 import { disconnectCalendarInTransaction } from './calendar-sync.js';
 import { accountKey, sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError, requireRecentAuth, signedOut, type AuthRequest } from './http.js';
@@ -165,6 +166,9 @@ export async function consumeMfaLoginChallenge(
   assertSecurityAvailable();
   const tokenHash = securityTokenDigest(challengeId);
   const result = await serializableTransaction(async tx => {
+    const owner = await tx.mfaLoginChallenge.findUnique({ where: { tokenHash }, select: { userId: true } });
+    if (!owner) throw new HttpError(401, 'This step has expired. Please sign in again.', { code: 'MFA_CHALLENGE_INVALID' });
+    await lockAccountSecurity(tx, owner.userId);
     await tx.$queryRaw`SELECT "id" FROM "MfaLoginChallenge" WHERE "tokenHash" = ${tokenHash} FOR UPDATE`;
     const challenge = await tx.mfaLoginChallenge.findUnique({ where: { tokenHash } });
     const now = new Date();
@@ -180,7 +184,8 @@ export async function consumeMfaLoginChallenge(
       return { valid: false as const };
     }
     await tx.mfaLoginChallenge.update({ where: { id: challenge.id }, data: { consumedAt: now } });
-    return { valid: true as const, userId: challenge.userId, authenticatedAt: now };
+    const credential = await tx.accountMfaCredential.findUniqueOrThrow({ where: { userId: challenge.userId }, select: { enabledAt: true } });
+    return { valid: true as const, userId: challenge.userId, authenticatedAt: now, mfaEnabledAt: credential.enabledAt };
   });
   if (!result.valid) throw new HttpError(401, method === 'RECOVERY_CODE' ? 'That recovery code isn’t right or was already used.' : 'That code isn’t right. Type the newest one.', { code: 'MFA_CODE_INVALID' });
   return result;
@@ -355,34 +360,23 @@ accountSecurityRouter.post('/recent-auth', recentAuthAttemptLimit, asyncRoute(as
   const hash = req.auth.user.passwordHash;
   const passwordValid = await bcrypt.compare(password, hash || dummyPasswordHash);
   if (!hash || !passwordValid) throw new HttpError(401, 'That password or code isn’t right.');
-  const enabled = await prisma.accountMfaCredential.findUnique({
-    where: { userId: req.auth.user.id }, select: { enabledAt: true },
+  const valid = await prisma.$transaction(async tx => {
+    await requireLiveSecuritySession(tx, req.auth, false);
+    const user = await tx.user.findUniqueOrThrow({ where: { id: req.auth.user.id }, select: { passwordHash: true } });
+    if (user.passwordHash !== hash) throw signedOut();
+    const credential = await tx.accountMfaCredential.findUnique({ where: { userId: req.auth.user.id } });
+    const mfaUsed = Boolean(credential?.enabledAt);
+    if (mfaUsed) {
+      if (!code) throw new HttpError(401, 'Type the code from your authenticator app.', { code: 'MFA_CODE_REQUIRED' });
+      if (!await verifySecondFactor(tx, req.auth.user.id, code, new Date(), method)) return false;
+    }
+    await tx.authSession.update({ where: { id: req.auth.session.id }, data: { recentAuthAt: new Date() } });
+    await recordSecurityEvent(tx, req.auth.user.id, 'RECENT_AUTH_SUCCEEDED', {
+      sessionPublicId: req.auth.session.publicId, metadata: { mfaUsed },
+    });
+    return true;
   });
-  if (enabled?.enabledAt) {
-    if (!code) throw new HttpError(401, 'Type the code from your authenticator app.', { code: 'MFA_CODE_REQUIRED' });
-    const valid = await prisma.$transaction(async tx => {
-      const recentAuthAt = new Date();
-      const accepted = await verifySecondFactor(tx, req.auth.user.id, code, new Date(), method);
-      if (accepted) {
-        const live = await tx.authSession.updateMany({
-          where: { id: req.auth.session.id, userId: req.auth.user.id }, data: { recentAuthAt },
-        });
-        if (!live.count) throw signedOut();
-        await recordSecurityEvent(tx, req.auth.user.id, 'RECENT_AUTH_SUCCEEDED', {
-          sessionPublicId: req.auth.session.publicId, metadata: { mfaUsed: true },
-        });
-      }
-      return accepted;
-    });
-    if (!valid) throw new HttpError(401, 'That password or code isn’t right.');
-  } else {
-    await prisma.$transaction(async tx => {
-      await tx.authSession.update({ where: { id: req.auth.session.id }, data: { recentAuthAt: new Date() } });
-      await recordSecurityEvent(tx, req.auth.user.id, 'RECENT_AUTH_SUCCEEDED', {
-        sessionPublicId: req.auth.session.publicId, metadata: { mfaUsed: false },
-      });
-    });
-  }
+  if (!valid) throw new HttpError(401, 'That password or code isn’t right.');
   const recentAuthAt = new Date();
   res.json({ ok: true, recentAuthUntil: new Date(recentAuthAt.getTime() + config.recentAuthMinutes * 60_000).toISOString() });
 }));
@@ -437,7 +431,7 @@ accountSecurityRouter.post('/mfa/enrollment', requireRecentAuth, asyncRoute(asyn
   const enrollmentId = randomUUID();
   const expiresAt = new Date(Date.now() + 10 * 60_000);
   await prisma.$transaction(async tx => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:mfa-enrollment:${req.auth.user.id}`}, 0))`;
+    await requireLiveSecuritySession(tx, req.auth);
     const existing = await tx.accountMfaCredential.findUnique({ where: { userId: req.auth.user.id } });
     if (existing?.enabledAt) throw new HttpError(409, 'Two-step sign-in is already on.');
     await tx.accountMfaEnrollment.updateMany({
@@ -459,8 +453,12 @@ accountSecurityRouter.post('/mfa/enable', requireRecentAuth, asyncRoute(async (r
   const { enrollmentId, code } = z.object({ enrollmentId: z.guid(), code: otpSchema }).strict().parse(req.body);
   assertSecurityAvailable();
   const recoveryCodes = generateRecoveryCodes();
-  const enabledAt = new Date();
   const enabled = await prisma.$transaction(async tx => {
+    await requireLiveSecuritySession(tx, req.auth);
+    const enabledAt = new Date();
+    if (await tx.accountMfaCredential.findFirst({ where: { userId: req.auth.user.id, enabledAt: { not: null } } })) {
+      throw new HttpError(409, 'Two-step sign-in is already on.');
+    }
     await tx.$queryRaw`SELECT "id" FROM "AccountMfaEnrollment" WHERE "id" = ${enrollmentId} FOR UPDATE`;
     const enrollment = await tx.accountMfaEnrollment.findFirst({ where: { id: enrollmentId, userId: req.auth.user.id } });
     if (!enrollment || enrollment.consumedAt || enrollment.revokedAt || enrollment.expiresAt <= enabledAt || enrollment.attempts >= 5) {
@@ -474,6 +472,7 @@ accountSecurityRouter.post('/mfa/enable', requireRecentAuth, asyncRoute(async (r
       } });
       return false;
     }
+    await claimMfaChange(tx, req.auth.user.id);
     const keyId = config.accountSecurityKeys.activeKeyId;
     await tx.accountMfaCredential.upsert({
       where: { userId: req.auth.user.id },
@@ -489,22 +488,26 @@ accountSecurityRouter.post('/mfa/enable', requireRecentAuth, asyncRoute(async (r
     await tx.accountMfaRecoveryCode.createMany({ data: recoveryCodes.map(value => ({
       userId: req.auth.user.id, keyId, codeHash: recoveryCodeDigest(req.auth.user.id, value, keyId),
     })) });
+    await tx.authSession.deleteMany({ where: { userId: req.auth.user.id, id: { not: req.auth.session.id } } });
+    await tx.authSession.update({ where: { id: req.auth.session.id }, data: { recentAuthAt: enabledAt } });
     await recordSecurityEvent(tx, req.auth.user.id, 'MFA_ENABLED', { sessionPublicId: req.auth.session.publicId });
     await mailSecurityNotice(tx, req.auth.user.id, 'Two-step sign-in is on', 'Courtly now asks for a code from your authenticator app after your password. Keep your recovery codes somewhere safe.');
-    return true;
+    return { enabledAt };
   });
   if (!enabled) throw new HttpError(400, 'That code isn’t right. Type the newest one.', { code: 'MFA_CODE_INVALID' });
-  res.json({ ok: true, enabledAt: enabledAt.toISOString(), recoveryCodes });
+  res.json({ ok: true, enabledAt: enabled.enabledAt.toISOString(), recoveryCodes });
 }));
 
 accountSecurityRouter.post('/mfa/recovery-codes', requireRecentAuth, asyncRoute(async (req, res) => {
   z.object({}).strict().parse(req.body ?? {});
   assertSecurityAvailable();
-  const credential = await prisma.accountMfaCredential.findUnique({ where: { userId: req.auth.user.id } });
-  if (!credential?.enabledAt) throw new HttpError(409, 'Two-step sign-in is off.');
   const recoveryCodes = generateRecoveryCodes();
   const keyId = config.accountSecurityKeys.activeKeyId;
   await prisma.$transaction(async tx => {
+    await requireLiveSecuritySession(tx, req.auth);
+    const credential = await tx.accountMfaCredential.findUnique({ where: { userId: req.auth.user.id } });
+    if (!credential?.enabledAt) throw new HttpError(409, 'Two-step sign-in is off.');
+    await claimMfaChange(tx, req.auth.user.id);
     await tx.accountMfaRecoveryCode.deleteMany({ where: { userId: req.auth.user.id } });
     await tx.accountMfaRecoveryCode.createMany({ data: recoveryCodes.map(value => ({
       userId: req.auth.user.id, keyId, codeHash: recoveryCodeDigest(req.auth.user.id, value, keyId),
@@ -512,6 +515,7 @@ accountSecurityRouter.post('/mfa/recovery-codes', requireRecentAuth, asyncRoute(
     await recordSecurityEvent(tx, req.auth.user.id, 'MFA_RECOVERY_CODES_REPLACED', {
       sessionPublicId: req.auth.session.publicId,
     });
+    await mailSecurityNotice(tx, req.auth.user.id, 'Your recovery codes changed', 'Your old Courtly recovery codes no longer work. Keep the new codes somewhere safe.');
   });
   res.json({ ok: true, recoveryCodes });
 }));
@@ -519,6 +523,10 @@ accountSecurityRouter.post('/mfa/recovery-codes', requireRecentAuth, asyncRoute(
 accountSecurityRouter.delete('/mfa', requireRecentAuth, asyncRoute(async (req, res) => {
   z.object({}).strict().parse(req.body ?? {});
   await prisma.$transaction(async tx => {
+    await requireLiveSecuritySession(tx, req.auth);
+    const credential = await tx.accountMfaCredential.findUnique({ where: { userId: req.auth.user.id } });
+    if (!credential?.enabledAt) return;
+    await claimMfaChange(tx, req.auth.user.id);
     const { count } = await tx.accountMfaCredential.deleteMany({ where: { userId: req.auth.user.id } });
     await tx.accountMfaEnrollment.updateMany({
       where: { userId: req.auth.user.id, consumedAt: null, revokedAt: null }, data: { revokedAt: new Date() },

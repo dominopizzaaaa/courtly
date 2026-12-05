@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/form';
 import { Badge, EmptyState, Loading, LoadError } from '@/components/ui/surface';
 import { query } from '@/lib/api';
-import { confirmHref, isBookableDate, lastDate } from '@/lib/booking/choices';
+import { classFrom, confirmHref } from '@/lib/booking/choices';
 import { useChoices } from '@/lib/booking/use-choices';
 import type { ClassSession, ClubSite } from '@/lib/contract';
 import { useApi } from '@/lib/use-api';
@@ -19,7 +19,7 @@ const mine = { CONFIRMED: 'You’re booked', REQUESTED: 'Waiting for the club', 
 export function ClassTimetable({ club, today }: { club: ClubSite; today: string }) {
   const [params, set] = useChoices();
   const asked = params.get('from');
-  const from = asked && /^\d{4}-\d{2}-\d{2}$/u.test(asked) && isBookableDate(club, today, asked) ? asked : today;
+  const from = classFrom(asked, today);
   const type = club.classTypes.some(item => item.id === params.get('class')) ? params.get('class')! : '';
   // Said once for the class on screen, not again for every date.
   const about = (club.classTypes.length === 1 ? club.classTypes[0] : club.classTypes.find(item => item.id === type))?.description;
@@ -28,6 +28,7 @@ export function ClassTimetable({ club, today }: { club: ClubSite; today: string 
   const days = [...new Set(shown.map(session => dateKey(session.startAt, club.timezone)))].sort();
   const end = addDaysKey(from, PAGE_DAYS - 1);
   const later = addDaysKey(from, PAGE_DAYS);
+  const hasLater = classFrom(later, today) === later;
   const earlier = addDaysKey(from, -PAGE_DAYS) < today ? today : addDaysKey(from, -PAGE_DAYS);
   return <div>
     {club.classTypes.length > 1 && <Segmented label="Class" className="mb-5" value={type} options={[{ value: '', label: 'All classes' }, ...club.classTypes.map(item => ({ value: item.id, label: item.name }))]} onChange={id => set({ class: id || null })} />}
@@ -36,11 +37,11 @@ export function ClassTimetable({ club, today }: { club: ClubSite; today: string 
       <h2 aria-live="polite" className="text-lg font-semibold tracking-tight">{shortDateKey(from)} to {shortDateKey(end)}</h2>
       <div className="flex gap-1">
         <Button variant="outline" size="icon" aria-label="Earlier classes" disabled={from <= today} onClick={() => set({ from: earlier === today ? null : earlier })}><ChevronLeft size={18} aria-hidden /></Button>
-        <Button variant="outline" size="icon" aria-label="Later classes" disabled={later > lastDate(club, today)} onClick={() => set({ from: later })}><ChevronRight size={18} aria-hidden /></Button>
+        <Button variant="outline" size="icon" aria-label="Later classes" disabled={!hasLater} onClick={() => set({ from: later })}><ChevronRight size={18} aria-hidden /></Button>
       </div>
     </div>
     {sessions.loading ? <Loading label="Loading classes…" /> : sessions.error && !sessions.data ? <LoadError message={sessions.error} retry={() => void sessions.reload()} />
-      : !days.length ? <EmptyState title="No classes in these two weeks" action={later <= lastDate(club, today) && <Button variant="outline" onClick={() => set({ from: later })}>See the next two weeks</Button>}>{type ? 'Try another class or later dates.' : 'The club hasn’t added any dates here.'}</EmptyState>
+      : !days.length ? <EmptyState title="No classes in these two weeks" action={hasLater && <Button variant="outline" onClick={() => set({ from: later })}>See the next two weeks</Button>}>{type ? 'Try another class or later dates.' : 'The club hasn’t added any dates here.'}</EmptyState>
         : <div className="space-y-8">{days.map(day => <section key={day} aria-labelledby={`day-${day}`}>
           <h3 id={`day-${day}`} className="mb-2 text-sm font-semibold text-muted">{shortDateKey(day)}</h3>
           <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">{shown.filter(session => dateKey(session.startAt, club.timezone) === day).map(session =>

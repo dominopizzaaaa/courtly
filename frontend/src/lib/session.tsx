@@ -3,6 +3,7 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError, errorMessage } from './api';
 import { loadMe, logoutAccount } from './account-api';
+import { forgetGuest } from './booking/guest';
 import type { ClubPermission, Me, MyClubRole } from './contract';
 import { askToSignIn, finishSignIn, isAskingToSignIn } from './sign-in-coordinator';
 
@@ -34,17 +35,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const tries = useRef(0);
   const tabs = useRef<BroadcastChannel | null>(null);
 
-  const apply = useCallback((next: Me | null, how: 'here' | 'elsewhere') => {
+  const apply = useCallback((next: Me | null, how: 'here' | 'elsewhere', explicitSignOut = false) => {
     const somebodyElse = next !== null && lastPerson.current !== null && lastPerson.current !== next.user.id;
+    if (explicitSignOut || somebodyElse) forgetGuest();
     if (next) lastPerson.current = next.user.id;
     if (somebodyElse) setPersonTurn(current => current + 1);
     const news = detailsOf(next) !== detailsOf(known.current) || (next !== null && isAskingToSignIn());
     tries.current = 0;
     known.current = next; show(next); setProblem(null);
-    if (news) tabs.current?.postMessage(detailsOf(next));
+    if ((next !== null && news) || explicitSignOut) tabs.current?.postMessage(detailsOf(next));
     if (isAskingToSignIn()) finishSignIn(!next || somebodyElse ? 'someone-else' : how);
   }, []);
-  const setMe = useCallback((next: Me | null) => { turn.current += 1; apply(next, 'here'); }, [apply]);
+  const setMe = useCallback((next: Me | null) => { turn.current += 1; apply(next, 'here', next === null); }, [apply]);
 
   const check = useCallback(async (whenEnded: () => void) => {
     const current = ++turn.current;
@@ -73,11 +75,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('courtly:session');
     tabs.current = channel;
     channel?.addEventListener('message', ({ data }: MessageEvent<string | null>) => {
-      // Already asked here, because the session ended: signing out adds nothing, and typed text stays.
+      // Null is an explicit sign-out, even while this tab is asking to sign
+      // in again. It cancels pending retries and removes this tab's guest data.
       if (data === null) {
-        if (known.current && !isAskingToSignIn()) { turn.current += 1; apply(null, 'elsewhere'); }
-        // Still loading: the answer on its way may be from before the sign-out, so ask again.
-        else if (known.current === undefined) void refresh();
+        turn.current += 1;
+        // Do not echo sign-outs: they are commands, not a failed session check.
+        forgetGuest();
+        apply(null, 'elsewhere');
       }
       else if (isAskingToSignIn() || data !== detailsOf(known.current)) void refresh();
     });

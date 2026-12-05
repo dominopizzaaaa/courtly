@@ -1,15 +1,20 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Response } from 'express';
+import { issueSession } from '../src/auth.js';
 import request from 'supertest';
 import { app } from '../src/app.js';
 import { config } from '../src/config.js';
 import { deriveSecurityClaimToken, generateTotpCode, generateTotpSecret, encryptMfaSecret } from '../src/account-security-crypto.js';
 import { prisma } from '../src/db.js';
 import { createPerson } from '../src/sample-club.js';
+import { claimMfaChange, MFA_CHANGE_LIMIT, requireLiveSecuritySession } from '../src/account-security-policy.js';
+import { PostgresRateLimitStore } from '../src/rate-limit.js';
 
 const ownedUsers = new Set<string>();
 const originalEmail = { ...config.email };
+const originalBypass = config.e2eRateLimitBypass;
 
 async function createUser(password = 'Courtly-security-test-123') {
   const user = await createPerson(prisma, 'Security Test');
@@ -28,11 +33,11 @@ async function sessionFor(userId: string, recent = true, lastSeenAt = new Date()
 }
 
 beforeEach(async () => {
-  config.email.enabled = true; config.email.mode = 'capture';
+  config.email.enabled = true; config.email.mode = 'capture'; config.e2eRateLimitBypass = false;
   await prisma.rateLimitCounter.deleteMany({
     where: { namespace: { in: [
       'password-reset-request', 'password-reset-confirm', 'email-change-confirm',
-      'recent-auth-attempt', 'email-change-request',
+      'recent-auth-attempt', 'email-change-request', 'mfa-change-person', 'mfa-change-recipient',
     ] } },
   });
 });
@@ -40,6 +45,7 @@ afterEach(async () => {
   if (ownedUsers.size) await prisma.user.deleteMany({ where: { id: { in: [...ownedUsers] } } });
   ownedUsers.clear();
   Object.assign(config.email, originalEmail);
+  config.e2eRateLimitBypass = originalBypass;
 });
 afterAll(() => prisma.$disconnect());
 
@@ -172,6 +178,82 @@ describe.sequential('account security', () => {
     expect((await useCode(enabled.body.recoveryCodes[0])).body).toEqual({ error: 'That recovery code isn’t right or was already used.', code: 'MFA_CODE_INVALID' });
     for (let turn = 0; turn < 2; turn += 1) await request(app).delete('/api/account/security/mfa').set('Cookie', signedIn.headers['set-cookie']![0]!.split(';')[0]!).send({}).expect(200);
     expect(await notices()).toEqual(['Two-step sign-in is on', 'A recovery code was used', 'Two-step sign-in is off']);
+  });
+
+  it('revokes pre-MFA sessions atomically and refuses their cached assurance', async () => {
+    const user = await createUser();
+    const current = await sessionFor(user.id);
+    const older = await sessionFor(user.id);
+    const enrollment = await request(app).post('/api/account/security/mfa/enrollment')
+      .set('Cookie', current.cookie).send({}).expect(201);
+    await request(app).post('/api/account/security/mfa/enable').set('Cookie', current.cookie).send({
+      enrollmentId: enrollment.body.enrollmentId, code: generateTotpCode(enrollment.body.secret),
+    }).expect(200);
+    const live = await prisma.authSession.findMany({ where: { userId: user.id } });
+    expect(live.map(session => session.id)).toEqual([current.session.id]);
+    expect(live[0]!.recentAuthAt!.getTime()).toBeGreaterThanOrEqual(current.session.recentAuthAt!.getTime());
+    for (const action of [
+      request(app).post('/api/account/security/mfa/recovery-codes'),
+      request(app).delete('/api/account/security/mfa'),
+    ]) expect((await action.set('Cookie', older.cookie).send({}).expect(401)).body.code).toBe('SIGNED_OUT');
+    // A password-only login that read the old MFA state cannot issue a fresh
+    // session after activation has finished, either.
+    const cookie = vi.fn();
+    await expect(issueSession(user.id, { cookie } as unknown as Response)).rejects.toMatchObject({ status: 401 });
+    expect(cookie).not.toHaveBeenCalled();
+    // This is the cached request context a request could have read before activation.
+    await expect(prisma.$transaction(tx => requireLiveSecuritySession(tx, { user, session: older.session })))
+      .rejects.toMatchObject({ status: 401, details: { code: 'SIGNED_OUT' } });
+    await request(app).post('/api/account/security/mfa/recovery-codes').set('Cookie', current.cookie).send({}).expect(200);
+    expect(await prisma.accountMfaCredential.count({ where: { userId: user.id } })).toBe(1);
+  });
+
+  it('blocks repeated successful MFA toggles before changing state or queuing a notice, by person and recipient', async () => {
+    const user = await createUser();
+    await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: null } });
+    const current = await sessionFor(user.id);
+    const enable = async () => {
+      const enrollment = await request(app).post('/api/account/security/mfa/enrollment')
+        .set('Cookie', current.cookie).send({}).expect(201);
+      const response = await request(app).post('/api/account/security/mfa/enable').set('Cookie', current.cookie).send({
+        enrollmentId: enrollment.body.enrollmentId, code: generateTotpCode(enrollment.body.secret),
+      });
+      return { response, enrollmentId: enrollment.body.enrollmentId };
+    };
+    for (let cycle = 0; cycle < MFA_CHANGE_LIMIT / 2; cycle++) {
+      expect((await enable()).response.status).toBe(200);
+      await request(app).delete('/api/account/security/mfa').set('Cookie', current.cookie).send({}).expect(200);
+    }
+    const blocked = await enable();
+    expect(blocked.response.status).toBe(429);
+    expect(await prisma.accountMfaCredential.count({ where: { userId: user.id } })).toBe(0);
+    expect(await prisma.accountMfaEnrollment.findUniqueOrThrow({ where: { id: blocked.enrollmentId } })).toMatchObject({ consumedAt: null });
+    expect(await prisma.outboundDelivery.count({ where: { recipientUserId: user.id, eventType: 'ACCOUNT_SECURITY_NOTICE' } })).toBe(MFA_CHANGE_LIMIT);
+    // Resetting the person counter (as on a new account identity) cannot reset the mailbox budget.
+    await new PostgresRateLimitStore('mfa-change-person').resetKey(user.id);
+    expect((await enable()).response.status).toBe(429);
+    await new PostgresRateLimitStore('mfa-change-recipient').resetKey(user.email);
+    expect((await enable()).response.status).toBe(200);
+  });
+
+  it('keeps recovery available and sends its essential notice when the MFA-change budget is spent', async () => {
+    const user = await createUser();
+    const current = await sessionFor(user.id);
+    const enrollment = await request(app).post('/api/account/security/mfa/enrollment')
+      .set('Cookie', current.cookie).send({}).expect(201);
+    const enabled = await request(app).post('/api/account/security/mfa/enable').set('Cookie', current.cookie).send({
+      enrollmentId: enrollment.body.enrollmentId, code: generateTotpCode(enrollment.body.secret),
+    }).expect(200);
+    // Fill the same persistent budget without suppressing or coalescing mail.
+    for (let change = 1; change < MFA_CHANGE_LIMIT; change++) await prisma.$transaction(tx => claimMfaChange(tx, user.id));
+    await request(app).post('/api/account/security/mfa/recovery-codes').set('Cookie', current.cookie).send({}).expect(429);
+    await request(app).delete('/api/account/security/mfa').set('Cookie', current.cookie).send({}).expect(429);
+    const challenge = await request(app).post('/api/auth/login').send({ email: user.email, password: 'Courtly-security-test-123' }).expect(202);
+    await request(app).post('/api/auth/mfa/challenge').send({
+      challengeId: challenge.body.challengeId, method: 'RECOVERY_CODE', code: enabled.body.recoveryCodes[0],
+    }).expect(200);
+    expect(await prisma.outboundDelivery.count({ where: { recipientUserId: user.id, eventType: 'ACCOUNT_SECURITY_NOTICE' } })).toBe(2);
+    expect(await prisma.accountMfaRecoveryCode.count({ where: { userId: user.id, consumedAt: null } })).toBe(9);
   });
 
   it('confirms an email change without a session, notifies the old address, and revokes all sessions', async () => {

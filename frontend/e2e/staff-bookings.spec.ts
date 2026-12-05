@@ -101,7 +101,7 @@ test('ending a weekly class says who is booked later, and gives them the reason'
   } })).json() as { bookings: CalendarBooking[] };
   // The date that is opened has nobody in it.
   for (const data of [{ for: { walkIn: 'Walk-in Wen' }, method: 'COUNTER', price: 7000 }, { for: { walkIn: 'Walk-in Sam' }, method: 'FREE' }]) {
-    expect((await page.request.post(`${manage}/bookings/${bookings[1].id}/places`, { data })).ok()).toBe(true);
+    expect((await page.request.post(`${manage}/bookings/${bookings[1].id}/places`, { data: { ...data, idempotencyKey: `e2e-${Date.now()}-${Math.random()}` } })).ok()).toBe(true);
   }
   await page.goto(`/manage/${club}/calendar?date=${date}&booking=${bookings[0].id}`);
   const drawer = page.getByRole('dialog', { name: options.classTypes[0].name });

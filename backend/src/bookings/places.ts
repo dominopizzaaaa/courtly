@@ -61,8 +61,8 @@ export function assertRunsSession(member: ClubMember, booking: { coachMemberId: 
 export async function acceptPlace(actor: Actor, placeId: string) {
   const bookingId = await bookingOfPlace(actor.club, placeId);
   await retryingTransaction(async tx => {
-    const now = new Date();
     const booking = await lockBooking(tx, bookingId);
+    const now = new Date();
     const place = placeIn(booking, placeId);
     assertRunsSession(actor.member, booking);
     if (place.moveToStartAt) return acceptMove(tx, actor, booking, place, place.moveToStartAt, now);
@@ -82,6 +82,8 @@ export async function acceptPlace(actor: Actor, placeId: string) {
 }
 
 async function acceptMove(tx: Tx, actor: Actor, booking: FullBooking, place: FullPlace, startAt: Date, now: Date) {
+  const until = moveAnswerUntil(booking.startAt, place);
+  if (!until || until <= now) throw new HttpError(409, 'There was no answer in time, so this move request has ended. The original time stays booked.');
   if (startAt <= now) throw new HttpError(409, 'The time they asked for has already passed. Please decline the move.');
   const minutes = (booking.endAt.getTime() - booking.startAt.getTime()) / MINUTE;
   const session = { outletId: booking.outletId, coachUserId: booking.coachUserId!, coachName: booking.coachMember!.user.name, startAt, endAt: plus(startAt, minutes), minutes, tierId: booking.coachingType!.tierId };
@@ -91,6 +93,15 @@ async function acceptMove(tx: Tx, actor: Actor, booking: FullBooking, place: Ful
   await moveBooking(tx, booking, { startAt, endAt: session.endAt, tableIds: [table.id] }, now);
   const after = await announceMove(tx, booking, now, null);
   await audit(tx, actor, after, 'BOOKING_MOVED', `Accepted moving ${bookingName(booking)} with ${playerName(place)} from ${bookingWhen(booking)} to ${bookingWhen(after)}`);
+}
+
+/** An unanswered move never outlives either session's two-hour lead window. */
+export function moveAnswerUntil(startAt: Date, place: Pick<FullPlace, 'moveToStartAt' | 'moveRequestedAt'>) {
+  return place.moveToStartAt && place.moveRequestedAt ? new Date(Math.min(
+    place.moveRequestedAt.getTime() + ANSWER_TIME,
+    startAt.getTime() - ANSWER_LEAD,
+    place.moveToStartAt.getTime() - ANSWER_LEAD,
+  )) : null;
 }
 
 /** No to a request, which returns everything, or to a move, which changes nothing. */
@@ -127,7 +138,8 @@ export async function lapseMoveRequests(now = new Date(), limit = 100) {
     await retryingTransaction(async tx => {
       const booking = await lockBooking(tx, bookingId);
       const place = placeIn(booking, id);
-      if (place.moveToStartAt && place.moveRequestedAt?.getTime() === moveRequestedAt!.getTime()) await refuseMove(tx, booking, place, '', now, true);
+      const until = moveAnswerUntil(booking.startAt, place);
+      if (place.moveToStartAt && place.moveRequestedAt?.getTime() === moveRequestedAt?.getTime() && (!until || until <= now)) await refuseMove(tx, booking, place, '', now, true);
     });
   }
   return due.length;

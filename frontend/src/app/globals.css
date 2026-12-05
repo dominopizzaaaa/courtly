@@ -25,6 +25,7 @@
 }
 :root {
   --canvas: #f7f8f5; --surface: #ffffff; --sunken: #f0f3ed; --ink: #1c3029; --muted: #566459; --line: #dfe5da;
+  --control-edge: #75816f;
   --brand: #1f5c46; --brand-ink: #ffffff; --brand-edge: #1f5c46;
 }
 /* Everything here is layered, so a Tailwind utility always wins. */
@@ -39,9 +40,10 @@
   h1, h2, h3 { text-wrap: balance; }
   ::selection { background: #dbe9ce; }
   input:not([type=checkbox], [type=radio], [type=color], [type=file], [type=range]), select, textarea {
-    width: 100%; min-height: 2.75rem; padding: .625rem .75rem; border: 1px solid var(--line); border-radius: .625rem;
+    width: 100%; min-height: 2.75rem; padding: .625rem .75rem; border: 1px solid var(--control-edge); border-radius: .625rem;
     background: var(--surface); color: var(--ink); font-size: 1rem;
   }
+  input[aria-invalid=true], select[aria-invalid=true], textarea[aria-invalid=true] { border-color: var(--color-danger); }
   input[type=checkbox], input[type=radio] { width: 1.125rem; height: 1.125rem; accent-color: var(--brand-edge); flex: none; }
   /* Safari on a Mac ignores the height of its own menus, so the arrow is drawn here. */
   select:not([multiple]) {
@@ -58,6 +60,7 @@
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23566459' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cpath d='M16 2v4M8 2v4M3 10h18'/%3E%3C/svg%3E");
     }
   }
+  input:disabled, select:disabled, textarea:disabled { background: var(--sunken); color: var(--muted); border-style: dashed; cursor: not-allowed; }
   label { display: block; font-size: .875rem; font-weight: 600; }
 }
 @media (max-height: 30rem) { html { scroll-padding: .5rem 0 5rem; } }

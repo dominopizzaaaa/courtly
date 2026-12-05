@@ -30,11 +30,11 @@ export function MoveBooking({ placeId }: { placeId: string }) {
     <PageHeader title={coached ? 'Ask to move' : 'Move booking'} description={<>Now: {[moment(booking.data.startAt, booking.data.club.timezone), tableText(booking.data.tables), booking.data.coachName].filter(Boolean).join(', ')}. {coached ? 'This time stays yours until the coach says yes to the new one.' : 'Pick another time for the same length.'}</>} />
     {!booking.data.canMove || booking.data.kind === 'CLASS' || (coached && !booking.data.coaching)
       ? <EmptyState title="This booking can’t be moved">{booking.data.kind === 'CLASS' ? 'Cancel it and book another date instead.' : 'Ask the club if you need another time.'}</EmptyState>
-      : coached ? <MoveCoaching booking={booking.data} club={club.data} /> : <MoveTable booking={booking.data} club={club.data} />}
+      : coached ? <MoveCoaching booking={booking.data} club={club.data} onChanged={booking.reload} /> : <MoveTable booking={booking.data} club={club.data} onChanged={booking.reload} />}
   </>;
 }
 
-function MoveTable({ booking, club }: { booking: MyBooking; club: ClubSite }) {
+function MoveTable({ booking, club, onChanged }: { booking: MyBooking; club: ClubSite; onChanged: () => Promise<void> }) {
   const [params, set] = useChoices();
   const today = dateKey(new Date(), club.timezone);
   const minutes = Math.round((Date.parse(booking.endAt) - Date.parse(booking.startAt)) / 60_000);
@@ -44,12 +44,12 @@ function MoveTable({ booking, club }: { booking: MyBooking; club: ClubSite }) {
   if (!params.has('tier')) choices.tierId = club.outlets.flatMap(outlet => outlet.floors).flatMap(floor => floor.tables).find(table => table.id === booking.tables[0]?.id)?.tierId ?? null;
   const change = (changes: Parameters<typeof set>[0]) => set('tier' in changes && !changes.tier ? { ...changes, tier: 'any' } : changes);
   return <TableChooser moving={booking.placeId} keepTableId={booking.tables[0]?.id} club={club} today={today} choices={choices} onChange={change}>{choice => choice
-    ? <MoveTableConfirm key={`${choice.startAt}:${choice.table?.id ?? choices.tierId}`} booking={booking} club={club} minutes={minutes} startAt={choice.startAt} tableId={choice.table?.id ?? null} tierId={choices.tierId} />
+    ? <MoveTableConfirm key={`${choice.startAt}:${choice.table?.id ?? choices.tierId}`} booking={booking} club={club} minutes={minutes} startAt={choice.startAt} tableId={choice.table?.id ?? null} tierId={choices.tierId} onChanged={onChanged} />
     : <p className="border-t border-line py-6 text-muted">Pick a new time to see what changes.</p>}</TableChooser>;
 }
 
 /** The API's quote decides the price of the new time, exactly as for a new booking. */
-function MoveTableConfirm({ booking, club, startAt, minutes, tableId, tierId }: { booking: MyBooking; club: ClubSite; startAt: string; minutes: number; tableId: string | null; tierId: string | null }) {
+function MoveTableConfirm({ booking, club, startAt, minutes, tableId, tierId, onChanged }: { booking: MyBooking; club: ClubSite; startAt: string; minutes: number; tableId: string | null; tierId: string | null; onChanged: () => Promise<void> }) {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [round, setRound] = useState(0);
@@ -67,21 +67,21 @@ function MoveTableConfirm({ booking, club, startAt, minutes, tableId, tierId }: 
   const now = booking.tables[0];
   const changed = name && now && quote.table!.id !== now.id ? `Your table changes from ${tableText([now])} to ${name}${!tableId && now.tierName === tier ? `, because ${tableText([now])} isn’t free then` : ''}.` : null;
   return <MoveSubmit booking={booking} to={[moment(startAt, club.timezone), name].filter(Boolean).join(', ')} note={moveDifference(booking, quote.price)} changed={changed} problem={moveProblem(booking, quote, club)} action="Move booking"
-    body={{ startAt, tableId: quote.table?.id ?? tableId, expectedPrice: quote.price }} onStale={() => { setQuote(null); setRound(round + 1); }} />;
+    body={{ revision: booking.revision, startAt, tableId: quote.table?.id ?? tableId, expectedPrice: quote.price }} onChanged={onChanged} onStale={() => { setQuote(null); setRound(round + 1); }} />;
 }
 
-function MoveCoaching({ booking, club }: { booking: MyBooking; club: ClubSite }) {
+function MoveCoaching({ booking, club, onChanged }: { booking: MyBooking; club: ClubSite; onChanged: () => Promise<void> }) {
   const [params, set] = useChoices();
   const today = dateKey(new Date(), club.timezone);
   const choices = { ...readCoachingChoices(params, club, today), ...booking.coaching!, outletId: booking.outlet.id };
   if (!params.get('date')) { const date = dateKey(booking.startAt, club.timezone); if (date >= today) choices.date = date; }
   return <CoachingChooser moving={booking.placeId} club={club} today={today} choices={choices} onChange={set}>{choice => choice && choice.startAt !== booking.startAt
     ? <MoveSubmit key={choice.startAt} booking={booking} to={`${moment(choice.startAt, club.timezone)}, ${booking.coachName ?? ''}`} note={`${booking.coachName ?? 'The coach'} has to say yes. The price stays the same.`} action="Ask to move"
-      body={{ startAt: choice.startAt, expectedPrice: booking.price }} onStale={() => set({ start: null })} />
+      body={{ revision: booking.revision, startAt: choice.startAt, expectedPrice: booking.price }} onChanged={onChanged} onStale={() => set({ start: null })} />
     : <p className="border-t border-line py-6 text-muted">{choice ? 'That is the time you have now. Pick another.' : 'Pick a new time to ask for.'}</p>}</CoachingChooser>;
 }
 
-function MoveSubmit({ booking, to, note, changed = null, problem = null, action, body, onStale }: { booking: MyBooking; to: string; note: string; /** Another table than they have now. */ changed?: string | null; /** Why this can't be done, known before asking. */ problem?: string | null; action: string; body: MoveBookingInput; onStale: () => void }) {
+function MoveSubmit({ booking, to, note, changed = null, problem = null, action, body, onStale, onChanged }: { booking: MyBooking; to: string; note: string; /** Another table than they have now. */ changed?: string | null; /** Why this can't be done, known before asking. */ problem?: string | null; action: string; body: MoveBookingInput; onStale: () => void; onChanged: () => Promise<void> }) {
   const router = useRouter();
   const { refresh } = useSession();
   const [busy, setBusy] = useState(false);
@@ -93,8 +93,10 @@ function MoveSubmit({ booking, to, note, changed = null, problem = null, action,
       toast.success(moved.moveToStartAt ? 'Request sent to the coach' : 'Booking moved');
       void refresh(); router.push(`/bookings/${booking.placeId}`);
     } catch (cause) {
-      setBusy(false); setError(errorMessage(cause));
+      setError(errorMessage(cause));
       if (errorCode(cause) === 'QUOTE_CHANGED') { toast.error('The price changed. Check it and try again.'); onStale(); }
+      if (errorCode(cause) === 'CHANGED_SINCE') await onChanged();
+      setBusy(false);
     }
   }
   return <Card className="mb-6 border-brand"><h2 className="text-lg font-semibold tracking-tight">New time: {to}</h2>{changed && <p className="mt-1 font-semibold">{changed}</p>}{problem ? <Notice tone="warning" className="mt-3">{problem}</Notice> : <p className="mt-1 text-muted">{note}</p>}

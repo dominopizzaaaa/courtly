@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.4.0** · Last updated 2026-12-05
+**Version 5.4.1** · Last updated 2026-12-05
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -340,6 +340,17 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.4.1 — 2026-12-05
+
+Pre-launch QA corrections: cancellation confirms the current return, player moves
+check the booking that was reviewed, and staff refunds and class additions carry
+a retry key. Deadlines are checked after schedule locks, and classes remain
+discoverable beyond table advance limits. Turning on MFA ends older sessions;
+security-change notices have account and recipient budgets. Explicit sign-out
+forgets guest drafts across tabs. Forms, club colours and map numbers meet their
+contrast thresholds, auth pages have skip links, and the example map has a list.
+The implementation and focused verification receipt is in `docs/QA_FIXES.md`.
 
 ### 5.4.0 — 2026-12-05
 

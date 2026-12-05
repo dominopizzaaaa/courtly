@@ -8,7 +8,14 @@ import { addDaysKey } from '../utils';
  */
 
 type Params = Pick<URLSearchParams, 'get'>;
-const isDate = (value: string | null): value is string => Boolean(value && /^\d{4}-\d{2}-\d{2}$/u.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)));
+const isDate = (value: string | null): value is string => {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/u.test(value) || value < '2000-01-01' || value >= '2200-01-01') return false;
+  const at = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(at.getTime()) && at.toISOString().startsWith(value);
+};
+/** Classes have no table-booking advance limit. Only actual calendar dates and
+ * the API's supported date range constrain timetable navigation. */
+export const classFrom = (asked: string | null, today: string) => isDate(asked) && asked >= today ? asked : today;
 const instant = (value: string | null) => value && !Number.isNaN(Date.parse(value)) ? new Date(value).toISOString() : null;
 export const isBookableDate = (club: Pick<ClubSite, 'rules'>, today: string, date: string) => date >= today && date <= lastDate(club, today);
 export const lastDate = (club: Pick<ClubSite, 'rules'>, today: string) => addDaysKey(today, Math.max(0, club.rules.advanceDays));

@@ -1,13 +1,13 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { useClubRole } from '@/components/shell/manage-shell';
 import { Button } from '@/components/ui/button';
 import { CheckRow, Field, Segmented } from '@/components/ui/form';
 import { LoadError, Loading, Notice } from '@/components/ui/surface';
 import { apiPost, errorMessage, query } from '@/lib/api';
-import type { BookingOptions, CalendarBooking, CalendarRange, CancelEffect, ManagePlace, StaffCancelPreview } from '@/lib/contract';
+import type { AddPlaceInput, BookingOptions, CalendarBooking, CalendarRange, CancelEffect, ManagePlace, StaffCancelPreview } from '@/lib/contract';
 import { moment } from '@/lib/booking/words';
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
@@ -116,9 +116,14 @@ export function AddPlaceForm({ booking, options, onDone, onFailed, onBack }: Pro
   const role = useClubRole();
   const [who, setWho] = useState(nobody);
   const { busy, failure, send } = useWrite({ onDone, onFailed });
+  const attempt = useRef<{ body: string; key: string } | null>(null);
   const input = whoInput(withoutPass(who));
   const price = options.classTypes.find(type => type.id === booking.classTypeId)?.price;
-  return <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (!('missing' in input)) void send(`/clubs/${role.slug}/manage/bookings/${booking.id}/places`, input, 'Added to the class'); }}>
+  return <form className="space-y-4" onSubmit={event => { event.preventDefault();
+    if ('missing' in input) return;
+    const body = JSON.stringify(input);
+    if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() };
+    void send(`/clubs/${role.slug}/manage/bookings/${booking.id}/places`, { ...input, idempotencyKey: attempt.current.key } satisfies AddPlaceInput, 'Added to the class'); }}>
     <h3 className="text-lg font-semibold">Add someone to this class</h3>
     <WhoFields slug={role.slug} desk value={who} onChange={setWho} each={false} age={false} />
     {price !== undefined && who.method !== 'FREE' && <p className="text-sm text-muted">A place costs {who.method === 'CREDITS' ? credits(price) : money(price, options.currency)}.</p>}
