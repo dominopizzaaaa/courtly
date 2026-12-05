@@ -110,7 +110,11 @@ beforeAll(async () => {
   her.inviteId = (await prisma.clubInvite.findFirstOrThrow({ where: { email: alice.email } })).id;
   her.sessionId = (await prisma.authSession.findFirstOrThrow({ where: { userId: alice.id }, orderBy: { createdAt: 'desc' } })).publicId;
 });
-afterAll(() => prisma.$disconnect());
+afterAll(async () => {
+  // The operators' privacy list is shared by every test file: leave no open request behind.
+  if (her.privacyId) await a.post(`/api/privacy/requests/${her.privacyId}/cancel`).send({}).expect(200);
+  await prisma.$disconnect();
+});
 
 describe('another person’s things', () => {
   it('cannot be read, cancelled, moved or paid through the account routes, and nothing changes', async () => {
