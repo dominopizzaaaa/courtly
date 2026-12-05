@@ -85,9 +85,11 @@ export async function giveBack(tx: Tx, booking: FullBooking, place: FullPlace, a
 /**
  * The one way a place ends. The caller holds lockBookings() and has decided who
  * ended it and whether everything comes back. Frees the table and coach when
- * nobody is left in a table booking or 1-1.
+ * nobody is left in a table booking or 1-1. `afterLimit` is a player's own
+ * cancelling past the free time, which can still pay the coach even when staff
+ * give the player everything back; it is `!everythingBack` unless said.
  */
-export async function endPlace(tx: Tx, booking: FullBooking, place: FullPlace, ending: { by: CancelledBy; reason: string; everythingBack: boolean; actorId: string | null; now: Date }) {
+export async function endPlace(tx: Tx, booking: FullBooking, place: FullPlace, ending: { by: CancelledBy; reason: string; everythingBack: boolean; afterLimit?: boolean; actorId: string | null; now: Date }) {
   if (place.status === 'CANCELLED') return 0;
   const { now } = ending;
   if (place.status === 'AWAITING_PAYMENT') await cancelUnpaidPlaceOrder(tx, place.id);
@@ -98,7 +100,8 @@ export async function endPlace(tx: Tx, booking: FullBooking, place: FullPlace, e
   } });
   const othersLeft = booking.places.some(other => other.id !== place.id && other.status !== 'CANCELLED');
   if (booking.kind !== 'CLASS' && !othersLeft) {
-    await endBooking(tx, booking, { ...ending, stillPaysCoach: late && booking.business.payCoachForLateCancel });
+    // Giving a late cancellation back is between the player and the club; the coach's pay follows the time.
+    await endBooking(tx, booking, { ...ending, stillPaysCoach: (ending.afterLimit ?? late) && booking.business.payCoachForLateCancel });
   } else await enqueueCalendarSync(tx, booking.id);
   place.status = 'CANCELLED';
   return returned;

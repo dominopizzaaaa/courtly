@@ -178,9 +178,9 @@ export async function cancelPlaceByStaff(actor: Actor, placeId: string, input: {
     if (booking.coachPayoutId && booking.kind === 'COACHING') throw paidOut();
     const inTime = comesBack(booking, place, now);
     const everythingBack = input.giveBack || inTime;
-    const returned = await endPlace(tx, booking, place, { by: 'PLAYER', reason: input.reason, everythingBack, actorId: actor.user.id, now });
+    const returned = await endPlace(tx, booking, place, { by: 'PLAYER', reason: input.reason, everythingBack, afterLimit: !inTime, actorId: actor.user.id, now });
     if (place.userId !== actor.user.id) await tellCancelledAsAsked(tx, booking, place, input.reason, { returned, late: !everythingBack });
-    if (booking.kind === 'COACHING' && booking.coachUserId !== actor.user.id) await tellCoachPlayerLeft(tx, booking, place, !everythingBack);
+    if (booking.kind === 'COACHING' && booking.coachUserId !== actor.user.id) await tellCoachPlayerLeft(tx, booking, place, !inTime);
     await audit(tx, actor, booking, 'PLACE_CANCELLED', `Cancelled ${who}${everythingBack ? '' : ', nothing returned'}`);
   });
   return bookingId;

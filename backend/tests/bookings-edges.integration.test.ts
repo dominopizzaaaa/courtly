@@ -10,7 +10,7 @@ import { prisma } from '../src/db.js';
 import { grantCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { reviewedMove } from './helpers/booking-review.js';
-import { clubHour, coachingTarget, newPerson, retryKey, tableTarget } from './helpers/bookings.js';
+import { balanceOf, clubHour, coachingTarget, newPerson, noticesTo, retryKey, tableTarget } from './helpers/bookings.js';
 import { acceptCards, useFakeStripe } from './helpers/payments.js';
 import { signIn } from './helpers/session.js';
 
@@ -248,5 +248,31 @@ describe('moving a table without naming one', () => {
     expect(quote.body.table).toMatchObject({ number: 2 });
     const answer = await player.post(`/api/me/bookings/${moved.placeId}/move`).send(await reviewedMove(player, moved.placeId, { startAt: to, expectedPrice: quote.body.price }));
     expect([answer.status, answer.body.tables]).toMatchObject([200, [{ number: 2 }]]);
+  });
+});
+
+describe('a late 1-1 cancellation the club gives back', () => {
+  /** A confirmed 1-1 an hour from tomorrow's start, which is always late for a limit of 48 hours. */
+  async function lateSession(hour: number) {
+    const made = await session(hour);
+    const booking = await prisma.booking.findFirstOrThrow({ where: { places: { some: { id: made.placeId } } } });
+    await prisma.booking.update({ where: { id: booking.id }, data: { startAt: clubHour(sample, 1, hour).at, endAt: clubHour(sample, 1, hour + 1).at } });
+    await prisma.place.update({ where: { id: made.placeId }, data: { cancelHours: 48 } });
+    return { placeId: made.placeId, bookingId: booking.id };
+  }
+  it('still pays the coach, whether staff give it back while cancelling or afterwards', async () => {
+    await prisma.business.update({ where: { id: sample.club.id }, data: { coachingCancelHours: 48 } });
+    try {
+      const atOnce = await lateSession(10);
+      const before = await balanceOf(sample, sample.player.id);
+      await owner.post(manage(`/places/${atOnce.placeId}/cancel`)).send({ reason: 'Sick', giveBack: true }).expect(200);
+      expect(await balanceOf(sample, sample.player.id)).toBe(before + 8000);
+      const afterwards = await lateSession(13);
+      await owner.post(manage(`/places/${afterwards.placeId}/cancel`)).send({ reason: 'Sick', giveBack: false }).expect(200);
+      await owner.post(manage(`/places/${afterwards.placeId}/cancel`)).send({ reason: '', giveBack: true }).expect(200);
+      const due = async (id: string) => (await prisma.booking.findUniqueOrThrow({ where: { id } })).coachPayDue;
+      expect([await due(atOnce.bookingId), await due(afterwards.bookingId)]).toEqual([true, true]);
+      expect((await noticesTo(sample.coach.id)).filter(notice => notice.title === 'Pat Player cancelled').slice(-2).map(notice => notice.body.endsWith('It was a late cancellation.'))).toEqual([true, true]);
+    } finally { await prisma.business.update({ where: { id: sample.club.id }, data: { coachingCancelHours: 24 } }); }
   });
 });
