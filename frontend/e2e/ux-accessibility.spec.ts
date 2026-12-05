@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { expectGoodPage } from './fixtures/pages';
+import { brandStyle } from '../src/lib/brand';
 
 test.use({ contextOptions: { reducedMotion: 'reduce' } });
 test.beforeEach(async ({ page }) => {
@@ -66,6 +67,7 @@ for (const width of [320, 390]) {
     await choose.focus();
     await page.keyboard.press('Enter');
     await expect(map.getByRole('button', { name: 'Normal Table 1', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(list.getByRole('button', { name: 'Normal Table 1 Selected', exact: true })).toHaveCSS('border-top-color', 'rgb(31, 92, 70)');
     await expect(page.getByText('You picked Normal Table 1', { exact: true })).toBeVisible();
     await map.getByRole('button', { name: 'Private Table 7', exact: true }).focus();
     await page.keyboard.press('Space');
@@ -95,5 +97,43 @@ test('signup counts phone digits while accepting ordinary formatting', async ({ 
     await page.getByRole('button', { name: 'Create account' }).click();
     await expect.poll(() => submitted.at(-1)).toBe(value);
     await expect(page.getByText('Validation reached the server.')).toBeVisible();
+  }
+});
+
+test('brand buttons preserve readable text on hover and keyboard focus', async ({ page }) => {
+  const luminance = (rgb: string) => rgb.match(/[\d.]+/gu)!.slice(0, 3).map(channel => Number(channel) / 255)
+    .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+    .reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index]!, 0);
+  const contrast = (a: string, b: string) => (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
+  await page.goto('/signup');
+  const button = page.getByRole('button', { name: 'Create account' });
+  const paint = () => button.evaluate(element => {
+    const css = getComputedStyle(element);
+    return { background: css.backgroundColor, color: css.color, shadow: css.boxShadow, outline: css.outlineStyle, outlineColor: css.outlineColor };
+  });
+  for (const brand of ['#7f7f7f', '#8a8a8a', '#ffffff', '#fff59d', '#1f5c46']) {
+    await page.locator('form').evaluate((form, vars) => {
+      for (const [key, value] of Object.entries(vars)) (form as HTMLElement).style.setProperty(key, String(value));
+    }, brandStyle(brand));
+    await page.mouse.move(0, 0);
+    await page.getByLabel('Name').click();
+    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+    const normal = await paint();
+    expect(contrast(normal.background, normal.color), `${brand} normal`).toBeGreaterThanOrEqual(4.5);
+    await button.hover();
+    // Let the shared colour/shadow transition settle before comparing paints.
+    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+    const hover = await paint();
+    expect(hover.background).toBe(normal.background);
+    expect(hover.shadow).not.toBe(normal.shadow);
+    expect(contrast(hover.background, hover.color), `${brand} hover`).toBeGreaterThanOrEqual(4.5);
+    await button.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(button).toBeFocused();
+    const focused = await paint();
+    expect(focused.outline).toBe('solid');
+    expect(contrast(focused.background, focused.color), `${brand} focus`).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(focused.outlineColor, 'rgb(255, 255, 255)'), `${brand} focus edge`).toBeGreaterThanOrEqual(3);
   }
 });
