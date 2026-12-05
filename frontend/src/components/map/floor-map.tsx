@@ -3,6 +3,7 @@
 import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from 'react';
 import type { FloorMap as FloorMapData, MapDecoration, MapTable } from '@/lib/contract';
 import { cn } from '@/lib/utils';
+import { readableInk, visibleEdge } from '@/lib/brand';
 
 /** Real size in centimetres. */
 export const TABLE_LENGTH = 274;
@@ -39,6 +40,10 @@ export function FloorMap({ floor, look, onTable, onTablePointerDown, children, u
       const { color, label: tableLabel, caption, state = 'free' } = look(table);
       const pressable = Boolean(onTable) && state !== 'busy' && state !== 'blocked';
       const faded = state === 'busy' || state === 'blocked';
+      const fill = faded ? '#b9c1b8' : color;
+      const numberFill = faded ? '#7d887d' : color;
+      const edge = visibleEdge(fill);
+      const numberInk = readableInk(numberFill);
       return <g key={table.id} data-table={table.id} transform={`translate(${table.x} ${table.y})`} aria-label={tableLabel}
         role={onTable ? 'button' : 'img'} aria-pressed={onTable ? state === 'selected' : undefined} aria-disabled={onTable && !pressable ? true : undefined} tabIndex={pressable ? 0 : undefined}
         className={cn('group outline-none', pressable && 'cursor-pointer')}
@@ -48,11 +53,11 @@ export function FloorMap({ floor, look, onTable, onTablePointerDown, children, u
         <g transform={`rotate(${table.rotation})`}>
           <rect x={-TABLE_LENGTH / 2 - 14} y={-TABLE_WIDTH / 2 - 14} width={TABLE_LENGTH + 28} height={TABLE_WIDTH + 28} rx="22" fill="none" strokeWidth="9"
             className={cn('stroke-transparent group-focus-visible:stroke-ink', state === 'selected' && 'stroke-ink')} />
-          <rect x={-TABLE_LENGTH / 2} y={-TABLE_WIDTH / 2} width={TABLE_LENGTH} height={TABLE_WIDTH} rx="8" fill={faded ? '#b9c1b8' : color} className={cn(pressable && 'group-hover:brightness-110')} />
-          <g stroke="#fff" opacity={faded ? .5 : .85} fill="none"><rect x={-TABLE_LENGTH / 2 + 4} y={-TABLE_WIDTH / 2 + 4} width={TABLE_LENGTH - 8} height={TABLE_WIDTH - 8} strokeWidth="3" /><path d={`M${-TABLE_LENGTH / 2} 0H${TABLE_LENGTH / 2}`} strokeWidth="2" /><path d={`M0 ${-TABLE_WIDTH / 2 - 10}V${TABLE_WIDTH / 2 + 10}`} strokeWidth="6" /></g>
+          <rect x={-TABLE_LENGTH / 2} y={-TABLE_WIDTH / 2} width={TABLE_LENGTH} height={TABLE_WIDTH} rx="8" fill={fill} stroke={edge} strokeWidth="6" />
+          <g stroke={readableInk(fill)} opacity={faded ? .5 : .85} fill="none"><rect x={-TABLE_LENGTH / 2 + 4} y={-TABLE_WIDTH / 2 + 4} width={TABLE_LENGTH - 8} height={TABLE_WIDTH - 8} strokeWidth="3" /><path d={`M${-TABLE_LENGTH / 2} 0H${TABLE_LENGTH / 2}`} strokeWidth="2" /><path d={`M0 ${-TABLE_WIDTH / 2 - 10}V${TABLE_WIDTH / 2 + 10}`} strokeWidth="6" /></g>
         </g>
-        <circle r={NUMBER_SIZE * .62} fill={faded ? '#7d887d' : color} stroke="#fff" strokeWidth="5" />
-        <text textAnchor="middle" dominantBaseline="central" fontSize={table.number > 99 ? 46 : 58} fontWeight="700" fill="#fff">{table.number}</text>
+        <circle r={NUMBER_SIZE * .62} fill={numberFill} stroke={numberInk} strokeWidth="5" />
+        <text textAnchor="middle" dominantBaseline="central" fontSize={table.number > 99 ? 46 : 58} fontWeight="700" fill={numberInk}>{table.number}</text>
         {caption && <text y={table.rotation % 180 ? TABLE_LENGTH / 2 + 48 : TABLE_WIDTH / 2 + 48} textAnchor="middle" fontSize="38" fontWeight="600" fill="var(--ink)">{caption}</text>}
       </g>;
     })}

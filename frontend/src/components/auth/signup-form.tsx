@@ -42,7 +42,7 @@ export function SignupForm() {
     const found: Errors = {
       ...(values.name.trim().length < 2 && { name: 'Type your name.' }),
       ...(!/^\S+@\S+\.\S+$/u.test(values.email.trim()) && { email: 'Type an email address, like name@example.com.' }),
-      ...(!/^[+()\d\s-]{6,40}$/u.test(values.phone.trim()) && { phone: 'Type your phone number using digits.' }),
+      ...((!/^[+()\d\s-]{6,40}$/u.test(values.phone.trim()) || !/^\d{6,15}$/u.test(values.phone.replace(/\D/gu, ''))) && { phone: 'Type your phone number using digits.' }),
       ...(values.password.length < 8 && { password: 'Use at least 8 characters.' }),
       ...(!accepted && { accepted: 'Tick the box to go on.' }),
     };
@@ -66,12 +66,13 @@ export function SignupForm() {
   const signIn = signInHref(next);
   return <AuthShell title="Create your account" description="One account for every club on Courtly.">
     <form onSubmit={event => void submit(event)} noValidate className="space-y-5">
-      <Field label="Name" error={errors.name}><input name="name" autoComplete="name" maxLength={120} {...bind('name')} /></Field>
-      <Field label="Email" error={errors.email}><input name="email" type="email" autoComplete="email" maxLength={254} {...bind('email')} /></Field>
-      <Field label="Phone" error={errors.phone}><input name="phone" type="tel" autoComplete="tel" maxLength={40} {...bind('phone')} /></Field>
-      <Field label="Password" hint="At least 8 characters" error={errors.password}><input name="password" type="password" autoComplete="new-password" maxLength={72} {...bind('password')} /></Field>
+      <p className="text-sm text-muted">All fields are required.</p>
+      <Field label="Name" error={errors.name}><input name="name" required autoComplete="name" maxLength={120} {...bind('name')} /></Field>
+      <Field label="Email" error={errors.email}><input name="email" required type="email" autoComplete="email" maxLength={254} {...bind('email')} /></Field>
+      <Field label="Phone" error={errors.phone}><input name="phone" required type="tel" autoComplete="tel" maxLength={40} {...bind('phone')} /></Field>
+      <Field label="Password" hint="At least 8 characters" error={errors.password}><input name="password" required type="password" autoComplete="new-password" maxLength={72} {...bind('password')} /></Field>
       <div><label className="flex items-start gap-3 font-medium leading-relaxed">
-        <input name="accepted" type="checkbox" className="mt-0.5" checked={accepted} aria-invalid={errors.accepted ? true : undefined} aria-describedby={errors.accepted ? 'accepted-error' : undefined} onChange={event => { setAccepted(event.target.checked); setErrors(current => ({ ...current, accepted: undefined })); }} />
+        <input name="accepted" required type="checkbox" className="mt-0.5" checked={accepted} aria-invalid={errors.accepted ? true : undefined} aria-describedby={errors.accepted ? 'accepted-error' : undefined} onChange={event => { setAccepted(event.target.checked); setErrors(current => ({ ...current, accepted: undefined })); }} />
         <span>I’m 13 or older and I agree to the <Link href={POLICY_PATHS.terms} target="_blank" className={textLink}>Terms</Link> and <Link href={POLICY_PATHS.privacy} target="_blank" className={textLink}>Privacy Notice</Link></span></label>
         {errors.accepted && <p id="accepted-error" role="alert" className="mt-1.5 text-sm text-danger">{errors.accepted}</p>}</div>
       {failure && <Notice tone="danger">{failure.exists ? <>An account with this email already exists. <Link href={signIn} className={textLink}>Sign in</Link></> : failure.message}</Notice>}
