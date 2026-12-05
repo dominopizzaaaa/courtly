@@ -17,7 +17,7 @@ export function WalletPage() {
     <PageHeader title="Credits and memberships" description="Credits work only at the club where you got them. One credit pays for S$1 of its prices." />
     {wallets.error && !wallets.data ? <LoadError message={wallets.error} retry={wallets.reload} /> : !wallets.data ? <Loading />
       : !wallets.data.length ? <EmptyState title="No credits yet" action={<Button asChild><Link href="/clubs">See clubs</Link></Button>}>Buy a package at a club and its credits appear here.</EmptyState>
-        : <div className="grid items-start gap-5 lg:grid-cols-2">{wallets.data.map(wallet => <WalletCard key={wallet.club.slug} wallet={wallet} />)}</div>}
+        : <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">{wallets.data.map(wallet => <WalletCard key={wallet.club.slug} wallet={wallet} />)}</div>}
     <Purchases />
   </>;
 }
@@ -57,7 +57,7 @@ function Purchases() {
     {orders.error && !orders.items ? <LoadError message={orders.error} retry={orders.reload} /> : !orders.items ? <Loading /> : <><Card className="py-1"><ul className="divide-y divide-line">
       {orders.items.map(order => { const state = orderState(order); return <li key={order.id}><Link href={`/orders/${order.id}`} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3.5 hover:underline">
         <span className="min-w-0"><span className="block font-semibold">{order.description}</span><span className="block text-sm text-muted">{order.club.name}, {longDate(order.paidAt ?? order.createdAt)}</span></span>
-        <span className="flex items-center gap-3"><span className="font-semibold">{money(order.amount, order.currency)}</span><Badge tone={state.tone}>{state.label}</Badge></span>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="font-semibold">{money(order.amount, order.currency)}</span><Badge tone={state.tone}>{state.label}</Badge></span>
       </Link></li>; })}
     </ul></Card><ShowMore list={orders} /></>}
   </section>;

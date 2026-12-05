@@ -149,3 +149,25 @@ test('with text enlarged, a request waiting on Today can still be answered', asy
   }
   await fitsScreen(page);
 });
+
+test('a sheet moves above an iPhone keyboard, and back down when it closes', async ({ page }) => {
+  // Safari shrinks the visual viewport for its keyboard; this stand-in lets the test open and close one.
+  await page.addInitScript(() => {
+    const view = new EventTarget() as EventTarget & Record<string, number>;
+    Object.assign(view, { width: innerWidth, height: innerHeight, offsetTop: 0, offsetLeft: 0, pageTop: 0, pageLeft: 0, scale: 1 });
+    Object.defineProperty(window, 'visualViewport', { get: () => view });
+    (window as unknown as { keyboard: (open: boolean) => void }).keyboard = open => { view.height = open ? innerHeight - 330 : innerHeight; view.dispatchEvent(new Event('resize')); };
+  });
+  await signIn(page, 'owner');
+  await page.goto(`/manage/${club}/calendar`);
+  await page.getByRole('button', { name: 'New booking' }).click();
+  const sheet = page.getByRole('dialog', { name: 'New booking' });
+  const notes = sheet.getByLabel('Notes for your team');
+  await notes.focus();
+  await page.evaluate(() => (window as unknown as { keyboard: (open: boolean) => void }).keyboard(true));
+  const visible = await page.evaluate(() => innerHeight - 330);
+  await expect.poll(async () => { const box = (await sheet.boundingBox())!; return box.y <= 8 && box.y + box.height <= visible; }, { message: 'the sheet sits between the top of the screen and the keyboard' }).toBe(true);
+  await expect.poll(async () => { const field = (await notes.boundingBox())!; return field.y >= 0 && field.y + field.height <= visible; }, { message: 'the field being typed in is above the keyboard' }).toBe(true);
+  await page.evaluate(() => (window as unknown as { keyboard: (open: boolean) => void }).keyboard(false));
+  await expect.poll(async () => { const now = (await sheet.boundingBox())!; return Math.round(now.y + now.height); }).toBe(await page.evaluate(() => innerHeight));
+});

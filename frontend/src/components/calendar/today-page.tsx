@@ -54,7 +54,7 @@ function Today({ options }: { options: BookingOptions }) {
 const Section = ({ title, count, children, action }: { title: string; count?: number; children: ReactNode; action?: ReactNode }) =>
   <section><div className="mb-3 flex items-baseline justify-between gap-3"><h2 className="text-lg font-semibold">{title}{count ? ` (${count})` : ''}</h2>{action}</div>{children}</section>;
 const Figure = ({ label, value, href, link }: { label: string; value: string; href: string; link: string }) =>
-  <Card className="flex items-end justify-between gap-3"><div><p className="text-sm text-muted">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></div><Link href={href} className="-my-2 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-2">{link}</Link></Card>;
+  <Card className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm text-muted">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></div><Link href={href} className="-my-2 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-2">{link}</Link></Card>;
 
 function DeskDay({ sessions, row, calendar }: { sessions: CalendarBooking[]; row: (booking: CalendarBooking) => ReactNode; calendar: string }) {
   const [all, setAll] = useState(false);
