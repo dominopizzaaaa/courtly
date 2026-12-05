@@ -61,8 +61,8 @@ export function assertRunsSession(member: ClubMember, booking: { coachMemberId: 
 export async function acceptPlace(actor: Actor, placeId: string) {
   const bookingId = await bookingOfPlace(actor.club, placeId);
   await retryingTransaction(async tx => {
-    const now = new Date();
     const booking = await lockBooking(tx, bookingId);
+    const now = new Date();
     const place = placeIn(booking, placeId);
     assertRunsSession(actor.member, booking);
     if (place.moveToStartAt) return acceptMove(tx, actor, booking, place, place.moveToStartAt, now);

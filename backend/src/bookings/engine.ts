@@ -134,8 +134,8 @@ export async function myPlace(userId: string, placeId: string): Promise<{ bookin
 export async function cancelMyPlace(user: User, placeId: string, input: CancelBookingInput) {
   const { booking: found } = await myPlace(user.id, placeId);
   await retryingTransaction(async tx => {
-    const now = new Date();
     const booking = await lockBooking(tx, found.id);
+    const now = new Date();
     const place = placeIn(booking, placeId);
     // Pressing cancel twice is fine.
     if (place.status === 'CANCELLED') return;
@@ -158,8 +158,8 @@ export async function moveMyPlace(user: User, placeId: string, input: MoveBookin
   const startAt = new Date(input.startAt);
   await releaseExpiredHolds({ outletId: found.outletId, coachUserId: found.coachUserId ?? undefined, window: { startAt, endAt: new Date(startAt.getTime() + DAY) } });
   await retryingTransaction(async tx => {
-    const now = new Date();
     const booking = await lockBooking(tx, found.id);
+    const now = new Date();
     const place = placeIn(booking, placeId);
     if (input.revision !== bookingRevision(booking, place)) throw new HttpError(409, 'This booking changed while you were choosing. Check its current time before moving it.', { code: 'CHANGED_SINCE' });
     if (place.status === 'CANCELLED') throw new HttpError(409, 'This booking was cancelled.');

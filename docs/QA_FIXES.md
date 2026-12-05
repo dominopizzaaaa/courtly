@@ -28,3 +28,8 @@ baseline. No deployment is part of this work.
 Only focused tests, both typechecks and package builds will run. Browser suites
 run sequentially, with an isolated PostgreSQL 17 cluster and no external sending
 or payment. Final receipts and before/after images will be linked here.
+
+Independent review found that a deadline could pass while a request waited for
+its booking lock. Cancellation, player moves and accepting a move now read the
+clock after that wait. Regression tests observe the database waiting, cross the
+deadline and then release the lock, rather than relying on timing sleeps.
