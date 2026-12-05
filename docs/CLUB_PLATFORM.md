@@ -102,7 +102,7 @@ tennis. Do not bring them back without an owner decision.
   only part of the money goes back. Credits already spent stay spent, and an
   existing booking stays until someone cancels it. Cancelling then returns
   nothing for credits whose purchase was refunded in full, because that money has
-  already gone back. If Stripe refuses the refund, the buyer gets everything back. A partial refund made in the Stripe Dashboard
+  already gone back. If Stripe refuses the refund, the buyer gets everything back, including credits that came back after an earlier refund. Money from a booking cancelled in time while the refund was on its way becomes credits, as cancelling would have made it, and the player and staff are told. Credits that expired meanwhile get 30 more days. Money that arrived after its place had ended, or an order already refunded in full, gets nothing back this way. A partial refund made in the Stripe Dashboard
   only changes the money.
 - A payment that arrives when nothing can be delivered is refunded in full by
   itself.
@@ -181,7 +181,7 @@ ended, were not cancelled, and are not yet in a payout. An admin pays outside
 Courtly and records the payout. The club chooses whether a late cancellation or
 no-show still pays the coach (default: yes). That rule is applied when it
 happens and kept on the booking (`coachPayDue`), so changing the setting later
-does not rewrite the past, and staff can decide either way for one session. That includes a class or 1-1 the club cancelled, which otherwise pays
+does not rewrite the past, and staff can decide either way for one session; marking attendance afterwards does not undo that decision. Giving a late cancellation back is about the player's money and does not change the coach's pay. That includes a class or 1-1 the club cancelled, which otherwise pays
 nothing. A class that ran always pays. Coaches see their own pay only.
 
 ## 8. Cancelling and moving

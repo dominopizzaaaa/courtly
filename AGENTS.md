@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.4.1** · Last updated 2026-12-05
+**Version 5.4.2** · Last updated 2026-12-06
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -126,8 +126,12 @@ frontend/               Next.js App Router, Tailwind
   holds its outlet lock. A place ends only through `endPlace()`.
 - `Booking.coachPayDue` alone says whether a past session is owed to its coach,
   whatever its status: cancelling clears it unless the club pays for late ones.
+  Giving a late cancellation back never changes it (`endPlace({ afterLimit })`), and
+  once someone with MONEY sets it for a session, marking attendance no longer does.
 - An expired hold stops counting at once; `livePlace()` and `holdsItsTime()` are
-  the filters. The sweep only tidies up.
+  the filters. The sweep only tidies up. PostgreSQL still counts such a hold, so
+  anything that writes a schedule lets go of expired holds at that time first. A
+  move nobody answered in time stops counting at once too (`movePending()`).
 - A place's own `cancelHours` decides when it was free to cancel, through
   `freeCancelUntil()`. What came back is `placeReturned()` in `bookings/ending.ts`:
   never show the price instead.
@@ -157,7 +161,9 @@ frontend/               Next.js App Router, Tailwind
 - Every route is listed with its audience in `tests/access-matrix.integration.test.ts`,
   which fails for a new one until it is added. A route that sends messages, calls
   a provider or stores files has a `personRateLimit()`: limits per network
-  address alone do not stop anyone with many addresses.
+  address alone do not stop anyone with many addresses. Money routes that email
+  someone or call Stripe have one too; reading a club's Stripe status is not limited,
+  asking Stripe again is.
 - Payments, orders, credits, payouts and audit rows are never deleted. Reverse.
 - An unverified email is only a login name. Never grant access or link a record
   because an unverified address matches.
@@ -195,7 +201,8 @@ frontend/               Next.js App Router, Tailwind
   spreads `useKeepTyped().guard`. A date box in the calendar is `calendar/date-input.tsx`:
   a controlled `type=date` loses what people type.
 - A table is called by its tier and number, "Normal Table 4", everywhere
-  (`tableName`, also in `backend/src/money/format.ts` for emails). The map and the list always offer the same choice.
+  (`tableName`, also in `backend/src/money/format.ts` for emails). Several tables
+  are each named that way (`tablesName()`, `tableText()`). The map and the list always offer the same choice.
 - The price shown while choosing is a preview of `backend/src/pricing.ts`, and a
   test keeps the two equal. The quote decides.
 - Times read "7:30 pm" on screens and in emails (`time`, `clubWhen`, `clubSpan`).
@@ -340,6 +347,19 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.4.2 — 2026-12-06
+
+Third QA round. A refund Stripe refuses gives back exactly what it took, also
+after an earlier refund, and money from a booking cancelled while it was on its way
+becomes credits, which the player and staff are told; money that paid for nothing
+never does. Expired credits stay expired when a booking returns some; receipt
+numbers use the club's date. A coach can accept a 1-1 move over expired holds and
+their own Google busy times; an unanswered move stops counting at once. Giving a
+late 1-1 back keeps the coach's pay, attendance no longer undoes a money decision,
+coach and parent reminders survive another place ending, booking jobs keep to their
+time, and several tables are named by kind. Money routes that email or call Stripe
+are limited per person.
 
 ### 5.4.1 — 2026-12-05
 
