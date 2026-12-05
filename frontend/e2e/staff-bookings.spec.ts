@@ -64,7 +64,7 @@ test('the booking desk books, moves and cancels from the calendar', async ({ pag
   await dialog.getByLabel('Start').selectOption({ label: '8 pm' });
   await dialog.getByRole('checkbox', { name: 'Normal Table 2' }).check({ force: true });
   await dialog.getByLabel('Repeat every week').check();
-  await expect(dialog.getByText(/8:00 pm \(Table 2 is taken\)/)).toBeVisible();
+  await expect(dialog.getByText(/8:00 pm \(Normal Table 2 is taken\)/)).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Block 4 dates' })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Leave it out' }).click();
   await expect(dialog.getByText(/^Left out: /)).toBeVisible();
@@ -74,7 +74,7 @@ test('the booking desk books, moves and cancels from the calendar', async ({ pag
   await expect(dialog.getByRole('button', { name: 'Block 4 dates' })).toBeEnabled();
   await page.getByRole('button', { name: 'Close dialog' }).click();
 
-  await page.getByRole('button', { name: /^Pat Player, Table booking, Table 2, 8:00 pm/ }).click();
+  await page.getByRole('button', { name: /^Pat Player, Table booking, Normal Table 2, 8:00 pm/ }).click();
   await drawer.getByRole('button', { name: 'Cancel booking' }).click();
   await drawer.getByLabel('Reason').fill('Floor repairs');
   await drawer.getByRole('button', { name: 'Cancel it' }).click();
@@ -84,7 +84,7 @@ test('the booking desk books, moves and cancels from the calendar', async ({ pag
   // Cancelled ones stay within reach, for giving credits back later.
   await expect(drawer).toBeHidden();
   await page.getByRole('main').getByText(/^Cancelled \(\d+\)$/).click();
-  await page.getByRole('button', { name: /^Pat Player, Table booking, cancelled, Table 2, 8:00 pm/ }).first().click();
+  await page.getByRole('button', { name: /^Pat Player, Table booking, cancelled, Normal Table 2, 8:00 pm/ }).first().click();
   await expect(drawer.getByText('Cancelled', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Close dialog' }).click();
   await page.getByText('Week', { exact: true }).click();

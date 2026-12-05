@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.5.0** · Last updated 2026-12-06
+**Version 5.5.1** · Last updated 2026-12-06
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -209,7 +209,11 @@ frontend/               Next.js App Router, Tailwind
   a controlled `type=date` loses what people type.
 - A table is called by its tier and number, "Normal Table 4", everywhere
   (`tableName`, also in `backend/src/money/format.ts` for emails). Several tables
-  are each named that way (`tablesName()`, `tableText()`). The map and the list always offer the same choice.
+  are each named that way (`tablesName()`, `tableText()`); only a calendar block too
+  small for that uses `tableShort()`.
+- Bottom sheets keep the focused field above the iPhone keyboard (`ui/dialog.tsx`).
+  On phones a grid with breakpoint columns starts at `grid-cols-1`, and a name in a
+  flex row uses `wrap-anywhere`, so long names and 200% text never scroll sideways. The map and the list always offer the same choice.
 - The price shown while choosing is a preview of `backend/src/pricing.ts`, and a
   test keeps the two equal. The quote decides.
 - Times read "7:30 pm" on screens and in emails (`time`, `clubWhen`, `clubSpan`).
@@ -354,6 +358,15 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.5.1 — 2026-12-06
+
+Phone fixes from using the site on an iPhone simulator, Android and narrow
+browsers: the keyboard no longer hides the field and button of a bottom sheet
+("Sign in again", staff booking forms); Today, Tables now, the club menu, request
+answers and setup pages fit 320px, long names and 200% text; small links are 44px
+tall. The staff calendar names tables by kind, and a request whose hold ran out no
+longer offers Accept or Decline.
 
 ### 5.5.0 — 2026-12-06
 
