@@ -145,14 +145,32 @@ async function signUp(page: Page, person: { email: string; password: string }, n
   await page.waitForURL(next);
 }
 
-test('a session that ends on an open page asks to sign in there and goes on', async ({ page, context }) => {
+async function seedGuest(page: Page) {
+  await page.evaluate(() => sessionStorage.setItem('courtly:booking-guest', JSON.stringify({
+    owner: 'synthetic-person:club:TABLE', forOther: true, name: 'A child', age: '10',
+  })));
+}
+async function expectGuest(page: Page, present: boolean) {
+  expect(await page.evaluate(() => sessionStorage.getItem('courtly:booking-guest') !== null)).toBe(present);
+}
+
+for (const invalidation of ['server revocation', 'cookie clearing'] as const) test(`a session that ends on an open page asks to sign in there and goes on (${invalidation})`, async ({ page, context, request }) => {
   const person = newPerson('a-good-password-3');
   await signUp(page, person, '/account');
   const ask = page.getByRole('dialog', { name: 'Sign in again to go on' });
   const phone = page.getByLabel('Phone');
+  const expire = async () => {
+    if (invalidation === 'cookie clearing') { await context.clearCookies(); return; }
+    // Revoke the server row through an independent HTTP cookie jar, leaving
+    // this browser's cookie and storage intact. The idle-expiry integration
+    // test covers the same SIGNED_OUT response with an actual elapsed clock.
+    const cookie = (await context.cookies()).map(({ name, value }) => `${name}=${value}`).join('; ');
+    expect((await request.post('/api/auth/logout', { headers: { Cookie: cookie } })).ok()).toBe(true);
+  };
+  await seedGuest(page);
 
   await phone.fill('+65 8000 1111');
-  await context.clearCookies();
+  await expire();
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(ask.getByLabel('Email')).toHaveValue(person.email);
   await expect(ask.getByLabel('Password')).toBeFocused();
@@ -166,12 +184,13 @@ test('a session that ends on an open page asks to sign in there and goes on', as
   await ask.getByRole('button', { name: 'Sign in' }).click();
   await expect(ask).toBeHidden();
   await expect(page.getByText('Saved').first()).toBeVisible();
+  await expectGuest(page, true);
   await page.reload();
   await expect(phone).toHaveValue('+65 8000 1111');
 
   // Somebody else signing in there never sends what the first person typed.
   await phone.fill('+65 8000 2222');
-  await context.clearCookies();
+  await expire();
   await page.getByRole('button', { name: 'Save' }).click();
   const sent: string[] = [];
   page.on('request', request => { if (request.method() === 'PATCH') sent.push(request.url()); });
@@ -181,13 +200,16 @@ test('a session that ends on an open page asks to sign in there and goes on', as
   await expect(page.getByText('player@sample.test').first()).toBeVisible();
   await expect(phone).not.toHaveValue('+65 8000 2222');
   expect(sent).toEqual([]);
+  await expectGuest(page, false);
 
   // Signing out is noticed in every open tab.
   const other = await context.newPage();
   await other.goto('/notifications');
   await expect(other.getByRole('heading', { name: 'Notifications' })).toBeVisible();
+  await seedGuest(other);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await other.waitForURL(/\/login\?next=%2Fnotifications/u);
+  await expectGuest(other, false);
   await other.close();
 });
 
@@ -212,6 +234,26 @@ test('a tab that is still opening notices a sign-out elsewhere', async ({ page, 
   signedOut();
   await other.waitForURL(/\/login\?next=%2Fnotifications/u);
   await other.close();
+});
+
+test('an explicit sign-out reaches a tab waiting for reauthentication and forgets its guest', async ({ page, context, request }) => {
+  await signUp(page, newPerson('a-good-password-6'), '/account');
+  const other = await context.newPage();
+  try {
+    await other.goto('/account');
+    await expect(other.getByLabel('Phone')).toHaveValue('81234567');
+    await seedGuest(other);
+    const cookie = (await context.cookies()).map(({ name, value }) => `${name}=${value}`).join('; ');
+    expect((await request.post('/api/auth/logout', { headers: { Cookie: cookie } })).ok()).toBe(true);
+    await other.getByLabel('Phone').fill('+65 8000 3333');
+    await other.getByRole('button', { name: 'Save' }).click();
+    await expect(other.getByRole('dialog', { name: 'Sign in again to go on' })).toBeVisible();
+    await expectGuest(other, true);
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await other.waitForURL(/\/login\?next=%2Faccount/u);
+    await expectGuest(other, false);
+    await expect(other.getByRole('dialog')).toHaveCount(0);
+  } finally { await other.close(); }
 });
 
 test('an outage is not a sign-out', async ({ page }) => {

@@ -17,6 +17,8 @@ import {
 } from './email-verification-token.js';
 import { enqueueEmailVerificationSecurityEmail } from './outbound-events.js';
 import { newPassword } from './password.js';
+import { phoneNumber } from './person-input.js';
+import { lockAccountSecurity } from './account-security-policy.js';
 import { createMfaLoginChallenge, consumeMfaLoginChallenge } from './account-security.js';
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -26,19 +28,26 @@ const EMAIL_VERIFICATION_LIFETIME_MS = 24 * 60 * 60_000;
 
 export async function issueSession(
   userId: string, res: Response, previousToken?: string,
-  options: { recentAuthAt?: Date | null; userAgent?: string | null } = {},
+  options: { recentAuthAt?: Date | null; userAgent?: string | null; mfaEnabledAt?: Date | null } = {},
 ) {
   const now = new Date();
-  if (previousToken) await prisma.authSession.deleteMany({ where: { id: digest(previousToken) } });
-  await prisma.authSession.deleteMany({ where: { OR: [
-    { expiresAt: { lt: now } }, { lastSeenAt: { lt: new Date(now.getTime() - config.sessionIdleMinutes * 60_000) } },
-  ] } });
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(now.getTime() + config.sessionDays * 86_400_000);
-  await prisma.authSession.create({ data: {
-    id: digest(token), userId, expiresAt, lastSeenAt: now,
-    recentAuthAt: options.recentAuthAt ?? null, userAgent: options.userAgent?.slice(0, 500) ?? null,
-  } });
+  await prisma.$transaction(async tx => {
+    await lockAccountSecurity(tx, userId);
+    const credential = await tx.accountMfaCredential.findUnique({ where: { userId }, select: { enabledAt: true } });
+    // A password checked before MFA was enabled must not create a new session
+    // after activation has revoked the old password-only sessions.
+    if ((credential?.enabledAt?.getTime() ?? null) !== (options.mfaEnabledAt?.getTime() ?? null)) throw signedOut();
+    if (previousToken) await tx.authSession.deleteMany({ where: { id: digest(previousToken) } });
+    await tx.authSession.deleteMany({ where: { OR: [
+      { expiresAt: { lt: now } }, { lastSeenAt: { lt: new Date(now.getTime() - config.sessionIdleMinutes * 60_000) } },
+    ] } });
+    await tx.authSession.create({ data: {
+      id: digest(token), userId, expiresAt, lastSeenAt: now,
+      recentAuthAt: options.recentAuthAt ?? null, userAgent: options.userAgent?.slice(0, 500) ?? null,
+    } });
+  });
   res.cookie(config.sessionCookie, token, { ...cookieOptions, expires: expiresAt });
 }
 
@@ -138,7 +147,6 @@ const credentials = z.object({
   password: z.string().refine(value => value.length >= 8, 'Email or password is incorrect').max(72, 'Email or password is incorrect').refine(value => Buffer.byteLength(value, 'utf8') <= 72, 'Email or password is incorrect'),
 }).strict();
 const personName = z.string().trim().min(2, 'Enter your name').max(120);
-const phoneNumber = z.string().trim().min(6, 'Enter your phone number').max(40).regex(/^[+()\d\s-]+$/, 'Enter a phone number using digits');
 const registration = z.object({
   name: personName,
   email: z.string().trim().max(254).email().transform(value => value.toLowerCase()),
@@ -317,7 +325,7 @@ authRouter.post('/mfa/challenge', loginLimit, asyncRoute(async (req, res) => {
     method: z.enum(['TOTP', 'RECOVERY_CODE']), code: z.string().trim().min(6).max(32),
   }).strict().parse(req.body);
   const completed = await consumeMfaLoginChallenge(challengeId, method, code);
-  await issueSession(completed.userId, res, req.cookies?.[config.sessionCookie], { recentAuthAt: completed.authenticatedAt, userAgent: req.get('user-agent') });
+  await issueSession(completed.userId, res, req.cookies?.[config.sessionCookie], { recentAuthAt: completed.authenticatedAt, userAgent: req.get('user-agent'), mfaEnabledAt: completed.mfaEnabledAt });
   res.json(await meJson(completed.userId));
 }));
 

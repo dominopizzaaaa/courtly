@@ -31,12 +31,12 @@ export async function isAccountEmailAvailable(): Promise<boolean> {
 export const requestPasswordReset = (email: string) =>
   api<{ ok: true }>('/auth/password-reset/request', { method: 'POST', body: JSON.stringify({ email }) });
 export const resetAccountPassword = (token: string, newPassword: string) =>
-  api<{ ok: true }>('/auth/password-reset/confirm', { method: 'POST', body: JSON.stringify({ token, password: newPassword }) });
+  api<{ ok: true }>('/auth/password-reset/confirm', { method: 'POST', body: JSON.stringify({ token, password: newPassword }) }).then(done => { forgetGuest(); return done; });
 export const completeMfaLogin = (challengeId: string, method: MfaMethod, code: string) => apiPost<Me>('/auth/mfa/challenge', { challengeId, method, code });
 export const confirmAccountEmailChange = (token: string) =>
   api<{ ok: true; email: string }>('/auth/email-change/confirm', {
     method: 'POST', body: JSON.stringify({ token }),
-  });
+  }).then(done => { forgetGuest(); return done; });
 type AccountSecuritySummaryWire = Omit<AccountSecurity, 'sessions' | 'recentAuth'> & {
   sessions?: AccountSecuritySession[] | number; currentSessionId?: string; recentAuth?: RecentAuthentication; recentAuthUntil?: string | null;
   mfa: AccountSecurity['mfa'] & { enabledAt?: string | null };
