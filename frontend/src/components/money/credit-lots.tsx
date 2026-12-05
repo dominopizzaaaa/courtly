@@ -32,7 +32,7 @@ export const PassList = ({ passes }: { passes: PassSummary[] }) => <ul className
 
 export const HistoryList = ({ items }: { items: CreditHistoryItem[] }) => <ul className="divide-y divide-line">
   {items.map(item => <li key={item.id} className="flex items-start justify-between gap-4 py-2.5 text-sm">
-    <div className="min-w-0"><p className="break-words">{item.label}</p><p className="text-muted">{longDate(item.createdAt)}</p></div>
+    <div className="min-w-0"><p className="wrap-anywhere">{item.label}</p><p className="text-muted">{longDate(item.createdAt)}</p></div>
     <p className={cn('shrink-0 font-semibold tabular-nums', item.delta > 0 && 'text-success')}>{item.delta > 0 ? '+' : '−'}{credits(Math.abs(item.delta))}</p>
   </li>)}
 </ul>;

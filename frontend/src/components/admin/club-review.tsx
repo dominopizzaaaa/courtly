@@ -47,13 +47,13 @@ export function ClubReview({ mayDecide, onChanged, onSignedOut }: { mayDecide: b
     </form>
     {clubs.error && !clubs.data ? <LoadError message={clubs.error} retry={clubs.reload} /> : !shown ? <Loading />
       : !shown.length ? <EmptyState title={q ? 'No club matches that' : status === 'PENDING' ? 'No clubs are waiting' : 'No clubs here'}>{!q && status === 'PENDING' ? 'A club appears here when its owner submits it.' : undefined}</EmptyState>
-        : <><ul className="space-y-4">{shown.map(club => <li key={club.slug}><Card><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h2 className="break-words text-lg font-semibold">{club.name}</h2><p className="break-all text-sm text-muted">/c/{club.slug}</p></div><Badge tone={statuses[club.status].tone}>{statuses[club.status].label}</Badge></div>
+        : <><ul className="space-y-4">{shown.map(club => <li key={club.slug}><Card><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h2 className="wrap-anywhere text-lg font-semibold">{club.name}</h2><p className="break-all text-sm text-muted">/c/{club.slug}</p></div><Badge tone={statuses[club.status].tone}>{statuses[club.status].label}</Badge></div>
           <dl className="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-3">{[
             ['Owner', `${club.ownerName}, ${club.ownerEmail}`], ['Legal name', club.legalName || 'Not given'], ['Registration number', club.registrationNumber ?? 'Not given'],
             ['Set up', `${club.counts.outlets} ${club.counts.outlets === 1 ? 'outlet' : 'outlets'}, ${club.counts.tables} ${club.counts.tables === 1 ? 'table' : 'tables'}`], ['Use', `${club.counts.players} players, ${club.counts.bookings} bookings`],
             [club.submittedAt ? 'Submitted' : 'Created', shortDate(club.submittedAt ?? club.createdAt)],
-          ].map(([label, text]) => <div key={label} className="min-w-0"><dt className="text-muted">{label}</dt><dd className="break-words font-medium">{text}</dd></div>)}</dl>
-          <details className="mt-4 text-sm" open={club.status === 'PENDING'}><summary className="font-semibold">What its page says</summary><div className="mt-2 space-y-2 break-words">
+          ].map(([label, text]) => <div key={label} className="min-w-0"><dt className="text-muted">{label}</dt><dd className="wrap-anywhere font-medium">{text}</dd></div>)}</dl>
+          <details className="mt-4 text-sm" open={club.status === 'PENDING'}><summary className="font-semibold">What its page says</summary><div className="mt-2 space-y-2 wrap-anywhere">
             {club.page.tagline && <p className="font-medium">{club.page.tagline}</p>}<p className="whitespace-pre-line">{club.page.description || 'No description'}</p>
             <ul>{[...club.page.addresses, ...club.page.contact].map(line => <li key={line}>{line}</li>)}</ul>
             {club.page.pictures.length > 0 && <ul className="flex flex-wrap gap-2">{club.page.pictures.map(picture => <li key={picture.url}><a href={picture.url} target="_blank" rel="noreferrer"><img src={picture.url} alt={picture.alt || 'Picture from the club'} loading="lazy" className="h-24 rounded-xl border border-line" /></a></li>)}</ul>}

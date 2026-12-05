@@ -45,7 +45,7 @@ function Preview({ settings, name, tagline, brandColor }: { settings: ClubSettin
   return <figure aria-label="Preview of your page"><figcaption className="text-sm font-semibold">How it will look</figcaption>
     <div style={brandStyle(brandColor)} className="mt-2 overflow-hidden rounded-2xl border border-line bg-surface"><div className="h-24 bg-brand bg-cover bg-center sm:h-32" style={picture('COVER') ? { backgroundImage: `url(${picture('COVER')})` } : undefined} />
       <div className="flex flex-wrap items-center gap-4 p-4"><div className="-mt-12 grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border-4 border-surface bg-brand text-xl font-bold text-brand-ink">{picture('LOGO') ? <img src={picture('LOGO')} alt="" className="h-full w-full object-cover" /> : (name.trim()[0] ?? '?').toUpperCase()}</div>
-        <div className="min-w-0 flex-1"><p className="break-words font-semibold">{name || 'Your club'}</p><p className="break-words text-sm text-muted">{tagline || 'Your short line'}</p></div><span aria-hidden className="rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-brand-ink">Book a table</span></div></div></figure>;
+        <div className="min-w-0 flex-1"><p className="wrap-anywhere font-semibold">{name || 'Your club'}</p><p className="wrap-anywhere text-sm text-muted">{tagline || 'Your short line'}</p></div><span aria-hidden className="rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-brand-ink">Book a table</span></div></div></figure>;
 }
 
 export function PicturesCard({ settings, onImages }: { settings: ClubSettings; onImages: (images: ClubImage[]) => void }) {

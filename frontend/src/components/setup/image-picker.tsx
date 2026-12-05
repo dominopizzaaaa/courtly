@@ -18,7 +18,7 @@ export function ImagePicker({ slug, kind, memberId, label, hint, imageId, url, o
   const save = useSave();
   return <div><p id={`${id}-label`} className="text-sm font-semibold">{label}</p>{hint && <p className="mt-0.5 text-sm text-muted">{hint}</p>}
     <div className="mt-2 flex flex-wrap items-center gap-4">
-      <div className={cn('grid shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-sunken text-muted', className)}>{save.busy ? <LoaderCircle className="animate-spin" aria-label="Saving the picture" /> : url ? <img src={url} alt="" className="h-full w-full object-cover" /> : <ImagePlus aria-hidden />}</div>
+      <div className={cn('grid max-w-full shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-sunken text-muted', className)}>{save.busy ? <LoaderCircle className="animate-spin" aria-label="Saving the picture" /> : url ? <img src={url} alt="" className="h-full w-full object-cover" /> : <ImagePlus aria-hidden />}</div>
       <div className="flex flex-wrap gap-2">
         <label className="relative inline-flex min-h-9 cursor-pointer items-center rounded-xl border border-line bg-surface px-3 text-[.8125rem] font-semibold hover:bg-sunken has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand">
           <input type="file" accept="image/*" className="sr-only" disabled={save.busy} aria-describedby={save.error ? `${id}-error` : undefined} onChange={event => {

@@ -33,7 +33,7 @@ export function PolicyPage({ title, description, version, status, sections, chil
         <div><dt className="font-semibold">Publication status</dt><dd className="mt-0.5 text-muted">{publicationStatusLabel[status]}</dd></div>
       </dl>
     </header>
-    <div className="mt-8 grid items-start gap-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-12">
+    <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-12">
       <aside className="rounded-2xl bg-sunken p-5 lg:sticky lg:top-5">
         <nav aria-label={`Sections in ${title}`}>
           <h2 className="text-sm font-semibold">On this page</h2>
@@ -78,7 +78,7 @@ export function ContactBlock({ privacy = false }: { privacy?: boolean }) {
   return <div className="rounded-2xl border border-line bg-surface p-5">
     <div className="flex items-start gap-3">
       {privacy ? <ShieldCheck size={20} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" /> : <Mail size={20} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />}
-      <div><h3 className="text-base! font-semibold">{privacy ? 'Data Protection contact' : 'Contact Courtly'}</h3><p className="mt-2 text-sm">Email <a href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a>. Please do not include passwords, full payment-card details, or unnecessary sensitive information.</p></div>
+      <div className="min-w-0"><h3 className="text-base! font-semibold">{privacy ? 'Data Protection contact' : 'Contact Courtly'}</h3><p className="mt-2 text-sm">Email <a className="wrap-anywhere" href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a>. Please do not include passwords, full payment-card details, or unnecessary sensitive information.</p></div>
     </div>
   </div>;
 }

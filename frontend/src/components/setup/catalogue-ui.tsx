@@ -17,10 +17,10 @@ export function Section({ title, description, action, children, id }: { title: s
 export function ItemCard({ title, price, lines, badges, onEdit, swatch }: { title: string; price: ReactNode; lines: ReactNode[]; badges?: ReactNode; onEdit: () => void; swatch?: string }) {
   return <Card className="flex flex-col"><div className="flex items-start gap-3">
     {swatch && <span aria-hidden className="mt-1 h-5 w-5 shrink-0 rounded-md" style={{ background: swatch }} />}
-    <div className="min-w-0 flex-1"><h3 className="break-words font-semibold">{title}</h3><p className="mt-0.5 font-medium">{price}</p></div>
+    <div className="min-w-0 flex-1"><h3 className="wrap-anywhere font-semibold">{title}</h3><p className="mt-0.5 font-medium">{price}</p></div>
   </div>
   {badges && <div className="mt-3 flex flex-wrap gap-1.5">{badges}</div>}
-  <ul className="mb-4 mt-3 space-y-1 text-sm text-muted">{lines.filter(Boolean).map((line, index) => <li key={index} className="break-words">{line}</li>)}</ul>
+  <ul className="mb-4 mt-3 space-y-1 text-sm text-muted">{lines.filter(Boolean).map((line, index) => <li key={index} className="wrap-anywhere">{line}</li>)}</ul>
   <Button size="sm" variant="outline" className="mt-auto self-start" onClick={onEdit}>Edit<span className="sr-only"> {title}</span></Button></Card>;
 }
 
@@ -39,6 +39,6 @@ export function ArchivedList({ items, restore, label = 'Archived' }: { items: Ar
   if (!items.length) return null;
   return <details className="group mt-4"><summary className="flex min-h-11 w-fit list-none items-center gap-1.5 text-sm font-medium text-muted"><ChevronDown size={16} aria-hidden className="transition-transform group-open:rotate-180" />{label} ({items.length})</summary>
     {save.error && <Notice tone="danger" className="mb-2">{save.error}</Notice>}
-    <ul className="divide-y divide-line rounded-xl border border-line bg-surface">{items.map(item => <li key={item.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm"><span className="min-w-0 break-words">{item.name}</span>
+    <ul className="divide-y divide-line rounded-xl border border-line bg-surface">{items.map(item => <li key={item.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm"><span className="min-w-0 wrap-anywhere">{item.name}</span>
       <Button size="sm" variant="outline" disabled={save.busy} onClick={() => void save.run(() => restore(item.id), `${item.name} is back`)}>Bring back<span className="sr-only"> {item.name}</span></Button></li>)}</ul></details>;
 }

@@ -39,7 +39,7 @@ export default async function ClubHome({ params }: Props) {
 
     {club.coaches.length > 0 && <Part title={club.coaches.length === 1 ? 'Your coach' : 'Coaches'} link={offers.coaching ? { href: `${base}/coaching`, label: 'Book a 1-1' } : undefined}>
       <ul className="grid gap-x-10 gap-y-7 sm:grid-cols-2">{club.coaches.map(coach => <li key={coach.memberId} className="flex gap-4">
-        <CoachPhoto coach={coach} className="h-18 w-18 text-xl" /><div className="min-w-0"><h3 className="text-lg font-semibold">{coach.name}</h3>{coach.title && <p className="text-muted">{coach.title}</p>}{coach.bio && <p className="mt-1.5 whitespace-pre-line leading-relaxed">{coach.bio}</p>}</div>
+        <CoachPhoto coach={coach} className="h-18 w-18 text-xl" /><div className="min-w-0"><h3 className="text-lg font-semibold wrap-anywhere">{coach.name}</h3>{coach.title && <p className="text-muted">{coach.title}</p>}{coach.bio && <p className="mt-1.5 whitespace-pre-line leading-relaxed">{coach.bio}</p>}</div>
       </li>)}</ul>
     </Part>}
 

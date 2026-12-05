@@ -44,7 +44,7 @@ export function TeamPage() {
     <div className="space-y-12">
       <Section title="Your team">
         {members.error && !list ? <LoadError message={members.error} retry={members.reload} /> : !list ? <Loading />
-          : <><div className="grid gap-4 lg:grid-cols-2">{list.filter(member => member.active).map(member => <MemberCard key={member.id} member={member} me={role} onEdit={part => setEditing({ member, part })} />)}</div>
+          : <><div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{list.filter(member => member.active).map(member => <MemberCard key={member.id} member={member} me={role} onEdit={part => setEditing({ member, part })} />)}</div>
             {list.filter(member => member.active).length === 1 && <Notice className="mt-4" title="It’s only you so far">Invite your coaches so players can book them, or front desk staff so they can take bookings.</Notice>}</>}
         <ArchivedList label="No longer on the team" items={list?.filter(member => !member.active) ?? []} restore={async id => change(await apiPatch<ClubMember>(`${base}/${id}`, { active: true }))} />
       </Section>
@@ -64,7 +64,7 @@ function MemberCard({ member, me, onEdit }: { member: ClubMember; me: MyClubRole
   const mayEditCard = mayChangeRole || self;
   return <Card><div className="flex items-start gap-4">
     <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full bg-brand-soft font-semibold">{member.photoUrl ? <img src={member.photoUrl} alt="" className="h-full w-full object-cover" /> : <span aria-hidden>{initials(member.name)}</span>}</div>
-    <div className="min-w-0"><h3 className="break-words font-semibold">{member.name}{self && <span className="font-normal text-muted"> (you)</span>}</h3><p className="break-all text-sm text-muted">{member.email}</p></div></div>
+    <div className="min-w-0"><h3 className="wrap-anywhere font-semibold">{member.name}{self && <span className="font-normal text-muted"> (you)</span>}</h3><p className="break-all text-sm text-muted">{member.email}</p></div></div>
     <div className="mt-3 flex flex-wrap gap-1.5">{member.isOwner && <Badge tone="brand">Owner</Badge>}{member.isCoach && <Badge tone="success">Coach</Badge>}{!member.isOwner && member.permissions.map(permission => <Badge key={permission}>{permissionLabel(permission)}</Badge>)}</div>
     {member.isCoach && <p className="mt-3 text-sm text-muted">{member.coachTitle || member.coachBio ? <>{member.coachTitle && <span className="font-medium text-ink">{member.coachTitle}. </span>}<span className="line-clamp-2">{member.coachBio}</span></> : 'No coach card yet. Add a photo and a few words so players can choose them.'}</p>}
     <div className="mt-4 flex flex-wrap gap-2">

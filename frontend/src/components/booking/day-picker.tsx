@@ -19,9 +19,9 @@ export function DayPicker({ value, min, max, onChange, week, onWeek, closed }: {
 }) {
   const name = useId();
   const days = Array.from({ length: 7 }, (_, index) => addDaysKey(week, index));
-  return <fieldset>
+  return <fieldset className="min-w-0">
     <legend className="sr-only">Day</legend>
-    <div className="mb-2 flex items-center justify-between gap-2">
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
       <p aria-live="polite" className="text-sm font-semibold">{monthLabelForKey(days.includes(value) ? value : week)}</p>
       <div className="flex gap-1">
         <Button variant="outline" size="icon" aria-label="Earlier days" disabled={week <= min} onClick={() => onWeek(addDaysKey(week, -7))}><ChevronLeft size={18} aria-hidden /></Button>

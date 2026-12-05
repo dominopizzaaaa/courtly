@@ -55,7 +55,7 @@ function Session({ club, session, day }: { club: ClubSite; session: ClassSession
   const state = session.myPlaceStatus && mine[session.myPlaceStatus];
   const name = type?.name ?? 'Class';
   const range = timeRange(session.startAt, session.endAt, club.timezone);
-  return <li className="grid gap-x-5 gap-y-3 p-4 sm:grid-cols-[11rem_1fr_auto] sm:items-center sm:px-5">
+  return <li className="grid grid-cols-1 gap-x-5 gap-y-3 p-4 sm:grid-cols-[11rem_1fr_auto] sm:items-center sm:px-5">
     <p className="font-semibold tabular-nums">{range}</p>
     <div className="min-w-0">
       <p className="font-semibold">{name}</p>
@@ -63,7 +63,7 @@ function Session({ club, session, day }: { club: ClubSite; session: ClassSession
       {session.requiresApproval && !state && <p className="text-sm text-muted">The club approves each booking</p>}
       {(state || session.myGuests.length > 0) && <p className="mt-2 flex flex-wrap gap-1.5">{state && <Badge tone="brand">{state}</Badge>}{session.myGuests.map(name => <Badge key={name} tone="brand">{name} has a place</Badge>)}</p>}
     </div>
-    <div className="flex items-center justify-between gap-4 sm:justify-end">
+    <div className="flex flex-wrap items-center justify-between gap-4 sm:justify-end">
       <div className="sm:text-right"><p className="font-semibold">{money(session.price, club.currency)}</p>
         <p className="text-sm text-muted">{session.placesLeft === 0 ? 'Full' : session.placesLeft === 1 ? '1 place left' : `${session.placesLeft} places left`}</p></div>
       {session.placesLeft > 0

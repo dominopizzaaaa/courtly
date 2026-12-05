@@ -98,7 +98,7 @@ function Pay({ order, failed, reload, onChange, onPaid }: {
     {problem && <Notice tone="danger" className="mb-5">{problem}</Notice>}
     <div className="grid items-start gap-5 lg:grid-cols-[1.1fr_1fr]">
       <Card>
-        <div className="flex items-start justify-between gap-4"><h2 className="text-lg font-semibold">{item.name}</h2><p className="text-lg font-semibold">{money(order.amount, order.currency)}</p></div>
+        <div className="flex items-start justify-between gap-4"><h2 className="min-w-0 text-lg font-semibold wrap-anywhere">{item.name}</h2><p className="shrink-0 text-lg font-semibold">{money(order.amount, order.currency)}</p></div>
         <ul className="mt-3 space-y-1 text-sm">{item.details.map(line => <li key={line}>{line}</li>)}</ul>
         <h3 className="mt-6 font-semibold">If you change your mind</h3>
         <p className="mt-1 text-sm">{cancellation.summary}</p>
@@ -169,7 +169,7 @@ function Settled({ order, next }: { order: OrderDetail; next: string | null }) {
     <PageHeader title={title}
       description={order.club.live ? <Link href={`/c/${order.club.slug}`} className="font-semibold underline underline-offset-4">{order.club.name}</Link> : order.club.name} />
     <Card className="max-w-xl">
-      <div className="flex items-start justify-between gap-4"><h2 className="text-lg font-semibold">{order.description}</h2><Badge tone={state.tone}>{state.label}</Badge></div>
+      <div className="flex items-start justify-between gap-4"><h2 className="min-w-0 text-lg font-semibold wrap-anywhere">{order.description}</h2><span className="shrink-0"><Badge tone={state.tone}>{state.label}</Badge></span></div>
       <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
         <dt className="text-muted">Price</dt><dd>{money(order.amount, order.currency)}</dd>
         {order.paidAt && <><dt className="text-muted">Paid</dt><dd>{longDate(order.paidAt)}, {order.method === 'CARD' ? 'online' : 'at the counter'}</dd></>}

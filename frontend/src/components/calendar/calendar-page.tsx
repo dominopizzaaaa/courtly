@@ -67,7 +67,7 @@ function Calendar({ options }: { options: BookingOptions }) {
     <PageHeader title="Calendar" actions={mayCreate && <Button onClick={() => create(date)}><Plus size={18} aria-hidden />{desk ? 'New booking' : 'Book a 1-1'}</Button>} />
     <div className="mb-4 flex flex-wrap items-end gap-3">
       <div className="flex max-w-full flex-wrap items-center gap-1"><Button variant="outline" size="icon" aria-label={view === 'week' ? 'Earlier week' : 'Earlier day'} onClick={() => step(-1)}><ChevronLeft size={18} aria-hidden /></Button>
-        <DateInput aria-label="Date" className="!w-40" value={date} wait={700} onChange={day => go({ date: day })} />
+        <DateInput aria-label="Date" className="!w-40 max-w-full" value={date} wait={700} onChange={day => go({ date: day })} />
         <Button variant="outline" size="icon" aria-label={view === 'week' ? 'Later week' : 'Later day'} onClick={() => step(1)}><ChevronRight size={18} aria-hidden /></Button>
         {date !== today && <Button variant="ghost" onClick={() => go({ date: null })}>Today</Button>}</div>
       <Segmented label="View" value={view} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }]} onChange={value => go({ view: value === 'week' ? 'week' : null })} />

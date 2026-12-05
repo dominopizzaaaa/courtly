@@ -39,7 +39,7 @@ export function AnswerRequest({ slug, booking, place, timezone, onDone }: { slug
     {failure && <Notice tone="danger">{failure}</Notice>}
     {declining ? <form className="space-y-3" onSubmit={event => { event.preventDefault(); void answer('decline'); }}>
       <Field label="Reason" hint="The player sees this." optional><input autoFocus value={reason} maxLength={500} onChange={event => setReason(event.target.value)} /></Field>
-      <div className="flex gap-2"><Button type="submit" variant="destructive" busy={busy === 'decline'}>Decline</Button><Button variant="ghost" onClick={() => setDeclining(false)}>Back</Button></div>
-    </form> : <div className="flex gap-2"><Button busy={busy === 'accept'} onClick={() => void answer('accept')}>{moving ? 'Accept the move' : 'Accept'}</Button><Button variant="outline" disabled={busy !== null} onClick={() => setDeclining(true)}>Decline</Button></div>}
+      <div className="flex flex-wrap gap-2"><Button type="submit" variant="destructive" busy={busy === 'decline'}>Decline</Button><Button variant="ghost" onClick={() => setDeclining(false)}>Back</Button></div>
+    </form> : <div className="flex flex-wrap gap-2"><Button busy={busy === 'accept'} onClick={() => void answer('accept')}>{moving ? 'Accept the move' : 'Accept'}</Button><Button variant="outline" disabled={busy !== null} onClick={() => setDeclining(true)}>Decline</Button></div>}
   </div>;
 }

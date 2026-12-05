@@ -64,7 +64,7 @@ function Row({ order, playerHref, onRefund }: { order: ManageOrder; playerHref: 
   const state = orderState(order);
   return <li className="grid gap-x-4 gap-y-2 py-4 sm:grid-cols-[1.5fr_1fr_auto] sm:items-center">
     <div className="min-w-0"><p className="font-semibold">{order.description}</p><p className="text-sm">{playerHref ? <Link href={playerHref} className="underline underline-offset-4">{order.playerName}</Link> : order.playerName}</p></div>
-    <div className="text-sm text-muted"><p>{longDate(order.paidAt ?? order.createdAt)}, {order.method === 'CARD' ? 'online' : `at the counter${order.recordedBy ? `, by ${order.recordedBy}` : ''}`}</p>{order.note && <p className="break-words">{order.note}</p>}</div>
+    <div className="text-sm text-muted"><p>{longDate(order.paidAt ?? order.createdAt)}, {order.method === 'CARD' ? 'online' : `at the counter${order.recordedBy ? `, by ${order.recordedBy}` : ''}`}</p>{order.note && <p className="wrap-anywhere">{order.note}</p>}</div>
     <div className="flex flex-wrap items-center gap-3 sm:justify-end">
       <div className="text-right"><p className="font-semibold">{money(order.amount, order.currency)}</p>{order.refundedAmount > 0 && order.status !== 'REFUNDED' && <p className="text-sm text-muted">{money(order.refundedAmount, order.currency)} refunded</p>}</div>
       <Badge tone={state.tone}>{state.label}</Badge>

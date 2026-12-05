@@ -24,7 +24,7 @@ export function Invitations({ role, adding, onAdd, onDone }: { role: MyClubRole;
   return <Section title="Invitations" description="People who have not joined yet. Each link works once, for 14 days.">
     {invites.error && !invites.data ? <LoadError message={invites.error} retry={invites.reload} /> : !invites.data ? <Loading />
       : !invites.data.length ? <EmptyState title="No invitations waiting" action={<Button variant="outline" onClick={onAdd}>Invite someone</Button>}>Invite a coach or someone from the front desk by email.</EmptyState>
-        : <Card className="divide-y divide-line p-0">{invites.data.map(invite => <div key={invite.id} className="flex flex-wrap items-center justify-between gap-3 p-4"><div className="min-w-0"><p className="break-words font-medium">{invite.email}</p><p className="text-sm text-muted">{roleSummary(invite)} · until {shortDate(invite.expiresAt)}</p></div>
+        : <Card className="divide-y divide-line p-0">{invites.data.map(invite => <div key={invite.id} className="flex flex-wrap items-center justify-between gap-3 p-4"><div className="min-w-0"><p className="wrap-anywhere font-medium">{invite.email}</p><p className="text-sm text-muted">{roleSummary(invite)} · until {shortDate(invite.expiresAt)}</p></div>
           <Button size="sm" variant="ghost" onClick={() => setCancelling(invite)}>Cancel<span className="sr-only"> the invitation for {invite.email}</span></Button></div>)}</Card>}
     {adding && <InviteDialog role={role} onClose={onDone} onCreated={invite => { onDone(); setCreated(invite); void invites.reload(); }} />}
     {created && <LinkDialog invite={created} onClose={() => setCreated(null)} />}

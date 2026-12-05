@@ -8,7 +8,7 @@ import type { useSave } from './use-save';
 
 /** Why saving failed, and what someone else saved meanwhile, from `useItemForm`. */
 export const SaveProblem = ({ error, news }: { error: string; news: Array<{ label: string; text: string }> }) => <Notice tone="danger">{error}
-  {news.length > 0 && <div className="mt-3"><p className="font-semibold">Saved now</p><dl>{news.map(({ label, text }) => <div key={label} className="mt-1"><dt className="inline">{label}: </dt><dd className="inline whitespace-pre-line break-words font-semibold">{text}</dd></div>)}</dl></div>}</Notice>;
+  {news.length > 0 && <div className="mt-3"><p className="font-semibold">Saved now</p><dl>{news.map(({ label, text }) => <div key={label} className="mt-1"><dt className="inline">{label}: </dt><dd className="inline whitespace-pre-line wrap-anywhere font-semibold">{text}</dd></div>)}</dl></div>}</Notice>;
 
 /** A form in a dialog. It stays open, with the reason, when saving fails. */
 export function FormDialog({ open, onClose, title, description, saveLabel = 'Save', save, news = [], onSave, children, extra, wide }: {
