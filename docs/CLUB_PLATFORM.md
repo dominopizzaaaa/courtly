@@ -99,6 +99,8 @@ tennis. Do not bring them back without an owner decision.
 - Today and Sales show money paid less refunds, counted on the day it was paid.
 - `Order` is what someone bought and whether it was paid. `PaymentIntent` is
   one attempt to pay an order at Stripe. Reversals and refunds never delete.
+- Retrying one refund or staff class addition after a lost answer repeats its
+  original result, even after it completed. A deliberate new action has a new key.
 
 ## 4. Tables
 
@@ -205,6 +207,11 @@ can give a late cancellation back afterwards: the calendar lists what was
 cancelled that day. A walk-in who paid has no account, so staff hand the money
 back and record the refund under Sales. A coach may move and cancel their
 own 1-1 sessions; classes and tables belong to the booking desk.
+
+Before a player cancels, the current booking and what comes back are checked
+again. If either changes before confirmation, nothing is cancelled until the
+player has reviewed the new details. A move carries the booking the player saw,
+so an older tab cannot replace a newer move.
 
 When a player cancels an agreed booking, staff with BOOKINGS get an alert, and an
 email too if it was to start within 24 hours. Coaches are always emailed about

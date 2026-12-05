@@ -241,6 +241,8 @@ export type CreateBookingInput = {
 /** GET /api/me/bookings?when=upcoming|past&cursor= -> Page<MyBooking>; GET /api/me/bookings/:placeId */
 export type MyBooking = {
   placeId: string; kind: 'TABLE' | 'CLASS' | 'COACHING'; status: PlaceStatus;
+  /** The state the player reviewed. Send it back when moving or cancelling. */
+  revision: string;
   club: { slug: string; name: string; logoUrl: string | null; whatsapp: string; timezone: string; /** False when the club is hidden, so nothing may link to its page. */ live: boolean };
   title: string;
   startAt: string; endAt: string;
@@ -267,9 +269,10 @@ export type MyBooking = {
   cancelledBy: 'PLAYER' | 'CLUB' | 'SYSTEM' | null; cancelReason: string; lateCancel: boolean;
   attendance: Attendance;
 };
-/** POST /api/me/bookings/:placeId/cancel {} -> MyBooking */
+/** POST /api/me/bookings/:placeId/cancel -> MyBooking. Changed booking/return answers 409 CHANGED_SINCE. */
+export type CancelBookingInput = { revision: string; expectedCreditsBack: number; expectedLateCancel: boolean };
 /** POST /api/me/bookings/:placeId/move -> MyBooking. A 1-1 waits for the coach. */
-export type MoveBookingInput = { startAt: string; tableId?: string | null; expectedPrice: number };
+export type MoveBookingInput = { revision: string; startAt: string; tableId?: string | null; expectedPrice: number };
 
 /* ------------------------------------------------------------------------- *
  * Player: wallet and checkout
@@ -515,7 +518,7 @@ export type CancelEffect = {
   walkIns: Array<{ name: string; startAt: string; price: number }>;
 };
 /** POST /manage/bookings/:id/places adds someone to a class. */
-export type AddPlaceInput = { for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; price?: number };
+export type AddPlaceInput = { idempotencyKey: string; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; price?: number };
 /** POST /manage/places/:id/accept | /decline { reason }. The session's coach, or BOOKINGS. Also answers move requests. */
 /** POST /manage/places/:id/cancel. `giveBack` overrides the cancellation limit,
  *  also for a place that was already cancelled late. `byClub` takes one person
@@ -577,7 +580,8 @@ export type ManageOrder = OrderDetail & {
 /** POST /manage/orders/:id/refund -> ManageOrder. Card money goes back through Stripe; counter
  *  money is recorded as handed back. Unused credits or the pass are taken back.
  *  An amount of 0 is only for an order that cost nothing: it takes back what was given. */
-export type RefundInput = { amount: number; reason: string };
+export type RefundInput = { idempotencyKey: string; amount: number; reason: string };
+export type RefundOrderInput = RefundInput;
 /** GET /manage/coach-pay -> CoachPaySummary[] */
 export type CoachPaySummary = { memberId: string; name: string; active: boolean; owed: number; sessionCount: number; paidThisYear: number };
 /** GET /manage/coach-pay/:memberId (MONEY, or the coach themselves) */

@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.4.0** · Last updated 2026-12-05
+**Version 5.4.1** · Last updated 2026-12-05
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -340,6 +340,13 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.4.1 — 2026-12-05
+
+Pre-launch QA corrections: cancellation confirms the current return, player moves
+check the booking that was reviewed, and staff refunds and class additions carry
+a retry key. The implementation and focused verification checklist is in
+`docs/QA_FIXES.md`.
 
 ### 5.4.0 — 2026-12-05
 
