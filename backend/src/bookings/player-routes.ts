@@ -1,10 +1,11 @@
+import type { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireLiveClub, type ClubRequest } from '../access.js';
 import type { BookingTarget, CancelBookingInput, CreateBookingInput, MoveBookingInput, MyBooking } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute } from '../http.js';
-import { pageOf, pageQuery } from '../paging.js';
+import { emptyPage, pageFrom, pageOf, pageQuery } from '../paging.js';
 import { personRateLimit } from '../rate-limit.js';
 import { placeReturned, placeValue } from './ending.js';
 import { bookForPlayer, cancelMyPlace, moveMyPlace, myPlace } from './engine.js';
@@ -50,10 +51,12 @@ bookingsAccountRouter.get('/me/bookings', asyncRoute(async (req, res) => {
   const { when, cursor, take } = pageQuery.extend({ when: z.enum(['upcoming', 'past']).default('upcoming') }).parse(req.query);
   const now = new Date();
   const upcoming = when === 'upcoming';
+  const where: Prisma.PlaceWhereInput = { userId: req.auth.user.id, ...(upcoming ? { status: { not: 'CANCELLED' }, booking: { endAt: { gt: now } } } : { OR: [{ status: 'CANCELLED' }, { booking: { endAt: { lte: now } } }] }) };
+  const from = await pageFrom(cursor, id => prisma.place.findFirst({ where: { AND: [where, { id }] }, select: { id: true } }));
+  if (!from) { res.json(emptyPage); return; }
   const rows = await prisma.place.findMany({
-    where: { userId: req.auth.user.id, ...(upcoming ? { status: { not: 'CANCELLED' }, booking: { endAt: { gt: now } } } : { OR: [{ status: 'CANCELLED' }, { booking: { endAt: { lte: now } } }] }) },
-    include: { booking: { include: bookingInclude } },
-    orderBy: [{ booking: { startAt: upcoming ? 'asc' : 'desc' } }, { id: 'asc' }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    where, include: { booking: { include: bookingInclude } },
+    orderBy: [{ booking: { startAt: upcoming ? 'asc' : 'desc' } }, { id: 'asc' }], take: take + 1, ...from,
   });
   // Nothing in the past can be cancelled, so only what is ahead is worth asking about.
   const money = new Map(await Promise.all(rows.slice(0, take).map(async row => [row.id, { worth: upcoming ? await placeValue(prisma, row) : 0, returned: await placeReturned(prisma, row) }] as const)));
