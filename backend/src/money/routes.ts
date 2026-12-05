@@ -135,7 +135,7 @@ moneyTeamRouter.patch('/players/:userId', players, asyncRoute<TeamRequest>(async
   await setPlayerNotes(req.club, req.params.userId!, notes);
   res.json(await playerDetail(req.club, req.params.userId!));
 }));
-/** Credit changes and counter sales each tell the player, by email too. */
+/** Credit changes and counter sales tell the player, most by email too. */
 const playerNoticeLimit = personRateLimit({ name: 'player-notice', windowMs: 60 * 60_000, limit: 120, message: { error: 'That is a lot of changes for one hour. Please wait a while before the next.' } });
 moneyTeamRouter.post('/players/:userId/credits', players, playerNoticeLimit, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
   const input = z.object({

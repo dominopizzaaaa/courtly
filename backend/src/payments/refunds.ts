@@ -5,7 +5,7 @@ import { recordAudit } from '../audit.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockOrder } from '../locks.js';
-import { formatMoney } from '../money/format.js';
+import { formatCredits, formatMoney } from '../money/format.js';
 import { giveBack, lockBooking, placeIn } from '../bookings/ending.js';
 import { claimStaffWrite, DUPLICATE_PAYMENT, giveBackOrder, moneyHeldForPlace, ownRefunds, settleRefunds, takeBackOrder } from '../money/orders.js';
 import { notify, teamWith } from '../notify.js';
@@ -94,6 +94,7 @@ export async function refundOrder(businessId: string, orderId: string, input: Re
   try { await executePreparedRefund(prepared, provider); }
   catch (error) {
     if (error instanceof PaymentProviderError && error.transient) return;
+    if (error instanceof KeptAsCredits) throw new HttpError(409, error.message);
     throw providerHttpError(error, 'this refund, so nothing was changed. Refund it in the club’s Stripe Dashboard, or give the money back another way');
   }
 }
@@ -111,12 +112,22 @@ async function notifyRefunded(tx: Tx, refund: PaymentRefund, order: Order & { bu
   });
 }
 
-/** The buyer is still out of pocket, so the club must act. */
-async function notifyRefundFailed(tx: Tx, refund: RefundWithParts) {
+/** Stripe refused a refund, but the money already became the player's credits,
+ * so staff must not also pay it back another way. */
+class KeptAsCredits extends Error {}
+const keptAsCreditsWords = (credited: number) =>
+  `Stripe could not complete this refund. The booking was already cancelled, so the money became ${formatCredits(credited)} for the player instead. There is nothing else to do.`;
+
+/** The buyer is still out of pocket, so the club must act; unless the money
+ * already became the player's credits, which the club is told instead. */
+async function notifyRefundFailed(tx: Tx, refund: RefundWithParts, credited = 0) {
+  const amount = formatMoney(refund.amount, refund.order.currency);
   await notify(tx, await teamWith(tx, refund.businessId, 'MONEY'), {
     type: 'STRIPE_ATTENTION', businessId: refund.businessId, title: 'A card refund did not go through',
-    body: `Stripe could not complete a refund of ${formatMoney(refund.amount, refund.order.currency)} for ${refund.order.description}. Refund it in your Stripe Dashboard, or pay the player back another way.`,
-    href: `/manage/${refund.order.business.slug}/orders`, email: { key: `refund-failed:${refund.id}`, actionNeeded: true, essential: true },
+    body: credited
+      ? `Stripe could not complete a refund of ${amount} for ${refund.order.description}. The booking was already cancelled, so the money became ${formatCredits(credited)} for the player instead. There is nothing else to do.`
+      : `Stripe could not complete a refund of ${amount} for ${refund.order.description}. Refund it in your Stripe Dashboard, or pay the player back another way.`,
+    href: `/manage/${refund.order.business.slug}/orders`, email: { key: `refund-failed:${refund.id}`, actionNeeded: !credited, essential: true },
   });
 }
 
@@ -127,15 +138,23 @@ async function lockedRefund(tx: Tx, refundId: string) {
 }
 
 /** A refund that will never happen. The buyer gets back what it took; a pass
- * stays ended while another refund of the same order still stands. */
+ * stays ended while another refund of the same order still stands. Answers how
+ * many credits the money that stayed became, if any. */
 async function closeFailedRefund(tx: Tx, refund: RefundWithParts, data: { status: 'FAILED' | 'CANCELLED'; failureCode: string | null; providerRefundId?: string }) {
   await tx.paymentRefund.update({ where: { id: refund.id }, data });
-  // The club is asked to return an automatic refund's money by hand instead.
   // Before giveBackOrder(): the booking's locks come before the wallet's.
-  if (!refund.reason.startsWith(AUTOMATIC_REFUND)) await creditsForKeptMoney(tx, refund);
-  if (!refund.requestedByUserId) return;
+  const credited = await creditsForKeptMoney(tx, refund);
+  if (credited) await notify(tx, [refund.order.userId!], {
+    type: 'PAYMENT_REFUNDED', businessId: refund.businessId, title: `${formatCredits(credited)} added`,
+    body: `A refund of ${formatMoney(refund.amount, refund.order.currency)} for ${refund.order.description} did not go through. Your booking was already cancelled, so ${refund.order.business.name} gave you ${formatCredits(credited)} instead.`,
+    href: `/orders/${refund.orderId}`, email: { key: `refund-kept:${refund.id}`, actionLabel: 'See the payment', essential: true },
+  });
+  // Everything went back some other way, such as in the Stripe Dashboard, so
+  // what the order gave stays taken back.
+  if (!refund.requestedByUserId || refund.order.status === 'REFUNDED') return credited;
   const standing = await tx.paymentRefund.count({ where: { orderId: refund.orderId, requestedByUserId: { not: null }, status: { in: ['PENDING', 'SUCCEEDED'] } } });
   await giveBackOrder(tx, refund.order, refund.id, { otherRefundStands: standing > 0 });
+  return credited;
 }
 
 /** A booking cancelled in time while this refund was on its way turned only
@@ -143,27 +162,33 @@ async function closeFailedRefund(tx: Tx, refund: RefundWithParts, data: { status
  * becomes credits too, as cancelling would have made it. */
 async function creditsForKeptMoney(tx: Tx, refund: RefundWithParts) {
   const { order } = refund;
-  if (order.kind !== 'PLACE' || !order.placeId || !order.userId) return;
+  if (order.kind !== 'PLACE' || !order.placeId || !order.userId) return 0;
+  // Money that arrived after its place had already ended never paid for a
+  // booking: it is refunded automatically, and when that fails the club is
+  // asked to return it by hand. It never becomes credits.
+  if (await tx.paymentRefund.count({ where: { orderId: order.id, reason: { startsWith: AUTOMATIC_REFUND } } })) return 0;
   const { bookingId } = await tx.place.findUniqueOrThrow({ where: { id: order.placeId }, select: { bookingId: true } });
   const booking = await lockBooking(tx, bookingId);
   const place = placeIn(booking, order.placeId);
-  if (place.status !== 'CANCELLED' || place.lateCancel) return;
+  if (place.status !== 'CANCELLED' || place.lateCancel) return 0;
+  if (!order.paidAt || !place.cancelledAt || order.paidAt > place.cancelledAt) return 0;
   const kept = Math.min(refund.amount, await moneyHeldForPlace(tx, place.id));
-  if (kept > 0) await giveBack(tx, booking, place, null, new Date(), kept);
+  return kept > 0 ? giveBack(tx, booking, place, null, new Date(), kept) : 0;
 }
 
 async function recordProviderFailure(refundId: string, error: PaymentProviderError) {
-  await retryingTransaction(async tx => {
+  return retryingTransaction(async tx => {
     const refund = await lockedRefund(tx, refundId);
-    if (refund.status !== 'PENDING') return;
+    if (refund.status !== 'PENDING') return 0;
     const failureCode = error.providerCode || error.code;
     // A timeout is ambiguous: Stripe may have accepted the request. Keep it
     // pending, so a retry retrieves or safely repeats the same operation.
-    if (error.transient) { await tx.paymentRefund.update({ where: { id: refundId }, data: { failureCode } }); return; }
-    await closeFailedRefund(tx, refund, { status: 'FAILED', failureCode });
+    if (error.transient) { await tx.paymentRefund.update({ where: { id: refundId }, data: { failureCode } }); return 0; }
+    const credited = await closeFailedRefund(tx, refund, { status: 'FAILED', failureCode });
     // Someone who asked for a refund sees the error. An automatic one has
     // nobody watching, so the club is told instead.
-    if (!refund.requestedByUserId) await notifyRefundFailed(tx, refund);
+    if (!refund.requestedByUserId) await notifyRefundFailed(tx, refund, credited);
+    return credited;
   });
 }
 
@@ -174,7 +199,11 @@ function assertMatchingRefund(prepared: RefundPreparation, remote: ProviderRefun
 }
 
 /** Apply Stripe's answer and all local effects in one transaction. */
-export function reconcileProviderRefund(refundId: string, remote: ProviderRefund): Promise<RefundStatus> {
+export async function reconcileProviderRefund(refundId: string, remote: ProviderRefund): Promise<RefundStatus> {
+  return (await reconcile(refundId, remote)).status;
+}
+
+function reconcile(refundId: string, remote: ProviderRefund): Promise<{ status: RefundStatus; credited: number }> {
   return retryingTransaction(async tx => {
     const refund = await lockedRefund(tx, refundId);
     const intent = refund.paymentIntent!;
@@ -186,17 +215,17 @@ export function reconcileProviderRefund(refundId: string, remote: ProviderRefund
         await tx.paymentRefund.update({ where: { id: refund.id }, data: { failureCode: 'RETURNED_AFTER_SUCCESS' } });
         await notifyRefundFailed(tx, refund);
       }
-      return 'SUCCEEDED';
+      return { status: 'SUCCEEDED' as const, credited: 0 };
     }
-    if (refund.status !== 'PENDING' && remote.state !== 'SUCCEEDED') return refund.status as RefundStatus;
+    if (refund.status !== 'PENDING' && remote.state !== 'SUCCEEDED') return { status: refund.status as RefundStatus, credited: 0 };
     if (remote.state === 'PENDING') {
       await tx.paymentRefund.update({ where: { id: refund.id }, data: { providerRefundId: remote.id, failureCode: remote.failureCode } });
-      return 'PENDING';
+      return { status: 'PENDING' as const, credited: 0 };
     }
     if (remote.state !== 'SUCCEEDED') {
-      await closeFailedRefund(tx, refund, { status: remote.state, failureCode: remote.failureCode, providerRefundId: remote.id });
-      await notifyRefundFailed(tx, refund);
-      return remote.state;
+      const credited = await closeFailedRefund(tx, refund, { status: remote.state, failureCode: remote.failureCode, providerRefundId: remote.id });
+      await notifyRefundFailed(tx, refund, credited);
+      return { status: remote.state, credited };
     }
     await tx.paymentRefund.update({ where: { id: refund.id }, data: { providerRefundId: remote.id, status: 'SUCCEEDED', failureCode: null, succeededAt: new Date() } });
     const returned = await tx.paymentRefund.aggregate({ where: { paymentIntentId: intent.id, status: 'SUCCEEDED' }, _sum: { amount: true } });
@@ -208,7 +237,7 @@ export function reconcileProviderRefund(refundId: string, remote: ProviderRefund
       if (order.status === 'REFUNDED') await takeBackOrder(tx, order, refund.requestedByUserId, refund.id);
     }
     await notifyRefunded(tx, refund, refund.order);
-    return 'SUCCEEDED';
+    return { status: 'SUCCEEDED' as const, credited: 0 };
   });
 }
 
@@ -226,7 +255,10 @@ export async function executePreparedRefund(prepared: RefundPreparation, provide
           metadata: { courtlyPaymentRefundId: prepared.refundId, courtlyPaymentIntentId: prepared.paymentIntentId },
         });
   } catch (error) {
-    if (error instanceof PaymentProviderError) await recordProviderFailure(prepared.refundId, error);
+    if (error instanceof PaymentProviderError) {
+      const credited = await recordProviderFailure(prepared.refundId, error);
+      if (credited) throw new KeptAsCredits(keptAsCreditsWords(credited));
+    }
     throw error;
   }
   try { assertMatchingRefund(prepared, remote); }
@@ -234,7 +266,8 @@ export async function executePreparedRefund(prepared: RefundPreparation, provide
     await prisma.paymentRefund.updateMany({ where: { id: prepared.refundId, status: 'PENDING' }, data: { providerRefundId: remote.id, failureCode: 'PROVIDER_RESPONSE_MISMATCH' } });
     throw error;
   }
-  const status = await reconcileProviderRefund(prepared.refundId, remote);
+  const { status, credited } = await reconcile(prepared.refundId, remote);
+  if ((status === 'FAILED' || status === 'CANCELLED') && credited) throw new HttpError(409, keptAsCreditsWords(credited));
   if (status === 'FAILED' || status === 'CANCELLED') throw new HttpError(409, 'Stripe could not complete this refund. Refund it in the club’s Stripe Dashboard, or give the money back another way.');
   return status;
 }

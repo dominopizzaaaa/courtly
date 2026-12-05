@@ -8,6 +8,7 @@ import { createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { reviewedCancellation } from './helpers/booking-review.js';
 import { balanceOf, clubHour, newPerson, retryKey, tableTarget } from './helpers/bookings.js';
 import { PaymentProviderError } from '../src/payments/provider.js';
+import { releaseExpiredHolds } from '../src/bookings/ending.js';
 import { acceptance, acceptCards, deliver, succeededEvent, useFakeStripe, type FakeStripe } from './helpers/payments.js';
 import { signIn } from './helpers/session.js';
 
@@ -140,6 +141,12 @@ describe('a refund Stripe refuses', () => {
       await ok(deliver('refund.failed', account, failed));
       // The money stayed with the club after all, so it becomes credits like the rest.
       expect(await balanceOf(sample, user.id)).toBe(100 + 1600);
+      // The player is told, and staff are not asked to pay it back another way too.
+      const told = await prisma.notification.findMany({ where: { userId: user.id, body: { contains: 'did not go through' } } });
+      expect(told).toHaveLength(1);
+      const team = await prisma.notification.findFirstOrThrow({ where: { userId: sample.owner.id, type: 'STRIPE_ATTENTION', body: { contains: 'became' } }, orderBy: { createdAt: 'desc' } });
+      expect(team.body).toContain('There is nothing else to do');
+      expect(team.body).not.toContain('pay the player back another way');
       const order = await ok<OrderDetail>(agent.get(`/api/me/orders/${held.orderId}`));
       expect(order).toMatchObject({ refundedAmount: 0, refundPending: 0, place: { status: 'CANCELLED', creditsReturned: 1600 } });
       // And refunding the card now takes those credits back.
@@ -158,6 +165,43 @@ describe('a refund Stripe refuses', () => {
     expect(await balanceOf(sample, user.id)).toBe(100 + 1000);
     await ok(deliver('refund.failed', account, { ...dashboard, status: 'failed' }));
     expect(await balanceOf(sample, user.id)).toBe(100 + 1600);
+  });
+});
+
+describe('a refund that fails for money that never paid for a booking', () => {
+  it('never becomes credits when the payment came after the hold had ended', async () => {
+    const { user, agent } = await player(100);
+    const held = await ok<MyBooking>(book(agent, tableTarget(sample, clubHour(sample, day, 10).at, 7), 1600, 'CARD'));
+    const review = await ok<CheckoutReview>(agent.get(`/api/me/orders/${held.orderId}/checkout`));
+    const session = await ok<{ intentId: string }>(agent.post(`/api/me/orders/${held.orderId}/checkout`).send({ acceptance: acceptance(review), idempotencyKey: retryKey() }));
+    const { id, providerReference, } = await prisma.paymentIntent.findUniqueOrThrow({ where: { id: session.intentId } });
+    const { bookingId } = await prisma.place.findUniqueOrThrow({ where: { id: held.placeId } });
+    await releaseExpiredHolds({ bookingId }, new Date(Date.now() + 3_600_000));
+    // The automatic refund of the late payment is refused, and so is the club's own try.
+    vi.mocked(stripe.provider.createRefund).mockRejectedValueOnce(new PaymentProviderError('PROVIDER_REJECTED', { status: 400, providerCode: 'expired_or_canceled_card' }));
+    await ok(deliver('payment_intent.succeeded', account, succeededEvent(stripe.pay(providerReference!), id)));
+    vi.mocked(stripe.provider.createRefund).mockRejectedValueOnce(new PaymentProviderError('PROVIDER_REJECTED', { status: 400, providerCode: 'expired_or_canceled_card' }));
+    const answer = await refund(held.orderId!, 1600);
+    expect(answer.status).toBe(400);
+    expect(JSON.stringify(answer.body)).toContain('give the money back another way');
+    expect(await balanceOf(sample, user.id)).toBe(100);
+  });
+  it('gives nothing back when the whole order was already refunded in the Stripe Dashboard', async () => {
+    const { user, agent } = await player(100);
+    const order = await ok<OrderDetail>(agent.post(`/api/clubs/${sample.club.slug}/orders`).send({ item: { kind: 'PACKAGE', packageId: sample.package.id } }));
+    await pay(agent, order.id);
+    const { amount } = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    vi.mocked(stripe.provider.createRefund).mockImplementationOnce(async input => ({ id: `re_${retryKey()}`, paymentIntentId: input.paymentIntentId, amount: input.amount, state: 'PENDING', providerStatus: 'pending', currency: 'SGD', failureCode: null }));
+    await ok(refund(order.id, 600));
+    expect(await balanceOf(sample, user.id)).toBe(100);
+    // Meanwhile the club refunds everything in its Stripe Dashboard.
+    const { providerReference } = await prisma.paymentIntent.findFirstOrThrow({ where: { orderId: order.id } });
+    await ok(deliver('refund.created', account, { id: `re_${retryKey()}`, payment_intent: providerReference, status: 'succeeded', amount, currency: 'sgd', metadata: {} }));
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('REFUNDED');
+    // The staff refund is then refused: the package's credits stay taken back.
+    const { providerRefundId } = await prisma.paymentRefund.findFirstOrThrow({ where: { orderId: order.id, requestedByUserId: { not: null } } });
+    await ok(deliver('refund.failed', account, { id: providerRefundId, payment_intent: providerReference, status: 'failed', amount: 600, currency: 'sgd', failure_reason: 'unknown', metadata: {} }));
+    expect(await balanceOf(sample, user.id)).toBe(100);
   });
 });
 
