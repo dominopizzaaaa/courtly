@@ -135,7 +135,9 @@ moneyTeamRouter.patch('/players/:userId', players, asyncRoute<TeamRequest>(async
   await setPlayerNotes(req.club, req.params.userId!, notes);
   res.json(await playerDetail(req.club, req.params.userId!));
 }));
-moneyTeamRouter.post('/players/:userId/credits', players, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+/** Credit changes and counter sales each tell the player, by email too. */
+const playerNoticeLimit = personRateLimit({ name: 'player-notice', windowMs: 60 * 60_000, limit: 120, message: { error: 'That is a lot of changes for one hour. Please wait a while before the next.' } });
+moneyTeamRouter.post('/players/:userId/credits', players, playerNoticeLimit, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
   const input = z.object({
     idempotencyKey, amount: z.number().int().min(-MOST_CENTS).max(MOST_CENTS).refine(value => value !== 0, 'Enter how many credits'),
     note: note.min(1, 'Say why, so the player understands'), expiresAt: futureDate.optional(),
@@ -144,12 +146,12 @@ moneyTeamRouter.post('/players/:userId/credits', players, requireRecentAuth, asy
   await adjustCredits(req.club, req.params.userId!, input, req.auth.user);
   res.json(await playerDetail(req.club, req.params.userId!));
 }));
-moneyTeamRouter.patch('/credit-lots/:id', players, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+moneyTeamRouter.patch('/credit-lots/:id', players, playerNoticeLimit, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
   const { expiresAt } = z.object({ expiresAt: futureDate }).strict().parse(req.body);
   res.json(await playerDetail(req.club, await setLotExpiry(req.club, req.params.id!, expiresAt ? new Date(expiresAt) : null, req.auth.user)));
 }));
 moneyTeamRouter.get('/sellable', players, asyncRoute<TeamRequest>(async (req, res) => { res.json(await sellable(prisma, req.club.id)); }));
-moneyTeamRouter.post('/players/:userId/sales', players, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+moneyTeamRouter.post('/players/:userId/sales', players, playerNoticeLimit, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
   const input = z.object({ idempotencyKey, item: orderItem, amount: z.number().int().min(0).max(MOST_CENTS), note }).strict().parse(req.body);
   await recordCounterSale(req.club, req.params.userId!, input, req.auth.user);
   res.status(201).json(await playerDetail(req.club, req.params.userId!));
@@ -196,7 +198,9 @@ moneyTeamRouter.get('/orders.csv', money, asyncRoute<TeamRequest>(async (req, re
   }
   res.attachment(`${req.club.slug}-sales-${clubDate(req.club, new Date())}.csv`).type('text/csv; charset=utf-8').send(ordersCsv(rows));
 }));
-moneyTeamRouter.post('/orders/:id/refund', money, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+/** Each card refund is a call to Stripe and an email to the buyer. */
+const refundLimit = personRateLimit({ name: 'staff-refund', windowMs: 15 * 60_000, limit: 30, message: { error: 'That is a lot of refunds at once. Please wait a few minutes before the next.' } });
+moneyTeamRouter.post('/orders/:id/refund', money, refundLimit, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
   const schema = z.object({ idempotencyKey: idempotencyKey.nonoptional(), amount: z.number().int().min(0).max(MOST_CENTS), reason: note.min(1, 'Say why you are refunding this') }).strict() satisfies z.ZodType<RefundOrderInput, unknown>;
   const input = schema.parse(req.body);
   await refundOrder(req.club.id, req.params.id!, input, req.auth.user);
@@ -208,19 +212,26 @@ moneyTeamRouter.get('/coach-pay/:memberId', asyncRoute<TeamRequest>(async (req, 
   if (req.member.id !== req.params.memberId && !can(req.member, 'MONEY')) throw new HttpError(403, 'You can only see your own pay.');
   res.json(await coachPayDetail(req.club, req.params.memberId!));
 }));
-moneyTeamRouter.post('/coach-pay/:memberId/payouts', money, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+/** Recording or undoing a payment emails the coach. */
+const payoutLimit = personRateLimit({ name: 'coach-payout', windowMs: 60 * 60_000, limit: 60, message: { error: 'That is a lot of coach payments for one hour. Please wait a while before the next.' } });
+moneyTeamRouter.post('/coach-pay/:memberId/payouts', money, payoutLimit, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
   const input = z.object({ bookingIds: z.array(id).min(1, 'Choose at least one session').max(500), paidAt: z.string().datetime({ offset: true }), note }).strict().parse(req.body);
   await recordPayout(req.club, req.params.memberId!, { ...input, paidAt: new Date(input.paidAt) }, req.auth.user);
   res.status(201).json(await coachPayDetail(req.club, req.params.memberId!));
 }));
-moneyTeamRouter.post('/payouts/:id/reverse', money, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+moneyTeamRouter.post('/payouts/:id/reverse', money, payoutLimit, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
   res.json(await coachPayDetail(req.club, await reversePayout(req.club, req.params.id!, req.auth.user)));
 }));
 
 const stripeStatus = async (club: TeamRequest['club']) => stripeStatusJson({ ...club, paymentAccount: await prisma.businessPaymentAccount.findUnique({ where: { businessId: club.id } }) });
 const requireConnect: RequestHandler = (_req, _res, next) =>
   next(paymentRuntime.mode === 'stripe' && paymentRuntime.connect?.enabled ? undefined : new HttpError(503, 'Online payment is not switched on for Courtly yet.'));
-moneyTeamRouter.get('/stripe', money, asyncRoute<TeamRequest>(async (req, res) => {
+// Asking Stripe again is one call to it each time; just reading the status is not.
+const stripeCheckLimit = personRateLimit({
+  name: 'stripe-check', windowMs: 15 * 60_000, limit: 20, skip: req => req.query.refresh !== 'true',
+  message: { error: 'Stripe was checked many times just now. Please wait a few minutes before checking again.' },
+});
+moneyTeamRouter.get('/stripe', money, stripeCheckLimit, asyncRoute<TeamRequest>(async (req, res) => {
   const { refresh } = z.object({ refresh: z.enum(['true', 'false']).optional() }).parse(req.query);
   if (refresh === 'true' && paymentRuntime.connect?.enabled) {
     const account = await prisma.businessPaymentAccount.findUnique({ where: { businessId: req.club.id } });

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { config } from '../src/config.js';
 import type { StripeStatus } from '../src/contract.js';
 import { prisma } from '../src/db.js';
 import { acceptsOnlinePayments, applyConnectedAccount, connectState, onlinePaymentAvailable, providerAccountStatus, requirementSummary } from '../src/payments/connect.js';
@@ -130,6 +131,21 @@ describe('connecting a club', () => {
     }));
     expect(await status()).toMatchObject({ state: 'PENDING', canStartOver: true });
     expect(await prisma.businessAuditEvent.count({ where: { businessId: sample.club.id, action: 'STRIPE_ACCOUNT_CREATED' } })).toBe(1);
+  });
+
+  it('asks Stripe again only so often for one person, while the plain status stays open', async () => {
+    await connected();
+    vi.mocked(connect.retrieveConnectedAccount).mockClear();
+    config.e2eRateLimitBypass = false;
+    try {
+      for (let check = 0; check < 20; check += 1) await status(true);
+      expect(connect.retrieveConnectedAccount).toHaveBeenCalledTimes(20);
+      const refused = await owner.get(path('?refresh=true'));
+      expect(refused.status).toBe(429);
+      expect(connect.retrieveConnectedAccount).toHaveBeenCalledTimes(20);
+      for (let look = 0; look < 25; look += 1) await status();
+      expect(connect.retrieveConnectedAccount).toHaveBeenCalledTimes(20);
+    } finally { config.e2eRateLimitBypass = true; }
   });
 
   it('is only for people with the money permission at this club', async () => {

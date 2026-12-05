@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutReview, MyBooking, OrderDetail } from '../src/contract.js';
 import { clubDate } from '../src/club-time.js';
+import { config } from '../src/config.js';
 import { prisma } from '../src/db.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { reviewedCancellation } from './helpers/booking-review.js';
@@ -173,5 +174,25 @@ describe('a receipt', () => {
     const receipt = await prisma.paymentReceipt.findFirstOrThrow({ where: { orderId: order.id } });
     expect(receipt.receiptNumber.slice(4, 12)).toBe(clubDate(sample.club, paidAt).replaceAll('-', ''));
     expect(receipt.receiptNumber.slice(4, 12)).not.toBe(paidAt.toISOString().slice(0, 10).replaceAll('-', ''));
+  });
+});
+
+describe('staff money changes', () => {
+  it('are limited per person, before Stripe is asked or anyone is told', async () => {
+    const { user } = await player(100);
+    const tries = [
+      { send: () => owner.post(manage('/orders/no-such-order/refund')).send({ idempotencyKey: randomUUID(), amount: 100, reason: 'Sorry' }), limit: 30 },
+      { send: () => owner.post(manage(`/players/${user.id}/credits`)).send({ idempotencyKey: randomUUID(), amount: -999_999, note: 'Too many' }), limit: 120 },
+      { send: () => owner.post(manage('/payouts/no-such-payout/reverse')).send({}), limit: 60 },
+    ];
+    config.e2eRateLimitBypass = false;
+    try {
+      for (const { send, limit } of tries) {
+        for (let attempt = 0; attempt < limit; attempt += 1) expect((await send()).status).not.toBe(429);
+        expect((await send()).status).toBe(429);
+      }
+    } finally { config.e2eRateLimitBypass = true; }
+    expect(stripe.provider.createRefund).not.toHaveBeenCalled();
+    expect(await prisma.notification.count({ where: { userId: user.id, type: 'CREDITS_ADDED', title: { contains: 'taken off' } } })).toBe(0);
   });
 });
