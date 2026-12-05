@@ -30,6 +30,11 @@ a player to sign in with.
 To approve a new club locally, set `ADMIN_PASSWORD` in `backend/.env` for looking
 around `/admin`; approving needs a named operator (`ADMIN_OPERATORS_JSON`).
 
+An operator is stopped after 10 wrong sign-ins from one network address, or 20
+from all of them, in an hour. To get back in sooner, delete those counters in
+the database: `DELETE FROM "RateLimitCounter" WHERE "namespace" IN
+('admin-login-operator', 'admin-login-operator-address');`.
+
 ## Checks
 
 ```bash

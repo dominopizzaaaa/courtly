@@ -11,7 +11,7 @@ import { disconnectCalendarInTransaction } from './calendar-sync.js';
 import { accountKey, sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError, requireRecentAuth, signedOut, type AuthRequest } from './http.js';
 import { DATA_PROTECTION_OFFICER } from './legal-policy.js';
-import { assertCredentialsUnchanged, requireAuth, type CheckedCredentials } from './auth.js';
+import { assertCredentialsUnchanged, forgetWrongPasswords, requireAuth, type CheckedCredentials } from './auth.js';
 import { lockAccountEmailClaim, normalizedAccountEmail } from './account-email-claim.js';
 import {
   activeSecurityClaimToken, decryptMfaSecret, deriveSecurityClaimToken, encryptMfaSecret,
@@ -246,7 +246,7 @@ accountSecurityPublicRouter.post('/password-reset/confirm', passwordResetConfirm
   // Read committed, so that after waiting for the account's lock it signs out
   // the session a sign-in made meanwhile with the old password. A serializable
   // snapshot is taken before that wait and would not see it.
-  await retryingTransaction(async tx => {
+  const resetEmail = await retryingTransaction(async tx => {
     const owner = await tx.passwordResetClaim.findUnique({ where: { tokenHash }, select: { userId: true } });
     if (owner) await lockAccountSecurity(tx, owner.userId);
     await tx.$queryRaw`SELECT "id" FROM "PasswordResetClaim" WHERE "tokenHash" = ${tokenHash} FOR UPDATE`;
@@ -281,7 +281,10 @@ accountSecurityPublicRouter.post('/password-reset/confirm', passwordResetConfirm
       title: 'Your Courtly password was reset',
       message: `Your Courtly password was changed and every device was signed out. ${NOT_YOU}`,
     });
+    return claim.email;
   });
+  // Wrong passwords tried before do not count against the new one.
+  await forgetWrongPasswords(req, resetEmail);
   res.json({ ok: true });
 }));
 

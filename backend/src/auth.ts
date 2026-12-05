@@ -1,4 +1,4 @@
-import { Router, type RequestHandler, type Response } from 'express';
+import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { prisma, serializableTransaction } from './db.js';
 import { config, production, skipRateLimits } from './config.js';
 import type { Me } from './contract.js';
-import { accountKey, personRateLimit, sharedRateLimit } from './rate-limit.js';
+import { accountAddressKey, accountKey, personRateLimit, PostgresRateLimitStore, sharedRateLimit } from './rate-limit.js';
 import { asyncRoute, HttpError, signedOut, type AuthRequest } from './http.js';
 import { effectivePermissions } from './access.js';
 import { clubImageUrl } from './images.js';
@@ -134,14 +134,32 @@ const loginLimit = sharedRateLimit({
   message: { error: 'Too many attempts. Please try again later.' },
 });
 // The limit above is per network address, and an attacker can have thousands.
-// This one belongs to the account. It is high enough that a stranger cannot
-// easily lock someone out, and far too low to guess a password.
+// The next two belong to the account. Wrong passwords for it from one address
+// stop at ten, so one stranger cannot use up the account's own fifty, which stop
+// guessing from many addresses. A password reset proves the mailbox and clears
+// both (forgetWrongPasswords), so the way back the message offers is real.
+const LOGIN_WINDOW_MS = 60 * 60_000;
+const accountAddressLoginLimit = sharedRateLimit({
+  name: 'auth-login-account-address',
+  windowMs: LOGIN_WINDOW_MS, limit: 10, skipSuccessfulRequests: true,
+  keyGenerator: accountAddressKey,
+  message: { error: 'Too many wrong passwords for this account from here. Please try again in an hour, or reset your password.' },
+});
 const accountLoginLimit = sharedRateLimit({
   name: 'auth-login-account',
-  windowMs: 60 * 60_000, limit: 50, skipSuccessfulRequests: true,
+  windowMs: LOGIN_WINDOW_MS, limit: 50, skipSuccessfulRequests: true,
   keyGenerator: accountKey,
   message: { error: 'Too many wrong passwords for this account. Please try again in an hour, or reset your password.' },
 });
+/** After a password reset: the wrong passwords counted against the account,
+ * and against it from the address the reset came from. */
+export async function forgetWrongPasswords(req: Request, email: string) {
+  const asked = { ip: req.ip, body: { email } } as Request;
+  await Promise.all([
+    new PostgresRateLimitStore('auth-login-account', prisma, LOGIN_WINDOW_MS).resetKey(accountKey(asked)),
+    new PostgresRateLimitStore('auth-login-account-address', prisma, LOGIN_WINDOW_MS).resetKey(accountAddressKey(asked)),
+  ]);
+}
 const emailVerificationLimit = personRateLimit({
   name: 'auth-verification-resend', windowMs: 60 * 60_000, limit: 5,
   message: { error: 'Too many verification emails requested. Please try again later.' },
@@ -323,7 +341,7 @@ authRouter.post('/email-verification/resend', requireAuth, emailVerificationLimi
   });
 }));
 
-authRouter.post('/login', loginLimit, accountLoginLimit, asyncRoute(async (req, res) => {
+authRouter.post('/login', loginLimit, accountAddressLoginLimit, accountLoginLimit, asyncRoute(async (req, res) => {
   const body = credentials.parse(req.body);
   const user = await prisma.user.findUnique({ where: { email: body.email }, include: { mfaCredential: { select: { enabledAt: true } } } });
   // Compare against a real hash either way, so timing does not reveal accounts.

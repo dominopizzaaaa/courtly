@@ -125,8 +125,12 @@ async function loadAuthHarness() {
   return { server, compare };
 }
 
+// These are about the limit per network address, so each try names another
+// account: an account's own limits are tested in too-many-tries.
+let tries = 0;
 function login(server: Server, password: string) {
-  return request(server).post('/api/auth/login').send({ email: loginEmail, password });
+  tries += 1;
+  return request(server).post('/api/auth/login').send({ email: loginEmail.replace('@', `+${tries}@`), password });
 }
 
 function verifyEmail(server: Server, token: string) {

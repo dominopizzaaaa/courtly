@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { prisma } from './db.js';
 import { adminAuthMode, endAdminSession, issueAdminSession, readAdminSession, safeEqual, type AdminSessionContext } from './admin-session.js';
 import { config, skipRateLimits } from './config.js';
-import { accountKey, PostgresRateLimitStore, sharedRateLimit } from './rate-limit.js';
+import { accountAddressKey, accountKey, PostgresRateLimitStore, sharedRateLimit } from './rate-limit.js';
 import { takesCards } from './bookings/online-payment.js';
 import { asyncRoute, HttpError } from './http.js';
 import type { AdminClub, AdminClubsPageSize, AdminOverview } from './contract.js';
@@ -26,7 +26,14 @@ const adminLimit = sharedRateLimit({
   skip: skipRateLimits,
   message: { error: 'Too many attempts. Please try again later.' },
 });
-/** The limit above is per network address. This one belongs to the operator. */
+/** The limit above is per network address. These belong to the operator: ten
+ * from one address, so a stranger who learned the address cannot lock them out
+ * from one place, and twenty in all. The way back for a locked-out operator is
+ * an hour's wait, or deleting the "admin-login-operator" counters (README). */
+const operatorAddressLimit = sharedRateLimit({
+  name: 'admin-login-operator-address', windowMs: 60 * 60_000, limit: 10, skipSuccessfulRequests: true, keyGenerator: accountAddressKey,
+  message: { error: 'Too many wrong sign-ins for this operator from here. Please try again in an hour.' },
+});
 const operatorLimit = sharedRateLimit({
   name: 'admin-login-operator', windowMs: 60 * 60_000, limit: 20, skipSuccessfulRequests: true, keyGenerator: accountKey,
   message: { error: 'Too many wrong sign-ins for this operator. Please try again in an hour.' },
@@ -70,7 +77,7 @@ adminRouter.get('/admin/session', asyncRoute(async (req, res) => {
     operator: session?.operator ?? null, sensitiveAccess: session?.mode === 'named',
   });
 }));
-adminRouter.post('/admin/login', adminLimit, operatorLimit, asyncRoute(async (req, res) => {
+adminRouter.post('/admin/login', adminLimit, operatorAddressLimit, operatorLimit, asyncRoute(async (req, res) => {
   const mode = adminAuthMode();
   if (mode === 'disabled') throw new HttpError(503, 'Admin console is not configured');
   if (mode === 'named') {
