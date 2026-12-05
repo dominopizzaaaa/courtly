@@ -189,7 +189,9 @@ async function moveTable(tx: Tx, booking: FullBooking, place: FullPlace, startAt
   const table = input.tableId
     ? times.freeTables({ startAt, endAt }).find(candidate => candidate.id === input.tableId)
     : anyFreeTable(club, times.freeTables({ startAt, endAt }, current.tierId), startAt, minutes, [current.id]);
-  if (!table) throw slotTaken(input.tableId ? 'That table was just taken. Please pick another.' : 'No table like yours is free then. Please pick another time.');
+  // A table that is not at this outlet was never anyone's to take, as decide() says too.
+  if (!table && input.tableId && !times.tables.some(candidate => candidate.id === input.tableId)) throw new HttpError(404, 'Table not found');
+  if (!table) throw slotTaken(input.tableId ?'That table was just taken. Please pick another.' : 'No table like yours is free then. Please pick another time.');
 
   const list = listPrice(club, [table], startAt, minutes);
   const isFree = place.method === 'PASS' || place.method === 'FREE';
