@@ -8,7 +8,7 @@ import { config } from '../config.js';
 import type { CheckoutSession, ManageOrders, OrderDetail, Page, RefundOrderInput } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from '../http.js';
-import { pageOf, pageQuery } from '../paging.js';
+import { emptyPage, pageFrom, pageOf, pageQuery } from '../paging.js';
 import { checkoutReview, refreshCheckout, startCheckout } from '../payments/checkout.js';
 import { checkoutAcceptanceSchema, publicReview } from '../payments/compliance.js';
 import { onlinePaymentAvailable, setOnlinePayments, startConnectOnboarding, stripeStatusJson, syncConnectedAccount } from '../payments/connect.js';
@@ -78,10 +78,10 @@ moneyAccountRouter.post('/clubs/:slug/orders', payLimit, requireLiveClub, asyncR
 moneyAccountRouter.get('/me/orders', asyncRoute(async (req, res) => {
   const { cursor, take } = pageQuery.parse(req.query);
   // Purchases that were started and dropped would only confuse people.
-  const rows = await prisma.order.findMany({
-    where: { userId: myId(req), NOT: { status: 'CANCELLED' } }, include: orderInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-  });
+  const where: Prisma.OrderWhereInput = { userId: myId(req), NOT: { status: 'CANCELLED' } };
+  const from = await pageFrom(cursor, id => prisma.order.findFirst({ where: { AND: [where, { id }] }, select: { id: true } }));
+  if (!from) { res.json(emptyPage); return; }
+  const rows = await prisma.order.findMany({ where, include: orderInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...from });
   const page = pageOf(rows, take, row => row);
   res.json({ items: await Promise.all(page.items.map(row => orderJson(prisma, row))), nextCursor: page.nextCursor } satisfies Page<OrderDetail>);
 }));
@@ -178,8 +178,9 @@ function ordersWhere({ club, member }: TeamRequest, query: z.infer<typeof orders
 moneyTeamRouter.get('/orders', money, asyncRoute<TeamRequest>(async (req, res) => {
   const { cursor, take, ...query } = ordersQuery.merge(pageQuery).parse(req.query);
   const where = ordersWhere(req, query);
+  const from = await pageFrom(cursor, id => prisma.order.findFirst({ where: { AND: [where, { id }] }, select: { id: true } }));
   const [rows, taken] = await Promise.all([
-    prisma.order.findMany({ where, include: orderInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) }),
+    from ? prisma.order.findMany({ where, include: orderInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...from }) : [],
     moneyTaken(prisma, where),
   ]);
   const page = pageOf(rows, take, row => row);

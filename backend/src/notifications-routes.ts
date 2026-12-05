@@ -3,15 +3,17 @@ import { z } from 'zod';
 import type { NotificationItem, Page } from './contract.js';
 import { prisma } from './db.js';
 import { asyncRoute } from './http.js';
-import { pageOf, pageQuery } from './paging.js';
+import { emptyPage, pageFrom, pageOf, pageQuery } from './paging.js';
 
 export const notificationsRouter = Router();
 
 notificationsRouter.get('/', asyncRoute(async (req, res) => {
   const { cursor, take } = pageQuery.parse(req.query);
+  const where = { userId: req.auth.user.id };
+  const from = await pageFrom(cursor, id => prisma.notification.findFirst({ where: { ...where, id }, select: { id: true } }));
+  if (!from) { res.json(emptyPage); return; }
   const rows = await prisma.notification.findMany({
-    where: { userId: req.auth.user.id }, include: { business: { select: { name: true } } },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    where, include: { business: { select: { name: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...from,
   });
   res.json(pageOf(rows, take, row => ({
     id: row.id, type: row.type as NotificationItem['type'], title: row.title, body: row.body, href: row.href,

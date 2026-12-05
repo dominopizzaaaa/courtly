@@ -2,7 +2,7 @@ import type { Business, Pass, Prisma } from '@prisma/client';
 import { clubWhen } from '../club-time.js';
 import type { CreditHistoryItem, CreditUse, Page, PassSummary, TimeWindow, Wallet } from '../contract.js';
 import { clubImageUrl } from '../images.js';
-import { pageOf } from '../paging.js';
+import { emptyPage, pageFrom, pageOf } from '../paging.js';
 import { tableName } from './format.js';
 
 type Tx = Prisma.TransactionClient;
@@ -61,9 +61,9 @@ function entryLabel(club: WalletClub, entry: Prisma.CreditEntryGetPayload<{ incl
 }
 
 export async function creditHistory(tx: Tx, club: WalletClub, userId: string, page: { cursor?: string; take: number }): Promise<Page<CreditHistoryItem>> {
-  const rows = await tx.creditEntry.findMany({
-    where: { businessId: club.id, userId }, include: entryInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: page.take + 1, ...(page.cursor ? { cursor: { id: page.cursor }, skip: 1 } : {}),
-  });
+  const where = { businessId: club.id, userId };
+  const from = await pageFrom(page.cursor, id => tx.creditEntry.findFirst({ where: { ...where, id }, select: { id: true } }));
+  if (!from) return emptyPage;
+  const rows = await tx.creditEntry.findMany({ where, include: entryInclude, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: page.take + 1, ...from });
   return pageOf(rows, page.take, entry => ({ id: entry.id, delta: entry.delta, reason: entry.reason, label: entryLabel(club, entry), createdAt: entry.createdAt.toISOString() }));
 }

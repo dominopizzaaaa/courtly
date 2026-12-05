@@ -7,7 +7,7 @@ import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockWallet } from '../locks.js';
 import { notify } from '../notify.js';
-import { pageOf } from '../paging.js';
+import { emptyPage, pageFrom, pageOf } from '../paging.js';
 import { changeCreditExpiry, grantCredits, removeCredits } from './credits.js';
 import { formatCredits, formatCreditUse } from './format.js';
 import { orderInclude, orderJson } from './order-json.js';
@@ -40,10 +40,11 @@ async function describe(businessId: string, rows: PlayerRow[], now = new Date())
 
 export async function listPlayers(club: Business, input: { search?: string; cursor?: string; take: number }): Promise<Page<ClubPlayer>> {
   const contains = { contains: input.search, mode: 'insensitive' as const };
-  const rows = await prisma.clubPlayer.findMany({
-    where: { businessId: club.id, ...(input.search ? { user: { OR: [{ name: contains }, { email: contains }, { phone: contains }] } } : {}) },
-    include: playerUser, orderBy: [{ user: { name: 'asc' } }, { id: 'asc' }], take: input.take + 1, ...(input.cursor ? { cursor: { id: input.cursor }, skip: 1 } : {}),
-  });
+  const where: Prisma.ClubPlayerWhereInput = { businessId: club.id, ...(input.search ? { user: { OR: [{ name: contains }, { email: contains }, { phone: contains }] } } : {}) };
+  // Another club's player as the cursor would show where they sort by name here.
+  const from = await pageFrom(input.cursor, id => prisma.clubPlayer.findFirst({ where: { AND: [where, { id }] }, select: { id: true } }));
+  if (!from) return emptyPage;
+  const rows = await prisma.clubPlayer.findMany({ where, include: playerUser, orderBy: [{ user: { name: 'asc' } }, { id: 'asc' }], take: input.take + 1, ...from });
   const described = await describe(club.id, rows);
   return pageOf(rows, input.take, row => described.get(row.userId)!);
 }
