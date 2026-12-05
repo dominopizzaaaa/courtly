@@ -197,14 +197,21 @@ export async function markAttendance(actor: Actor, placeId: string, attendance: 
     if (booking.startAt > new Date()) throw new HttpError(409, 'You can mark who came once it has started.');
     if (place.attendance === attendance) return;
     await tx.place.update({ where: { id: placeId }, data: { attendance } });
-    // A club that does not pay for no-shows stops owing a 1-1, until corrected.
+    // A club that does not pay for no-shows stops owing a 1-1, until corrected,
+    // unless someone who looks after the money already decided it for this session.
     const noShowChanged = place.attendance === 'ABSENT' || attendance === 'ABSENT';
-    if (booking.kind === 'COACHING' && noShowChanged && !booking.coachPayoutId && !booking.business.payCoachForLateCancel) {
+    if (booking.kind === 'COACHING' && noShowChanged && !booking.coachPayoutId && !booking.business.payCoachForLateCancel && !await payDecided(tx, booking)) {
       await tx.booking.update({ where: { id: bookingId }, data: { coachPayDue: attendance !== 'ABSENT' } });
     }
   });
   return bookingId;
 }
+
+/** The money person's own choice for one session, kept in the club's history
+ * (updateBooking() writes it), so no rule applied later can undo it. */
+export const COACH_PAY_CHANGED = 'COACH_PAY_CHANGED';
+const payDecided = async (tx: Tx, booking: FullBooking) =>
+  Boolean(await tx.businessAuditEvent.findFirst({ where: { businessId: booking.businessId, action: COACH_PAY_CHANGED, resourceType: 'CoachPay', resourceId: booking.id }, select: { id: true } }));
 
 export const audit = (tx: Tx, actor: Actor, booking: FullBooking, action: string, summary: string) =>
   recordAudit(tx, actor.user, { businessId: actor.club.id, action, resourceType: 'Booking', resourceId: booking.id, summary });

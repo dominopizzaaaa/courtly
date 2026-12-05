@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma, type CalendarConnection } from '@prisma/client';
 import { prisma } from './db.js';
 import { config } from './config.js';
+import { tablesName } from './money/format.js';
 import {
   calendarSecretAad,
   CalendarCryptoError,
@@ -301,7 +302,7 @@ const bookingGraph = {
   classType: { select: { name: true } },
   coachingType: { select: { name: true } },
   outlet: { select: { name: true, address: true } },
-  tables: { select: { table: { select: { number: true } } }, orderBy: { table: { number: 'asc' } } },
+  tables: { select: { table: { select: { number: true, tier: { select: { name: true } } } } }, orderBy: { table: { number: 'asc' } } },
   places: { where: { status: 'CONFIRMED' }, select: { userId: true } },
   calendarProjections: { include: { connection: true } },
 } satisfies Prisma.BookingInclude;
@@ -316,8 +317,7 @@ function desiredUsers(booking: BookingGraph) {
 }
 /** Never names another person: the event lands in a calendar others may read. */
 function eventSummary(booking: BookingGraph) {
-  const tables = booking.tables.map(({ table }) => table.number);
-  const what = booking.classType?.name ?? booking.coachingType?.name ?? `${tables.length > 1 ? 'Tables' : 'Table'} ${tables.join(', ')}`;
+  const what = booking.classType?.name ?? booking.coachingType?.name ?? tablesName(booking.tables.map(({ table }) => table));
   return `${what} at ${booking.business.name}`;
 }
 

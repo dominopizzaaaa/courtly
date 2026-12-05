@@ -9,6 +9,7 @@ import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockCoaches, lockOutlets, lockWallet } from '../locks.js';
 import { creditBalance, spendCredits } from '../money/credits.js';
+import { tablesName } from '../money/format.js';
 import { claimStaffWrite, recordCounterPlaceOrder } from '../money/orders.js';
 import { usablePasses } from '../money/passes.js';
 import { coachedTerms, SLOT_MINUTES } from '../pricing.js';
@@ -17,7 +18,7 @@ import { endBooking, endPlace, lockBooking, lockBookings, placeIn, releaseExpire
 import { moveBooking, reminderFor, rememberPlayer } from './engine.js';
 import { bookingInclude, type FullBooking, type FullPlace } from './json.js';
 import { bookingName, bookingWhen, playerName, tellCancelledByClub, tellCoachAssigned, tellCoachCancelled, tellCoachMoved, tellConfirmed, tellMoved } from './news.js';
-import { assertRunsSession, audit, paidOut, type Actor } from './places.js';
+import { assertRunsSession, audit, COACH_PAY_CHANGED, paidOut, type Actor } from './places.js';
 import { cancelHoursNow, coachedType, listPrice, named } from './target.js';
 
 type Tx = Prisma.TransactionClient;
@@ -187,8 +188,8 @@ function findClashes(club: Business, slots: Interval[], check: { times: OutletTi
     const problems: string[] = [];
     let tables = check.tables;
     if (tables.length) {
-      const taken = tables.filter(table => !check.times.isTableFree(table.id, slot)).map(table => table.number);
-      if (taken.length) problems.push(taken.length > 1 ? `Tables ${taken.join(', ')} are taken` : `Table ${taken[0]} is taken`);
+      const taken = tables.filter(table => !check.times.isTableFree(table.id, slot));
+      if (taken.length) problems.push(`${tablesName(taken)} ${taken.length > 1 ? 'are' : 'is'} taken`);
     } else {
       tables = check.times.freeTables(slot, check.pickFrom).sort((a, b) => a.tier.hourlyPrice - b.tier.hourlyPrice).slice(0, 1);
       if (!tables.length) problems.push('no suitable table is free');
@@ -430,7 +431,7 @@ export async function updateBooking(actor: Actor, bookingId: string, { notesWere
       if (!booking.coachMemberId) throw new HttpError(400, 'This booking has no coach.');
       if (booking.coachPayoutId) throw paidOut();
       if (input.coachPayDue !== booking.coachPayDue) await recordAudit(tx, actor.user, {
-        businessId: actor.club.id, action: 'COACH_PAY_CHANGED', resourceType: 'CoachPay', resourceId: booking.id,
+        businessId: actor.club.id, action: COACH_PAY_CHANGED, resourceType: 'CoachPay', resourceId: booking.id,
         summary: `${input.coachPayDue ? 'Will pay' : 'Will not pay'} ${booking.coachMember!.user.name} for ${bookingName(booking)}, ${bookingWhen(booking)}`,
       });
     }

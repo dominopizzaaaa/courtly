@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { clubSpan, clubWhen } from '../club-time.js';
-import { formatCredits, tableName } from '../money/format.js';
+import { formatCredits, tableName, tablesName } from '../money/format.js';
 import { notify, teamWith, type Notice } from '../notify.js';
 import { kindName, type FullBooking, type FullPlace } from './json.js';
 import { freeCancelUntil } from './target.js';
@@ -12,10 +12,7 @@ type Tx = Prisma.TransactionClient;
  * `key` names one fact about one place or booking; `at` is added when the same
  * thing can happen twice, such as two moves.
  */
-export const tableNames = (booking: FullBooking) => {
-  const numbers = booking.tables.map(({ table }) => table.number);
-  return numbers.length === 1 ? tableName(booking.tables[0]!.table) : numbers.length ? `Tables ${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}` : 'No table';
-};
+export const tableNames = (booking: FullBooking) => tablesName(booking.tables.map(({ table }) => table));
 /** "Normal Table 3", "Beginner class", "1-1 coaching with Chen Coach". */
 export const bookingName = (booking: FullBooking) => booking.kind === 'TABLE' ? tableNames(booking)
   : booking.kind === 'COACHING' ? `${kindName(booking)} with ${booking.coachMember!.user.name}` : kindName(booking);
@@ -151,12 +148,14 @@ export const tellCoachCancelled = (tx: Tx, booking: FullBooking, count: number, 
   type: 'BOOKING_CANCELLED', title: `You are no longer coaching ${kindName(booking)}`, body: `${where(booking)}${andLater(count - 1, 'later date')}.${because(reason)}`, email: { key: `unassigned:${booking.id}:${at.getTime()}` },
 });
 
-export const tellReminder = (tx: Tx, booking: FullBooking, place: FullPlace) => toPlayer(tx, booking, place, {
+/** One reminder per person, which still goes while any of their places there does. */
+export const tellReminder = (tx: Tx, booking: FullBooking, place: FullPlace, theirPlaceIds: string[] = [place.id]) => toPlayer(tx, booking, place, {
   type: 'BOOKING_REMINDER', title: `Coming up: ${bookingName(booking)}`, body: `${where(booking)}.${booking.outlet.address ? ` ${booking.outlet.address}.` : ''}`,
-  email: { key: reminderKey(booking), category: 'REMINDER' }, onlyWhile: { placeId: place.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
+  email: { key: reminderKey(booking), category: 'REMINDER' }, onlyWhile: { placeId: place.id, placeIds: theirPlaceIds, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
 });
 export const tellCoachReminder = (tx: Tx, booking: FullBooking, places: FullPlace[]) => toTeam(tx, booking, coachOf(booking, null), {
   type: 'BOOKING_REMINDER', title: `Coming up: you are coaching ${kindName(booking)}`, body: `${where(booking)}, with ${places.length === 1 ? playerName(places[0]!) : `${places.length} players`}.`,
-  email: { key: `coach-${reminderKey(booking)}`, category: 'REMINDER' }, onlyWhile: { placeId: places[0]!.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
+  // The coach goes while the session still runs then, whoever of its players leaves.
+  email: { key: `coach-${reminderKey(booking)}`, category: 'REMINDER' }, onlyWhile: { bookingId: booking.id, startAt: booking.startAt.toISOString() },
 });
 export const reminderKey = (booking: FullBooking) => `reminder:${booking.id}:${booking.startAt.toISOString()}`;

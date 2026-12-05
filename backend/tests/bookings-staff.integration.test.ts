@@ -40,7 +40,7 @@ describe('booking for people', () => {
     const [credit] = await created(owner, walkIn(clubHour(sample, day, 12).at, { for: { userId: sample.player.id, guest: { name: 'Kid', age: 8 } }, method: 'CREDITS', tableIds: tables(0, 4) }));
     expect(credit!.places[0]).toMatchObject({ name: 'Pat Player', guestName: 'Kid', price: 2600 });
     expect(await balanceOf(sample, sample.player.id)).toBe(before - 2600);
-    expect((await noticesTo(sample.player.id)).at(-1)).toMatchObject({ type: 'BOOKING_CONFIRMED', title: 'Booked: Tables 1 and 5' });
+    expect((await noticesTo(sample.player.id)).at(-1)).toMatchObject({ type: 'BOOKING_CONFIRMED', title: 'Booked: Normal Table 1 and Premium Table 5' });
     expect((await create(owner, walkIn(clubHour(sample, day, 14).at, { method: 'CREDITS' }))).status).toBe(400);
   });
   it('uses a player’s membership for one table, only when it covers the date', async () => {

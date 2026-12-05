@@ -5,6 +5,10 @@ import { isBookableTime } from '../src/bookings/availability.js';
 import { comesBack, type FullBooking } from '../src/bookings/json.js';
 import { answerBy, freeCancelUntil } from '../src/bookings/target.js';
 import { atClubMinute } from '../src/club-time.js';
+import { sendReminders } from '../src/bookings/jobs.js';
+import { config } from '../src/config.js';
+import { tablesName } from '../src/money/format.js';
+import { deliveryGuardFrom, suppressionFor } from '../src/outbound-guards.js';
 import type { CreateBookingInput, MyBooking, TableSlots } from '../src/contract.js';
 import { prisma } from '../src/db.js';
 import { grantCredits } from '../src/money/credits.js';
@@ -274,5 +278,68 @@ describe('a late 1-1 cancellation the club gives back', () => {
       expect([await due(atOnce.bookingId), await due(afterwards.bookingId)]).toEqual([true, true]);
       expect((await noticesTo(sample.coach.id)).filter(notice => notice.title === 'Pat Player cancelled').slice(-2).map(notice => notice.body.endsWith('It was a late cancellation.'))).toEqual([true, true]);
     } finally { await prisma.business.update({ where: { id: sample.club.id }, data: { coachingCancelHours: 24 } }); }
+  });
+});
+
+describe('coach pay a money person decided', () => {
+  it('stays as they set it when attendance is marked afterwards', async () => {
+    await prisma.business.update({ where: { id: sample.club.id }, data: { payCoachForLateCancel: false } });
+    try {
+      const made = await session(10);
+      const booking = await prisma.booking.findFirstOrThrow({ where: { places: { some: { id: made.placeId } } } });
+      // It has ended.
+      await prisma.booking.update({ where: { id: booking.id }, data: { startAt: new Date(Date.now() - 3 * 3_600_000), endAt: new Date(Date.now() - 2 * 3_600_000) } });
+      await owner.patch(manage(`/bookings/${booking.id}`)).send({ coachPayDue: false }).expect(200);
+      const mark = (attendance: string) => coach.post(manage(`/places/${made.placeId}/attendance`)).send({ attendance }).expect(200);
+      await mark('ABSENT'); await mark('PRESENT');
+      expect((await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } })).coachPayDue).toBe(false);
+    } finally { await prisma.business.update({ where: { id: sample.club.id }, data: { payCoachForLateCancel: true } }); }
+  });
+});
+
+describe('reminder emails', () => {
+  const guardOf = (deliveryKey: string) => prisma.outboundDelivery.findFirstOrThrow({ where: { dedupeKey: deliveryKey } });
+  const stillGoes = async (key: string, userId: string) => {
+    const delivery = await guardOf(key);
+    await prisma.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
+    return suppressionFor(prisma, { recipientEmail: delivery.recipientEmail, recipientUserId: userId }, deliveryGuardFrom(delivery.payload as Record<string, unknown>)!);
+  };
+  it('still reach the coach when one player leaves the class, and a parent whose child still goes', async () => {
+    const emailWas = config.email.enabled; config.email.enabled = true;
+    try {
+      const startAt = new Date(Date.now() + 20 * 3_600_000);
+      const parent = await newPerson('Class Parent'); const other = await newPerson('Class Other');
+      const old = new Date(Date.now() - 72 * 3_600_000);
+      const booking = await prisma.booking.create({ data: {
+        businessId: sample.club.id, outletId: sample.outlet.id, kind: 'CLASS', classTypeId: sample.classType.id, capacity: 6, startAt, endAt: new Date(startAt.getTime() + 2 * 3_600_000),
+        coachMemberId: sample.coachMember.id, coachUserId: sample.coach.id, tables: { create: [{ tableId: sample.tables[6]!.id, startAt, endAt: startAt }] },
+        places: { create: [
+          { userId: other.id, status: 'CONFIRMED', method: 'FREE', price: 0, createdAt: old },
+          { userId: parent.id, status: 'CONFIRMED', method: 'FREE', price: 0, createdAt: new Date(old.getTime() + 1) },
+          { userId: parent.id, guestName: 'Child', status: 'CONFIRMED', method: 'FREE', price: 0, createdAt: new Date(old.getTime() + 2) },
+        ] },
+      }, include: { places: { orderBy: { createdAt: 'asc' } } } });
+      await sendReminders(new Date(), 200);
+      // The first player and the parent themselves leave before the emails go out.
+      await prisma.place.updateMany({ where: { id: { in: [booking.places[0]!.id, booking.places[1]!.id] } }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: 'PLAYER' } });
+      const key = `reminder:${booking.id}:${startAt.toISOString()}`;
+      expect(await stillGoes(`coach-${key}`, sample.coach.id)).toBeNull();
+      const parentEmail = await prisma.outboundDelivery.findFirstOrThrow({ where: { dedupeKey: key, recipientUserId: parent.id } });
+      expect(await suppressionFor(prisma, { recipientEmail: parentEmail.recipientEmail, recipientUserId: parent.id }, deliveryGuardFrom(parentEmail.payload as Record<string, unknown>)!)).toBeNull();
+      // Once the class itself is called off, neither goes.
+      await prisma.booking.update({ where: { id: booking.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
+      await prisma.place.update({ where: { id: booking.places[2]!.id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: 'CLUB' } });
+      expect(await stillGoes(`coach-${key}`, sample.coach.id)).toBe('NO_LONGER_RELEVANT');
+      expect(await suppressionFor(prisma, { recipientEmail: parentEmail.recipientEmail, recipientUserId: parent.id }, deliveryGuardFrom(parentEmail.payload as Record<string, unknown>)!)).toBe('NO_LONGER_RELEVANT');
+    } finally { config.email.enabled = emailWas; }
+  });
+});
+
+describe('several tables', () => {
+  it('are each called by their kind and number', () => {
+    const normal = { name: 'Normal' }; const premium = { name: 'Premium' };
+    expect(tablesName([{ number: 3, tier: normal }])).toBe('Normal Table 3');
+    expect(tablesName([{ number: 3, tier: normal }, { number: 4, tier: normal }, { number: 5, tier: premium }])).toBe('Normal Table 3, Normal Table 4 and Premium Table 5');
+    expect(tablesName([])).toBe('No table');
   });
 });

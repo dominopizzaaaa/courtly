@@ -33,7 +33,7 @@ export async function sendReminders(now = new Date(), limit = 200, until = Infin
       // the last day was told the time just now.
       const perPerson = new Map<string, FullPlace>();
       for (const place of confirmed) if (place.userId && booking.startAt.getTime() - place.createdAt.getTime() > DAY && !perPerson.has(place.userId)) perPerson.set(place.userId, place);
-      for (const place of perPerson.values()) await tellReminder(tx, booking, place);
+      for (const place of perPerson.values()) await tellReminder(tx, booking, place, confirmed.filter(mine => mine.userId === place.userId).map(mine => mine.id));
       await tellCoachReminder(tx, booking, confirmed);
     });
   }
