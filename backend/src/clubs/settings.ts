@@ -13,6 +13,7 @@ import { merchantMissingFields } from '../payments/compliance.js';
 import { acceptsOnlinePayments } from '../payments/connect.js';
 import { color, halfHours, listed, name, optionalEmail, text, webAddress } from './input.js';
 import { byOrder, imageFields, imageJson } from './json.js';
+import { changesTo } from './changes.js';
 import { slugInput, slugTaken } from './slug.js';
 
 const settingsInclude = {
@@ -104,21 +105,36 @@ const labels: Record<string, string> = {
 export const settingsRouter = Router({ mergeParams: true });
 settingsRouter.get('/settings', requirePermission('SETTINGS'), asyncRoute<TeamRequest>(async (req, res) => { res.json(await settingsJson(req.club.id)); }));
 
+/** The settings as the form holds them, nested the same way, in one flat list of
+ * fields: each name appears once, in the page, the rules or the business part. */
+const flat = (value: { rules?: object; business?: object } | undefined) => {
+  if (!value) return undefined;
+  const { rules, business, ...page } = value;
+  return { ...page, ...rules, ...business } as Record<string, unknown>;
+};
+/** What the form had open, which may hold values the rules no longer allow. */
+const wasInput = z.object({ rules: z.record(z.string(), z.unknown()).optional(), business: z.record(z.string(), z.unknown()).optional() }).catchall(z.unknown()).optional();
+// Fields that only make sense as a set: a GST number with being registered, a
+// shortest booking with the longest one.
+const together = [['gstRegistrationStatus', 'gstRegistrationNumber', 'pricesIncludeGst'], ['minBookingMinutes', 'maxBookingMinutes']];
+
 settingsRouter.patch('/settings', requirePermission('SETTINGS'), asyncRoute<TeamRequest>(async (req, res) => {
-  const { rules, business, ...page } = updateInput.parse(req.body);
+  const { was, ...input } = updateInput.extend({ was: wasInput }).parse(req.body);
+  const { rules, business, ...page } = input;
   const businessId = req.club.id;
   try {
     await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${businessId} FOR UPDATE`;
       const before = await tx.business.findUniqueOrThrow({ where: { id: businessId } });
-      const data: Partial<typeof before> = { ...page, ...rules, ...business };
+      const asked: Partial<typeof before> = { ...page, ...rules, ...business };
       // Only a GST-registered business has these two.
-      const gstStatus = data.gstRegistrationStatus ?? before.gstRegistrationStatus;
-      if (gstStatus !== 'REGISTERED') Object.assign(data, { gstRegistrationNumber: null, pricesIncludeGst: gstStatus === 'NOT_REGISTERED' ? false : null });
-      if ((data.maxBookingMinutes ?? before.maxBookingMinutes) < (data.minBookingMinutes ?? before.minBookingMinutes)) {
+      const gstStatus = asked.gstRegistrationStatus ?? before.gstRegistrationStatus;
+      if (gstStatus !== 'REGISTERED') Object.assign(asked, { gstRegistrationNumber: null, pricesIncludeGst: gstStatus === 'NOT_REGISTERED' ? false : null });
+      if ((asked.maxBookingMinutes ?? before.maxBookingMinutes) < (asked.minBookingMinutes ?? before.minBookingMinutes)) {
         throw new HttpError(400, 'The longest booking cannot be shorter than the shortest one');
       }
-      const changed = (Object.keys(data) as Array<keyof typeof before>).filter(key => data[key] !== undefined && data[key] !== before[key]);
+      const data = changesTo('These settings', before, asked, flat(was), together);
+      const changed = Object.keys(data) as Array<keyof typeof before>;
       if (!changed.length) return;
       await tx.business.update({ where: { id: businessId }, data });
       await recordAudit(tx, req.auth.user, {
@@ -128,6 +144,8 @@ settingsRouter.patch('/settings', requirePermission('SETTINGS'), asyncRoute<Team
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw slugTaken();
+    // The form shows settings in their own shape, so that is what comes back.
+    if (error instanceof HttpError && error.details.code === 'CHANGED_SINCE') throw new HttpError(409, error.message, { code: 'CHANGED_SINCE', latest: await settingsJson(businessId) });
     throw error;
   }
   // Answered by id: after a new web address the one in this request is gone.

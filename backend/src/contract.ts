@@ -354,8 +354,11 @@ export type ClubSettings = {
   /** What is still missing before the club can be submitted. */
   checklist: Array<{ key: 'OUTLET' | 'HOURS' | 'TABLES' | 'PROFILE' | 'BUSINESS_DETAILS' | 'PAYMENTS' | 'SELLING'; label: string; done: boolean; required: boolean }>;
 };
-export type UpdateClubSettingsInput = Partial<Omit<ClubSettings, 'slug' | 'status' | 'statusNote' | 'images' | 'checklist' | 'rules' | 'business'>>
+type ClubSettingsFields = Partial<Omit<ClubSettings, 'slug' | 'status' | 'statusNote' | 'images' | 'checklist' | 'rules' | 'business'>>
   & { slug?: string; rules?: Partial<BookingRules>; business?: Partial<ClubSettings['business']> };
+/** PATCH /manage/settings. `was` works as in EditInput, with the same nesting: the
+ *  settings as the form had them. 409 CHANGED_SINCE's `latest` is ClubSettings. */
+export type UpdateClubSettingsInput = ClubSettingsFields & { was?: ClubSettingsFields };
 /** POST /manage/submit {} -> ClubSettings */
 /** POST /manage/images?kind=&memberId=&alt= with the raw image bytes; DELETE /manage/images/:id.
  *  GET /api/public/images/:id serves it with a long cache. */
