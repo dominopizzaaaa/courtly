@@ -5,6 +5,10 @@ import { app } from '../dist/app.js';
 import { jobsFollowingRequests } from '../dist/background-jobs.js';
 import { prisma } from '../dist/db.js';
 import { assertSchemaReady } from '../dist/schema-health.js';
+import { logClosedOptionalGates } from '../dist/startup-gates.js';
+
+// Once per instance, so the host's logs say which features are switched off.
+logClosedOptionalGates();
 
 const jobsAfter = jobsFollowingRequests();
 // Monitoring must not wake the database, and the scheduled pass is a full one already.

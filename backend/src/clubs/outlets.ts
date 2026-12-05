@@ -25,10 +25,13 @@ type OutletRow = Prisma.OutletGetPayload<{ include: ReturnType<typeof manageOutl
  * left to move or cancel. A block holds tables for nobody. */
 async function outletsJson(outlets: OutletRow[]): Promise<ManageOutlet[]> {
   const now = new Date();
-  const counts = await Promise.all(outlets.flatMap(outlet => outlet.closures).map(async ({ id, outletId, startAt, endAt }) => [id, await prisma.booking.count({
-    where: { outletId, kind: { not: 'BLOCK' }, ...holdsItsTime(now), ...during({ startAt: startAt > now ? startAt : now, endAt }) },
-  })] as const));
-  const bookings = new Map(counts);
+  // What is left of each closure, all read in one query rather than one each.
+  const windows = outlets.flatMap(outlet => outlet.closures).map(({ id, outletId, startAt, endAt }) => ({ id, outletId, startAt: startAt > now ? startAt : now, endAt }));
+  const held = windows.length ? await prisma.booking.findMany({
+    where: { AND: [{ kind: { not: 'BLOCK' } }, holdsItsTime(now), { OR: windows.map(({ outletId, startAt, endAt }) => ({ outletId, ...during({ startAt, endAt }) })) }] },
+    select: { outletId: true, startAt: true, endAt: true },
+  }) : [];
+  const bookings = new Map(windows.map(window => [window.id, held.filter(booking => booking.outletId === window.outletId && booking.startAt < window.endAt && booking.endAt > window.startAt).length]));
   return outlets.map(outlet => manageOutletJson(outlet, bookings));
 }
 const savedOutlet = async (businessId: string, id: string) =>
