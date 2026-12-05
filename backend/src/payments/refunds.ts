@@ -130,9 +130,10 @@ async function lockedRefund(tx: Tx, refundId: string) {
  * stays ended while another refund of the same order still stands. */
 async function closeFailedRefund(tx: Tx, refund: RefundWithParts, data: { status: 'FAILED' | 'CANCELLED'; failureCode: string | null; providerRefundId?: string }) {
   await tx.paymentRefund.update({ where: { id: refund.id }, data });
-  if (!refund.requestedByUserId) return;
+  // The club is asked to return an automatic refund's money by hand instead.
   // Before giveBackOrder(): the booking's locks come before the wallet's.
-  await creditsForKeptMoney(tx, refund);
+  if (!refund.reason.startsWith(AUTOMATIC_REFUND)) await creditsForKeptMoney(tx, refund);
+  if (!refund.requestedByUserId) return;
   const standing = await tx.paymentRefund.count({ where: { orderId: refund.orderId, requestedByUserId: { not: null }, status: { in: ['PENDING', 'SUCCEEDED'] } } });
   await giveBackOrder(tx, refund.order, refund.id, { otherRefundStands: standing > 0 });
 }

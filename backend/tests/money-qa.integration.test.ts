@@ -145,4 +145,16 @@ describe('a refund Stripe refuses', () => {
       expect(await balanceOf(sample, user.id)).toBe(100);
     }
   });
+  it('does the same for a refund made in the Stripe Dashboard', async () => {
+    const { user, agent } = await player(100);
+    const held = await ok<MyBooking>(book(agent, tableTarget(sample, clubHour(sample, day, 10).at, 7), 1600, 'CARD'));
+    await pay(agent, held.orderId!);
+    const { providerReference } = await prisma.paymentIntent.findFirstOrThrow({ where: { orderId: held.orderId! } });
+    const dashboard = { id: `re_${retryKey()}`, payment_intent: providerReference, status: 'pending', amount: 600, currency: 'sgd', metadata: {} };
+    await ok(deliver('refund.created', account, dashboard));
+    await ok(agent.post(`/api/me/bookings/${held.placeId}/cancel`).send(await reviewedCancellation(agent, held.placeId)));
+    expect(await balanceOf(sample, user.id)).toBe(100 + 1000);
+    await ok(deliver('refund.failed', account, { ...dashboard, status: 'failed' }));
+    expect(await balanceOf(sample, user.id)).toBe(100 + 1600);
+  });
 });
