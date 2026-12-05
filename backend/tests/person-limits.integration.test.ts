@@ -52,11 +52,19 @@ describe('privacy requests', () => {
     config.adminOperators = [{ id: 'operator-test', name: 'Test Operator', email: `operator.${Date.now()}@example.test` } as AdminOperatorCredential];
     const person = await prisma.$transaction(tx => createPerson(tx, 'Privacy Looper'));
     const agent = await signIn(person);
-    for (let n = 0; n < 10; n += 1) {
-      const made = await agent.post('/api/privacy/requests').send({ type: 'ACCESS' }).expect(201);
-      await agent.post(`/api/privacy/requests/${made.body.request.id}/cancel`).send({}).expect(200);
+    let refused;
+    try {
+      for (let n = 0; n < 10; n += 1) {
+        const made = await agent.post('/api/privacy/requests').send({ type: 'ACCESS' }).expect(201);
+        await agent.post(`/api/privacy/requests/${made.body.request.id}/cancel`).send({}).expect(200);
+      }
+      refused = await agent.post('/api/privacy/requests').send({ type: 'ACCESS' });
+    } finally {
+      // Other files list every open request, so none is left behind.
+      for (const open of await prisma.privacyRequest.findMany({ where: { subjectUserId: person.id, status: { notIn: ['CANCELLED'] } } })) {
+        await agent.post(`/api/privacy/requests/${open.id}/cancel`).send({});
+      }
     }
-    const refused = await agent.post('/api/privacy/requests').send({ type: 'ACCESS' });
     expect(refused.status).toBe(429);
     expect(await prisma.outboundDelivery.count({ where: { eventType: 'PRIVACY_REQUEST', recipientEmail: config.adminOperators[0]!.email } })).toBe(10);
   }, 60_000);
