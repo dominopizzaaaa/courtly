@@ -14,6 +14,7 @@ import {
   authDestination, clearMfaLoginChallenge, consumeWindowFragmentToken, readMfaLoginChallenge, readMfaReturnPath, readResetReturn, releaseWindowFragmentToken, rememberResetReturn, signInHref, signInReturnPath,
 } from '@/lib/account-security';
 import type { MfaMethod } from '@/lib/account-types';
+import { forgetLinkForSignIn, keepLinkForSignIn, takeLinkAfterSignIn } from '@/lib/email-verification';
 import { COURTLY_CONTACT_EMAIL } from '@/lib/policies';
 import { useSession } from '@/lib/session';
 
@@ -150,19 +151,34 @@ export function MfaChallengePage() {
   </AuthShell>;
 }
 
+const CONFIRM_EMAIL_PAGE = '/account/confirm-email';
 export function ConfirmEmailChangePage() {
-  const { setMe } = useSession();
-  const token = useLinkToken();
-  const attempted = useRef(false);
+  const { me, setMe } = useSession();
+  const linked = useLinkToken();
+  // A link opened while signed out waits in this tab while the person signs in.
+  const [kept, setKept] = useState<string | null>(null);
+  useEffect(() => { setKept(current => current ?? takeLinkAfterSignIn(CONFIRM_EMAIL_PAGE)); }, []);
+  const token = linked === null || kept === null ? null : linked || kept;
+  const attempted = useRef<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [signIn, setSignIn] = useState(false);
   useEffect(() => {
-    if (token === null || attempted.current) return;
-    attempted.current = true;
+    if (token === null || me === undefined || email) return;
     if (!token) { setError('This link is incomplete. Open it again from the email.'); return; }
-    confirmAccountEmailChange(token).then(result => { setMe(null); setEmail(result.email); }, cause => setError(errorMessage(cause)));
-  }, [token, setMe]);
+    // The link proves the new mailbox; the session proves it is the account that asked.
+    if (me === null) { keepLinkForSignIn(CONFIRM_EMAIL_PAGE, token); setSignIn(true); return; }
+    if (attempted.current === token) return;
+    attempted.current = token; setSignIn(false);
+    confirmAccountEmailChange(token).then(result => { forgetLinkForSignIn(); setEmail(result.email); setMe(null); }, cause => {
+      if (cause instanceof ApiError && cause.status === 401) { keepLinkForSignIn(CONFIRM_EMAIL_PAGE, token); attempted.current = null; setSignIn(true); return; }
+      forgetLinkForSignIn(); setError(errorMessage(cause));
+    });
+  }, [token, me, email, setMe]);
   if (email) return <AuthShell title="Your email is changed" description={<>You now sign in with <span className="break-all font-semibold text-ink">{email}</span>.</>}><Button asChild size="lg" className="w-full"><Link href="/login">Sign in</Link></Button></AuthShell>;
+  if (signIn) return <AuthShell title="Sign in to change your email" description="Sign in with the email you use now. Then we change it straight away.">
+    <Button asChild size="lg" className="w-full"><Link href={signInHref(CONFIRM_EMAIL_PAGE)}>Sign in</Link></Button>
+  </AuthShell>;
   return <AuthShell title={error ? 'That didn’t work' : 'Changing your email'}>
     {error ? <><Notice tone="danger">{error}</Notice><Button asChild variant="outline" size="lg" className="mt-5 w-full"><Link href="/account/security">Go to Security</Link></Button></> : <Loading label="One moment…" />}
   </AuthShell>;

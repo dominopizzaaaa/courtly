@@ -18,6 +18,8 @@ export type ApiErrorCode =
   /** The session is over. The browser asks the person to sign in again. */
   | 'SIGNED_OUT'
   | 'RECENT_AUTH_REQUIRED' | 'EMAIL_VERIFICATION_REQUIRED' | 'LEGAL_DOCUMENTS_CHANGED'
+  /** An emailed link for one account was opened while signed in as another. */
+  | 'EMAIL_VERIFICATION_OTHER_ACCOUNT' | 'EMAIL_CHANGE_OTHER_ACCOUNT'
   /** Someone else took the table, or the coach is busy. Reload and pick again. */
   | 'SLOT_TAKEN'
   /** Nobody took it: the club is closed then, or it is too soon, too late or too far ahead. */

@@ -105,10 +105,11 @@ describe.sequential('privacy operations', () => {
     expect(delivery.payload).toMatchObject({ claimId: claim.id, tokenKeyId: claim.tokenKeyId });
     expect(delivery.payload).not.toHaveProperty('token');
 
-    await request(app).post('/api/auth/verify-email')
+    const cookie = await sessionFor(persisted.id);
+    await request(app).post('/api/auth/verify-email').set('Cookie', cookie)
       .send({ token: deriveEmailVerificationToken(claim.id, claim.tokenKeyId) }).expect(200);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: persisted.id } })).emailVerifiedAt).not.toBeNull();
-    await request(app).post('/api/auth/verify-email')
+    await request(app).post('/api/auth/verify-email').set('Cookie', cookie)
       .send({ token: deriveEmailVerificationToken(claim.id, claim.tokenKeyId) }).expect(410);
   });
 
@@ -134,7 +135,7 @@ describe.sequential('privacy operations', () => {
     expect(claims).toHaveLength(2);
     expect(claims.find(candidate => candidate.id === firstId)?.revokedAt).not.toBeNull();
     expect(claims.find(candidate => candidate.id !== firstId)?.revokedAt).toBeNull();
-    await request(app).post('/api/auth/verify-email').send({ token: firstToken }).expect(410);
+    await request(app).post('/api/auth/verify-email').set('Cookie', await sessionFor(user.id)).send({ token: firstToken }).expect(410);
   });
 
   it('keeps signup acceptance content-bound and immutable at the database boundary', async () => {

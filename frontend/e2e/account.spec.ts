@@ -334,3 +334,23 @@ test('the site can be installed and found', async ({ request }) => {
   expect(await (await request.get('/robots.txt')).text()).toContain('Sitemap:');
   expect((await request.get('/opengraph-image.png')).status()).toBe(200);
 });
+
+test('an emailed confirmation link opened while signed out asks to sign in, then confirms', async ({ page }) => {
+  // The link proves the mailbox; the account's own session proves the rest.
+  let confirmedWith: string | null = null;
+  await page.route('**/api/auth/verify-email', async route => {
+    const signedIn = Boolean((await route.request().allHeaders()).cookie?.includes('courtly_session'));
+    if (!signedIn) return route.fulfill({ status: 401, json: { error: 'Please sign in to continue', code: 'SIGNED_OUT' } });
+    confirmedWith = (route.request().postDataJSON() as { token: string }).token;
+    return route.fulfill({ json: { ok: true, verifiedAt: new Date().toISOString() } });
+  });
+  await page.goto('/account/verify-email#token=only-an-example-of-a-long-verification-token');
+  await expect(page).toHaveURL(/\/account\/verify-email$/u);
+  await expect(page.getByRole('heading', { name: 'Sign in to confirm your email' })).toBeVisible();
+  await expectGoodPage(page, 'confirm email signed out');
+  await page.getByRole('link', { name: 'Sign in' }).click();
+  await fillSignIn(page);
+  await page.waitForURL('/account/verify-email');
+  await expect(page.getByRole('heading', { name: 'Your email is confirmed' })).toBeVisible();
+  expect(confirmedWith).toBe('only-an-example-of-a-long-verification-token');
+});

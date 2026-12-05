@@ -43,3 +43,29 @@ export function clubWaitsForEmail() {
 export function releaseWindowVerificationToken(token: string) {
   if (pendingFragmentToken === token) pendingFragmentToken = null;
 }
+
+/**
+ * Confirming an address needs the emailed link and the account's own session.
+ * A link opened while signed out waits in this tab, and only this tab, while the
+ * person signs in, then the page takes it back once. It never outlives the tab.
+ */
+const linkWaitingKey = 'courtly:link-waiting-for-sign-in';
+type LinkPage = '/account/verify-email' | '/account/confirm-email';
+const tabStorage = (): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null => {
+  try { return typeof window === 'undefined' ? null : window.sessionStorage; } catch { return null; }
+};
+export function keepLinkForSignIn(page: LinkPage, token: string, storage = tabStorage()) {
+  try { storage?.setItem(linkWaitingKey, JSON.stringify({ page, token })); } catch { /* Storage can be unavailable. */ }
+}
+/** The link this tab kept for `page`, removed as it is read. Empty when none. */
+export function takeLinkAfterSignIn(page: LinkPage, storage = tabStorage()) {
+  try {
+    const kept = JSON.parse(storage?.getItem(linkWaitingKey) ?? 'null') as { page?: unknown; token?: unknown } | null;
+    if (kept?.page !== page || typeof kept.token !== 'string') return '';
+    storage?.removeItem(linkWaitingKey);
+    return kept.token;
+  } catch { return ''; }
+}
+export function forgetLinkForSignIn(storage = tabStorage()) {
+  try { storage?.removeItem(linkWaitingKey); } catch { /* Storage can be unavailable. */ }
+}

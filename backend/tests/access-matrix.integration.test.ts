@@ -61,8 +61,8 @@ const open = [
   'GET /api/live', 'GET /api/health', 'GET /api/metrics', 'GET /api/internal/background-jobs', 'POST /api/payments/webhooks/stripe',
   'GET /api/public/compliance', 'GET /api/public/clubs', 'GET /api/public/clubs/:slug', 'GET /api/public/clubs/:slug/classes', 'GET /api/public/clubs/:slug/coaching-slots',
   'GET /api/public/clubs/:slug/open-dates', 'GET /api/public/clubs/:slug/outlets/:outletId/table-slots', 'GET /api/public/images/:id', 'GET /api/public/invites/:token',
-  'POST /api/auth/register', 'POST /api/auth/login', 'POST /api/auth/logout', 'POST /api/auth/verify-email', 'POST /api/auth/mfa/challenge',
-  'POST /api/auth/password-reset/request', 'POST /api/auth/password-reset/confirm', 'POST /api/auth/email-change/confirm',
+  'POST /api/auth/register', 'POST /api/auth/login', 'POST /api/auth/logout', 'POST /api/auth/mfa/challenge',
+  'POST /api/auth/password-reset/request', 'POST /api/auth/password-reset/confirm',
   'GET /api/admin/session', 'POST /api/admin/login', 'POST /api/admin/logout',
 ];
 const MANAGE = '/api/clubs/:slug/manage';
