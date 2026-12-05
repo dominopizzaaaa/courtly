@@ -35,6 +35,7 @@ for (const width of [320, 390]) {
     await expect(page.getByLabel('Name')).toBeFocused();
     await expect(page.getByLabel('Name')).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByText('Type your name.')).toBeVisible();
+    await expect(page.getByLabel('Name')).toHaveCSS('border-top-color', 'rgb(168, 50, 31)');
     const invalid = await page.getByLabel('Name').evaluate(input => {
       const css = getComputedStyle(input);
       return { border: css.borderTopColor, outline: css.outlineStyle, width: css.outlineWidth };
@@ -44,6 +45,7 @@ for (const width of [320, 390]) {
     expect(invalid.width).toBe('2px');
     await expectGoodPage(page, `signup errors ${width}`);
     await page.getByLabel('Name').evaluate((input: HTMLInputElement) => { input.disabled = true; });
+    await expect(page.getByLabel('Name')).toHaveCSS('background-color', 'rgb(240, 243, 237)');
     const disabled = await page.getByLabel('Name').evaluate(input => {
       const css = getComputedStyle(input);
       return { fill: css.backgroundColor, border: css.borderTopStyle };
@@ -131,6 +133,7 @@ test('brand buttons preserve readable text on hover and keyboard focus', async (
     await page.keyboard.press('Tab');
     await page.keyboard.press('Shift+Tab');
     await expect(button).toBeFocused();
+    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
     const focused = await paint();
     expect(focused.outline).toBe('solid');
     expect(contrast(focused.background, focused.color), `${brand} focus`).toBeGreaterThanOrEqual(4.5);

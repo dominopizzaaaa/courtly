@@ -1,35 +1,99 @@
-# Pre-launch QA fix checklist
+# Pre-launch QA fixes and verification receipt
 
-Original audit: `/Users/dominopizzaaaa/Developer/courtly-qa-2026-12-05/launch-report.md`.
-Its finding IDs, reproduction steps, screenshots and coverage limits remain the
-baseline. No deployment is part of this work.
+2026-12-05 · branch `fix/qa-launch-20261205` · Courtly 5.4.1
 
-| Finding | Root cause / owner | Acceptance and original scenario | Outcome |
+Release recommendation: ready for release review within the tested scope. All
+16 unique confirmed audit defects are fixed and verified locally. SEC-004 is a
+retained duplicate; the additional OBS-001 failure now passes. No audit blocker
+remains in this patch. No deployment or production data change was performed.
+
+The [original audit](/Users/dominopizzaaaa/Developer/courtly-qa-2026-12-05/launch-report.md)
+retains finding IDs, full reproduction steps, severity and coverage limits. The
+[final evidence report](/Users/dominopizzaaaa/Developer/courtly-qa-fixes-2026-12-05/fix-report.md)
+links logs, before/after screenshots and independent API reproductions. Local
+verification does not certify external delivery, hardware or every route/role.
+
+## Finding outcomes
+
+| Finding ID | Status | What changed | Verification evidence |
 | --- | --- | --- | --- |
-| FLOW-001 | Time-sensitive cancellation / lead | Cross the deadline with an unchanged snapshot; refresh and confirm current return, refuse a changed outcome under lock | In progress |
-| FLOW-002 | Mutation retry identity / financial child | Completed partial CARD/COUNTER refund replay produces one refund | In progress |
-| FLOW-003 | Mutation retry identity / financial child | Replay walk-in Add, including last seat, produces one place and sale | In progress |
-| FLOW-004 | Class date rule / lead | Discover and quote a class beyond table advanceDays, including direct URL | In progress |
-| FLOW-005 | Move expiry / lead | Accept an unswept expired move: refuse and keep old time | In progress |
-| FLOW-006 | Optimistic concurrency / lead | Submit old equal-price move after newer change: conflict | In progress |
-| SEC-001 | MFA assurance / security child | Pre-enrollment session cannot replace factors or disable new MFA | In progress |
-| SEC-002 | Security mail budget / security child | Bound repeated MFA change notices with bypass off and captured mail | In progress |
-| SEC-003 | Explicit sign-out cleanup / security child | Clear guest draft after reset, email change and sign-out broadcast; preserve expiry draft | In progress |
-| SEC-004 | Auth-shell skip link | Duplicate of UX-005 | Duplicate of UX-005 |
-| SEC-005 | Required phone digits / security + accessibility children | Reject punctuation-only phone; keep formatted numbers and Unicode names | In progress |
-| UX-001 | Control boundary token / accessibility child | Unfocused controls reach 3:1 on adjacent surface | In progress |
-| UX-002 | Brand foreground / accessibility child | All supported normal-text colours reach 4.5:1, including reported greys | In progress |
-| UX-003 | Tier foreground / accessibility child | White/light table colours retain visible numbers and outline | In progress |
-| UX-004 | Required semantics / accessibility child | Required instruction and semantics; preserve custom error/focus behavior | In progress |
-| UX-005 | Auth-shell bypass / accessibility child | First Tab/Enter reaches content on auth pages | In progress |
-| UX-006 | Equivalent map control / accessibility child | Hero list and map share selection and taken states at 320/390px | In progress |
-| OBS-001 | Multi-tab recovery / security child + lead | Establish server-expiry behavior and rerun original failed sign-out sequence | In progress |
+| FLOW-001 | Fixed and verified | Refresh cancellation details on opening; clamp stale credits at deadline; require reviewed revision/return and recheck under lock | BR, UI, API: two real cutoff crossings; stale confirmation 409 with booking preserved; explicit late confirmation returns zero |
+| FLOW-002 | Fixed and verified | Stable refund key and durable result receipt; completed replay returns the same refund; incompatible reuse conflicts; pending worker continues | SR, RR, UI, API: CARD fake-provider and COUNTER replay/concurrency; lost browser answer; one persisted S$10 refund after identical retries |
+| FLOW-003 | Fixed and verified | Claim walk-in action before seat/money changes; return original result; retain UI key after ambiguous error | SR, UI, API: one seat and sale on retry, including last seat; new key allows deliberate second addition |
+| FLOW-004 | Fixed and verified | Class timetable validates calendar dates independently of table advance limits | BP, UI: class 29 days beyond table limit discovered by deep link, refresh and paging, then booked and persisted on desktop/phone |
+| FLOW-005 | Fixed and verified | Share earliest move-answer deadline with sweep; reject expired moves under schedule lock | BR: unswept expiry and crossing expiry while waiting for an actual PostgreSQL advisory lock both refuse and preserve old time |
+| FLOW-006 | Fixed and verified | Revision binds move to reviewed state; conflict refreshes current booking before reconfirmation | BR, UI: stale equal-price move refuses; newer stored time retained; fresh confirmation works on desktop/phone |
+| SEC-001 | Fixed and verified | MFA activation revokes other sessions; session issuance and sensitive mutations recheck assurance inside shared transaction lock | AS: old cookie jars and cached in-flight context cannot replace factors or disable new MFA; enrollment session and normal MFA browser journey work |
+| SEC-002 | Fixed and verified | Persistent six-change/hour person and normalized recipient budgets, atomic with mutation and notice | AS: bypass off, six changes/six notices, next 429 without mutation or mail; recipient budget survives person-counter reset; recovery still works |
+| SEC-003 | Fixed and verified | Successful reset/email-change/logout and explicit cross-tab sign-out clear guest drafts; expiry retains only same-person draft | GS, UI: success/failure cleanup pairs, same/different-account reauth, cross-tab sign-out including waiting reauth tab |
+| SEC-004 | Duplicate of UX-005 | Shared AuthShell fix | Same skip-link checks as UX-005 |
+| SEC-005 | Fixed and verified | Frontend/backend require 6–15 phone digits while accepting ordinary formatting | PI, GS, UI: punctuation, short/long and alphabetic inputs refuse; formatted phones and Unicode names work |
+| UX-001 | Fixed and verified | Separate `#75816f` control-border token; preserve error/focus/disabled states | VC, UI: at least 3.66:1 on shared surfaces; signup normal/error/disabled and no horizontal overflow at 320/390px |
+| UX-002 | Fixed and verified | Choose normal-text foreground reaching 4.5:1, including black for middle tones; preserve button fill on hover | VC, UI: reported greys now 5.24:1/6.08:1; all greys and RGB grid; actual hover/focus paints; grey-brand screenshot |
+| UX-003 | Fixed and verified | Map number foreground and outline adapt to tier colour | VC, local DOM/screenshot: white tiers have dark numbers/edges; free/selected/busy/blocked render cases pass |
+| UX-004 | Fixed and verified | Upfront required instruction and native required semantics; retain custom inline errors and first-error focus | UI: required semantics, empty submit/errors at 320/390px; real valid signup/account journey |
+| UX-005 | Fixed and verified | AuthShell starts with SkipLink and focusable main target | UI: first Tab/Enter reaches main on signup/login/forgot/reset and both email confirmation pages |
+| UX-006 | Fixed and verified | Hero map has adjacent keyboard list sharing selection/taken state | UI: Enter/Space map/list parity and taken controls at 320/390px; axe/reflow and screenshots |
+| OBS-001 | Fixed and verified | Explicit sign-out overrides pending reauthentication and ends its retry | UI: original final redirect passes for server revocation and cookie clearing; dedicated sign-out-during-reauth regression passes |
 
-Only focused tests, both typechecks and package builds will run. Browser suites
-run sequentially, with an isolated PostgreSQL 17 cluster and no external sending
-or payment. Final receipts and before/after images will be linked here.
+SEC-002 retains essential security notices for an unverified login address. The
+budget refuses the next change rather than suppressing an alert after a change
+has happened. Recovery remains possible at the limit.
 
-Independent review found that a deadline could pass while a request waited for
-its booking lock. Cancellation, player moves and accepting a move now read the
-clock after that wait. Regression tests observe the database waiting, cross the
-deadline and then release the lock, rather than relying on timing sleeps.
+## Focused gate receipt
+
+Node 22.23.2, own disposable PostgreSQL 17, real Express API and production-built
+Next.js on dedicated ports. Sample/synthetic accounts only. Email captured;
+browser payments disabled. CARD integration tests use the existing fake provider.
+No external email or payment call was made.
+
+| Receipt | Focused check | Result |
+| --- | --- | --- |
+| BR | `backend/tests/booking-review.integration.test.ts` | 8 passed, including three actual lock-wait deadline regressions |
+| SR | `backend/tests/staff-retries.integration.test.ts` | 14 passed: serial/concurrent receipts, CARD/COUNTER, worker continuation, last seat, incompatible key reuse, deliberate new action |
+| RR | `backend/tests/refund-replay.test.ts` | 5 passed |
+| AS | `backend/tests/account-security.integration.test.ts` | 10 passed against PostgreSQL; quota bypass explicitly off in budget regression |
+| PI | `backend/tests/person-input.test.ts` | 8 passed |
+| Nearby backend | `bookings-player`, `bookings-staff`, `card-booking`, `money-limits`, `at-the-same-moment`, `database-rules`, `money`, `register` integration files | 110 passed |
+| BP / VC | Frontend `booking`, `brand`, `floor-map-contrast` files | 64 passed |
+| GS | Frontend `account-sign-out`, `api`, `account-security`, `security-config` files | 37 passed |
+| UI | Selected player-booking/account/staff-bookings cases; focused staff-retries, ux-accessibility and booking-review files | 32 passed: desktop Chromium and 390px Chromium phone emulation; exact commands/logs in final evidence report |
+| API | Independent built-API cutoff/Add/refund reproduction | Each passed 2/2; persisted results reread |
+| Types | Backend `tsc --noEmit -p tsconfig.json`; frontend `npm run typecheck` | Both passed |
+| Build | `npm run build` in backend and frontend | Both passed; integrated builds used for browser checks |
+| Static | `npm run security:static`; `git diff --check` | Passed; neither package defines a lint script |
+
+155 distinct backend tests, 101 frontend tests and 32 browser cases passed.
+The booking-review rerun is not counted twice. No whole suite/release gate ran.
+
+## Coverage delta
+
+Each Pass applies only to the scenarios recorded here. The broader original
+audit's untested routes and roles remain untested unless exercised below.
+
+| Route/workflow | Role | Browser/device or method | Scenarios | Status |
+| --- | --- | --- | --- | --- |
+| Public table → sign-in → booking → cancel | Visitor/player | Chromium desktop/390px emulation | Guest booking, price, persisted confirmation, credit return, lost-answer reload | Pass |
+| Move table booking | Player | Same desktop/phone + DB | Normal price/table change; stale equal-price submit; conflict/review/reconfirm | Pass |
+| Class timetable → booking | Player/owner setup | Same desktop/phone + API | Later-than-table-limit deep link, refresh, earlier/later paging, persisted place | Pass |
+| Coaching request/cancel and move expiry | Player/coach | Desktop Chromium + API/DB | Normal request/return; expired acceptance, lock wait and original time preserved | Pass |
+| Staff calendar/class cancellation | Owner | Desktop Chromium | Book/move/cancel, weekly cancellation, club cancellation of one place, retained input after injected error | Pass |
+| Walk-in Add and Sales refund | Owner | Desktop Chromium + API/DB | Commit then HTTP 502, retry, new intentional action; CARD provider simulated | Pass |
+| Signup/account/MFA | New player | Desktop Chromium + API/DB | Signup/edit persistence, wrong password, MFA setup/login/recovery, old-session revocation | Pass |
+| Session recovery/sign-out | Same and other account | Desktop Chromium, multiple tabs | Server-revoked/cookie-cleared session, retry, same-person draft retention, other-person discard, sign-out propagation | Pass |
+| Signup, auth bypass, hero example | Visitor | 320/390px emulation, keyboard, axe | Required controls, errors/focus, skip, equivalent list, no horizontal overflow | Pass |
+| Custom brand/tier colours | Visitor | Local preview 1280/390px; rendered/pure tests | Greys, white-tier numbers/edges, hover/focus, colour grid | Pass |
+| Delivered reset/email-change links | Player | API/DB + pure frontend checks | Token/session invalidation and guest cleanup verified; actual delivered-link browser journey not run | Partial |
+| Safari/Android hardware, screen-reader speech, forced colours, native autofill | All | Not exercised | Original limits retained; CSS/Chromium emulation is not a physical-device test | Untested |
+| Production deployment/provider delivery | All | Outside task | No production writes, release, Stripe sandbox call or mailbox delivery | Untested |
+
+No performance defect required a patch; no cold/repeat benchmark is claimed.
+Independent review found a further deadline edge: reading time before a schedule
+lock could extend the cutoff while waiting. This is fixed and covered by three
+actual lock-wait regressions. Early new test failures from an incorrect fixture
+assertion and checking CSS before paint/transition settlement were corrected;
+the final focused cases all pass.
+
+The new staff-action receipt migration preserves legacy rows. The changed
+cancel/move and staff financial contracts need matching frontend/API versions
+when this patch is eventually released. No release was performed here.

@@ -21,6 +21,8 @@ tennis. Do not bring them back without an owner decision.
 - Every account is a person who can play. Sign-up asks for name, email, phone,
   password and one tick box: "I'm 13 or older and I agree to the Terms and
   Privacy Notice". No username, birthday or role.
+  All are marked required. A phone has 6–15 digits; ordinary spaces, brackets,
+  plus and hyphens are accepted.
 - A club is created by a person, who becomes its **owner**. `ClubMember` links a
   person to a club: owner, coach (`isCoach`) and/or staff (`permissions`).
   A coach keeps playing and booking with the same login.
@@ -51,6 +53,14 @@ tennis. Do not bring them back without an owner decision.
   person sees what is saved now, keeps what they typed, and decides.
 - When a session ends on an open page, the person signs in again there and goes on.
   If someone else signs in, nothing the first person typed is kept or sent.
+  Explicit sign-out, password reset and confirmed email changes forget the tab's
+  guest details; an explicit sign-out reaches other open tabs, including one
+  waiting for sign-in again.
+- Turning on two-step sign-in ends every older session and preserves only the
+  session that proved enrollment. Security mutations recheck that live session
+  inside their transaction. Successful MFA changes share a persistent budget of
+  six per hour for both the person and recipient address, including an unverified
+  address. Recovery still works at the limit and sends its essential notice.
 - Booking for a child: choose "Someone else" under "Who is it for" and type their
   name, and an age if wanted. A class only asks for the name: Courtly never checks
   ages, and "Under 16" is only what the club says about it.
@@ -235,4 +245,6 @@ shrunk in the browser and the API refuses more than 600 KB.
 - Transactions that read then write a schedule or a balance take the advisory
   locks in `locks.ts`, in this order:
   order, outlet, coach, player credits.
+  Time-sensitive cancellation, move and move-acceptance checks read the clock
+  after acquiring those locks, so waiting cannot extend a deadline.
 - Provider calls (Stripe, Google, Resend) never run inside a transaction.

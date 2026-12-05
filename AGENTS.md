@@ -345,8 +345,12 @@ schema `legacy_20261204`. Nothing reads it.
 
 Pre-launch QA corrections: cancellation confirms the current return, player moves
 check the booking that was reviewed, and staff refunds and class additions carry
-a retry key. The implementation and focused verification checklist is in
-`docs/QA_FIXES.md`.
+a retry key. Deadlines are checked after schedule locks, and classes remain
+discoverable beyond table advance limits. Turning on MFA ends older sessions;
+security-change notices have account and recipient budgets. Explicit sign-out
+forgets guest drafts across tabs. Forms, club colours and map numbers meet their
+contrast thresholds, auth pages have skip links, and the example map has a list.
+The implementation and focused verification receipt is in `docs/QA_FIXES.md`.
 
 ### 5.4.0 — 2026-12-05
 
