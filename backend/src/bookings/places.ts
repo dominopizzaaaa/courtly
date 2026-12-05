@@ -110,8 +110,9 @@ async function acceptMove(tx: Tx, actor: Actor, booking: FullBooking, place: Ful
 export async function declinePlace(actor: Actor, placeId: string, reason: string) {
   const bookingId = await bookingOfPlace(actor.club, placeId);
   await retryingTransaction(async tx => {
-    const now = new Date();
     const booking = await lockBooking(tx, bookingId);
+    // After the lock, so waiting cannot change whether the move had lapsed.
+    const now = new Date();
     const place = placeIn(booking, placeId);
     assertRunsSession(actor.member, booking);
     if (place.moveToStartAt) return refuseMove(tx, booking, place, reason, now, !movePending(booking, place, now));

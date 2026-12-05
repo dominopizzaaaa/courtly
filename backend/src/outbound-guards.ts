@@ -13,7 +13,7 @@ export type DeliveryGuard = {
   essential: boolean;
   /** Drop the message unless this place (or any of `placeIds`) still has this
    * status and start time, or, with `bookingId`, the booking still runs then. */
-  onlyWhile?: { placeId: string; placeIds?: string[]; status: PlaceStatus[]; startAt?: string } | { bookingId: string; startAt: string };
+  onlyWhile?: { placeId: string; placeIds?: string[]; status: PlaceStatus[]; startAt?: string } | { bookingId: string; startAt: string; coachUserId?: string };
 };
 
 type Preference = { emailTransactionalEnabled?: boolean; emailReminderEnabled?: boolean; emailActionNeededEnabled?: boolean } | null | undefined;
@@ -41,8 +41,9 @@ export async function suppressionFor(
   if (!preferenceAllows(user.notificationPreference, guard)) return 'USER_PREFERENCE';
   if (!guard.onlyWhile) return null;
   if ('bookingId' in guard.onlyWhile) {
-    const { bookingId, startAt } = guard.onlyWhile;
-    const booking = await db.booking.findFirst({ where: { id: bookingId, status: 'ACTIVE', startAt: new Date(startAt) }, select: { id: true } });
+    const { bookingId, startAt, coachUserId } = guard.onlyWhile;
+    // With `coachUserId`, only while that person still coaches it.
+    const booking = await db.booking.findFirst({ where: { id: bookingId, status: 'ACTIVE', startAt: new Date(startAt), ...(coachUserId ? { coachUserId } : {}) }, select: { id: true } });
     return booking ? null : 'NO_LONGER_RELEVANT';
   }
   const { placeId, placeIds, status, startAt } = guard.onlyWhile;

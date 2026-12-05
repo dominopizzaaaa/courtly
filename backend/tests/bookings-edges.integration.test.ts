@@ -326,6 +326,12 @@ describe('reminder emails', () => {
       expect(await stillGoes(`coach-${key}`, sample.coach.id)).toBeNull();
       const parentEmail = await prisma.outboundDelivery.findFirstOrThrow({ where: { dedupeKey: key, recipientUserId: parent.id } });
       expect(await suppressionFor(prisma, { recipientEmail: parentEmail.recipientEmail, recipientUserId: parent.id }, deliveryGuardFrom(parentEmail.payload as Record<string, unknown>)!)).toBeNull();
+      // Another coach takes the class over: the old coach's reminder no longer goes.
+      const other2 = await newPerson('Other Coach');
+      await prisma.booking.update({ where: { id: booking.id }, data: { coachUserId: other2.id } });
+      expect(await stillGoes(`coach-${key}`, sample.coach.id)).toBe('NO_LONGER_RELEVANT');
+      await prisma.booking.update({ where: { id: booking.id }, data: { coachUserId: sample.coach.id } });
+      expect(await stillGoes(`coach-${key}`, sample.coach.id)).toBeNull();
       // Once the class itself is called off, neither goes.
       await prisma.booking.update({ where: { id: booking.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
       await prisma.place.update({ where: { id: booking.places[2]!.id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: 'CLUB' } });

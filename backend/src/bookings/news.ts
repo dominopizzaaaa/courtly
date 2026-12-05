@@ -156,6 +156,6 @@ export const tellReminder = (tx: Tx, booking: FullBooking, place: FullPlace, the
 export const tellCoachReminder = (tx: Tx, booking: FullBooking, places: FullPlace[]) => toTeam(tx, booking, coachOf(booking, null), {
   type: 'BOOKING_REMINDER', title: `Coming up: you are coaching ${kindName(booking)}`, body: `${where(booking)}, with ${places.length === 1 ? playerName(places[0]!) : `${places.length} players`}.`,
   // The coach goes while the session still runs then, whoever of its players leaves.
-  email: { key: `coach-${reminderKey(booking)}`, category: 'REMINDER' }, onlyWhile: { bookingId: booking.id, startAt: booking.startAt.toISOString() },
+  email: { key: `coach-${reminderKey(booking)}`, category: 'REMINDER' }, onlyWhile: { bookingId: booking.id, startAt: booking.startAt.toISOString(), ...(booking.coachUserId ? { coachUserId: booking.coachUserId } : {}) },
 });
 export const reminderKey = (booking: FullBooking) => `reminder:${booking.id}:${booking.startAt.toISOString()}`;
