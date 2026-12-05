@@ -15,6 +15,8 @@ export function outboundWorkerOptions() {
     provider: createEmailProvider({ mode: config.email.mode, apiKey: config.email.apiKey }),
     from: { email: config.email.fromAddress || 'disabled@courtly.invalid', name: config.email.fromName },
     ...(config.email.replyTo ? { replyTo: config.email.replyTo } : {}),
+    // Resend takes two requests a second unless asked for more.
+    ...(config.email.mode === 'resend' ? { minIntervalMs: 550 } : {}),
   };
 }
 
@@ -23,10 +25,12 @@ async function sendQueuedEmail(until: number) {
   while (Date.now() < until && await processOutboundDeliveries({ ...outboundWorkerOptions(), until }) > 0);
 }
 
-// Email runs last so anything the earlier jobs queued leaves in this pass.
+const email: Job = { name: 'email', run: sendQueuedEmail, afterWrites: () => config.email.enabled };
+// Email runs first, so what a request just queued (a confirmation, a reset link)
+// never waits behind a slow calendar or Stripe call that overran its share. It
+// runs again last, so anything the other jobs queued leaves in this pass too.
 export const allJobs: Job[] = [
-  ...bookingsJobs, ...moneyJobs, ...clubsJobs, ...privacyJobs, ...adminJobs,
-  { name: 'email', run: sendQueuedEmail, afterWrites: () => config.email.enabled },
+  email, ...bookingsJobs, ...moneyJobs, ...clubsJobs, ...privacyJobs, ...adminJobs, { ...email, name: 'email (again)' },
 ];
 
 /** Vercel ends a function after 60 seconds. One call to a provider can still take

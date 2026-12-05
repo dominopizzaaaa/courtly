@@ -54,6 +54,26 @@ describe('background jobs', () => {
     expect(given).toEqual([10_000, 10_000, 5000, -5000]);
   });
 
+  it('sends email first, so a slow provider job that overruns cannot keep a confirmation waiting', async () => {
+    const { allJobs } = await import('../src/background-jobs.js');
+    const { config } = await import('../src/config.js');
+    const enabled = config.email.enabled;
+    config.email.enabled = true;
+    try {
+      const afterWrites = allJobs.filter(job => job.afterWrites?.()).map(job => job.name);
+      expect(afterWrites[0]).toBe('email');
+      expect(afterWrites.at(-1)).toBe('email (again)');
+      expect([allJobs[0]!.name, allJobs.at(-1)!.name]).toEqual(['email', 'email (again)']);
+    } finally { config.email.enabled = enabled; }
+    // Two provider jobs that each overrun by a whole call still leave email its share, because it went first.
+    vi.useFakeTimers();
+    const given: Record<string, number> = {};
+    const overrun = (name: string) => ({ name, run: async (until: number) => { given[name] = until - Date.now(); vi.setSystemTime(until + 20_000); } });
+    await runBackgroundJobs([overrun('email'), overrun('calendar'), overrun('stripe')]);
+    vi.useRealTimers();
+    expect(given.email).toBe(10_000);
+  });
+
   it('continues past a failing job', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const last = vi.fn(async () => {});

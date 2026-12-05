@@ -137,18 +137,57 @@ async function payloadOf(delivery: ClaimedDelivery, db: DeliveryDb, now: Date): 
     actionLabel: typeof payload.actionLabel === 'string' ? payload.actionLabel : undefined };
 }
 
-export async function processOutboundDeliveries(options: { provider: EmailProvider; from: { email: string; name: string }; replyTo?: string; db?: DeliveryDb; limit?: number; now?: () => Date; random?: () => number; until?: number }) {
+/** A short wait the provider asks for is waited out in the same pass; a longer
+ * one, or a provider that keeps asking, puts the batch back for later. */
+const RATE_LIMIT_WAIT_MS = 1_000;
+const MAX_WAIT_IN_PASS_MS = 5_000;
+const WAITS_IN_A_ROW = 3;
+/** Long enough not to hammer a provider that refuses our key, short enough that
+ * mail flows soon after the key is fixed. */
+const UNAUTHORISED_BACKOFF_MS = 10 * 60_000;
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+export async function processOutboundDeliveries(options: { provider: EmailProvider; from: { email: string; name: string }; replyTo?: string; db?: DeliveryDb; limit?: number; now?: () => Date; random?: () => number; until?: number; minIntervalMs?: number; wait?: (ms: number) => Promise<unknown> }) {
   if (options.provider.kind === 'disabled') return 0;
   const db = options.db ?? defaultDb;
+  const wait = options.wait ?? sleep;
   const jobs = await claimOutboundDeliveries(db, options.limit);
-  for (const job of jobs) {
+  let lastSentAt = 0;
+  let waitsInARow = 0;
+  for (let index = 0; index < jobs.length; index += 1) {
+    const job = jobs[index]!;
     // The rest go out once their lease ends.
     if (options.until && Date.now() >= options.until) break;
+    // Keep under the provider's rate, rather than spend tries on its refusals.
+    const gap = (options.minIntervalMs ?? 0) - (Date.now() - lastSentAt);
+    if (gap > 0) await wait(gap);
+    lastSentAt = Date.now();
     try {
       const rendered = renderTransactionalEmail(await payloadOf(job, db, options.now?.() ?? new Date()));
       const receipt = await options.provider.send({ deliveryId: job.id, to: { email: job.recipientEmail, name: job.recipientName }, from: options.from, replyTo: options.replyTo, ...rendered });
       await db.outboundDelivery.updateMany({ where: { id: job.id, leaseToken: job.leaseToken, status: 'SENDING' }, data: { status: 'ACCEPTED', attempts: { increment: 1 }, acceptedAt: receipt.acceptedAt, providerMessageId: receipt.providerMessageId, leasedUntil: null, leaseToken: null, lastErrorCode: null, lastErrorAt: null } });
+      waitsInARow = 0;
     } catch (error) {
+      if (error instanceof EmailProviderError && error.refusesAll) {
+        const pause = error.refusesAll === 'RATE_LIMITED' ? error.retryAfterMs ?? RATE_LIMIT_WAIT_MS : UNAUTHORISED_BACKOFF_MS;
+        if (error.refusesAll === 'RATE_LIMITED' && pause <= MAX_WAIT_IN_PASS_MS && waitsInARow < WAITS_IN_A_ROW
+          && (!options.until || Date.now() + pause < options.until)) {
+          waitsInARow += 1;
+          await wait(pause);
+          index -= 1;
+          continue;
+        }
+        const now = options.now?.() ?? new Date();
+        // Loud, because nothing reaches anyone until it is fixed. The messages
+        // keep every try they had.
+        console.error(JSON.stringify({ event: 'email_provider_refused', reason: error.refusesAll, code: error.code, queued: jobs.length - index, retryAfterMs: pause }));
+        await db.outboundDelivery.updateMany({
+          where: { id: { in: jobs.slice(index).map(left => left.id) }, leaseToken: job.leaseToken, status: 'SENDING' },
+          data: { status: 'QUEUED', availableAt: new Date(now.getTime() + Math.min(pause, maxDelayMs)), lastErrorCode: error.code, lastErrorAt: now, leasedUntil: null, leaseToken: null },
+        });
+        // Nothing more this pass: the rest of the queue would be refused too.
+        return 0;
+      }
       if (error instanceof SuppressDeliveryError) {
         await db.outboundDelivery.updateMany({
           where: { id: job.id, leaseToken: job.leaseToken, status: 'SENDING' },

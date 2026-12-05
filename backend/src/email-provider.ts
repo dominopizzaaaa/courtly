@@ -16,12 +16,18 @@ export interface EmailProvider {
   send(message: EmailMessage): Promise<EmailReceipt>;
 }
 
+/** The provider refused every message for now, not this one: it is limiting how
+ * fast we send, or it does not accept our key. Neither says anything about the
+ * message, so it must not use up one of the message's tries. */
+export type ProviderRefusal = 'RATE_LIMITED' | 'UNAUTHORISED';
+
 export class EmailProviderError extends Error {
   constructor(
     message: string,
     readonly code: string,
     readonly transient: boolean,
     readonly retryAfterMs?: number,
+    readonly refusesAll?: ProviderRefusal,
   ) { super(message); }
 }
 
@@ -102,7 +108,8 @@ export class ResendEmailProvider implements EmailProvider {
     }
     if (!response.ok) {
       const transient = response.status === 408 || response.status === 425 || response.status === 429 || response.status >= 500;
-      throw new EmailProviderError('Email provider rejected the request', `RESEND_HTTP_${response.status}`, transient, retryAfterMs(response));
+      const refusesAll = response.status === 429 ? 'RATE_LIMITED' : response.status === 401 || response.status === 403 ? 'UNAUTHORISED' : undefined;
+      throw new EmailProviderError('Email provider rejected the request', `RESEND_HTTP_${response.status}`, transient || Boolean(refusesAll), retryAfterMs(response), refusesAll);
     }
     const body = await response.json().catch(() => null) as { id?: unknown } | null;
     if (!body || typeof body.id !== 'string' || !body.id) {
