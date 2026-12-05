@@ -284,7 +284,9 @@ accountSecurityPublicRouter.post('/password-reset/confirm', passwordResetConfirm
     return claim.email;
   });
   // Wrong passwords tried before do not count against the new one.
-  await forgetWrongPasswords(req, resetEmail);
+  // The reset already happened, so a counter that cannot be cleared now only
+  // runs out by itself; the person still sees that it worked.
+  await forgetWrongPasswords(req, resetEmail).catch(error => console.error('Could not clear wrong-password counts after a reset', error));
   res.json({ ok: true });
 }));
 

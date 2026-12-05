@@ -55,7 +55,6 @@ export async function runBackgroundJobs(jobs: Job[] = allJobs) {
       console.error(`Background job failed: ${job.name}`, error);
     }
   }
-  if (jobs === allJobs) await recordFullPass(failed);
   return { failed };
 }
 
@@ -69,7 +68,7 @@ const PASS_NAMESPACE = 'background-pass';
 // The table takes only digests as keys.
 const PASS_KEY = createHash('sha256').update('courtly:last-full-pass').digest('hex');
 const PASS_KEPT_MS = 7 * 24 * 60 * 60_000;
-async function recordFullPass(failed: string[]) {
+export async function recordFullPass(failed: string[]) {
   try {
     await prisma.$executeRaw`
       INSERT INTO "RateLimitCounter" ("namespace", "keyHash", "hits", "resetAt")
@@ -115,6 +114,9 @@ export function backgroundJobsHandler(secret: string, run = runBackgroundJobs): 
       return;
     }
     const { failed } = await run();
+    // Only the schedule stamps it: passes after visitors' requests would hide a
+    // schedule that no longer reaches the API.
+    await recordFullPass(failed);
     res.status(failed.length ? 500 : 200).json({ ok: !failed.length, failed });
   };
 }

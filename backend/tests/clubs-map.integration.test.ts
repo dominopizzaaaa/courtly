@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tableNames } from '../src/clubs/map.js';
+import { lockOutlets } from '../src/locks.js';
 import type { ManageOutlet, SaveMapInput } from '../src/contract.js';
 import { prisma } from '../src/db.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
@@ -154,7 +155,7 @@ it('never leaves a table on a price that was archived while the map was saved', 
   // Archiving holds the club while it checks that no table uses the price.
   let saving!: Promise<{ status: number }>;
   await prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${club.club.id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${club.club.id} FOR NO KEY UPDATE`;
     expect(await tx.playTable.count({ where: { tierId: tier.id, active: true } })).toBe(0);
     saving = agent.put(`${at}/outlets/${club.outlet.id}/map`).send(map).then(response => response);
     await new Promise(resolve => setTimeout(resolve, 500));
@@ -166,4 +167,23 @@ it('never leaves a table on a price that was archived while the map was saved', 
   // Without the race the same map saves.
   await prisma.tableTier.update({ where: { id: tier.id }, data: { active: true } });
   await agent.put(`${at}/outlets/${club.outlet.id}/map`).send(map).expect(200);
+});
+
+it('does not deadlock with a booking that holds the outlet while the map waits for it', async () => {
+  const club = await prisma.$transaction(tx => createSampleClub(tx));
+  const agent = await signIn(club.owner); const at = `/api/clubs/${club.club.slug}/manage`;
+  const [shown] = (await agent.get(`${at}/outlets`)).body as ManageOutlet[];
+  const map = toInput(shown!);
+  map.floors[0]!.tables[0]!.x += 10;
+  let saving!: Promise<{ status: number }>;
+  // A booking holds the outlet, as engine.ts and staff.ts do, while the map save
+  // takes the club row and waits for the outlet. The booking then writes rows that
+  // point at the club, which take KEY SHARE on it for their foreign key.
+  await prisma.$transaction(async tx => {
+    await lockOutlets(tx, club.outlet.id);
+    saving = agent.put(`${at}/outlets/${club.outlet.id}/map`).send(map).then(response => response);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    await tx.notification.create({ data: { userId: club.player.id, businessId: club.club.id, type: 'BOOKING_CONFIRMED', title: 'Booked', body: '', href: '/' } });
+  }, { timeout: 15_000 });
+  expect((await saving).status).toBe(200);
 });

@@ -178,7 +178,7 @@ for (const [action, decision] of Object.entries(decisions)) {
       // Its team can still change it while it waits, so what was ready when it
       // was submitted may not be now.
       if (decision.to === 'LIVE') {
-        await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${club.id} FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${club.id} FOR NO KEY UPDATE`;
         const missing = await stillNeeded(club.id, tx);
         if (missing) throw new HttpError(409, `${club.name} can’t go live yet, because it no longer has everything it needs: ${missing}. Send it back with a note, or wait for its team.`);
       }

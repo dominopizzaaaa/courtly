@@ -201,7 +201,7 @@ describe('pictures', () => {
     expect(second.body).toMatchObject({ kind: 'LOGO', alt: 'Our logo' });
     expect((await request(app).get(first.body.url)).status).toBe(404);
     const served = await request(app).get(second.body.url);
-    expect(served.headers).toMatchObject({ 'content-type': 'image/webp', 'cache-control': 'public, max-age=86400, s-maxage=3600', 'x-content-type-options': 'nosniff' });
+    expect(served.headers).toMatchObject({ 'content-type': 'image/webp', 'cache-control': 'public, max-age=86400, s-maxage=3600, stale-while-revalidate=86400', 'x-content-type-options': 'nosniff' });
     // A removed picture is gone at its address, and that answer is not kept.
     const removed = await request(app).get(first.body.url);
     expect([removed.status, removed.headers['cache-control'] ?? '']).not.toContainEqual(expect.stringContaining('max-age'));

@@ -47,7 +47,7 @@ function register<Input extends Record<string, unknown>, Item extends Listed>(ki
   const guard = requirePermission('CATALOGUE');
   const one = async (businessId: string, itemId: string) => (await kind.list(prisma, { businessId, id: itemId }))[0];
   // Prices, archiving and tables in use are checked and changed one at a time per club.
-  const lock = (tx: Tx, businessId: string) => tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${businessId} FOR UPDATE`;
+  const lock = (tx: Tx, businessId: string) => tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${businessId} FOR NO KEY UPDATE`;
   const current = async (tx: Tx, businessId: string, itemId: string) => {
     await lock(tx, businessId);
     const [found] = await kind.list(tx, { id: itemId, businessId });

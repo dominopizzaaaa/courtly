@@ -124,7 +124,7 @@ settingsRouter.patch('/settings', requirePermission('SETTINGS'), asyncRoute<Team
   const businessId = req.club.id;
   try {
     await prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${businessId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${businessId} FOR NO KEY UPDATE`;
       const before = await tx.business.findUniqueOrThrow({ where: { id: businessId } });
       const asked: Partial<typeof before> = { ...page, ...rules, ...business };
       // Only a GST-registered business has these two.

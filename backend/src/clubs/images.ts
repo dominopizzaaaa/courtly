@@ -23,7 +23,7 @@ export function imageType(bytes: Buffer): 'image/webp' | 'image/png' | 'image/jp
   return ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP' && ['VP8 ', 'VP8L', 'VP8X'].includes(ascii(12, 16)) ? 'image/webp' : null;
 }
 
-export const IMAGE_CACHE = 'public, max-age=86400, s-maxage=3600';
+export const IMAGE_CACHE = 'public, max-age=86400, s-maxage=3600, stale-while-revalidate=86400';
 export const publicImagesRouter = Router();
 publicImagesRouter.get('/images/:id', asyncRoute(async (req, res) => {
   z.strictObject({}, 'Image not found').parse(req.query);
@@ -69,7 +69,7 @@ imagesRouter.post('/images', mayHavePictures, uploadLimit,
     const businessId = req.club.id;
     const image = await prisma.$transaction(async tx => {
       // One at a time per club, so two uploads cannot both be "the" logo.
-      await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${businessId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${businessId} FOR NO KEY UPDATE`;
       const coach = memberId ? await tx.clubMember.findFirst({ where: { id: memberId, businessId }, include: { user: { select: { name: true } } } }) : null;
       if (memberId && !coach) throw new HttpError(404, 'That person is not on this club’s team');
       if (kind === 'GALLERY') {

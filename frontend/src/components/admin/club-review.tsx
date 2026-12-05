@@ -33,7 +33,8 @@ export function ClubReview({ mayDecide, onChanged, onSignedOut }: { mayDecide: b
   const [more, setMore] = useState<{ path: string; clubs: AdminClub[]; last: number }>({ path: '', clubs: [], last: 0 });
   const extra = more.path === path ? more : { path, clubs: [], last: 0 };
   const shown = clubs.data ? [...clubs.data, ...extra.clubs] : null;
-  const mayHaveMore = Boolean(shown?.length) && (extra.clubs.length ? extra.last : clubs.data!.length) === PAGE;
+  // Only a full last page can have more after it, including a further page that came back empty.
+  const mayHaveMore = Boolean(shown?.length) && (more.path === path ? more.last : clubs.data!.length) === PAGE;
   const loadMore = useSave();
   const [deciding, setDeciding] = useState<{ club: AdminClub; action: Action } | null>(null);
   // The API says this when an operator's session ends.
