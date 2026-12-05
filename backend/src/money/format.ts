@@ -26,6 +26,9 @@ export const tableName = (table: { number: number; tier: { name: string } }) => 
   const tier = table.tier.name.trim();
   return !tier ? `Table ${table.number}` : /\btable$/iu.test(tier) ? `${tier} ${table.number}` : `${tier} Table ${table.number}`;
 };
+/** "Normal Table 3, Normal Table 4 and Premium Table 5": each by its kind, as words.ts tableText() does. */
+export const tablesName = (tables: Array<{ number: number; tier: { name: string } }>) =>
+  tables.length ? new Intl.ListFormat('en-SG').format([...tables].sort((a, b) => a.number - b.number).map(tableName)) : 'No table';
 
 const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const clock = (minute: number) => {

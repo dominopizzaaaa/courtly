@@ -64,7 +64,7 @@ describe('what a booking says', () => {
     expect(tableName({ number: 4 }, 'Normal')).toBe('Normal Table 4');
     expect(tableName({ number: 4 }, 'Normal table')).toBe('Normal table 4');
     expect(tableName({ number: 4 })).toBe('Table 4');
-    expect(tableText([{ id: 'a', number: 1, tierName: 'Normal' }, { id: 'b', number: 2, tierName: 'Normal' }])).toBe('Tables 1 and 2');
+    expect(tableText([{ id: 'a', number: 1, tierName: 'Normal' }, { id: 'b', number: 2, tierName: 'Normal' }])).toBe('Normal Table 1 and Normal Table 2');
   });
   it('puts every status in plain words', () => {
     expect(bookingStatus(sampleBooking(), now)).toEqual({ label: 'Booked', tone: 'success', detail: null });

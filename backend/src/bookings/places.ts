@@ -7,10 +7,12 @@ import { prisma, retryingTransaction } from '../db.js';
 import { HttpError, slotTaken } from '../http.js';
 import { lockOutlets } from '../locks.js';
 import { openPlaceOrder } from '../money/orders.js';
-import { ANSWER_LEAD, ANSWER_TIME, MINUTE, plus } from './availability.js';
-import { endPlace, giveBack, lockBooking, placeIn, reload } from './ending.js';
+import { ANSWER_LEAD, ANSWER_TIME, DAY, MINUTE, plus } from './availability.js';
+import { endPlace, giveBack, lockBooking, placeIn, releaseExpiredHolds, reload } from './ending.js';
 import { announceMove, moveBooking } from './engine.js';
-import { comesBack, type FullBooking, type FullPlace } from './json.js';
+import { comesBack, moveAnswerUntil, movePending, type FullBooking, type FullPlace } from './json.js';
+
+export { moveAnswerUntil };
 import {
   bookingName, bookingWhen, playerName, tellAccepted, tellCancelledAsAsked, tellCoachConfirmed, tellCoachPlayerLeft, tellConfirmed, tellDeclined, tellGivenBack, tellMoveRefused, tellTakenOut,
 } from './news.js';
@@ -60,12 +62,20 @@ export function assertRunsSession(member: ClubMember, booking: { coachMemberId: 
 /** Yes to a request, or to a move someone asked for. */
 export async function acceptPlace(actor: Actor, placeId: string) {
   const bookingId = await bookingOfPlace(actor.club, placeId);
+  // A hold that ran out still occupies its table and coach in PostgreSQL until it
+  // is let go, so a move lets go of those at its new time first. Times are judged
+  // by the moment of that sweep: a hold running out later still counts.
+  const swept = new Date();
+  const asked = await prisma.place.findUnique({ where: { id: placeId }, select: { moveToStartAt: true, booking: { select: { outletId: true, coachUserId: true } } } });
+  if (asked?.moveToStartAt) {
+    await releaseExpiredHolds({ outletId: asked.booking.outletId, coachUserId: asked.booking.coachUserId ?? undefined, window: { startAt: asked.moveToStartAt, endAt: plus(asked.moveToStartAt, DAY / MINUTE) } }, swept);
+  }
   await retryingTransaction(async tx => {
     const booking = await lockBooking(tx, bookingId);
     const now = new Date();
     const place = placeIn(booking, placeId);
     assertRunsSession(actor.member, booking);
-    if (place.moveToStartAt) return acceptMove(tx, actor, booking, place, place.moveToStartAt, now);
+    if (place.moveToStartAt) return acceptMove(tx, actor, booking, place, place.moveToStartAt, now, swept);
     if (place.status !== 'REQUESTED') throw new HttpError(409, 'This request was already answered or has ended.');
     if (place.holdExpiresAt! <= now) throw new HttpError(409, 'There was no answer in time, so this request has ended.');
     const status = place.method === 'CARD' ? 'AWAITING_PAYMENT' : 'CONFIRMED';
@@ -81,27 +91,19 @@ export async function acceptPlace(actor: Actor, placeId: string) {
   return bookingId;
 }
 
-async function acceptMove(tx: Tx, actor: Actor, booking: FullBooking, place: FullPlace, startAt: Date, now: Date) {
+async function acceptMove(tx: Tx, actor: Actor, booking: FullBooking, place: FullPlace, startAt: Date, now: Date, swept: Date) {
   const until = moveAnswerUntil(booking.startAt, place);
   if (!until || until <= now) throw new HttpError(409, 'There was no answer in time, so this move request has ended. The original time stays booked.');
   if (startAt <= now) throw new HttpError(409, 'The time they asked for has already passed. Please decline the move.');
   const minutes = (booking.endAt.getTime() - booking.startAt.getTime()) / MINUTE;
   const session = { outletId: booking.outletId, coachUserId: booking.coachUserId!, coachName: booking.coachMember!.user.name, startAt, endAt: plus(startAt, minutes), minutes, tierId: booking.coachingType!.tierId };
-  const table = await freeCoachingTable(tx, booking.business, session, { now, ignoreBookingIds: [booking.id], preferTableId: booking.tables[0]?.tableId })
+  // Google Calendar only hides times from players; the coach saying yes decides.
+  const table = await freeCoachingTable(tx, booking.business, session, { now: swept, ignoreBookingIds: [booking.id], preferTableId: booking.tables[0]?.tableId, google: false })
     .catch(error => { throw error instanceof HttpError && error.status === 409 ? slotTaken('That time is no longer free, so this can’t be moved there. Please decline the move, or move it yourself.') : error; });
   await tx.place.update({ where: { id: place.id }, data: { moveToStartAt: null, moveRequestedAt: null } });
   await moveBooking(tx, booking, { startAt, endAt: session.endAt, tableIds: [table.id] }, now);
   const after = await announceMove(tx, booking, now, null);
   await audit(tx, actor, after, 'BOOKING_MOVED', `Accepted moving ${bookingName(booking)} with ${playerName(place)} from ${bookingWhen(booking)} to ${bookingWhen(after)}`);
-}
-
-/** An unanswered move never outlives either session's two-hour lead window. */
-export function moveAnswerUntil(startAt: Date, place: Pick<FullPlace, 'moveToStartAt' | 'moveRequestedAt'>) {
-  return place.moveToStartAt && place.moveRequestedAt ? new Date(Math.min(
-    place.moveRequestedAt.getTime() + ANSWER_TIME,
-    startAt.getTime() - ANSWER_LEAD,
-    place.moveToStartAt.getTime() - ANSWER_LEAD,
-  )) : null;
 }
 
 /** No to a request, which returns everything, or to a move, which changes nothing. */
@@ -112,7 +114,7 @@ export async function declinePlace(actor: Actor, placeId: string, reason: string
     const booking = await lockBooking(tx, bookingId);
     const place = placeIn(booking, placeId);
     assertRunsSession(actor.member, booking);
-    if (place.moveToStartAt) return refuseMove(tx, booking, place, reason, now);
+    if (place.moveToStartAt) return refuseMove(tx, booking, place, reason, now, !movePending(booking, place, now));
     if (place.status !== 'REQUESTED') throw new HttpError(409, 'This request was already answered or has ended.');
     const returned = await endPlace(tx, booking, place, { by: 'CLUB', reason, everythingBack: true, actorId: actor.user.id, now });
     await tellDeclined(tx, booking, place, reason, returned);
@@ -128,21 +130,24 @@ async function refuseMove(tx: Tx, booking: FullBooking, place: FullPlace, reason
 
 /** A move nobody answered lapses like a request: after 24 hours, or 2 hours
  * before either start. The session itself stays as it was. */
-export async function lapseMoveRequests(now = new Date(), limit = 100) {
+export async function lapseMoveRequests(now = new Date(), limit = 100, until = Infinity) {
   const lead = new Date(now.getTime() + ANSWER_LEAD);
   const due = await prisma.place.findMany({
     where: { moveToStartAt: { not: null }, OR: [{ moveRequestedAt: { lte: new Date(now.getTime() - ANSWER_TIME) } }, { moveToStartAt: { lte: lead } }, { booking: { startAt: { lte: lead } } }] },
     select: { id: true, bookingId: true, moveRequestedAt: true }, take: limit,
   });
+  let lapsed = 0;
   for (const { id, bookingId, moveRequestedAt } of due) {
+    if (Date.now() >= until) break;
+    lapsed += 1;
     await retryingTransaction(async tx => {
       const booking = await lockBooking(tx, bookingId);
       const place = placeIn(booking, id);
-      const until = moveAnswerUntil(booking.startAt, place);
-      if (place.moveToStartAt && place.moveRequestedAt?.getTime() === moveRequestedAt?.getTime() && (!until || until <= now)) await refuseMove(tx, booking, place, '', now, true);
+      const answerUntil = moveAnswerUntil(booking.startAt, place);
+      if (place.moveToStartAt && place.moveRequestedAt?.getTime() === moveRequestedAt?.getTime() && (!answerUntil || answerUntil <= now)) await refuseMove(tx, booking, place, '', now, true);
     });
   }
-  return due.length;
+  return lapsed;
 }
 
 /** Someone asked staff to cancel for them, so it counts as their own. The usual
@@ -173,9 +178,9 @@ export async function cancelPlaceByStaff(actor: Actor, placeId: string, input: {
     if (booking.coachPayoutId && booking.kind === 'COACHING') throw paidOut();
     const inTime = comesBack(booking, place, now);
     const everythingBack = input.giveBack || inTime;
-    const returned = await endPlace(tx, booking, place, { by: 'PLAYER', reason: input.reason, everythingBack, actorId: actor.user.id, now });
+    const returned = await endPlace(tx, booking, place, { by: 'PLAYER', reason: input.reason, everythingBack, afterLimit: !inTime, actorId: actor.user.id, now });
     if (place.userId !== actor.user.id) await tellCancelledAsAsked(tx, booking, place, input.reason, { returned, late: !everythingBack });
-    if (booking.kind === 'COACHING' && booking.coachUserId !== actor.user.id) await tellCoachPlayerLeft(tx, booking, place, !everythingBack);
+    if (booking.kind === 'COACHING' && booking.coachUserId !== actor.user.id) await tellCoachPlayerLeft(tx, booking, place, !inTime);
     await audit(tx, actor, booking, 'PLACE_CANCELLED', `Cancelled ${who}${everythingBack ? '' : ', nothing returned'}`);
   });
   return bookingId;
@@ -192,14 +197,21 @@ export async function markAttendance(actor: Actor, placeId: string, attendance: 
     if (booking.startAt > new Date()) throw new HttpError(409, 'You can mark who came once it has started.');
     if (place.attendance === attendance) return;
     await tx.place.update({ where: { id: placeId }, data: { attendance } });
-    // A club that does not pay for no-shows stops owing a 1-1, until corrected.
+    // A club that does not pay for no-shows stops owing a 1-1, until corrected,
+    // unless someone who looks after the money already decided it for this session.
     const noShowChanged = place.attendance === 'ABSENT' || attendance === 'ABSENT';
-    if (booking.kind === 'COACHING' && noShowChanged && !booking.coachPayoutId && !booking.business.payCoachForLateCancel) {
+    if (booking.kind === 'COACHING' && noShowChanged && !booking.coachPayoutId && !booking.business.payCoachForLateCancel && !await payDecided(tx, booking)) {
       await tx.booking.update({ where: { id: bookingId }, data: { coachPayDue: attendance !== 'ABSENT' } });
     }
   });
   return bookingId;
 }
+
+/** The money person's own choice for one session, kept in the club's history
+ * (updateBooking() writes it), so no rule applied later can undo it. */
+export const COACH_PAY_CHANGED = 'COACH_PAY_CHANGED';
+const payDecided = async (tx: Tx, booking: FullBooking) =>
+  Boolean(await tx.businessAuditEvent.findFirst({ where: { businessId: booking.businessId, action: COACH_PAY_CHANGED, resourceType: 'CoachPay', resourceId: booking.id }, select: { id: true } }));
 
 export const audit = (tx: Tx, actor: Actor, booking: FullBooking, action: string, summary: string) =>
   recordAudit(tx, actor.user, { businessId: actor.club.id, action, resourceType: 'Booking', resourceId: booking.id, summary });

@@ -6,7 +6,7 @@ import { lockCoaches, lockOrder, lockOutlets, lockWallet } from '../locks.js';
 import { creditsHeldByPlace, creditsReturnedForPlace, creditsSpentOnPlace, grantCredits, returnCredits } from '../money/credits.js';
 import { cancelUnpaidPlaceOrder, moneyHeldForPlace, refundPending } from '../money/orders.js';
 import { expiredHold, type Db, type Interval } from './availability.js';
-import { bookingInclude, isWaiting, type FullBooking, type FullPlace } from './json.js';
+import { bookingInclude, type FullBooking, type FullPlace } from './json.js';
 import { bookingName, bookingWhen, tellRequestExpired, tellUnpaid } from './news.js';
 
 type Tx = Prisma.TransactionClient;
@@ -85,9 +85,11 @@ export async function giveBack(tx: Tx, booking: FullBooking, place: FullPlace, a
 /**
  * The one way a place ends. The caller holds lockBookings() and has decided who
  * ended it and whether everything comes back. Frees the table and coach when
- * nobody is left in a table booking or 1-1.
+ * nobody is left in a table booking or 1-1. `afterLimit` is a player's own
+ * cancelling past the free time, which can still pay the coach even when staff
+ * give the player everything back; it is `!everythingBack` unless said.
  */
-export async function endPlace(tx: Tx, booking: FullBooking, place: FullPlace, ending: { by: CancelledBy; reason: string; everythingBack: boolean; actorId: string | null; now: Date }) {
+export async function endPlace(tx: Tx, booking: FullBooking, place: FullPlace, ending: { by: CancelledBy; reason: string; everythingBack: boolean; afterLimit?: boolean; actorId: string | null; now: Date }) {
   if (place.status === 'CANCELLED') return 0;
   const { now } = ending;
   if (place.status === 'AWAITING_PAYMENT') await cancelUnpaidPlaceOrder(tx, place.id);
@@ -98,7 +100,8 @@ export async function endPlace(tx: Tx, booking: FullBooking, place: FullPlace, e
   } });
   const othersLeft = booking.places.some(other => other.id !== place.id && other.status !== 'CANCELLED');
   if (booking.kind !== 'CLASS' && !othersLeft) {
-    await endBooking(tx, booking, { ...ending, stillPaysCoach: late && booking.business.payCoachForLateCancel });
+    // Giving a late cancellation back is between the player and the club; the coach's pay follows the time.
+    await endBooking(tx, booking, { ...ending, stillPaysCoach: (ending.afterLimit ?? late) && booking.business.payCoachForLateCancel });
   } else await enqueueCalendarSync(tx, booking.id);
   place.status = 'CANCELLED';
   return returned;
@@ -118,7 +121,7 @@ export async function endBooking(tx: Tx, booking: FullBooking, ending: { reason:
  * answered. The background job sweeps everything; before someone books, the
  * times they want are swept too, because the job may run only every half hour.
  */
-export async function releaseExpiredHolds(scope: { outletId?: string; coachUserId?: string; bookingId?: string; window?: Interval } = {}, now = new Date(), limit = 100) {
+export async function releaseExpiredHolds(scope: { outletId?: string; coachUserId?: string; bookingId?: string; window?: Interval } = {}, now = new Date(), limit = 100, until = Infinity) {
   const overlap = scope.window ? { startAt: { lt: scope.window.endAt }, endAt: { gt: scope.window.startAt } } : {};
   const expired = await prisma.place.findMany({
     where: { ...expiredHold(now), booking: {
@@ -128,12 +131,14 @@ export async function releaseExpiredHolds(scope: { outletId?: string; coachUserI
   });
   let released = 0;
   for (const { id, bookingId } of expired) {
+    // A background pass leaves the rest for the next one rather than starve the jobs after it.
+    if (Date.now() >= until) break;
     released += await retryingTransaction(async tx => {
       const booking = await lockBooking(tx, bookingId);
       const place = placeIn(booking, id);
       // Answered or paid while we waited for the lock.
       if (!place.holdExpiresAt || place.holdExpiresAt > now) return 0;
-      const wasRequest = isWaiting(place);
+      const wasRequest = place.status === 'REQUESTED';
       const returned = await endPlace(tx, booking, place, { by: 'SYSTEM', reason: wasRequest ? 'Not answered in time' : 'Not paid in time', everythingBack: true, actorId: null, now });
       if (wasRequest) await tellRequestExpired(tx, booking, place, returned); else await tellUnpaid(tx, booking, place);
       return 1;

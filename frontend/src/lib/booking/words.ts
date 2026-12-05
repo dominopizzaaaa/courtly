@@ -70,11 +70,10 @@ export const creditUseWords: Record<CreditUse, string> = { TABLE: 'tables', CLAS
 /** Packages whose credits pay for this kind of booking. */
 export const packagesFor = (packages: PackageOffer[], use: CreditUse) => packages.filter(item => !item.usableFor.length || item.usableFor.includes(use));
 
-/** "Premium Table 3", "Tables 1 and 2", or nothing yet. */
+/** "Premium Table 3", "Normal Table 1 and Normal Table 2", or nothing yet. backend/src/money/format.ts tablesName() says the same. */
 export function tableText(tables: MyBooking['tables']) {
   if (!tables.length) return null;
-  if (tables.length === 1) return tableName(tables[0]!, tables[0]!.tierName);
-  return `Tables ${new Intl.ListFormat('en-SG').format(tables.map(table => String(table.number)))}`;
+  return new Intl.ListFormat('en-SG').format([...tables].sort((a, b) => a.number - b.number).map(table => tableName(table, table.tierName)));
 }
 
 export function paidText(booking: Pick<MyBooking, 'method' | 'price' | 'status'>, currency = 'SGD') {

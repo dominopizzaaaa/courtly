@@ -10,11 +10,11 @@ import { openPlaceOrder } from '../money/orders.js';
 import { usablePasses } from '../money/passes.js';
 import { DAY, livePlace, loadOutletTimes, MINUTE, plus } from './availability.js';
 import { endPlace, giveBack, lockBooking, placeIn, placeValue, releaseExpiredHolds, reload } from './ending.js';
-import { bookingInclude, canMove, comesBack, type FullBooking, type FullPlace } from './json.js';
+import { bookingInclude, canMove, comesBack, movePending, type FullBooking, type FullPlace } from './json.js';
 import { tellCoachPlayerLeft, tellConfirmed, tellDeskPlayerLeft, tellMoved, tellMoveRequested, tellRequested } from './news.js';
 import { takesCards } from './online-payment.js';
 import { bookingRevision } from './review.js';
-import { answerBy, assertBookableTime, cancelHoursNow, closedThen, coachedType, decide, freeCoachingTable, listPrice, named, type Decision } from './target.js';
+import { answerBy, anyFreeTable, assertBookableTime, cancelHoursNow, closedThen, coachedType, decide, freeCoachingTable, listPrice, named, type Decision } from './target.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -156,7 +156,10 @@ export async function cancelMyPlace(user: User, placeId: string, input: CancelBo
 export async function moveMyPlace(user: User, placeId: string, input: MoveBookingInput) {
   const { booking: found } = await myPlace(user.id, placeId);
   const startAt = new Date(input.startAt);
-  await releaseExpiredHolds({ outletId: found.outletId, coachUserId: found.coachUserId ?? undefined, window: { startAt, endAt: new Date(startAt.getTime() + DAY) } });
+  // What is free is judged at the moment of this sweep, so a hold running out
+  // after it still counts, as it still does in PostgreSQL.
+  const swept = new Date();
+  await releaseExpiredHolds({ outletId: found.outletId, coachUserId: found.coachUserId ?? undefined, window: { startAt, endAt: new Date(startAt.getTime() + DAY) } }, swept);
   await retryingTransaction(async tx => {
     const booking = await lockBooking(tx, found.id);
     const now = new Date();
@@ -164,26 +167,28 @@ export async function moveMyPlace(user: User, placeId: string, input: MoveBookin
     if (input.revision !== bookingRevision(booking, place)) throw new HttpError(409, 'This booking changed while you were choosing. Check its current time before moving it.', { code: 'CHANGED_SINCE' });
     if (place.status === 'CANCELLED') throw new HttpError(409, 'This booking was cancelled.');
     if (booking.kind === 'CLASS') throw new HttpError(409, 'Classes can’t be moved. Cancel this one and book another date.');
-    if (place.moveToStartAt) throw new HttpError(409, 'You already asked to move this. Please wait for the coach to answer.');
+    // A move nobody answered in time no longer stands in the way of asking again.
+    if (movePending(booking, place, now)) throw new HttpError(409, 'You already asked to move this. Please wait for the coach to answer.');
     if (!canMove(booking, place, now)) throw new HttpError(409, 'It is too late to move this online. Please contact the club.');
     if (startAt.getTime() === booking.startAt.getTime() && (booking.kind === 'COACHING' || !input.tableId || input.tableId === booking.tables[0]!.tableId)) throw new HttpError(400, 'Please choose a different time or table.');
-    if (booking.kind === 'COACHING') await askToMove(tx, booking, place, startAt, input.expectedPrice, now);
-    else await moveTable(tx, booking, place, startAt, input, now);
+    if (booking.kind === 'COACHING') await askToMove(tx, booking, place, startAt, input.expectedPrice, now, swept);
+    else await moveTable(tx, booking, place, startAt, input, now, swept);
   });
 }
 
-async function moveTable(tx: Tx, booking: FullBooking, place: FullPlace, startAt: Date, input: MoveBookingInput, now: Date) {
+async function moveTable(tx: Tx, booking: FullBooking, place: FullPlace, startAt: Date, input: MoveBookingInput, now: Date, swept: Date) {
   const club = booking.business;
   const minutes = (booking.endAt.getTime() - booking.startAt.getTime()) / MINUTE;
   const endAt = plus(startAt, minutes);
   assertBookableTime(club, startAt, now);
-  const times = await loadOutletTimes(tx, club, booking.outletId, { startAt, endAt }, { now, ignoreBookingIds: [booking.id] });
+  const times = await loadOutletTimes(tx, club, booking.outletId, { startAt, endAt }, { now: swept, ignoreBookingIds: [booking.id] });
   if (!times) throw new HttpError(409, 'This outlet is no longer open for bookings. Please contact the club.');
   if (!times.isOpen(startAt, minutes)) throw closedThen();
   const current = booking.tables[0]!.table;
+  // Without a table named, the same kind as now, picked as the quote picks it.
   const table = input.tableId
     ? times.freeTables({ startAt, endAt }).find(candidate => candidate.id === input.tableId)
-    : times.freeTables({ startAt, endAt }, current.tierId).sort((a, b) => Number(b.id === current.id) - Number(a.id === current.id))[0];
+    : anyFreeTable(club, times.freeTables({ startAt, endAt }, current.tierId), startAt, minutes, [current.id]);
   if (!table) throw slotTaken(input.tableId ? 'That table was just taken. Please pick another.' : 'No table like yours is free then. Please pick another time.');
 
   const list = listPrice(club, [table], startAt, minutes);
@@ -227,7 +232,7 @@ export async function announceMove(tx: Tx, before: FullBooking, now: Date, mover
   return booking;
 }
 
-async function askToMove(tx: Tx, booking: FullBooking, place: FullPlace, startAt: Date, expectedPrice: number, now: Date) {
+async function askToMove(tx: Tx, booking: FullBooking, place: FullPlace, startAt: Date, expectedPrice: number, now: Date, swept: Date) {
   const club = booking.business;
   const minutes = (booking.endAt.getTime() - booking.startAt.getTime()) / MINUTE;
   if (expectedPrice !== place.price) throw priceChanged(place.price);
@@ -235,7 +240,7 @@ async function askToMove(tx: Tx, booking: FullBooking, place: FullPlace, startAt
   // Nothing is held for the new time: the coach's yes looks for a table again.
   await freeCoachingTable(tx, club, {
     outletId: booking.outletId, coachUserId: booking.coachUserId!, coachName: booking.coachMember!.user.name, startAt, endAt: plus(startAt, minutes), minutes, tierId: booking.coachingType!.tierId,
-  }, { now, ignoreBookingIds: [booking.id] });
+  }, { now: swept, ignoreBookingIds: [booking.id], google: true });
   await tx.place.update({ where: { id: place.id }, data: { moveToStartAt: startAt, moveRequestedAt: now } });
   const after = await reload(tx, booking.id);
   await tellMoveRequested(tx, after, placeIn(after, place.id), now);

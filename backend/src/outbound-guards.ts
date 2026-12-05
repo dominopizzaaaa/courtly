@@ -11,8 +11,9 @@ export type DeliveryGuard = {
   /** News about the person's own booking or money. Sent even to an address they
    * have not verified; everything else needs a verified one. */
   essential: boolean;
-  /** Drop the message unless this place still has this status and start time. */
-  onlyWhile?: { placeId: string; status: PlaceStatus[]; startAt?: string };
+  /** Drop the message unless this place (or any of `placeIds`) still has this
+   * status and start time, or, with `bookingId`, the booking still runs then. */
+  onlyWhile?: { placeId: string; placeIds?: string[]; status: PlaceStatus[]; startAt?: string } | { bookingId: string; startAt: string };
 };
 
 type Preference = { emailTransactionalEnabled?: boolean; emailReminderEnabled?: boolean; emailActionNeededEnabled?: boolean } | null | undefined;
@@ -27,7 +28,7 @@ export function deliveryGuardFrom(payload: Record<string, unknown>): DeliveryGua
   return guard && typeof guard === 'object' && !Array.isArray(guard) ? guard as DeliveryGuard : null;
 }
 
-export type GuardDb = Pick<PrismaClient, 'user' | 'notificationPreference' | 'place'>;
+export type GuardDb = Pick<PrismaClient, 'user' | 'notificationPreference' | 'place' | 'booking'>;
 
 /** Returns the reason to suppress a queued message, or null when it may go. */
 export async function suppressionFor(
@@ -39,9 +40,14 @@ export async function suppressionFor(
   if (user.notificationPreference?.emailSuppressedAt) return 'HARD_SUPPRESSION';
   if (!preferenceAllows(user.notificationPreference, guard)) return 'USER_PREFERENCE';
   if (!guard.onlyWhile) return null;
-  const { placeId, status, startAt } = guard.onlyWhile;
+  if ('bookingId' in guard.onlyWhile) {
+    const { bookingId, startAt } = guard.onlyWhile;
+    const booking = await db.booking.findFirst({ where: { id: bookingId, status: 'ACTIVE', startAt: new Date(startAt) }, select: { id: true } });
+    return booking ? null : 'NO_LONGER_RELEVANT';
+  }
+  const { placeId, placeIds, status, startAt } = guard.onlyWhile;
   const place = await db.place.findFirst({
-    where: { id: placeId, status: { in: status }, ...(startAt ? { booking: { startAt: new Date(startAt) } } : {}) }, select: { id: true },
+    where: { id: { in: placeIds ?? [placeId] }, status: { in: status }, ...(startAt ? { booking: { startAt: new Date(startAt) } } : {}) }, select: { id: true },
   });
   return place ? null : 'NO_LONGER_RELEVANT';
 }
