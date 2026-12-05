@@ -1,5 +1,11 @@
+import type { Business } from '@prisma/client';
+import { DateTime } from 'luxon';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { CreateBookingInput, MyBooking } from '../src/contract.js';
+import { isBookableTime } from '../src/bookings/availability.js';
+import { comesBack, type FullBooking } from '../src/bookings/json.js';
+import { answerBy, freeCancelUntil } from '../src/bookings/target.js';
+import { atClubMinute } from '../src/club-time.js';
+import type { CreateBookingInput, MyBooking, TableSlots } from '../src/contract.js';
 import { prisma } from '../src/db.js';
 import { grantCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
@@ -92,5 +98,142 @@ describe('a move nobody answered', () => {
     const again = await askToMove(moved.placeId, clubHour(sample, day, 16).at);
     expect(again.status).toBe(200);
     expect(again.body).toMatchObject({ moveToStartAt: clubHour(sample, day, 16).at, startAt: moved.startAt });
+  });
+});
+
+describe('the club’s own clock, far from the server’s', () => {
+  let far: SampleClub; let farPlayer: Agent; let farOwner: Agent;
+  const at = (days: number, minute: number) => {
+    const date = DateTime.now().setZone('Pacific/Honolulu').plus({ days }).toISODate()!;
+    return { date, at: atClubMinute({ timezone: 'Pacific/Honolulu' }, date, minute).toISOString() };
+  };
+  const quoteFor = (startAt: string, minutes = 60) => farPlayer.post(`/api/clubs/${far.club.slug}/quote`).send({ target: { kind: 'TABLE', outletId: far.outlet.id, startAt, minutes, tableId: far.tables[0]!.id, tierId: null } });
+  const slotsOn = async (date: string, minutes = 60) => (await farPlayer.get(`/api/public/clubs/${far.club.slug}/outlets/${far.outlet.id}/table-slots`).query({ date, minutes })).body as TableSlots;
+  const local = (iso: string) => DateTime.fromISO(iso, { zone: 'Pacific/Honolulu' }).toFormat('HH:mm');
+  beforeAll(async () => {
+    far = await prisma.$transaction(tx => createSampleClub(tx));
+    await prisma.business.update({ where: { id: far.club.id }, data: { timezone: 'Pacific/Honolulu', advanceDays: 10 } });
+    [farPlayer, farOwner] = await Promise.all([signIn(far.player), signIn(far.owner)]);
+  });
+
+  it('offers the last start that still ends by closing, and no later one', async () => {
+    const { date } = at(3, 0);
+    const starts = (await slotsOn(date)).slots.map(slot => local(slot.startAt));
+    expect([starts[0], starts.at(-1)]).toEqual(['08:00', '21:00']);
+    expect((await quoteFor(at(3, 21 * 60).at)).status).toBe(200);
+    const late = await quoteFor(at(3, 21 * 60 + 30).at);
+    expect([late.status, late.body.code]).toEqual([409, 'TIME_NOT_BOOKABLE']);
+  });
+  it('books across midnight when both days are open, priced by each half hour’s own day', async () => {
+    const { date, at: start } = at(4, 23 * 60 + 30);
+    const next = DateTime.fromISO(date, { zone: 'Pacific/Honolulu' }).plus({ days: 1 });
+    await prisma.openingHour.deleteMany({ where: { outletId: far.outlet.id } });
+    await prisma.openingHour.createMany({ data: [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ outletId: far.outlet.id, weekday, startMinute: 0, endMinute: 1440 })) });
+    // Only the early hours of the next day are peak.
+    await prisma.peakPrice.create({ data: { tierId: far.tiers.normal.id, weekdays: [next.weekday % 7], startMinute: 0, endMinute: 360, hourlyPrice: 2400 } });
+    try {
+      expect((await slotsOn(date, 90)).slots.map(slot => local(slot.startAt))).toContain('23:30');
+      const quote = await quoteFor(start, 90);
+      expect(quote.body).toMatchObject({ price: 600 + 2400 });
+      const made = await farPlayer.post(`/api/clubs/${far.club.slug}/bookings`).send({ method: 'CREDITS', idempotencyKey: retryKey(), target: { kind: 'TABLE', outletId: far.outlet.id, startAt: start, minutes: 90, tableId: far.tables[0]!.id, tierId: null }, expectedPrice: 3000 });
+      expect(made.status).toBe(201);
+      // The half hour after it, on the next day, is still free on that table.
+      const after = (await slotsOn(next.toISODate()!, 60)).slots.find(slot => local(slot.startAt) === '01:00');
+      expect(after?.freeTableIds).toContain(far.tables[0]!.id);
+    } finally {
+      await prisma.peakPrice.deleteMany({ where: { tierId: far.tiers.normal.id } });
+      await prisma.openingHour.deleteMany({ where: { outletId: far.outlet.id } });
+      await prisma.openingHour.createMany({ data: [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ outletId: far.outlet.id, weekday, startMinute: 480, endMinute: 1320 })) });
+    }
+  });
+  it('lets people book on the last day of the advance limit, in the club’s calendar', async () => {
+    expect((await quoteFor(at(10, 20 * 60).at)).status).toBe(200);
+    const beyond = await quoteFor(at(11, 9 * 60).at);
+    expect([beyond.status, beyond.body.code]).toEqual([409, 'TIME_NOT_BOOKABLE']);
+    expect((await slotsOn(at(11, 0).date)).slots).toEqual([]);
+  });
+  it('reads weekday 0 as Sunday', async () => {
+    const sunday = DateTime.now().setZone('Pacific/Honolulu').plus({ days: 2 }).startOf('week').plus({ days: 6 }).toISODate()!;
+    await prisma.openingHour.updateMany({ where: { outletId: far.outlet.id, weekday: 0 }, data: { startMinute: 600, endMinute: 720 } });
+    try {
+      expect((await slotsOn(sunday)).slots.map(slot => local(slot.startAt))).toEqual(['10:00', '10:30', '11:00']);
+    } finally { await prisma.openingHour.updateMany({ where: { outletId: far.outlet.id, weekday: 0 }, data: { startMinute: 480, endMinute: 1320 } }); }
+  });
+  it('keeps weekly staff bookings at the same wall-clock time across a clock change', async () => {
+    await prisma.business.update({ where: { id: far.club.id }, data: { timezone: 'America/New_York' } });
+    try {
+      const first = atClubMinute({ timezone: 'America/New_York' }, '2027-02-26', 19 * 60).toISOString();
+      const made = await farOwner.post(`/api/clubs/${far.club.slug}/manage/bookings`).send({
+        kind: 'TABLE', outletId: far.outlet.id, startAt: first, minutes: 60, tableIds: [far.tables[1]!.id], weeks: 4, notes: '', for: { walkIn: 'Weekly Walker' }, method: 'FREE',
+      });
+      expect(made.status).toBe(201);
+      const starts = (made.body.bookings as Array<{ startAt: string }>).map(row => DateTime.fromISO(row.startAt, { zone: 'America/New_York' }).toFormat('ccc HH:mm'));
+      expect(starts).toEqual(['Fri 19:00', 'Fri 19:00', 'Fri 19:00', 'Fri 19:00']);
+    } finally { await prisma.business.update({ where: { id: far.club.id }, data: { timezone: 'Pacific/Honolulu' } }); }
+  });
+});
+
+describe('exact limits', () => {
+  const club = { timezone: 'Asia/Singapore', noticeMinutes: 120, advanceDays: 14, tableCancelHours: 72, classCancelHours: 24, coachingCancelHours: 24 } as unknown as Business;
+  const now = new Date('2026-12-07T01:00:00.000Z');
+  it('takes a start exactly at the notice limit, and not one half hour sooner', () => {
+    expect(isBookableTime(club, new Date('2026-12-07T03:00:00.000Z'), now)).toBe(true);
+    expect(isBookableTime(club, new Date('2026-12-07T02:30:00.000Z'), now)).toBe(false);
+  });
+  it('gives everything back until the very moment of the limit', () => {
+    const startAt = new Date('2026-12-10T01:00:00.000Z');
+    const booking = { kind: 'TABLE', business: club, startAt } as unknown as FullBooking;
+    const until = freeCancelUntil(club, 'TABLE', startAt, 72);
+    expect(until.toISOString()).toBe('2026-12-07T01:00:00.000Z');
+    expect(comesBack(booking, { status: 'CONFIRMED', cancelHours: 72 }, until)).toBe(true);
+    expect(comesBack(booking, { status: 'CONFIRMED', cancelHours: 72 }, new Date(until.getTime() + 1))).toBe(false);
+  });
+  it('ends a request after 24 hours or 2 hours before the start, whichever is sooner', () => {
+    expect(answerBy(new Date('2026-12-09T01:00:00.000Z'), now).toISOString()).toBe('2026-12-08T01:00:00.000Z');
+    expect(answerBy(new Date('2026-12-07T10:00:00.000Z'), now).toISOString()).toBe('2026-12-07T08:00:00.000Z');
+  });
+});
+
+describe('another club’s ids', () => {
+  it('answer 404 on every booking route, and nothing changes', async () => {
+    const other = await prisma.$transaction(tx => createSampleClub(tx));
+    const otherOwner = await signIn(other.owner);
+    const theirs = await (await signIn(other.player)).post(`/api/clubs/${other.club.slug}/bookings`).send({ method: 'CREDITS', idempotencyKey: retryKey(), target: tableTarget(other, clubHour(other, day, 10).at), expectedPrice: 1200 });
+    const theirPlace = theirs.body.placeId as string;
+    const theirBooking = (await prisma.place.findUniqueOrThrow({ where: { id: theirPlace } })).bookingId;
+    const ours = await booked(player, { target: tableTarget(sample, clubHour(sample, day, 10).at), expectedPrice: 1200 });
+    const ourBooking = (await prisma.place.findUniqueOrThrow({ where: { id: ours.placeId } })).bookingId;
+    const statuses = await Promise.all([
+      owner.get(manage(`/bookings/${theirBooking}`)),
+      owner.post(manage(`/bookings/${theirBooking}/move`)).send({ startAt: clubHour(sample, day, 12).at, tableIds: [sample.tables[0]!.id], series: false }),
+      owner.post(manage(`/bookings/${ourBooking}/move`)).send({ startAt: clubHour(sample, day, 12).at, tableIds: [other.tables[0]!.id], series: false }),
+      owner.get(manage(`/bookings/${theirBooking}/cancel`)),
+      owner.post(manage(`/bookings/${theirBooking}/cancel`)).send({ reason: '', series: false }),
+      owner.patch(manage(`/bookings/${theirBooking}`)).send({ notes: 'x' }),
+      owner.post(manage(`/places/${theirPlace}/cancel`)).send({ reason: '', giveBack: true }),
+      owner.post(manage(`/places/${theirPlace}/accept`)).send({}),
+      owner.post(manage(`/places/${theirPlace}/decline`)).send({ reason: '' }),
+      owner.post(manage(`/places/${theirPlace}/attendance`)).send({ attendance: 'PRESENT' }),
+      owner.post(manage(`/bookings/${theirBooking}/places`)).send({ idempotencyKey: retryKey(), for: { walkIn: 'Nobody' }, method: 'FREE' }),
+      owner.post(manage('/bookings')).send({ kind: 'TABLE', outletId: other.outlet.id, startAt: clubHour(sample, day, 14).at, minutes: 60, tableIds: [other.tables[0]!.id], weeks: 1, notes: '', for: { walkIn: 'Nobody' }, method: 'FREE' }),
+      owner.post(manage('/bookings')).send({ kind: 'TABLE', outletId: sample.outlet.id, startAt: clubHour(sample, day, 14).at, minutes: 60, tableIds: [sample.tables[0]!.id], weeks: 1, notes: '', for: { userId: other.player.id }, method: 'FREE' }),
+      player.get(`/api/me/bookings/${theirPlace}`),
+      player.post(`/api/me/bookings/${theirPlace}/cancel`).send({ revision: 'x', expectedCreditsBack: 0, expectedLateCancel: false }),
+      player.post(`/api/me/bookings/${theirPlace}/move`).send({ revision: 'x', startAt: clubHour(sample, day, 12).at, expectedPrice: 1200 }),
+      player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: tableTarget(other, clubHour(sample, day, 12).at) }),
+      player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: { ...tableTarget(sample, clubHour(sample, day, 12).at), tableId: other.tables[0]!.id } }),
+      player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: { kind: 'CLASS', bookingId: theirBooking } }),
+      player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: { ...coachingTarget(sample, clubHour(sample, day, 12).at), memberId: other.coachMember.id } }),
+    ]);
+    expect(statuses.map(response => response.status)).toEqual(statuses.map(() => 404));
+    expect(await prisma.place.findUniqueOrThrow({ where: { id: theirPlace } })).toMatchObject({ status: 'CONFIRMED', attendance: 'UNMARKED' });
+    expect((await otherOwner.get(`/api/clubs/${other.club.slug}/manage/bookings/${theirBooking}`)).body).toMatchObject({ notes: '', places: [{ status: 'CONFIRMED' }] });
+  });
+  it('a signed-out request is refused with SIGNED_OUT before anything is booked', async () => {
+    const { signedOut } = await import('./helpers/session.js');
+    const before = await prisma.place.count();
+    const answer = await signedOut.post(`/api/clubs/${sample.club.slug}/bookings`).send({ method: 'CREDITS', idempotencyKey: retryKey(), target: tableTarget(sample, clubHour(sample, day, 16).at), expectedPrice: 1200 });
+    expect([answer.status, answer.body.code]).toEqual([401, 'SIGNED_OUT']);
+    expect(await prisma.place.count()).toBe(before);
   });
 });
