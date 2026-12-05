@@ -110,6 +110,14 @@ describe('a new club', () => {
     expect((await owner.get(`${base}/settings`)).body).toMatchObject({ status: 'DRAFT', statusNote: 'Please add a photo.' });
 
     expect((await owner.post(`${base}/submit`).send({})).body).toMatchObject({ status: 'PENDING', statusNote: '' });
+    // Its team can still change it while it waits: approving checks again.
+    const [outlet] = (await owner.get(`${base}/outlets`)).body;
+    await owner.patch(`${base}/outlets/${outlet.id}`).send({ openingHours: [] }).expect(200);
+    const early = await admin.post(`/api/admin/clubs/${slug}/approve`).send({});
+    expect(early.status).toBe(409);
+    expect(early.body.error).toContain('set opening hours');
+    expect((await owner.get(`${base}/settings`)).body.status).toBe('PENDING');
+    await owner.patch(`${base}/outlets/${outlet.id}`).send({ openingHours: everyDay }).expect(200);
     await admin.post(`/api/admin/clubs/${slug}/approve`).send({}).expect(200);
     expect((await prisma.notification.findFirstOrThrow({ where: { business: { slug }, title: 'Your club is live' } })).body).toContain('Online payment isn’t on yet');
     expect((await request(app).get(`/api/public/clubs/${slug}`)).body).toMatchObject({ status: 'LIVE', onlinePayment: false, tiers: [{ name: 'Normal' }] });
@@ -117,6 +125,19 @@ describe('a new club', () => {
     expect(listed).toEqual([expect.objectContaining({ slug, fromHourlyPrice: 1200, outlets: [{ name: 'Toa Payoh', address: '1 Lorong 1' }] })]);
     await admin.post(`/api/admin/clubs/${slug}/suspend`).send({ note: 'Checking a report.' }).expect(200);
     expect((await request(app).get(`/api/public/clubs/${slug}`)).status).toBe(404);
+
+    // Many clubs: the newest come first, the rest a page further, and any can be found.
+    const stamp = randomBytes(3).toString('hex');
+    await prisma.business.createMany({ data: Array.from({ length: 201 }, (_, n) => ({ slug: `many-${stamp}-${n}`, name: `Many ${stamp} ${n}`, status: 'LIVE' as const, createdAt: new Date(Date.now() - (n + 1) * 60_000) })) });
+    const newest = (await admin.get('/api/admin/clubs?status=LIVE').expect(200)).body as Array<{ slug: string }>;
+    expect(newest).toHaveLength(200);
+    const all = [...newest];
+    for (let page = newest; page.length === 200;) all.push(...(page = (await admin.get(`/api/admin/clubs?status=LIVE&after=${page.at(-1)!.slug}`).expect(200)).body));
+    expect(all.filter(club => club.slug.startsWith(`many-${stamp}-`))).toHaveLength(201);
+    expect(new Set(all.map(club => club.slug)).size).toBe(all.length);
+    expect((await admin.get(`/api/admin/clubs?q=${encodeURIComponent(`Many ${stamp} 200`)}`).expect(200)).body).toEqual([expect.objectContaining({ slug: `many-${stamp}-200` })]);
+    expect((await admin.get(`/api/admin/clubs?q=${encodeURIComponent('new.owner')}`).expect(200)).body.map((club: { slug: string }) => club.slug)).toContain(slug);
+    await prisma.business.deleteMany({ where: { slug: { startsWith: `many-${stamp}-` } } });
   });
 });
 

@@ -46,8 +46,8 @@ function checklist(club: SettingsRow): ClubSettings['checklist'] {
   ];
 }
 
-async function settingsJson(businessId: string): Promise<ClubSettings> {
-  const club = await prisma.business.findUniqueOrThrow({ where: { id: businessId }, include: settingsInclude });
+async function settingsJson(businessId: string, db: Prisma.TransactionClient = prisma): Promise<ClubSettings> {
+  const club = await db.business.findUniqueOrThrow({ where: { id: businessId }, include: settingsInclude });
   return {
     slug: club.slug, name: club.name, status: club.status, statusNote: club.statusNote,
     tagline: club.tagline, description: club.description, brandColor: club.brandColor,
@@ -152,11 +152,18 @@ settingsRouter.patch('/settings', requirePermission('SETTINGS'), asyncRoute<Team
   res.json(await settingsJson(businessId));
 }));
 
+/** What a club still needs before it can go live, in words, or null when nothing.
+ * Submitting and approving both ask this, so the two can never disagree. */
+export async function stillNeeded(businessId: string, db: Prisma.TransactionClient = prisma) {
+  const missing = (await settingsJson(businessId, db)).checklist.filter(item => item.required && !item.done);
+  return missing.length ? listed(missing.map(({ label }) => label[0]!.toLowerCase() + label.slice(1))) : null;
+}
+
 settingsRouter.post('/submit', requirePermission('SETTINGS'), asyncRoute<TeamRequest>(async (req, res) => {
   z.object({}).strict().parse(req.body ?? {});
   const businessId = req.club.id;
-  const missing = (await settingsJson(businessId)).checklist.filter(item => item.required && !item.done);
-  if (missing.length) throw new HttpError(409, `Finish these first: ${listed(missing.map(({ label }) => label[0]!.toLowerCase() + label.slice(1)))}.`);
+  const missing = await stillNeeded(businessId);
+  if (missing) throw new HttpError(409, `Finish these first: ${missing}.`);
   await prisma.$transaction(async tx => {
     const submitted = await tx.business.updateMany({ where: { id: businessId, status: 'DRAFT' }, data: { status: 'PENDING', submittedAt: new Date(), statusNote: '' } });
     if (!submitted.count) throw new HttpError(409, 'This club was already submitted. Reload the page to see where it stands.');

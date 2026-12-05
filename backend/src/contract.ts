@@ -617,6 +617,10 @@ export type AuditItem = { id: string; actorName: string; summary: string; create
  * ------------------------------------------------------------------------- */
 
 /** GET /api/admin/clubs?status=; POST /api/admin/clubs/:slug/approve | /send-back | /suspend { note } */
+/** GET /api/admin/clubs?status=&q=&after= answers at most this many clubs. A full
+ *  page may have more after it: ask again with `after` set to its last slug. `q`
+ *  finds a name, web address or owner's email. */
+export type AdminClubsPageSize = 200;
 export type AdminClub = {
   slug: string; name: string; status: ClubStatus; statusNote: string; ownerName: string; ownerEmail: string;
   legalName: string; registrationNumber: string | null; submittedAt: string | null; createdAt: string;
