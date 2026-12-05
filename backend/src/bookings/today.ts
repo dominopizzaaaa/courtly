@@ -28,7 +28,7 @@ export async function clubToday(club: Business, member: ClubMember): Promise<Clu
   ]);
   const json = (row: (typeof waiting)[number]) => calendarBookingJson(row, member);
   return {
-    requests: waiting.filter(row => row.places.some(isWaiting)).map(json), sessionsToday: sessions.map(json), mySessions: mine.map(json),
+    requests: waiting.filter(row => row.places.some(place => isWaiting(row, place, now))).map(json), sessionsToday: sessions.map(json), mySessions: mine.map(json),
     owedToCoaches: money?.owed ?? null, takenThisMonth: money?.taken ?? null,
   };
 }

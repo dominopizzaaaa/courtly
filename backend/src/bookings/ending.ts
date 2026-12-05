@@ -6,7 +6,7 @@ import { lockCoaches, lockOrder, lockOutlets, lockWallet } from '../locks.js';
 import { creditsHeldByPlace, creditsReturnedForPlace, creditsSpentOnPlace, grantCredits, returnCredits } from '../money/credits.js';
 import { cancelUnpaidPlaceOrder, moneyHeldForPlace, refundPending } from '../money/orders.js';
 import { expiredHold, type Db, type Interval } from './availability.js';
-import { bookingInclude, isWaiting, type FullBooking, type FullPlace } from './json.js';
+import { bookingInclude, type FullBooking, type FullPlace } from './json.js';
 import { bookingName, bookingWhen, tellRequestExpired, tellUnpaid } from './news.js';
 
 type Tx = Prisma.TransactionClient;
@@ -133,7 +133,7 @@ export async function releaseExpiredHolds(scope: { outletId?: string; coachUserI
       const place = placeIn(booking, id);
       // Answered or paid while we waited for the lock.
       if (!place.holdExpiresAt || place.holdExpiresAt > now) return 0;
-      const wasRequest = isWaiting(place);
+      const wasRequest = place.status === 'REQUESTED';
       const returned = await endPlace(tx, booking, place, { by: 'SYSTEM', reason: wasRequest ? 'Not answered in time' : 'Not paid in time', everythingBack: true, actorId: null, now });
       if (wasRequest) await tellRequestExpired(tx, booking, place, returned); else await tellUnpaid(tx, booking, place);
       return 1;

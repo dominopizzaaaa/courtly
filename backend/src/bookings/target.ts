@@ -117,7 +117,7 @@ async function decideTarget(db: Db, club: Business, user: Pick<User, 'id'>, targ
   if (coach.userId === user.id) throw new HttpError(400, 'You can’t book a session with yourself.');
   assertBookableTime(club, startAt, now, true);
   const endAt = plus(startAt, type.minutes);
-  const table = await freeCoachingTable(db, club, { outletId: target.outletId, coachUserId: coach.userId, coachName: coach.name, startAt, endAt, minutes: type.minutes, tierId: type.tierId }, options);
+  const table = await freeCoachingTable(db, club, { outletId: target.outletId, coachUserId: coach.userId, coachName: coach.name, startAt, endAt, minutes: type.minutes, tierId: type.tierId }, { ...options, google: true });
   return { kind: 'COACHING', ...coachedTerms(type, coach.memberId), startAt, endAt, outletId: target.outletId, needsApproval: 'COACH', table, coachingType: type, coach };
 }
 
@@ -155,11 +155,11 @@ async function overlappingPlace(db: Db, club: Business, userId: string, slot: { 
  * the table the session has now when possible, otherwise the cheapest. */
 export async function freeCoachingTable(db: Db, club: Business, session: {
   outletId: string; coachUserId: string; coachName: string; startAt: Date; endAt: Date; minutes: number; tierId: string | null;
-}, options: { now: Date; ignoreBookingIds?: string[]; preferTableId?: string }) {
+}, options: { now: Date; ignoreBookingIds?: string[]; preferTableId?: string; /** Busy times from Google Calendar, which hide times from players only. */ google: boolean }) {
   const { startAt, endAt } = session;
   const [times, busy] = await Promise.all([
     loadOutletTimes(db, club, session.outletId, session, options),
-    loadCommitments(db, session.coachUserId, session, { ...options, google: true }),
+    loadCommitments(db, session.coachUserId, session, options),
   ]);
   if (!times) throw new HttpError(404, 'Outlet not found');
   if (!times.isOpen(startAt, session.minutes)) throw closedThen();

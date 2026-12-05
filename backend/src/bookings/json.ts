@@ -2,6 +2,7 @@ import type { Booking, ClubMember, Place, Prisma } from '@prisma/client';
 import { can } from '../access.js';
 import type { CalendarBooking, ClassSession, ManagePlace, MyBooking } from '../contract.js';
 import { clubImageUrl } from '../images.js';
+import { ANSWER_LEAD, ANSWER_TIME } from './availability.js';
 import { freeCancelUntil } from './target.js';
 import { bookingRevision } from './review.js';
 
@@ -31,7 +32,23 @@ export type FullBooking = Prisma.BookingGetPayload<{ include: typeof bookingIncl
 export type FullPlace = FullBooking['places'][number];
 
 const iso = (at: Date | null) => at?.toISOString() ?? null;
-export const isWaiting = (place: Pick<Place, 'status' | 'moveToStartAt'>) => place.status === 'REQUESTED' || place.moveToStartAt !== null;
+/** An unanswered move never outlives either session's two-hour lead window. */
+export function moveAnswerUntil(startAt: Date, place: Pick<Place, 'moveToStartAt' | 'moveRequestedAt'>) {
+  return place.moveToStartAt && place.moveRequestedAt ? new Date(Math.min(
+    place.moveRequestedAt.getTime() + ANSWER_TIME,
+    startAt.getTime() - ANSWER_LEAD,
+    place.moveToStartAt.getTime() - ANSWER_LEAD,
+  )) : null;
+}
+/** A move someone asked for that can still be answered. One that ran out stops
+ * counting at once, like a hold; the sweep only tells the player and tidies up. */
+export const movePending = (booking: Pick<Booking, 'startAt'>, place: Pick<Place, 'moveToStartAt' | 'moveRequestedAt'>, now: Date) => {
+  const until = moveAnswerUntil(booking.startAt, place);
+  return until !== null && until > now;
+};
+/** Something the coach or the club can still say yes or no to. */
+export const isWaiting = (booking: Pick<Booking, 'startAt'>, place: Pick<Place, 'status' | 'holdExpiresAt' | 'moveToStartAt' | 'moveRequestedAt'>, now: Date) =>
+  (place.status === 'REQUESTED' && place.holdExpiresAt !== null && place.holdExpiresAt > now) || movePending(booking, place, now);
 export const kindName = (booking: Pick<CalendarRow, 'kind' | 'title' | 'classType' | 'coachingType'>) =>
   booking.kind === 'CLASS' ? booking.classType!.name : booking.kind === 'COACHING' ? booking.coachingType!.name
     : booking.title || (booking.kind === 'BLOCK' ? 'Blocked' : 'Table booking');
@@ -41,7 +58,7 @@ export const comesBack = (booking: FullBooking, place: Pick<Place, 'status' | 'c
   place.status !== 'CONFIRMED' || booking.kind === 'BLOCK' || now <= freeCancelUntil(booking.business, booking.kind, booking.startAt, place.cancelHours);
 /** A table booking on one table, or a 1-1 that is not already being moved. */
 export const canMove = (booking: FullBooking, place: Place, now: Date) =>
-  booking.business.status === 'LIVE' && place.status === 'CONFIRMED' && comesBack(booking, place, now) && booking.startAt > now && !place.moveToStartAt
+  booking.business.status === 'LIVE' && place.status === 'CONFIRMED' && comesBack(booking, place, now) && booking.startAt > now && !movePending(booking, place, now)
   && (booking.kind === 'TABLE' ? booking.tables.length === 1 : booking.kind === 'COACHING');
 
 /** A hold that has run out: the place is anyone's, also before the sweep ends it. */
@@ -70,7 +87,7 @@ export function myBookingJson(booking: FullBooking, place: FullPlace, worth: num
     coaching: booking.coachingTypeId && booking.coachMemberId ? { coachingTypeId: booking.coachingTypeId, memberId: booking.coachMemberId } : null,
     method: place.method, price: place.price, holdExpiresAt: iso(place.holdExpiresAt),
     orderId: place.status === 'AWAITING_PAYMENT' && !ranOut(place, now) ? place.orders.find(order => order.status === 'PENDING')?.id ?? null : null,
-    moveToStartAt: iso(place.moveToStartAt), canCancel, canMove: canMove(booking, place, now),
+    moveToStartAt: movePending(booking, place, now) ? iso(place.moveToStartAt) : null, canCancel, canMove: canMove(booking, place, now),
     freeCancelUntil: freeCancelUntil(club, booking.kind, booking.startAt, place.cancelHours).toISOString(),
     creditsBackNow: canCancel && comesBack(booking, place, now) ? worth : 0, creditsReturned: returned.credits, moneyReturned: returned.money,
     passDailyLimit: place.method === 'PASS' ? place.pass?.maxBookingsPerDay ?? null : null,
@@ -78,10 +95,10 @@ export function myBookingJson(booking: FullBooking, place: FullPlace, worth: num
   };
 }
 
-const managePlaceJson = (booking: CalendarRow, place: CalendarRow['places'][number]): ManagePlace => ({
+const managePlaceJson = (booking: CalendarRow, place: CalendarRow['places'][number], now: Date): ManagePlace => ({
   id: place.id, userId: place.userId, name: place.user?.name ?? place.guestName, guestName: place.user ? place.guestName : '', guestAge: place.guestAge,
   phone: place.user?.phone ?? '', status: place.status, method: place.method, price: place.price, attendance: place.attendance,
-  holdExpiresAt: iso(place.holdExpiresAt), moveToStartAt: iso(place.moveToStartAt), ...(place.lateCancel ? { lateCancel: true } : {}),
+  holdExpiresAt: iso(place.holdExpiresAt), moveToStartAt: movePending(booking, place, now) ? iso(place.moveToStartAt) : null, ...(place.lateCancel ? { lateCancel: true } : {}),
   freeCancelUntil: booking.kind === 'BLOCK' ? null : freeCancelUntil(booking.business, booking.kind, booking.startAt, place.cancelHours).toISOString(),
 });
 
@@ -97,7 +114,7 @@ export const openBookingJson = (booking: CalendarRow, options: { cancelledPlaces
   ...whenAndWhere(booking), kind: booking.kind, title: kindName(booking),
   coach: booking.coachMember ? { memberId: booking.coachMember.id, name: booking.coachMember.user.name } : null,
   classTypeId: booking.classTypeId, coachingTypeId: booking.coachingTypeId, capacity: booking.capacity, seriesId: booking.seriesId, notes: booking.notes,
-  places: booking.places.filter(place => place.status !== 'CANCELLED' || options.cancelledPlaces).map(place => managePlaceJson(booking, place)), detailsHidden: false,
+  places: booking.places.filter(place => place.status !== 'CANCELLED' || options.cancelledPlaces).map(place => managePlaceJson(booking, place, new Date())), detailsHidden: false,
 });
 
 export function calendarBookingJson(booking: CalendarRow, viewer: ClubMember, options: { cancelledPlaces?: boolean } = {}): CalendarBooking {

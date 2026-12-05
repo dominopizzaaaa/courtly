@@ -241,7 +241,9 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
     assertOneTable(tableIds);
   }
   if (to.getTime() !== found.startAt.getTime()) assertNotLongAgo(to, new Date());
-  await releaseExpiredHolds({ outletId: found.outletId, coachUserId: newCoach?.userId ?? found.coachUserId ?? undefined });
+  // What is free is judged at the moment of this sweep, as PostgreSQL judges it.
+  const swept = new Date();
+  await releaseExpiredHolds({ outletId: found.outletId, coachUserId: newCoach?.userId ?? found.coachUserId ?? undefined }, swept);
 
   await retryingTransaction(async tx => {
     const now = new Date();
@@ -264,12 +266,12 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
     const changesCoach = newCoach !== null || (input.memberId === null && first.coachMemberId !== null);
     const coachOf = (booking: FullBooking) => changesCoach ? newCoach : booking.coachMember && { memberId: booking.coachMember.id, userId: booking.coachMember.userId, name: booking.coachMember.user.name };
 
-    const times = await loadOutletTimes(tx, club, first.outletId, window, { now, ignoreBookingIds: moving.map(booking => booking.id) });
+    const times = await loadOutletTimes(tx, club, first.outletId, window, { now: swept, ignoreBookingIds: moving.map(booking => booking.id) });
     if (!times) throw new HttpError(409, 'This outlet is closed. Open it again before moving bookings there.');
     const tables = chosenTables(times, tableIds);
     const coaches = new Map<string, { name: string; commitments: Commitment[] }>();
     for (const coach of moving.map(coachOf)) if (coach && !coaches.has(coach.userId)) {
-      coaches.set(coach.userId, { name: coach.name, commitments: await loadCommitments(tx, coach.userId, window, { now, ignoreBookingIds: moving.map(booking => booking.id), google: false }) });
+      coaches.set(coach.userId, { name: coach.name, commitments: await loadCommitments(tx, coach.userId, window, { now: swept, ignoreBookingIds: moving.map(booking => booking.id), google: false }) });
     }
     const { clashes } = findClashes(club, slots, { times, tables, pickFrom: null, coachAt: index => coaches.get(coachOf(moving[index]!)?.userId ?? '') });
     if (clashes.length) throw clashError(clashes, 'Nothing was moved.');
