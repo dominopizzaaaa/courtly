@@ -1,3 +1,4 @@
+import { reviewedCancellation, reviewedMove } from './helpers/booking-review.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bookingsJobs } from '../src/bookings/jobs.js';
 import type { CalendarBooking, MyBooking } from '../src/contract.js';
@@ -40,7 +41,7 @@ describe('one person', () => {
     const [one, two] = await browsers(person, 2);
     const booking = (await book(one!, tableTarget(sample, clubHour(sample, 8, 10).at), 1200)).body as MyBooking;
     await Promise.all([
-      one!.post(`/api/me/bookings/${booking.placeId}/move`).send({ startAt: booking.startAt, tableId: sample.tables[7]!.id, expectedPrice: 1600 }),
+      one!.post(`/api/me/bookings/${booking.placeId}/move`).send(await reviewedMove(one!, booking.placeId, { startAt: booking.startAt, tableId: sample.tables[7]!.id, expectedPrice: 1600 })),
       book(two!, tableTarget(sample, clubHour(sample, 8, 15).at), 1200),
     ]);
     expect(await balanceOf(sample, person.id)).toBe(0);
@@ -50,7 +51,7 @@ describe('one person', () => {
     const person = await newPerson('Canceller'); await topUp(person.id, 1200);
     const agent = await signIn(person); const owner = await signIn(sample.owner);
     const booking = (await book(agent, tableTarget(sample, clubHour(sample, 9, 10).at), 1200)).body as MyBooking;
-    await Promise.all([agent.post(`/api/me/bookings/${booking.placeId}/cancel`).send({}), owner.post(manage(`/places/${booking.placeId}/cancel`)).send({ reason: '', giveBack: true })]);
+    await Promise.all([agent.post(`/api/me/bookings/${booking.placeId}/cancel`).send(await reviewedCancellation(agent, booking.placeId)), owner.post(manage(`/places/${booking.placeId}/cancel`)).send({ reason: '', giveBack: true })]);
     expect(await balanceOf(sample, person.id)).toBe(1200);
   });
 });
@@ -103,8 +104,8 @@ describe('a busy evening', () => {
         if (made?.status === 201) {
           const { placeId: id, status } = made.body as unknown as MyBooking; mine.push(id);
           if (status === 'AWAITING_PAYMENT' && random(2)) await payFor(id);
-        } else if (placeId && what === 5) await track(agent.post(`/api/me/bookings/${placeId}/cancel`).send({}));
-        else if (placeId && what === 6) await track(agent.post(`/api/me/bookings/${placeId}/move`).send({ startAt: at(), tableId: busy.tables[random(4)]!.id, expectedPrice: 1200 }));
+        } else if (placeId && what === 5) await track(agent.post(`/api/me/bookings/${placeId}/cancel`).send(await reviewedCancellation(agent, placeId)));
+        else if (placeId && what === 6) await track(agent.post(`/api/me/bookings/${placeId}/move`).send(await reviewedMove(agent, placeId, { startAt: at(), tableId: busy.tables[random(4)]!.id, expectedPrice: 1200 })));
       }
     };
     const desk = async () => {

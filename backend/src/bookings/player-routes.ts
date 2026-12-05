@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireLiveClub, type ClubRequest } from '../access.js';
-import type { BookingTarget, CreateBookingInput, MoveBookingInput, MyBooking } from '../contract.js';
+import type { BookingTarget, CancelBookingInput, CreateBookingInput, MoveBookingInput, MyBooking } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute } from '../http.js';
 import { pageOf, pageQuery } from '../paging.js';
 import { personRateLimit } from '../rate-limit.js';
 import { placeReturned, placeValue } from './ending.js';
 import { bookForPlayer, cancelMyPlace, moveMyPlace, myPlace } from './engine.js';
-import { cents, guest, id, instant, minutes, nothing } from './input.js';
+import { cents, guest, id, instant, minutes } from './input.js';
 import { bookingInclude, myBookingJson } from './json.js';
 import { movingPlace, quote } from './target.js';
 
@@ -24,7 +24,9 @@ const target = z.discriminatedUnion('kind', [
 const create = z.object({
   target, method: z.enum(['CREDITS', 'CARD', 'PASS']), passId: id.optional(), expectedPrice: cents, guest: guest.optional(), idempotencyKey: z.string().min(8).max(100),
 }).strict() satisfies z.ZodType<CreateBookingInput, unknown>;
-const move = z.object({ startAt: instant, tableId: id.nullable().optional(), expectedPrice: cents }).strict() satisfies z.ZodType<MoveBookingInput, unknown>;
+const revision = z.string().min(1).max(128);
+const cancel = z.object({ revision, expectedCreditsBack: cents, expectedLateCancel: z.boolean() }).strict() satisfies z.ZodType<CancelBookingInput, unknown>;
+const move = z.object({ revision, startAt: instant, tableId: id.nullable().optional(), expectedPrice: cents }).strict() satisfies z.ZodType<MoveBookingInput, unknown>;
 
 const mine = async (userId: string, placeId: string): Promise<MyBooking> => {
   const { booking, place } = await myPlace(userId, placeId);
@@ -59,9 +61,9 @@ bookingsAccountRouter.get('/me/bookings', asyncRoute(async (req, res) => {
 }));
 bookingsAccountRouter.get('/me/bookings/:placeId', asyncRoute(async (req, res) => { res.json(await mine(req.auth.user.id, String(req.params.placeId))); }));
 bookingsAccountRouter.post('/me/bookings/:placeId/cancel', asyncRoute(async (req, res) => {
-  nothing.parse(req.body ?? {});
+  const input = cancel.parse(req.body ?? {});
   const placeId = String(req.params.placeId);
-  await cancelMyPlace(req.auth.user, placeId);
+  await cancelMyPlace(req.auth.user, placeId, input);
   res.json(await mine(req.auth.user.id, placeId));
 }));
 bookingsAccountRouter.post('/me/bookings/:placeId/move', bookingLimit, asyncRoute(async (req, res) => {

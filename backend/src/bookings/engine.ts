@@ -1,5 +1,5 @@
 import { Prisma, type Business, type User } from '@prisma/client';
-import type { CreateBookingInput, MoveBookingInput } from '../contract.js';
+import type { CancelBookingInput, CreateBookingInput, MoveBookingInput } from '../contract.js';
 import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError, slotTaken } from '../http.js';
@@ -9,10 +9,11 @@ import { formatCredits, tableName } from '../money/format.js';
 import { openPlaceOrder } from '../money/orders.js';
 import { usablePasses } from '../money/passes.js';
 import { DAY, livePlace, loadOutletTimes, MINUTE, plus } from './availability.js';
-import { endPlace, giveBack, lockBooking, placeIn, releaseExpiredHolds, reload } from './ending.js';
+import { endPlace, giveBack, lockBooking, placeIn, placeValue, releaseExpiredHolds, reload } from './ending.js';
 import { bookingInclude, canMove, comesBack, type FullBooking, type FullPlace } from './json.js';
 import { tellCoachPlayerLeft, tellConfirmed, tellDeskPlayerLeft, tellMoved, tellMoveRequested, tellRequested } from './news.js';
 import { takesCards } from './online-payment.js';
+import { bookingRevision } from './review.js';
 import { answerBy, assertBookableTime, cancelHoursNow, closedThen, coachedType, decide, freeCoachingTable, listPrice, named, type Decision } from './target.js';
 
 type Tx = Prisma.TransactionClient;
@@ -130,7 +131,7 @@ export async function myPlace(userId: string, placeId: string): Promise<{ bookin
   return { booking, place: placeIn(booking, placeId) };
 }
 
-export async function cancelMyPlace(user: User, placeId: string) {
+export async function cancelMyPlace(user: User, placeId: string, input: CancelBookingInput) {
   const { booking: found } = await myPlace(user.id, placeId);
   await retryingTransaction(async tx => {
     const now = new Date();
@@ -141,6 +142,10 @@ export async function cancelMyPlace(user: User, placeId: string) {
     if (booking.startAt <= now) throw new HttpError(409, 'This has already started, so it can’t be cancelled here. Please contact the club.');
     const wasAgreed = place.status === 'CONFIRMED' || place.status === 'AWAITING_PAYMENT';
     const everythingBack = comesBack(booking, place, now);
+    const creditsBack = everythingBack ? await placeValue(tx, place) : 0;
+    if (input.revision !== bookingRevision(booking, place) || input.expectedCreditsBack !== creditsBack || input.expectedLateCancel !== !everythingBack) {
+      throw new HttpError(409, 'The booking or what comes back has changed. Check the current details before cancelling.', { code: 'CHANGED_SINCE' });
+    }
     await endPlace(tx, booking, place, { by: 'PLAYER', reason: '', everythingBack, actorId: null, now });
     // The coach was told about the request too, but only an agreed session needs news.
     if (booking.kind === 'COACHING' && wasAgreed) await tellCoachPlayerLeft(tx, booking, place, !everythingBack);
@@ -156,6 +161,7 @@ export async function moveMyPlace(user: User, placeId: string, input: MoveBookin
     const now = new Date();
     const booking = await lockBooking(tx, found.id);
     const place = placeIn(booking, placeId);
+    if (input.revision !== bookingRevision(booking, place)) throw new HttpError(409, 'This booking changed while you were choosing. Check its current time before moving it.', { code: 'CHANGED_SINCE' });
     if (place.status === 'CANCELLED') throw new HttpError(409, 'This booking was cancelled.');
     if (booking.kind === 'CLASS') throw new HttpError(409, 'Classes can’t be moved. Cancel this one and book another date.');
     if (place.moveToStartAt) throw new HttpError(409, 'You already asked to move this. Please wait for the coach to answer.');

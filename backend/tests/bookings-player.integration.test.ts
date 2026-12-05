@@ -1,3 +1,4 @@
+import { reviewedCancellation, reviewedMove } from './helpers/booking-review.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreateBookingInput, MyBooking } from '../src/contract.js';
 import { releaseExpiredHolds } from '../src/bookings/ending.js';
@@ -27,7 +28,7 @@ const booked = async (...args: Parameters<typeof book>) => {
   return response.body as MyBooking;
 };
 const mine = async (agent: Agent, placeId: string) => (await agent.get(`/api/me/bookings/${placeId}`)).body as MyBooking;
-const cancel = (agent: Agent, placeId: string) => agent.post(`/api/me/bookings/${placeId}/cancel`).send({});
+const cancel = async (agent: Agent, placeId: string) => agent.post(`/api/me/bookings/${placeId}/cancel`).send(await reviewedCancellation(agent, placeId));
 const manage = (path: string) => `/api/clubs/${sample.club.slug}/manage${path}`;
 const topUp = (userId: string, amount: number, extra: object = {}, at = sample) => prisma.$transaction(tx => grantCredits(tx, { businessId: at.club.id, userId }, { amount, source: 'ADMIN', label: 'Test', usableFor: [], expiresAt: null, ...extra }));
 let day = 5;
@@ -47,7 +48,7 @@ describe('the cancellation limit', () => {
       const later = clubHour(sample, day, 11).at;
       const quote = await player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: tableTarget(sample, later), moving: booking.placeId });
       expect(quote.body.freeCancelUntil).toBe(before(later, 72));
-      expect((await player.post(`/api/me/bookings/${booking.placeId}/move`).send({ startAt: later, expectedPrice: 1200 })).body).toMatchObject({ freeCancelUntil: before(later, 72) });
+      expect((await player.post(`/api/me/bookings/${booking.placeId}/move`).send(await reviewedMove(player, booking.placeId, { startAt: later, expectedPrice: 1200 }))).body).toMatchObject({ freeCancelUntil: before(later, 72) });
       // The desk works by the same limit, and a new booking by the new one.
       const owner = await signIn(sample.owner);
       const row = await prisma.place.findUniqueOrThrow({ where: { id: booking.placeId } });
@@ -137,7 +138,7 @@ describe('booking a table', () => {
     expect(await refusal(day, 11, 3)).toEqual([false, 'DAY_LIMIT']);
     expect((await book(agent, { target: tableTarget(sample, clubHour(sample, day + 1, 9).at, 4), expectedPrice: 1400, method: 'PASS' })).status).toBe(409);
     // It can move inside the membership's hours, not out of them.
-    const move = (hour: number) => agent.post(`/api/me/bookings/${placed.placeId}/move`).send({ startAt: clubHour(sample, day, hour).at, expectedPrice: 0 });
+    const move = async (hour: number) => agent.post(`/api/me/bookings/${placed.placeId}/move`).send(await reviewedMove(agent, placed.placeId, { startAt: clubHour(sample, day, hour).at, expectedPrice: 0 }));
     expect((await move(14)).status).toBe(409);
     expect((await move(10)).body).toMatchObject({ startAt: clubHour(sample, day, 10).at, price: 0 });
     // In time, cancelling frees the day's booking. Too late, nothing comes back.
@@ -194,7 +195,7 @@ describe('cancelling', () => {
     const stranger = await signIn(await newPerson('Some Stranger'));
     expect((await stranger.get(`/api/me/bookings/${booking.placeId}`)).status).toBe(404);
     expect((await cancel(stranger, booking.placeId)).status).toBe(404);
-    expect((await stranger.post(`/api/me/bookings/${booking.placeId}/move`).send({ startAt: clubHour(sample, day, 12).at, expectedPrice: 1200 })).status).toBe(404);
+    expect((await stranger.post(`/api/me/bookings/${booking.placeId}/move`).send(await reviewedMove(stranger, booking.placeId, { startAt: clubHour(sample, day, 12).at, expectedPrice: 1200 }))).status).toBe(404);
   });
 });
 
@@ -243,7 +244,7 @@ describe('moving a table', () => {
     const before = await balanceOf(sample, sample.player.id);
     const { at } = clubHour(sample, day, 10);
     const booking = await booked(player, { target: tableTarget(sample, at), expectedPrice: 1200 });
-    const move = (body: object) => player.post(`/api/me/bookings/${booking.placeId}/move`).send(body);
+    const move = async (body: object) => player.post(`/api/me/bookings/${booking.placeId}/move`).send(await reviewedMove(player, booking.placeId, body));
     expect((await move({ startAt: at, tableId: sample.tables[7]!.id, expectedPrice: 1200 })).body).toMatchObject({ code: 'QUOTE_CHANGED', price: 1600 });
     expect((await move({ startAt: at, tableId: sample.tables[7]!.id, expectedPrice: 1600 })).body).toMatchObject({ price: 1600, tables: [{ number: 8 }] });
     expect(await balanceOf(sample, sample.player.id)).toBe(before - 1600);
@@ -258,7 +259,7 @@ describe('moving a table', () => {
     const { at } = clubHour(sample, day, 10);
     const booking = await booked(player, { target: tableTarget(sample, at, 7), expectedPrice: 1600, method: 'CARD' });
     await payFor(booking.placeId);
-    expect((await player.post(`/api/me/bookings/${booking.placeId}/move`).send({ startAt: at, tableId: sample.tables[0]!.id, expectedPrice: 1200 })).body).toMatchObject({ price: 1200, creditsBackNow: 1200 });
+    expect((await player.post(`/api/me/bookings/${booking.placeId}/move`).send(await reviewedMove(player, booking.placeId, { startAt: at, tableId: sample.tables[0]!.id, expectedPrice: 1200 }))).body).toMatchObject({ price: 1200, creditsBackNow: 1200 });
     expect(await balanceOf(sample, sample.player.id)).toBe(before + 400);
     await cancel(player, booking.placeId);
     expect(await balanceOf(sample, sample.player.id)).toBe(before + 1600);
@@ -266,10 +267,10 @@ describe('moving a table', () => {
   it('cannot land on a taken table', async () => {
     const first = await booked(player, { target: tableTarget(sample, clubHour(sample, day, 10).at), expectedPrice: 1200 });
     const second = await booked(player, { target: tableTarget(sample, clubHour(sample, day, 11).at), expectedPrice: 1200 });
-    const answer = await player.post(`/api/me/bookings/${second.placeId}/move`).send({ startAt: clubHour(sample, day, 10).at, tableId: sample.tables[0]!.id, expectedPrice: 1200 });
+    const answer = await player.post(`/api/me/bookings/${second.placeId}/move`).send(await reviewedMove(player, second.placeId, { startAt: clubHour(sample, day, 10).at, tableId: sample.tables[0]!.id, expectedPrice: 1200 }));
     expect([answer.status, answer.body.code]).toEqual([409, 'SLOT_TAKEN']);
     // Without naming a table it keeps its own when free, or takes one like it.
-    const moved = (await player.post(`/api/me/bookings/${second.placeId}/move`).send({ startAt: clubHour(sample, day, 10).at, expectedPrice: 1200 })).body as MyBooking;
+    const moved = (await player.post(`/api/me/bookings/${second.placeId}/move`).send(await reviewedMove(player, second.placeId, { startAt: clubHour(sample, day, 10).at, expectedPrice: 1200 }))).body as MyBooking;
     expect(moved.tables).toEqual([expect.objectContaining({ tierName: 'Normal' })]);
     expect(moved.tables[0]!.id).not.toBe(first.tables[0]!.id);
   });
@@ -331,7 +332,7 @@ describe('1-1 coaching', () => {
     const from = clubHour(sample, day, 10).at; const to = clubHour(sample, day, 15).at;
     const session = await ask(from);
     await answer(session.placeId, 'accept');
-    const move = () => player.post(`/api/me/bookings/${session.placeId}/move`).send({ startAt: to, expectedPrice: 8000 });
+    const move = async () => player.post(`/api/me/bookings/${session.placeId}/move`).send(await reviewedMove(player, session.placeId, { startAt: to, expectedPrice: 8000 }));
     expect((await move()).body).toMatchObject({ status: 'CONFIRMED', startAt: from, moveToStartAt: to, canMove: false });
     expect((await move()).status).toBe(409);
     await answer(session.placeId, 'decline', { reason: '' });
@@ -340,7 +341,7 @@ describe('1-1 coaching', () => {
     expect((await answer(session.placeId, 'accept')).body).toMatchObject({ startAt: to });
     expect(await mine(player, session.placeId)).toMatchObject({ status: 'CONFIRMED', startAt: to, moveToStartAt: null });
     // The new time may be gone by the time the coach answers.
-    await player.post(`/api/me/bookings/${session.placeId}/move`).send({ startAt: from, expectedPrice: 8000 });
+    await player.post(`/api/me/bookings/${session.placeId}/move`).send(await reviewedMove(player, session.placeId, { startAt: from, expectedPrice: 8000 }));
     await prisma.closure.create({ data: { outletId: sample.outlet.id, startAt: from, endAt: new Date(Date.parse(from) + 3_600_000) } });
     expect((await answer(session.placeId, 'accept')).body.code).toBe('SLOT_TAKEN');
     await prisma.closure.deleteMany({ where: { outletId: sample.outlet.id } });
@@ -482,7 +483,7 @@ describe('what came back', () => {
     // 16 by card, 4 back for moving to a cheaper table, then 12 for cancelling.
     const byCard = await booked(agent, { target: tableTarget(sample, hour(11), 7), expectedPrice: 1600, method: 'CARD' });
     await payFor(byCard.placeId);
-    await agent.post(`/api/me/bookings/${byCard.placeId}/move`).send({ startAt: hour(12), tableId: sample.tables[0]!.id, expectedPrice: 1200 }).expect(200);
+    await agent.post(`/api/me/bookings/${byCard.placeId}/move`).send(await reviewedMove(agent, byCard.placeId, { startAt: hour(12), tableId: sample.tables[0]!.id, expectedPrice: 1200 })).expect(200);
     expect(await shown(agent, byCard.placeId, byCard.orderId)).toEqual([0, 0, { kind: 'TABLE', status: 'CONFIRMED', cancelledBy: null, lateCancel: false, creditsReturned: 0 }]);
     await cancel(agent, byCard.placeId);
     expect(await shown(agent, byCard.placeId, byCard.orderId)).toEqual([1200, 0, { kind: 'TABLE', status: 'CANCELLED', cancelledBy: 'PLAYER', lateCancel: false, creditsReturned: 1200 }]);

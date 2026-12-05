@@ -8,9 +8,9 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Badge, Card, Loading, LoadError, Notice } from '@/components/ui/surface';
-import { apiPost, errorMessage } from '@/lib/api';
+import { api, apiPost, errorCode, errorMessage } from '@/lib/api';
 import { bookingCalendarFile } from '@/lib/booking/calendar-file';
-import { bookAgainHref, bookingStatus, cancelOutcome, freeCancelText, holdEnded, moment, paidText, sessionLength, tableText, timeLeft } from '@/lib/booking/words';
+import { bookAgainHref, bookingStatus, cancellationInput, cancelOutcome, freeCancelText, holdEnded, moment, paidText, sessionLength, tableText, timeLeft } from '@/lib/booking/words';
 import { directionsUrl, whatsappUrl } from '@/lib/club-page';
 import type { MyBooking } from '@/lib/contract';
 import { useSession } from '@/lib/session';
@@ -95,20 +95,43 @@ function CancelDialog({ booking, open, onOpenChange, onCancelled }: { booking: M
   const { refresh } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const outcome = cancelOutcome(booking);
+  const [preview, setPreview] = useState<MyBooking | null>(null);
+  const [checking, setChecking] = useState(false);
+  const now = useNow(open ? 1000 : 60_000);
+  const path = `/me/bookings/${encodeURIComponent(booking.placeId)}`;
+  useEffect(() => {
+    if (!open) { setPreview(null); setError(null); return; }
+    let current = true;
+    setChecking(true);
+    void api<MyBooking>(path).then(value => {
+      if (current) { setPreview(value); onCancelled(value); }
+    }, cause => { if (current) setError(errorMessage(cause)); }).finally(() => { if (current) setChecking(false); });
+    return () => { current = false; };
+  }, [open, path, onCancelled]);
+  const checkedAt = now ?? Date.now();
+  const outcome = preview ? cancelOutcome(preview, checkedAt) : null;
   async function cancel() {
+    if (!preview) return;
     setBusy(true); setError(null);
     try {
-      onCancelled(await apiPost<MyBooking>(`/me/bookings/${encodeURIComponent(booking.placeId)}/cancel`));
+      onCancelled(await apiPost<MyBooking>(`${path}/cancel`, cancellationInput(preview, checkedAt)));
       onOpenChange(false); toast.success('Booking cancelled'); void refresh();
-    } catch (cause) { setError(errorMessage(cause)); }
+    } catch (cause) {
+      setError(errorMessage(cause));
+      if (errorCode(cause) === 'CHANGED_SINCE') {
+        setChecking(true);
+        try { const latest = await api<MyBooking>(path); setPreview(latest); onCancelled(latest); }
+        catch (readError) { setPreview(null); setError(errorMessage(readError)); }
+        finally { setChecking(false); }
+      }
+    }
     finally { setBusy(false); }
   }
   return <Dialog open={open} onOpenChange={next => { if (!busy) { setError(null); onOpenChange(next); } }}><DialogContent>
     <DialogTitle className="text-xl font-semibold tracking-tight">Cancel this booking?</DialogTitle>
-    <DialogDescription className="mt-2 text-muted">{moment(booking.startAt, booking.club.timezone)} at {booking.club.name}.</DialogDescription>
-    <Notice tone={outcome.losesMoney ? 'warning' : 'neutral'} title="What you get back" className="mt-4">{outcome.text}</Notice>
+    <DialogDescription className="mt-2 text-muted">{moment((preview ?? booking).startAt, booking.club.timezone)} at {booking.club.name}.</DialogDescription>
+    {checking ? <Loading label="Checking what comes back…" /> : outcome && <Notice tone={outcome.losesMoney ? 'warning' : 'neutral'} title="What you get back" className="mt-4">{preview?.canCancel ? outcome.text : 'This booking can no longer be cancelled.'}</Notice>}
     {error && <Notice tone="danger" className="mt-3">{error}</Notice>}
-    <div className="mt-6 grid gap-2 sm:flex sm:justify-end"><Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>Keep booking</Button><Button variant="destructive" busy={busy} onClick={() => void cancel()}>Cancel booking</Button></div>
+    <div className="mt-6 grid gap-2 sm:flex sm:justify-end"><Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>Keep booking</Button><Button variant="destructive" busy={busy} disabled={checking || !preview?.canCancel} onClick={() => void cancel()}>Cancel booking</Button></div>
   </DialogContent></Dialog>;
 }

@@ -3,6 +3,7 @@ import { can } from '../access.js';
 import type { CalendarBooking, ClassSession, ManagePlace, MyBooking } from '../contract.js';
 import { clubImageUrl } from '../images.js';
 import { freeCancelUntil } from './target.js';
+import { bookingRevision } from './review.js';
 
 /** Everything needed to show, cancel, move or announce a booking. */
 export const bookingInclude = {
@@ -63,6 +64,7 @@ export function myBookingJson(booking: FullBooking, place: FullPlace, worth: num
   const canCancel = place.status !== 'CANCELLED' && booking.startAt > now;
   return {
     ...bookingBrief(booking, place),
+    revision: bookingRevision(booking, place),
     club: { slug: club.slug, name: club.name, logoUrl: clubImageUrl(club.images[0]?.id), whatsapp: club.whatsapp, timezone: club.timezone, live: club.status === 'LIVE' },
     outlet: booking.outlet,
     coaching: booking.coachingTypeId && booking.coachMemberId ? { coachingTypeId: booking.coachingTypeId, memberId: booking.coachMemberId } : null,

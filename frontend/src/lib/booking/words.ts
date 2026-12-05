@@ -1,4 +1,4 @@
-import type { ClubSite, CreditUse, MyBooking, PackageOffer, Quote } from '../contract';
+import type { CancelBookingInput, ClubSite, CreditUse, MyBooking, PackageOffer, Quote } from '../contract';
 import type { Tone } from '@/components/ui/surface';
 import { windowText } from '../money-text';
 import { credits, duration, money, shortDate, time } from '../utils';
@@ -86,15 +86,20 @@ export function paidText(booking: Pick<MyBooking, 'method' | 'price' | 'status'>
 }
 
 /** Exactly what cancelling now gives back, said before the person confirms. */
+export function cancellationInput(booking: MyBooking, now = Date.now()): CancelBookingInput {
+  const expectedLateCancel = booking.status === 'CONFIRMED' && Date.parse(booking.freeCancelUntil) < now;
+  return { revision: booking.revision, expectedCreditsBack: expectedLateCancel ? 0 : booking.creditsBackNow, expectedLateCancel };
+}
+
 export function cancelOutcome(booking: MyBooking, now = Date.now()): { losesMoney: boolean; text: string } {
   if (booking.status === 'AWAITING_PAYMENT' || (booking.status === 'REQUESTED' && booking.method === 'CARD')) return { losesMoney: false, text: 'You haven’t paid, so there is nothing to give back. Your place is released.' };
-  if (booking.creditsBackNow > 0) return {
-    losesMoney: booking.creditsBackNow < booking.price,
-    text: booking.method === 'CREDITS' ? `You get ${credits(booking.creditsBackNow)} back at ${booking.club.name}.`
-      : `You get ${credits(booking.creditsBackNow)} at ${booking.club.name}, which don’t expire. The money does not go back to your card.`,
+  const expected = cancellationInput(booking, now);
+  if (expected.expectedCreditsBack > 0) return {
+    losesMoney: expected.expectedCreditsBack < booking.price,
+    text: booking.method === 'CREDITS' ? `You get ${credits(expected.expectedCreditsBack)} back at ${booking.club.name}.`
+      : `You get ${credits(expected.expectedCreditsBack)} at ${booking.club.name}, which don’t expire. The money does not go back to your card.`,
   };
-  const deadline = Date.parse(booking.freeCancelUntil);
-  const tooLate = deadline <= now ? `Free cancellation ended ${moment(booking.freeCancelUntil, booking.club.timezone)}. ` : '';
+  const tooLate = expected.expectedLateCancel ? `Free cancellation ended ${moment(booking.freeCancelUntil, booking.club.timezone)}. ` : '';
   if (booking.method === 'PASS') return tooLate && booking.status === 'CONFIRMED' && booking.passDailyLimit !== null
     ? { losesMoney: true, text: `${tooLate}Nothing was charged, but this still counts as ${dailyBookings(booking.passDailyLimit)} that day.` }
     : { losesMoney: false, text: 'Nothing was charged for this booking. Your table is released.' };

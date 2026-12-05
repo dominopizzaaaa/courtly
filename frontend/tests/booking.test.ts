@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { club, sampleBooking } from '../e2e/fixtures/club';
 import { bookingCalendarFile } from '../src/lib/booking/calendar-file';
-import { bookingLengths, chooseAgainHref, confirmHref, groupTimes, readCoachingChoices, readConfirmTarget, readTableChoices } from '../src/lib/booking/choices';
+import { bookingLengths, chooseAgainHref, classFrom, confirmHref, groupTimes, readCoachingChoices, readConfirmTarget, readTableChoices } from '../src/lib/booking/choices';
 import { forgetGuest, readGuest, saveGuest } from '../src/lib/booking/guest';
-import { approvalText, bookingStatus, cameBackText, cancelOutcome, freeCancelText, holdEnded, moveDifference, moveProblem, packagesFor, paidText, refusedPassText, tableName, tableText, timeLeft } from '../src/lib/booking/words';
+import { approvalText, bookingStatus, cameBackText, cancellationInput, cancelOutcome, freeCancelText, holdEnded, moveDifference, moveProblem, packagesFor, paidText, refusedPassText, tableName, tableText, timeLeft } from '../src/lib/booking/words';
 import type { BookingTarget, PassRefusal, Quote } from '../src/lib/contract';
 
 const today = '2026-12-04';
@@ -11,6 +11,11 @@ const now = Date.parse('2026-12-05T00:00:00Z');
 const params = (href: string) => new URL(href, 'https://courtly.test').searchParams;
 
 describe('choices in the address', () => {
+  it('keeps later class pages independently of table advance limits and rejects impossible dates', () => {
+    expect(classFrom('2027-03-05', today)).toBe('2027-03-05');
+    for (const asked of ['2026-02-30', '2027-02-30', '2026-13-01', '2200-01-01', '2020-01-01', null]) expect(classFrom(asked, today)).toBe(today);
+    expect(readTableChoices(new URLSearchParams('date=2027-02-30'), club, today).date).toBe(today);
+  });
   it('starts with something sensible and drops what the club does not have', () => {
     expect(readTableChoices(new URLSearchParams(), club, today)).toEqual({ outletId: 'outlet-bm', minutes: 60, date: today, tierId: null, startAt: null, tableId: null });
     expect(readTableChoices(new URLSearchParams('outlet=other&minutes=45&date=2020-01-01&tier=gold&start=soon&table=99'), club, today)).toEqual({ outletId: 'outlet-bm', minutes: 60, date: today, tierId: null, startAt: null, tableId: null });
@@ -45,6 +50,16 @@ describe('choices in the address', () => {
 });
 
 describe('what a booking says', () => {
+  it('changes an unchanged cancellation snapshot at the deadline without withholding unanswered request returns', () => {
+    const booking = sampleBooking();
+    const deadline = Date.parse(booking.freeCancelUntil);
+    expect(cancelOutcome(booking, deadline - 1).text).toContain('12 credits back');
+    expect(cancelOutcome(booking, deadline).text).toContain('12 credits back');
+    expect(cancelOutcome(booking, deadline + 1)).toMatchObject({ losesMoney: true, text: expect.stringContaining('nothing back') });
+    expect(cancellationInput(booking, deadline + 1)).toEqual({ revision: booking.revision, expectedCreditsBack: 0, expectedLateCancel: true });
+    expect(cancelOutcome({ ...booking, status: 'REQUESTED' }, deadline + 1).text).toContain('12 credits back');
+    expect(cancelOutcome({ ...booking, method: 'PASS', price: 0, creditsBackNow: 0, passDailyLimit: 1 }, deadline + 1).text).toContain('still counts');
+  });
   it('names tables the way people ask for them', () => {
     expect(tableName({ number: 4 }, 'Normal')).toBe('Normal Table 4');
     expect(tableName({ number: 4 }, 'Normal table')).toBe('Normal table 4');
