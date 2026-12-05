@@ -32,8 +32,9 @@
 @layer base {
   /* Focus and #links stop clear of the sticky header and the bars at the bottom. */
   html { min-width: 320px; background: var(--canvas); scroll-padding: 5rem 0 9rem; }
-  /* A long surname, email or setting name breaks rather than widening a phone page, also inside flex rows and grids. */
-  body { min-width: 320px; overflow-x: hidden; overflow-wrap: anywhere; background: var(--canvas); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  /* A long email or setting name breaks rather than widening a phone page. Names inside flex rows
+     and grids also need wrap-anywhere, which lets them shrink below their longest word. */
+  body { min-width: 320px; overflow-x: hidden; overflow-wrap: break-word; background: var(--canvas); color: var(--ink); -webkit-font-smoothing: antialiased; }
   button:not(:disabled), select, summary { cursor: pointer; }
   button, a { touch-action: manipulation; }
   :focus-visible { outline: 2px solid var(--brand-edge); outline-offset: 2px; }

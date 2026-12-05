@@ -37,11 +37,11 @@ export function CoachingChooser({ club, today, choices, onChange, moving, childr
     {!moving && club.coachingTypes.length > 1 && <Step title="Which session"><Segmented label="Which session" value={type.id} onChange={session => onChange({ session, start: null })}
       options={club.coachingTypes.map(item => ({ value: item.id, label: `${item.name}, ${duration(item.minutes)}` }))} />{type.description && <p className="mt-3 max-w-2xl whitespace-pre-line text-sm text-muted">{type.description}</p>}</Step>}
     {!moving && <Step title="Which coach" hint={club.coachingTypes.length === 1 ? [duration(type.minutes), type.description].filter(Boolean).join('. ') : undefined}>
-      <fieldset><legend className="sr-only">Coach</legend><div className="grid gap-3 md:grid-cols-2">{club.coaches.map(item => <label key={item.memberId}
+      <fieldset className="min-w-0"><legend className="sr-only">Coach</legend><div className="grid gap-3 md:grid-cols-2">{club.coaches.map(item => <label key={item.memberId}
         className={cn('relative flex items-start gap-4 rounded-2xl border p-4 font-normal transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand', item.memberId === choices.memberId ? 'border-brand bg-brand-soft' : 'border-line bg-surface hover:bg-sunken')}>
         <input type="radio" name="coach" className="sr-only" checked={item.memberId === choices.memberId} onChange={() => onChange({ coach: item.memberId, start: null })} />
         <CoachPhoto coach={item} className={cn('h-14 w-14 text-base', item.memberId === choices.memberId && 'bg-surface')} />
-        <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><span className="text-base font-semibold">{item.name}</span><span className="font-semibold">{money(coachingPrice(type, item.memberId), club.currency)}</span></span>
+        <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><span className="min-w-0 text-base font-semibold wrap-anywhere">{item.name}</span><span className="font-semibold">{money(coachingPrice(type, item.memberId), club.currency)}</span></span>
           {item.title && <span className="block text-muted">{item.title}</span>}{item.bio && <span className="mt-1.5 block whitespace-pre-line leading-relaxed">{item.bio}</span>}</span>
       </label>)}</div></fieldset>
     </Step>}

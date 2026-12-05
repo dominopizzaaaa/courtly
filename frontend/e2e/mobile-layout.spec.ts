@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { CalendarBooking, ClubMember, ClubToday, LiveTables } from '../src/lib/contract';
+import type { CalendarBooking, ClubMember, ClubToday, LiveTables, Me } from '../src/lib/contract';
 
 /**
  * Phone layouts with real-world content: long names, a long table kind and
@@ -9,6 +9,7 @@ import type { CalendarBooking, ClubMember, ClubToday, LiveTables } from '../src/
 const club = 'sample-club';
 const longName = 'Alexandra Bartholomew Longname-Fernandez de la Cruz';
 const longWord = 'Christopher Wolfeschlegelsteinhausenbergerdorff';
+const longClub = 'Bukit Merah Table Tennis and Sports Development Academy 新加坡乒乓球学院 🏓';
 
 test.use({ contextOptions: { reducedMotion: 'reduce' } });
 test.skip(({ viewport }) => (viewport?.width ?? 1440) >= 768, 'Phone layouts only');
@@ -43,6 +44,10 @@ const walkIn = (tableId: string): CalendarBooking => {
 
 test('the desk reads long names whole on Today and Tables now', async ({ page }) => {
   await signIn(page, 'owner');
+  await page.route('**/api/auth/me', async route => {
+    const me: Me = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...me, clubs: me.clubs.map(role => ({ ...role, name: longClub })) } });
+  });
   let tableId = '';
   await page.route(`**/api/clubs/${club}/manage/live?*`, async route => {
     const live: LiveTables = await (await route.fetch()).json();
@@ -57,6 +62,8 @@ test('the desk reads long names whole on Today and Tables now', async ({ page })
   // The end time is the point of the line: it must not be cut off.
   expect(await until.evaluate(line => line.scrollWidth - line.clientWidth)).toBeLessThanOrEqual(0);
   await fitsScreen(page);
+  // A long club name is shortened; the Menu button beside it keeps its word whole.
+  expect((await page.getByRole('button', { name: 'Menu' }).boundingBox())!.height).toBeLessThanOrEqual(48);
 
   await page.route(`**/api/clubs/${club}/manage/today`, async route => {
     const today: ClubToday = await (await route.fetch()).json();
