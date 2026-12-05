@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutReview, MyBooking, OrderDetail } from '../src/contract.js';
+import { clubDate } from '../src/club-time.js';
 import { prisma } from '../src/db.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { reviewedCancellation } from './helpers/booking-review.js';
@@ -156,5 +157,21 @@ describe('a refund Stripe refuses', () => {
     expect(await balanceOf(sample, user.id)).toBe(100 + 1000);
     await ok(deliver('refund.failed', account, { ...dashboard, status: 'failed' }));
     expect(await balanceOf(sample, user.id)).toBe(100 + 1600);
+  });
+});
+
+describe('a receipt', () => {
+  it('is numbered by the club’s date it was paid on', async () => {
+    const { agent } = await player(100);
+    const order = await ok<OrderDetail>(agent.post(`/api/clubs/${sample.club.slug}/orders`).send({ item: { kind: 'PACKAGE', packageId: sample.package.id } }));
+    const review = await ok<CheckoutReview>(agent.get(`/api/me/orders/${order.id}/checkout`));
+    const session = await ok<{ intentId: string }>(agent.post(`/api/me/orders/${order.id}/checkout`).send({ acceptance: acceptance(review), idempotencyKey: retryKey() }));
+    const { id, providerReference } = await prisma.paymentIntent.findUniqueOrThrow({ where: { id: session.intentId } });
+    // 1:30 am in Singapore is still the day before in UTC.
+    const paidAt = new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000 - 6.5 * 3_600_000);
+    await ok(deliver('payment_intent.succeeded', account, succeededEvent(stripe.pay(providerReference!), id), { created: paidAt.getTime() / 1000 }));
+    const receipt = await prisma.paymentReceipt.findFirstOrThrow({ where: { orderId: order.id } });
+    expect(receipt.receiptNumber.slice(4, 12)).toBe(clubDate(sample.club, paidAt).replaceAll('-', ''));
+    expect(receipt.receiptNumber.slice(4, 12)).not.toBe(paidAt.toISOString().slice(0, 10).replaceAll('-', ''));
   });
 });
