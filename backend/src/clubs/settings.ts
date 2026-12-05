@@ -8,7 +8,7 @@ import type { AuditItem, ClubSettings } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
 import { queueOutboundEmail } from '../outbound-events.js';
-import { pageOf, pageQuery } from '../paging.js';
+import { emptyPage, pageFrom, pageOf, pageQuery } from '../paging.js';
 import { merchantMissingFields } from '../payments/compliance.js';
 import { acceptsOnlinePayments } from '../payments/connect.js';
 import { color, halfHours, listed, name, optionalEmail, text, webAddress } from './input.js';
@@ -180,8 +180,10 @@ settingsRouter.post('/submit', requirePermission('SETTINGS'), asyncRoute<TeamReq
 
 settingsRouter.get('/audit', requirePermission('SETTINGS'), asyncRoute<TeamRequest>(async (req, res) => {
   const { cursor, take } = pageQuery.parse(req.query);
-  const rows = await prisma.businessAuditEvent.findMany({
-    where: { businessId: req.club.id, ...historyFor(req.member) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-  });
+  const where: Prisma.BusinessAuditEventWhereInput = { businessId: req.club.id, ...historyFor(req.member) };
+  // Another club's history row, or one this person may not read, starts no page.
+  const from = await pageFrom(cursor, id => prisma.businessAuditEvent.findFirst({ where: { AND: [where, { id }] }, select: { id: true } }));
+  if (!from) { res.json(emptyPage); return; }
+  const rows = await prisma.businessAuditEvent.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...from });
   res.json(pageOf(rows, take, (row): AuditItem => ({ id: row.id, actorName: row.actorName, summary: row.summary, createdAt: row.createdAt.toISOString() })));
 }));

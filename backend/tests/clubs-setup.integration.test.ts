@@ -305,3 +305,33 @@ describe('what a club sells', () => {
     expect((await owner.delete(`${base}/closures/${closures[0].id}`).send({})).body.closures).toEqual([]);
   });
 });
+
+describe('a page that starts after a row from another list', () => {
+  it('of the public club list is empty, so a hidden club shows nothing of where it sorts', async () => {
+    const stamp = randomBytes(3).toString('hex');
+    const club = (letter: string, status: 'LIVE' | 'DRAFT') => prisma.business.create({ data: { slug: `cursor-${stamp}-${letter}`, name: `Cursor ${stamp} ${letter}`, status } });
+    const [first, hidden, last] = [await club('a', 'LIVE'), await club('m', 'DRAFT'), await club('z', 'LIVE')];
+    try {
+      const list = (cursor: string) => request(app).get(`/api/public/clubs?search=${stamp}&take=1&cursor=${cursor}`).expect(200);
+      expect((await list(hidden.id)).body).toEqual({ items: [], nextCursor: null });
+      expect((await list(sample.club.id)).body).toEqual({ items: [], nextCursor: null });
+      expect((await list(first.id)).body.items.map((item: { slug: string }) => item.slug)).toEqual([last.slug]);
+    } finally { await prisma.business.deleteMany({ where: { slug: { startsWith: `cursor-${stamp}-` } } }); }
+  });
+
+  it('of a club’s history is empty for another club’s row, or one this person may not read', async () => {
+    const other = await prisma.$transaction(tx => createSampleClub(tx));
+    const at = `/api/clubs/${sample.club.slug}/manage/audit`;
+    const row = (businessId: string, resourceType: string, summary: string) => prisma.businessAuditEvent.create({ data: { businessId, actorName: 'Courtly', action: 'test.cursor', resourceType, summary } });
+    const older = await row(sample.club.id, 'club', 'Older page change');
+    const newer = await row(sample.club.id, 'club', 'Newer page change');
+    const team = await row(sample.club.id, 'member', 'A team change');
+    const foreign = await row(other.club.id, 'club', 'Another club’s change');
+    const pageStaff = await newPerson('Page Only');
+    await prisma.clubMember.create({ data: { businessId: sample.club.id, userId: pageStaff.id, permissions: ['SETTINGS'] } });
+    const staff = await signIn(pageStaff);
+    expect((await staff.get(`${at}?take=1&cursor=${foreign.id}`).expect(200)).body).toEqual({ items: [], nextCursor: null });
+    expect((await staff.get(`${at}?take=1&cursor=${team.id}`).expect(200)).body).toEqual({ items: [], nextCursor: null });
+    expect((await staff.get(`${at}?take=1&cursor=${newer.id}`).expect(200)).body.items.map((item: { id: string }) => item.id)).toEqual([older.id]);
+  });
+});

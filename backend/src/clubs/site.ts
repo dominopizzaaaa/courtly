@@ -5,7 +5,7 @@ import { optionalAuth } from '../auth.js';
 import type { ClubCard, ClubSite } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError, type AuthRequest } from '../http.js';
-import { pageOf, pageQuery } from '../paging.js';
+import { emptyPage, pageFrom, pageOf, pageQuery } from '../paging.js';
 import { onlinePaymentAvailable } from '../payments/connect.js';
 import {
   byOrder, classTypeJson, coachingTypeInclude, coachingTypeJson, imageFields, imageJson, outletInclude, outletJson, packageJson, passPlanInclude, passPlanJson,
@@ -21,8 +21,11 @@ siteRouter.get('/clubs', asyncRoute(async (req, res) => {
   const where: Prisma.BusinessWhereInput = { status: 'LIVE', ...(search ? { OR: [
     { name: contains }, { tagline: contains }, { outlets: { some: { active: true, OR: [{ name: contains }, { address: contains }] } } },
   ] } : {}) };
+  // A hidden club's id would otherwise show where its name sorts.
+  const from = await pageFrom(cursor, id => prisma.business.findFirst({ where: { AND: [where, { id }] }, select: { id: true } }));
+  if (!from) { res.json(emptyPage); return; }
   const clubs = await prisma.business.findMany({
-    where, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    where, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: take + 1, ...from,
     include: {
       images: { where: { kind: { in: ['LOGO', 'COVER'] } }, select: imageFields },
       outlets: { where: { active: true }, orderBy: byOrder, select: { name: true, address: true } },
