@@ -171,13 +171,21 @@ export const refundMark = (refundId: string) => `refund:${refundId}`;
 
 /** The refund that emptied this lot did not go through, so its credits come
  * back: what `mark` names took, or, without one, everything still taken back. */
-export async function reopenCreditLot(tx: Tx, lotId: string, mark: string | null = null) {
+export async function reopenCreditLot(tx: Tx, lotId: string, mark: string | null = null, now = new Date()) {
   const undone = await tx.creditEntry.aggregate({
     where: { lotId, OR: mark ? [{ reason: 'REVOKE', note: mark }] : [{ reason: 'REVOKE' }, { reason: 'ADJUST', note: REFUND_UNDONE_NOTE }] }, _sum: { delta: true },
   });
   const amount = -(undone._sum.delta ?? 0);
   if (amount <= 0) return 0;
-  const lot = await tx.creditLot.update({ where: { id: lotId }, data: { remaining: { increment: amount } } });
+  // Stripe can give up on a refund days later. Credits that ran out meanwhile
+  // come back like returned credits do, with 30 more days.
+  const before = await tx.creditLot.findUniqueOrThrow({ where: { id: lotId } });
+  const expired = before.expiresAt !== null && before.expiresAt <= now;
+  if (expired) await closeCreditLot(tx, lotId, 'EXPIRE');
+  const lot = await tx.creditLot.update({ where: { id: lotId }, data: {
+    remaining: { increment: amount },
+    ...(expired ? { expiresAt: new Date(now.getTime() + RETURNED_CREDIT_DAYS * DAY_MS), expiryWarnedAt: null } : {}),
+  } });
   await tx.creditEntry.create({ data: { businessId: lot.businessId, userId: lot.userId, lotId, delta: amount, reason: 'ADJUST', note: REFUND_UNDONE_NOTE } });
   return amount;
 }

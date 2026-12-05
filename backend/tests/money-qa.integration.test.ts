@@ -106,4 +106,19 @@ describe('a refund Stripe refuses', () => {
       expect(await balanceOf(sample, user.id)).toBe(100 + 14400);
     }
   });
+  it('gives credits that expired while it was pending 30 more days', async () => {
+    const { user, agent } = await player(100);
+    const order = await ok<OrderDetail>(agent.post(`/api/clubs/${sample.club.slug}/orders`).send({ item: { kind: 'PACKAGE', packageId: sample.package.id } }));
+    await pay(agent, order.id);
+    vi.mocked(stripe.provider.createRefund).mockImplementationOnce(async input => ({ id: `re_${retryKey()}`, paymentIntentId: input.paymentIntentId, amount: input.amount, state: 'PENDING', providerStatus: 'pending', currency: 'SGD', failureCode: null }));
+    await ok(refund(order.id, 12000));
+    expect(await balanceOf(sample, user.id)).toBe(100);
+    const { providerRefundId, paymentIntent } = await prisma.paymentRefund.findFirstOrThrow({ where: { orderId: order.id }, include: { paymentIntent: true } });
+    // Days later the package's own end date has passed, and then Stripe gives up.
+    await prisma.creditLot.update({ where: { orderId: order.id }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+    await ok(deliver('refund.failed', account, { id: providerRefundId, payment_intent: paymentIntent!.providerReference, status: 'failed', amount: 12000, currency: 'sgd', failure_reason: 'expired_or_canceled_card', metadata: {} }));
+    expect(await balanceOf(sample, user.id)).toBe(100 + 14400);
+    const lot = await prisma.creditLot.findUniqueOrThrow({ where: { orderId: order.id } });
+    expect(lot.expiresAt!.getTime()).toBeGreaterThan(Date.now() + 29 * 86_400_000);
+  });
 });
