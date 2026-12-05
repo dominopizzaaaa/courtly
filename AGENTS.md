@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.4.2** · Last updated 2026-12-06
+**Version 5.5.0** · Last updated 2026-12-06
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -145,7 +145,9 @@ frontend/               Next.js App Router, Tailwind
   map save without the current one answers 409.
 - Integer cents everywhere, credits included. Never a float.
 - Every query about a club filters by `businessId`. Ids from the browser are
-  looked up inside that club before use, and the wrong club answers 404.
+  looked up inside that club before use, and the wrong club answers 404. A list's
+  cursor too: `pageFrom()` (`paging.ts`) lets it count only for the person's or the
+  club's own rows.
 - Provider calls (Stripe, Google, Resend) never happen inside a transaction.
   Serializable work goes through `serializableTransaction()`.
 - An edit in club setup carries `was`, the values its sender was looking at.
@@ -166,7 +168,12 @@ frontend/               Next.js App Router, Tailwind
   asking Stripe again is.
 - Payments, orders, credits, payouts and audit rows are never deleted. Reverse.
 - An unverified email is only a login name. Never grant access or link a record
-  because an unverified address matches.
+  because an unverified address matches. Confirming an address, or an email change,
+  needs both the emailed link and that account's own session.
+- Sign-in counts wrong passwords per account per network address (10) and per
+  account (50) an hour; a password reset clears both. Issuing a session rechecks the
+  password under the account lock. A map save locks the club row (`FOR NO KEY UPDATE`,
+  never `FOR UPDATE`, which would block bookings' foreign keys), then the outlet.
 - Comments say why. Keep files small enough to read in one go (aim under 400
   lines) and named after what they own.
 
@@ -251,7 +258,7 @@ credentials into it, its issues, its pull requests, or its CI logs.
 | Website | Vercel project `booking-website`, root `frontend`, region `sin1`, `https://booking-website-xi.vercel.app` |
 | API | Vercel project `courtly-api`, root `backend`, region `sin1`, `https://courtly-api.vercel.app` |
 | Database | Neon `courtly-db`, free plan, Singapore, provisioned through the Vercel Marketplace and connected only to `courtly-api` production |
-| Background jobs | After a request, once 30 minutes have passed (`api/index.js`), and every hour by 24 daily Vercel crons in `backend/vercel.json`, for when nobody visits. `.github/workflows/background-jobs.yml` is an extra that GitHub often skips |
+| Background jobs | After a request, once 30 minutes have passed (`api/index.js`), and every hour by 24 daily Vercel crons in `backend/vercel.json`, for when nobody visits. `/api/health` shows `backgroundJobs.lastFullPassAt`: older than about an hour means the schedule is not reaching the API. `.github/workflows/background-jobs.yml` is an extra that GitHub often skips |
 | Payments | Courtly's own Stripe sandbox; see below |
 
 - Pushing `main` deploys the website to production. The API is **not** connected
@@ -347,6 +354,20 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.5.0 — 2026-12-06
+
+Third QA round, second part. Confirming an email or an email change needs the
+account's own session as well as the link, so nobody can take an address by signing
+up with it. A sign-in racing a password reset leaves no session. Invitations, privacy
+requests, calendar and team changes have per-person limits, invitations stop working
+when their sender can no longer give that access, and a stranger at one address can
+no longer lock someone out. Club settings refuse to overwrite what someone else just
+saved; approval checks the submission list again; operators can search and page the
+club list. Email keeps moving when the provider limits or refuses Courtly, and goes
+first in every background pass; health shows when the last pass ran. Maps and price
+archiving take turns, removed pictures stop showing within an hour, schema health
+checks every rule the code relies on, and no list pages from someone else's row.
 
 ### 5.4.2 — 2026-12-06
 

@@ -27,7 +27,7 @@ tennis. Do not bring them back without an owner decision.
   person to a club: owner, coach (`isCoach`) and/or staff (`permissions`).
   A coach keeps playing and booking with the same login.
 - A club is `DRAFT` until its owner submits it, `PENDING` until the Courtly
-  operator approves it, then `LIVE`. Only `LIVE` clubs are public or can take
+  operator approves it, then `LIVE`. Approving checks the submission list again. Only `LIVE` clubs are public or can take
   bookings and money from players. `SUSPENDED` hides it again. Creating a club
   needs a confirmed email, where Courtly can send one. Booking and buying do not.
 - To be submitted, a club needs an address, opening hours and tables at every
@@ -45,12 +45,16 @@ tennis. Do not bring them back without an owner decision.
   to another coach or cancelled.
 - An invitation is for one email address, works once and lasts 14 days. It is
   accepted from its link, or from the alert in Courtly when the account's address
-  is verified. A new invitation replaces the old one.
+  is verified. A new invitation replaces the old one. It stops working when whoever
+  sent it can no longer give that access.
 - Nothing a club sells is deleted. It is archived, and can be brought back.
 - Two people of a club can edit the same thing at once. Changes to different parts
   are both kept. When one would replace what the other just saved, or a part that
   belongs with it such as the credits for a price, nothing is stored: the later
   person sees what is saved now, keeps what they typed, and decides.
+- Confirming an email address or an email change needs both the emailed link and
+  the account's own session. Opened signed out, the page asks to sign in and then
+  confirms.
 - When a session ends on an open page, the person signs in again there and goes on.
   If someone else signs in, nothing the first person typed is kept or sent.
   Explicit sign-out, password reset and confirmed email changes forget the tab's
