@@ -69,3 +69,31 @@ it('runs every job twice at once without trouble', async () => {
   await Promise.all([...bookingsJobs, ...bookingsJobs].map(job => job.run()));
   expect(bookingsJobs.map(job => job.name)).toEqual(['booking-holds', 'booking-move-requests', 'booking-reminders', 'calendar-sync']);
 });
+
+it('stops starting work at the end of its time and leaves the rest for the next pass', async () => {
+  const startAt = soon(30);
+  const held = await prisma.booking.create({ data: {
+    businessId: sample.club.id, outletId: sample.outlet.id, kind: 'TABLE', startAt, endAt: new Date(startAt.getTime() + HOUR),
+    tables: { create: [{ tableId: sample.tables[2]!.id, startAt, endAt: startAt }] },
+    places: { create: { userId: sample.player.id, status: 'AWAITING_PAYMENT', method: 'CARD', price: 1200, holdExpiresAt: new Date(Date.now() - 1) } },
+  }, include: { places: true } });
+  const moving = await prisma.booking.create({ data: {
+    businessId: sample.club.id, outletId: sample.outlet.id, kind: 'COACHING', coachingTypeId: sample.coachingType.id, coachMemberId: sample.coachMember.id, coachUserId: sample.coach.id, startAt: soon(100), endAt: soon(101),
+    places: { create: { userId: sample.player.id, status: 'CONFIRMED', method: 'FREE', price: 0, moveToStartAt: soon(110), moveRequestedAt: new Date(Date.now() - 25 * HOUR) } },
+  }, include: { places: true } });
+  const remind = await prisma.booking.create({ data: {
+    businessId: sample.club.id, outletId: sample.outlet.id, kind: 'TABLE', startAt: soon(5), endAt: soon(6),
+    places: { create: { userId: sample.player.id, status: 'CONFIRMED', method: 'FREE', price: 0, createdAt: new Date(Date.now() - 72 * HOUR) } },
+  } });
+  const [holds, moves, reminders] = bookingsJobs;
+  const over = Date.now() - 1;
+  await Promise.all([holds!.run(over), moves!.run(over), reminders!.run(over)]);
+  expect(await prisma.place.findUniqueOrThrow({ where: { id: held.places[0]!.id } })).toMatchObject({ status: 'AWAITING_PAYMENT' });
+  expect(await prisma.place.findUniqueOrThrow({ where: { id: moving.places[0]!.id } })).toMatchObject({ moveToStartAt: soon(110) });
+  expect(await prisma.booking.findUniqueOrThrow({ where: { id: remind.id } })).toMatchObject({ reminderSentAt: null });
+  const later = Date.now() + 60_000;
+  await Promise.all([holds!.run(later), moves!.run(later), reminders!.run(later)]);
+  expect(await prisma.place.findUniqueOrThrow({ where: { id: held.places[0]!.id } })).toMatchObject({ status: 'CANCELLED' });
+  expect(await prisma.place.findUniqueOrThrow({ where: { id: moving.places[0]!.id } })).toMatchObject({ moveToStartAt: null });
+  expect((await prisma.booking.findUniqueOrThrow({ where: { id: remind.id } })).reminderSentAt).not.toBeNull();
+});

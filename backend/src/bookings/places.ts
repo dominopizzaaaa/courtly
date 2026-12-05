@@ -130,21 +130,24 @@ async function refuseMove(tx: Tx, booking: FullBooking, place: FullPlace, reason
 
 /** A move nobody answered lapses like a request: after 24 hours, or 2 hours
  * before either start. The session itself stays as it was. */
-export async function lapseMoveRequests(now = new Date(), limit = 100) {
+export async function lapseMoveRequests(now = new Date(), limit = 100, until = Infinity) {
   const lead = new Date(now.getTime() + ANSWER_LEAD);
   const due = await prisma.place.findMany({
     where: { moveToStartAt: { not: null }, OR: [{ moveRequestedAt: { lte: new Date(now.getTime() - ANSWER_TIME) } }, { moveToStartAt: { lte: lead } }, { booking: { startAt: { lte: lead } } }] },
     select: { id: true, bookingId: true, moveRequestedAt: true }, take: limit,
   });
+  let lapsed = 0;
   for (const { id, bookingId, moveRequestedAt } of due) {
+    if (Date.now() >= until) break;
+    lapsed += 1;
     await retryingTransaction(async tx => {
       const booking = await lockBooking(tx, bookingId);
       const place = placeIn(booking, id);
-      const until = moveAnswerUntil(booking.startAt, place);
-      if (place.moveToStartAt && place.moveRequestedAt?.getTime() === moveRequestedAt?.getTime() && (!until || until <= now)) await refuseMove(tx, booking, place, '', now, true);
+      const answerUntil = moveAnswerUntil(booking.startAt, place);
+      if (place.moveToStartAt && place.moveRequestedAt?.getTime() === moveRequestedAt?.getTime() && (!answerUntil || answerUntil <= now)) await refuseMove(tx, booking, place, '', now, true);
     });
   }
-  return due.length;
+  return lapsed;
 }
 
 /** Someone asked staff to cancel for them, so it counts as their own. The usual

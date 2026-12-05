@@ -118,7 +118,7 @@ export async function endBooking(tx: Tx, booking: FullBooking, ending: { reason:
  * answered. The background job sweeps everything; before someone books, the
  * times they want are swept too, because the job may run only every half hour.
  */
-export async function releaseExpiredHolds(scope: { outletId?: string; coachUserId?: string; bookingId?: string; window?: Interval } = {}, now = new Date(), limit = 100) {
+export async function releaseExpiredHolds(scope: { outletId?: string; coachUserId?: string; bookingId?: string; window?: Interval } = {}, now = new Date(), limit = 100, until = Infinity) {
   const overlap = scope.window ? { startAt: { lt: scope.window.endAt }, endAt: { gt: scope.window.startAt } } : {};
   const expired = await prisma.place.findMany({
     where: { ...expiredHold(now), booking: {
@@ -128,6 +128,8 @@ export async function releaseExpiredHolds(scope: { outletId?: string; coachUserI
   });
   let released = 0;
   for (const { id, bookingId } of expired) {
+    // A background pass leaves the rest for the next one rather than starve the jobs after it.
+    if (Date.now() >= until) break;
     released += await retryingTransaction(async tx => {
       const booking = await lockBooking(tx, bookingId);
       const place = placeIn(booking, id);
