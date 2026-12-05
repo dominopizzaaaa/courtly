@@ -109,6 +109,7 @@ test('brand buttons preserve readable text on hover and keyboard focus', async (
   const contrast = (a: string, b: string) => (Math.max(luminance(a), luminance(b)) + .05) / (Math.min(luminance(a), luminance(b)) + .05);
   await page.goto('/signup');
   const button = page.getByRole('button', { name: 'Create account' });
+  const canHover = await page.evaluate(() => matchMedia('(hover: hover)').matches);
   const paint = () => button.evaluate(element => {
     const css = getComputedStyle(element);
     return { background: css.backgroundColor, color: css.color, shadow: css.boxShadow, outline: css.outlineStyle, outlineColor: css.outlineColor };
@@ -127,7 +128,8 @@ test('brand buttons preserve readable text on hover and keyboard focus', async (
     await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
     const hover = await paint();
     expect(hover.background).toBe(normal.background);
-    expect(hover.shadow).not.toBe(normal.shadow);
+    // Tailwind applies hover only where a pointer can hover; touch phones keep the normal paint.
+    if (canHover) expect(hover.shadow).not.toBe(normal.shadow);
     expect(contrast(hover.background, hover.color), `${brand} hover`).toBeGreaterThanOrEqual(4.5);
     await button.focus();
     await page.keyboard.press('Tab');
