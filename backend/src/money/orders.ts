@@ -9,7 +9,7 @@ import { retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockWallet } from '../locks.js';
 import { notify, teamWith } from '../notify.js';
-import { closeCreditLot, creditsGrantedForPlace, grantCredits, reopenCreditLot } from './credits.js';
+import { closeCreditLot, creditsGrantedForPlace, grantCredits, refundMark, reopenCreditLot } from './credits.js';
 import { formatCredits, formatCreditUse, formatMoney } from './format.js';
 
 type Tx = Prisma.TransactionClient;
@@ -239,20 +239,33 @@ export const orderLots = (order: Pick<Order, 'id' | 'businessId' | 'placeId'>): 
   OR: [{ orderId: order.id }, ...(order.placeId ? [{ source: 'REFUND' as const, entries: { some: { reason: 'GRANT' as const, placeId: order.placeId } } }] : [])],
 });
 
-/** Take back what is left of what the order gave: its unused credits or pass. */
-export async function takeBackOrder(tx: Tx, order: Order, actorId: string | null) {
+/** Take back what is left of what the order gave: its unused credits or pass.
+ * `refundId` names the refund doing it, so its failure can return exactly this. */
+export async function takeBackOrder(tx: Tx, order: Order, actorId: string | null, refundId: string | null = null) {
   if (!order.userId) return;
   await lockWallet(tx, order.businessId, order.userId);
-  for (const lot of await tx.creditLot.findMany({ where: orderLots(order), select: { id: true } })) await closeCreditLot(tx, lot.id, 'REVOKE', actorId);
+  const note = refundId ? refundMark(refundId) : '';
+  for (const lot of await tx.creditLot.findMany({ where: orderLots(order), select: { id: true } })) await closeCreditLot(tx, lot.id, 'REVOKE', actorId, note);
   await tx.pass.updateMany({ where: { orderId: order.id, cancelledAt: null }, data: { cancelledAt: new Date() } });
 }
 
-/** The refund failed, so the buyer keeps what they paid for. */
-export async function giveBackOrder(tx: Tx, order: Order) {
+/**
+ * This refund failed, so the buyer gets back the credits it took. Credits that
+ * came back after an earlier refund went through are among those. The pass only
+ * reopens when no other refund still stands, because that one ended it.
+ * The caller runs this once, when the refund stops being pending.
+ */
+export async function giveBackOrder(tx: Tx, order: Order, refundId: string, options: { otherRefundStands: boolean }) {
   if (!order.userId) return;
   await lockWallet(tx, order.businessId, order.userId);
-  for (const lot of await tx.creditLot.findMany({ where: orderLots(order), select: { id: true } })) await reopenCreditLot(tx, lot.id);
-  await tx.pass.updateMany({ where: { orderId: order.id }, data: { cancelledAt: null } });
+  const lots = await tx.creditLot.findMany({ where: orderLots(order), select: { id: true } });
+  const mark = refundMark(refundId);
+  const marked = await tx.creditEntry.count({ where: { lotId: { in: lots.map(lot => lot.id) }, reason: 'REVOKE', note: mark } });
+  // Refunds asked for before 5.4.2 left no mark. With no other refund standing,
+  // everything still taken back was theirs.
+  const legacy = !marked && !options.otherRefundStands;
+  for (const lot of lots) await reopenCreditLot(tx, lot.id, legacy ? null : mark);
+  if (!options.otherRefundStands) await tx.pass.updateMany({ where: { orderId: order.id }, data: { cancelledAt: null } });
 }
 
 /** Bring the order in line with the refunds that have gone through. */

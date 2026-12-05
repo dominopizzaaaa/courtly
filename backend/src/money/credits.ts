@@ -165,11 +165,15 @@ export async function closeCreditLot(tx: Tx, lotId: string, reason: 'REVOKE' | '
   return lot.remaining;
 }
 
+/** Written on what one refund took back, so that refund failing returns exactly
+ * that. Credit history never shows the note of a REVOKE. */
+export const refundMark = (refundId: string) => `refund:${refundId}`;
+
 /** The refund that emptied this lot did not go through, so its credits come
- * back. Safe to repeat: it only ever undoes what closeCreditLot() took. */
-export async function reopenCreditLot(tx: Tx, lotId: string) {
+ * back: what `mark` names took, or, without one, everything still taken back. */
+export async function reopenCreditLot(tx: Tx, lotId: string, mark: string | null = null) {
   const undone = await tx.creditEntry.aggregate({
-    where: { lotId, OR: [{ reason: 'REVOKE' }, { reason: 'ADJUST', note: REFUND_UNDONE_NOTE }] }, _sum: { delta: true },
+    where: { lotId, OR: mark ? [{ reason: 'REVOKE', note: mark }] : [{ reason: 'REVOKE' }, { reason: 'ADJUST', note: REFUND_UNDONE_NOTE }] }, _sum: { delta: true },
   });
   const amount = -(undone._sum.delta ?? 0);
   if (amount <= 0) return 0;

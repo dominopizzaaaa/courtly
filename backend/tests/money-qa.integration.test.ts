@@ -1,23 +1,23 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { MyBooking } from '../src/contract.js';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CheckoutReview, MyBooking, OrderDetail } from '../src/contract.js';
 import { prisma } from '../src/db.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { reviewedCancellation } from './helpers/booking-review.js';
 import { balanceOf, clubHour, newPerson, retryKey, tableTarget } from './helpers/bookings.js';
-import { acceptCards, useFakeStripe } from './helpers/payments.js';
+import { PaymentProviderError } from '../src/payments/provider.js';
+import { acceptance, acceptCards, deliver, succeededEvent, useFakeStripe, type FakeStripe } from './helpers/payments.js';
 import { signIn } from './helpers/session.js';
 
 /** Money edge cases found in the 2026-12-06 QA round. */
 type Agent = Awaited<ReturnType<typeof signIn>>;
-let sample: SampleClub; let owner: Agent; let day = 3;
+let sample: SampleClub; let owner: Agent; let stripe: FakeStripe; let account: string; let day = 3;
 beforeAll(async () => {
-  useFakeStripe();
   sample = await prisma.$transaction(tx => createSampleClub(tx));
-  await acceptCards(sample);
+  account = (await acceptCards(sample)).providerAccountId;
   owner = await signIn(sample.owner);
 });
-beforeEach(() => { day += 1; });
+beforeEach(() => { stripe = useFakeStripe(); day += 1; });
 afterAll(() => prisma.$disconnect());
 
 async function ok<T>(request: PromiseLike<{ status: number; body: unknown }>) {
@@ -33,6 +33,13 @@ async function player(credits: number, expiresAt: Date | null = null) {
   await ok(owner.post(manage(`/players/${user.id}/credits`)).send({ idempotencyKey: randomUUID(), amount: credits, note: 'Starter', expiresAt: expiresAt?.toISOString() ?? null }));
   return { user, agent };
 }
+async function pay(agent: Agent, orderId: string) {
+  const review = await ok<CheckoutReview>(agent.get(`/api/me/orders/${orderId}/checkout`));
+  const session = await ok<{ intentId: string }>(agent.post(`/api/me/orders/${orderId}/checkout`).send({ acceptance: acceptance(review), idempotencyKey: retryKey() }));
+  const { id, providerReference } = await prisma.paymentIntent.findUniqueOrThrow({ where: { id: session.intentId } });
+  await ok(deliver('payment_intent.succeeded', account, succeededEvent(stripe.pay(providerReference!), id)));
+}
+const refund = (orderId: string, amount: number) => owner.post(manage(`/orders/${orderId}/refund`)).send({ idempotencyKey: randomUUID(), amount, reason: 'Sorry' });
 const book = (agent: Agent, target: object, expectedPrice: number, method = 'CREDITS') =>
   agent.post(`/api/clubs/${sample.club.slug}/bookings`).send({ target, method, expectedPrice, idempotencyKey: retryKey() });
 
@@ -66,5 +73,37 @@ describe('one wallet at the same moment', () => {
     const results = await Promise.all([8, 9, 10, 11, 12, 13, 14].map(hour => book(agent, tableTarget(sample, clubHour(sample, day, hour).at, 0), 1200, 'CARD')));
     expect(results.filter(result => result.status === 201)).toHaveLength(5);
     expect(await prisma.place.count({ where: { userId: user.id, status: 'AWAITING_PAYMENT' } })).toBe(5);
+  });
+});
+
+describe('a refund Stripe refuses', () => {
+  it('gives back what it took even after an earlier refund went through', async () => {
+    const { user, agent } = await player(100);
+    const order = await ok<OrderDetail>(agent.post(`/api/clubs/${sample.club.slug}/orders`).send({ item: { kind: 'PACKAGE', packageId: sample.package.id } }));
+    await pay(agent, order.id);
+    const booking = await ok<MyBooking>(book(agent, tableTarget(sample, clubHour(sample, day, 10).at), 1200));
+    const lot = () => prisma.creditLot.findUniqueOrThrow({ where: { orderId: order.id } });
+    await ok(refund(order.id, 1000));
+    expect((await lot()).remaining).toBe(0);
+    // The booking those credits paid for is cancelled in time, so they come back.
+    await ok(agent.post(`/api/me/bookings/${booking.placeId}/cancel`).send(await reviewedCancellation(agent, booking.placeId)));
+    expect((await lot()).remaining).toBe(1200);
+    vi.mocked(stripe.provider.createRefund).mockRejectedValueOnce(new PaymentProviderError('PROVIDER_REJECTED', { status: 400, providerCode: 'insufficient_funds' }));
+    expect((await refund(order.id, 1000)).status).toBe(400);
+    expect((await lot()).remaining).toBe(1200);
+    expect(await balanceOf(sample, user.id)).toBe(100 + 1200);
+    // A refund that does go through after that still takes them.
+    await ok(refund(order.id, 1000));
+    expect((await lot()).remaining).toBe(0);
+  });
+  it('gives back no more than it took when the first refund was refused too', async () => {
+    const { user, agent } = await player(100);
+    const order = await ok<OrderDetail>(agent.post(`/api/clubs/${sample.club.slug}/orders`).send({ item: { kind: 'PACKAGE', packageId: sample.package.id } }));
+    await pay(agent, order.id);
+    for (let tries = 0; tries < 2; tries += 1) {
+      vi.mocked(stripe.provider.createRefund).mockRejectedValueOnce(new PaymentProviderError('PROVIDER_REJECTED', { status: 400, providerCode: 'insufficient_funds' }));
+      expect((await refund(order.id, 12000)).status).toBe(400);
+      expect(await balanceOf(sample, user.id)).toBe(100 + 14400);
+    }
   });
 });

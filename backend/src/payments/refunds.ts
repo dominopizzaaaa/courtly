@@ -64,7 +64,7 @@ export function prepareRefund(businessId: string, orderId: string, input: Refund
     if (input.amount > left) throw new HttpError(409, `You can give back up to ${formatMoney(left, order.currency)}.`);
     if (!input.amount && order.amount) throw new HttpError(400, 'Enter how much to give back.');
 
-    await takeBackOrder(tx, order, actor.id);
+    await takeBackOrder(tx, order, actor.id, input.amount ? receipt.resultId : null);
     await recordAudit(tx, actor, {
       businessId, action: 'ORDER_REFUNDED', resourceType: 'Order', resourceId: order.id, metadata: { amount: input.amount, reason: input.reason },
       summary: `${input.amount ? `Refunded ${formatMoney(input.amount, order.currency)} of` : 'Took back'} ${order.description} for ${order.user?.name ?? order.place?.guestName ?? 'a walk-in'}`,
@@ -125,12 +125,12 @@ async function lockedRefund(tx: Tx, refundId: string) {
   return tx.paymentRefund.findUniqueOrThrow({ where: { id: refundId }, include: refundInclude });
 }
 
-/** A refund that will never happen. The buyer keeps what they bought, unless
- * another refund of the same order still stands. */
+/** A refund that will never happen. The buyer gets back what it took; a pass
+ * stays ended while another refund of the same order still stands. */
 async function closeFailedRefund(tx: Tx, refund: RefundWithParts, data: { status: 'FAILED' | 'CANCELLED'; failureCode: string | null; providerRefundId?: string }) {
   await tx.paymentRefund.update({ where: { id: refund.id }, data });
   const standing = await tx.paymentRefund.count({ where: { orderId: refund.orderId, requestedByUserId: { not: null }, status: { in: ['PENDING', 'SUCCEEDED'] } } });
-  if (refund.requestedByUserId && !standing) await giveBackOrder(tx, refund.order);
+  if (refund.requestedByUserId) await giveBackOrder(tx, refund.order, refund.id, { otherRefundStands: standing > 0 });
 }
 
 async function recordProviderFailure(refundId: string, error: PaymentProviderError) {
@@ -186,7 +186,7 @@ export function reconcileProviderRefund(refundId: string, remote: ProviderRefund
       const order = await settleRefunds(tx, refund.order);
       // Courtly's own refunds took this back when they were requested. One made
       // in the Stripe Dashboard only does once everything has been returned.
-      if (order.status === 'REFUNDED') await takeBackOrder(tx, order, refund.requestedByUserId);
+      if (order.status === 'REFUNDED') await takeBackOrder(tx, order, refund.requestedByUserId, refund.id);
     }
     await notifyRefunded(tx, refund, refund.order);
     return 'SUCCEEDED';
