@@ -143,6 +143,9 @@ export async function returnCredits(tx: Tx, holder: Holder, placeId: string, opt
       continue;
     }
     const expired = lot.expiresAt !== null && lot.expiresAt <= now;
+    // What was left in an expired lot stays expired, even when the job that
+    // empties lots has not reached this one: only the returned part gets more days.
+    if (expired) await closeCreditLot(tx, lot.id, 'EXPIRE');
     await tx.creditLot.update({ where: { id: lot.id }, data: {
       remaining: { increment: part },
       ...(expired ? { expiresAt: new Date(now.getTime() + RETURNED_CREDIT_DAYS * DAY_MS), expiryWarnedAt: null } : {}),
