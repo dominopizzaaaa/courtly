@@ -164,4 +164,29 @@ describe('invitations', () => {
     expect((await agent.get('/api/auth/me')).body.clubs).toEqual([]);
     expect((await agent.post('/api/invites/not-a-real-token-at-all-0000000000/accept').send({})).status).toBe(404);
   });
+
+  it('stop working when whoever sent them can no longer give that access', async () => {
+    // Only the owner gives TEAM, so this manager was made so directly.
+    const manager = await staff('Mona Manager', ['TEAM', 'MONEY', 'BOOKINGS']);
+    const [cashier, booker, later] = [await person('Cash Ier'), await person('Book Er'), await person('Late Ron')];
+    const forMoney = (await invite(manager.agent, cashier.email, { permissions: ['MONEY'] })).body;
+    const forBookings = (await invite(manager.agent, booker.email, { permissions: ['BOOKINGS'] })).body;
+    const forLater = (await invite(manager.agent, later.email, { permissions: ['BOOKINGS'] })).body;
+    // Taking MONEY away cancels what they invited people to with it, and nothing else.
+    expect((await owner.patch(`${base}/members/${manager.member.id}`).send({ permissions: ['TEAM', 'BOOKINGS'] })).status).toBe(200);
+    expect((await owner.get(`${base}/invites`)).body.map((open: { id: string }) => open.id)).toEqual(expect.not.arrayContaining([forMoney.id]));
+    expect((await (await signIn(cashier)).post(`/api/invites/${tokenOf(forMoney.link)}/accept`).send({})).status).toBe(410);
+    expect((await (await signIn(booker)).post(`/api/invites/${tokenOf(forBookings.link)}/accept`).send({})).status).toBe(200);
+    // However their access shrank, accepting checks it again.
+    await prisma.clubMember.update({ where: { id: manager.member.id }, data: { permissions: ['TEAM'] } });
+    const refused = await (await signIn(later)).post(`/api/invites/${tokenOf(forLater.link)}/accept`).send({});
+    expect(refused.status).toBe(410);
+    expect(refused.body.error).toContain('can no longer give this access');
+    // Removed from the team, they can give nothing.
+    await prisma.clubMember.update({ where: { id: manager.member.id }, data: { permissions: ['TEAM', 'BOOKINGS'] } });
+    const again = (await invite(manager.agent, later.email, { permissions: ['BOOKINGS'] })).body;
+    expect((await owner.delete(`${base}/members/${manager.member.id}`).send({})).status).toBe(200);
+    expect(await prisma.clubInvite.findUniqueOrThrow({ where: { id: again.id } })).toMatchObject({ revokedAt: expect.any(Date) });
+    expect((await (await signIn(later)).post(`/api/invites/${tokenOf(again.link)}/accept`).send({})).status).toBe(410);
+  });
 });

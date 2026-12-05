@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from './db.js';
 import { config } from './config.js';
 import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from './http.js';
+import { personRateLimit } from './rate-limit.js';
 import { calendarSecretAad, decryptCalendarSecret, encryptCalendarSecret } from './calendar-crypto.js';
 import {
   exchangeGoogleAuthorizationCode,
@@ -98,11 +99,18 @@ function fallbackCallbackRedirect(outcome: 'connected' | 'error') {
   return callbackRedirect('/account', outcome);
 }
 
+// Each of these calls Google or queues every booking of the person for it, so a
+// person, from however many addresses, has a budget of their own.
+const connectLimit = personRateLimit({ name: 'calendar-connect', windowMs: 60 * 60_000, limit: 20, message: { error: 'Too many tries to connect Google Calendar. Please try again in an hour.' } });
+const callbackLimit = personRateLimit({ name: 'calendar-callback', windowMs: 60 * 60_000, limit: 30, message: { error: 'Too many tries to connect Google Calendar. Please try again in an hour.' } });
+const settingsLimit = personRateLimit({ name: 'calendar-settings', windowMs: 60 * 60_000, limit: 60, message: { error: 'Too many calendar changes. Please try again in an hour.' } });
+const syncLimit = personRateLimit({ name: 'calendar-sync', windowMs: 60 * 60_000, limit: 12, message: { error: 'Your calendar was synced many times this hour. It keeps itself up to date, so please try again later.' } });
+
 calendarRouter.get('/connection', asyncRoute(async (req, res) => {
   res.json(await connectionStatus(req));
 }));
 
-calendarRouter.post('/google/connect', requireRecentAuth, asyncRoute(async (req, res) => {
+calendarRouter.post('/google/connect', requireRecentAuth, connectLimit, asyncRoute(async (req, res) => {
   assertConfigured();
   const { returnTo } = connectInput.parse(req.body);
   const state = randomBytes(32).toString('base64url');
@@ -133,7 +141,7 @@ calendarRouter.post('/google/connect', requireRecentAuth, asyncRoute(async (req,
   res.json({ authorizationUrl: googleAuthorizationUrl({ state, codeChallenge: pkceChallenge(verifier) }) });
 }));
 
-calendarRouter.get('/google/callback', asyncRoute(async (req, res) => {
+calendarRouter.get('/google/callback', callbackLimit, asyncRoute(async (req, res) => {
   if (!config.googleCalendar.enabled) {
     res.redirect(303, fallbackCallbackRedirect('error'));
     return;
@@ -300,7 +308,7 @@ calendarRouter.get('/google/callback', asyncRoute(async (req, res) => {
   }
 }));
 
-calendarRouter.patch('/connection', asyncRoute(async (req, res) => {
+calendarRouter.patch('/connection', settingsLimit, asyncRoute(async (req, res) => {
   assertConfigured();
   const body = preferencesInput.parse(req.body);
   const updated = await prisma.$transaction(async tx => {
@@ -327,7 +335,7 @@ calendarRouter.patch('/connection', asyncRoute(async (req, res) => {
   res.json(await connectionStatus(req, updated));
 }));
 
-calendarRouter.post('/sync', asyncRoute(async (req, res) => {
+calendarRouter.post('/sync', syncLimit, asyncRoute(async (req, res) => {
   z.object({}).strict().parse(req.body ?? {});
   assertConfigured();
   const connection = await prisma.calendarConnection.findUnique({ where: { userId: req.auth.user.id } });

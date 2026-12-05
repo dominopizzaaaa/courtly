@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { config } from './config.js';
 import { prisma } from './db.js';
 import { asyncRoute, HttpError, requireRecentAuth } from './http.js';
+import { personRateLimit } from './rate-limit.js';
 import {
   CURRENT_LEGAL_POLICY_SET_HASH, CURRENT_PRIVACY_NOTICE_VERSION,
   CURRENT_TERMS_VERSION, DATA_PROTECTION_OFFICER, LEGAL_DOCUMENTS_APPROVED, LEGAL_ROUTES,
@@ -196,7 +197,14 @@ privacyRouter.get('/requests', asyncRoute(async (req, res) => {
   });
 }));
 
-privacyRouter.post('/requests', asyncRoute(async (req, res) => {
+/** Each request emails every operator, and cancelling one lets another of the
+ * same kind be made, so one person has a budget of their own. */
+const requestLimit = personRateLimit({
+  name: 'privacy-request', windowMs: 24 * 60 * 60_000, limit: 10,
+  message: { error: 'You have made many privacy requests today. Please try again tomorrow, or write to us.' },
+});
+
+privacyRouter.post('/requests', requestLimit, asyncRoute(async (req, res) => {
   const body = createRequestBody.parse(req.body);
   if (!req.auth.user.emailVerifiedAt) {
     throw new HttpError(403, 'Verify your email before submitting a privacy request', {
