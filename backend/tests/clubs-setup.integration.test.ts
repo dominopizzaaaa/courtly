@@ -193,7 +193,7 @@ describe('pictures', () => {
   const url = () => `/api/clubs/${sample.club.slug}/manage/images`;
   const upload = (agent: Agent, query: string, bytes: Buffer, type = 'image/png') => agent.post(`${url()}?${query}`).set('Content-Type', type).send(bytes);
 
-  it('are checked by their bytes, stored once and cached for good', async () => {
+  it('are checked by their bytes, stored once, and cached only as long as a removal may take', async () => {
     const owner = await signIn(sample.owner);
     const first = await upload(owner, 'kind=LOGO', png);
     expect(first.status).toBe(201);
@@ -201,7 +201,10 @@ describe('pictures', () => {
     expect(second.body).toMatchObject({ kind: 'LOGO', alt: 'Our logo' });
     expect((await request(app).get(first.body.url)).status).toBe(404);
     const served = await request(app).get(second.body.url);
-    expect(served.headers).toMatchObject({ 'content-type': 'image/webp', 'cache-control': 'public, max-age=31536000, s-maxage=31536000, immutable', 'x-content-type-options': 'nosniff' });
+    expect(served.headers).toMatchObject({ 'content-type': 'image/webp', 'cache-control': 'public, max-age=86400, s-maxage=3600', 'x-content-type-options': 'nosniff' });
+    // A removed picture is gone at its address, and that answer is not kept.
+    const removed = await request(app).get(first.body.url);
+    expect([removed.status, removed.headers['cache-control'] ?? '']).not.toContainEqual(expect.stringContaining('max-age'));
     expect(served.body.equals(webp)).toBe(true);
     // Another address for the same bytes would get past that cache every time.
     expect((await request(app).get(`${second.body.url}?again=1`)).status).toBe(400);

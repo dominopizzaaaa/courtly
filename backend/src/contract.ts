@@ -361,7 +361,7 @@ type ClubSettingsFields = Partial<Omit<ClubSettings, 'slug' | 'status' | 'status
 export type UpdateClubSettingsInput = ClubSettingsFields & { was?: ClubSettingsFields };
 /** POST /manage/submit {} -> ClubSettings */
 /** POST /manage/images?kind=&memberId=&alt= with the raw image bytes; DELETE /manage/images/:id.
- *  GET /api/public/images/:id serves it with a long cache. */
+ *  GET /api/public/images/:id serves it, kept an hour by shared caches and a day by browsers. */
 export type ClubImage = { id: string; kind: 'LOGO' | 'COVER' | 'GALLERY' | 'COACH'; memberId: string | null; url: string; alt: string };
 
 /** The body of a PATCH in club setup: the fields to change and, in `was`, every
