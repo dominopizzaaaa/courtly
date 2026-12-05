@@ -78,7 +78,7 @@ export function ContactBlock({ privacy = false }: { privacy?: boolean }) {
   return <div className="rounded-2xl border border-line bg-surface p-5">
     <div className="flex items-start gap-3">
       {privacy ? <ShieldCheck size={20} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" /> : <Mail size={20} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />}
-      <div><h3 className="text-base! font-semibold">{privacy ? 'Data Protection contact' : 'Contact Courtly'}</h3><p className="mt-2 text-sm">Email <a href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a>. Please do not include passwords, full payment-card details, or unnecessary sensitive information.</p></div>
+      <div className="min-w-0"><h3 className="text-base! font-semibold">{privacy ? 'Data Protection contact' : 'Contact Courtly'}</h3><p className="mt-2 text-sm">Email <a className="wrap-anywhere" href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a>. Please do not include passwords, full payment-card details, or unnecessary sensitive information.</p></div>
     </div>
   </div>;
 }

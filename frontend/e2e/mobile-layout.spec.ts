@@ -129,3 +129,23 @@ test('with text enlarged, the bottom menu keeps its four links on a 320px screen
   }
   await fitsScreen(page);
 });
+
+test('with text enlarged, a request waiting on Today can still be answered', async ({ page }) => {
+  await signIn(page, 'owner');
+  await page.route(`**/api/clubs/${club}/manage/today`, async route => {
+    const today: ClubToday = await (await route.fetch()).json();
+    const request = walkIn('table');
+    const later = Date.now() + 3 * 86_400_000;
+    today.requests = [{ ...request, id: 'mobile-layout-request', kind: 'COACHING', title: '1-1 coaching', startAt: new Date(later).toISOString(), endAt: new Date(later + 3_600_000).toISOString(),
+      coach: { memberId: 'coach', name: 'Chen Coach' }, places: [{ ...request.places[0]!, name: 'Pat Player', status: 'REQUESTED', method: 'CREDITS', holdExpiresAt: new Date(Date.now() + 86_400_000).toISOString() }] }];
+    await route.fulfill({ json: today });
+  });
+  await page.goto(`/manage/${club}`);
+  await expect(page.getByRole('button', { name: 'Accept' })).toBeVisible();
+  await largeText(page);
+  for (const name of ['Accept', 'Decline']) {
+    const box = (await page.getByRole('button', { name }).boundingBox())!;
+    expect(box.x + box.width, `${name} is off the screen`).toBeLessThanOrEqual(page.viewportSize()!.width);
+  }
+  await fitsScreen(page);
+});

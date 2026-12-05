@@ -37,7 +37,7 @@ function Today({ options }: { options: BookingOptions }) {
     <PageHeader title="Today" description={shortDateKey(today)} actions={(desk || role.isCoach) && <Button onClick={start}><Plus size={18} aria-hidden />{desk ? 'New booking' : 'Book a 1-1'}</Button>} />
     {!data ? (error ? <LoadError message={error} retry={() => void reload()} /> : <Loading />) : <div className="space-y-8">
       {(desk || role.isCoach) && <Section title="Waiting for an answer" count={data.requests.length}>{data.requests.length
-        ? <ul className="grid gap-3 md:grid-cols-2">{data.requests.flatMap(booking => waitingPlaces(booking).map(place => <li key={place.id} className="rounded-2xl border border-warning bg-surface p-5"><AnswerRequest slug={role.slug} booking={booking} place={place} timezone={timezone} onDone={() => void reload()} /></li>))}</ul>
+        ? <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">{data.requests.flatMap(booking => waitingPlaces(booking).map(place => <li key={place.id} className="rounded-2xl border border-warning bg-surface p-5"><AnswerRequest slug={role.slug} booking={booking} place={place} timezone={timezone} onDone={() => void reload()} /></li>))}</ul>
         : <p className="text-muted">Nothing to answer.</p>}</Section>}
       {(data.takenThisMonth !== null || data.owedToCoaches !== null) && <div className="grid gap-3 sm:grid-cols-2">
         {data.takenThisMonth !== null && <Figure label="Taken this month" value={money(data.takenThisMonth, currency)} href={`${base}/orders`} link="See sales" />}
