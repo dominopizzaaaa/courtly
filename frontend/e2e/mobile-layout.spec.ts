@@ -171,3 +171,74 @@ test('a sheet moves above an iPhone keyboard, and back down when it closes', asy
   await page.evaluate(() => (window as unknown as { keyboard: (open: boolean) => void }).keyboard(false));
   await expect.poll(async () => { const now = (await sheet.boundingBox())!; return Math.round(now.y + now.height); }).toBe(await page.evaluate(() => innerHeight));
 });
+
+/** The chosen value of a menu is drawn whole: its text fits between the menu's paddings. */
+const showsItsValue = async (page: Page, name: string) => {
+  const select = page.getByRole('combobox', { name }).first();
+  await expect(select).toBeVisible();
+  const [needs, has] = await select.evaluate((menu: HTMLSelectElement) => {
+    const style = getComputedStyle(menu);
+    const pen = document.createElement('canvas').getContext('2d')!;
+    pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    return [pen.measureText(menu.selectedOptions[0]?.text ?? '').width, menu.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)];
+  });
+  expect(has, `${name} is too narrow to show its value`).toBeGreaterThanOrEqual(needs - 1);
+};
+const tall = async (page: Page, control: ReturnType<Page['getByRole']>, what: string) => {
+  const box = (await control.first().boundingBox())!;
+  expect(box.height, `${what} is too short for a finger`).toBeGreaterThanOrEqual(44);
+  return box;
+};
+
+test('small buttons, menu links and links standing alone are 44px under a finger', async ({ page }) => {
+  test.skip(!(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)), 'needs a touch screen');
+  await page.goto('/login');
+  await tall(page, page.getByRole('link', { name: 'Forgot your password?' }), 'Forgot your password?');
+  await page.goto('/');
+  await tall(page, page.getByRole('navigation', { name: 'More' }).getByRole('link', { name: 'Find a club' }), 'A footer link');
+  await tall(page, page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Clubs' }), 'Clubs in the top bar');
+
+  await signIn(page, 'owner');
+  await page.goto(`/manage/${club}/tables`);
+  await tall(page, page.getByRole('button', { name: 'Edit Normal' }), 'Edit');
+  await page.getByRole('button', { name: 'Change hours' }).click();
+  const dialog = page.getByRole('dialog');
+  // It sits beside two menus, which used to squeeze it to 16px.
+  const add = await tall(page, dialog.getByRole('button', { name: 'Add a second opening time on Monday' }), 'Add a second opening time');
+  expect(add.width).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Add closed days' }).click();
+  await tall(page, page.getByRole('dialog').locator('label', { hasText: 'All day' }), 'A tick box row');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await tall(page, page.getByRole('link', { name: 'Players', exact: true }), 'A club menu link');
+});
+
+test('with text enlarged, opening hours and a staff booking still show their times', async ({ page }) => {
+  await signIn(page, 'owner');
+  await page.goto(`/manage/${club}/tables`);
+  await largeText(page);
+  await page.getByRole('button', { name: 'Change hours' }).click();
+  await showsItsValue(page, 'Monday opens');
+  await showsItsValue(page, 'Monday closes');
+  await page.keyboard.press('Escape');
+  await fitsScreen(page);
+
+  await page.goto(`/manage/${club}/calendar`);
+  await largeText(page);
+  await page.getByRole('button', { name: 'New booking' }).click();
+  await showsItsValue(page, 'Start');
+  await showsItsValue(page, 'Length');
+});
+
+test('the desk’s player page calls a table by its kind and number', async ({ page }) => {
+  await signIn(page, 'owner');
+  const booking = walkIn('table'); booking.tables = [{ id: 'table', number: 4, tierName: 'Normal' }];
+  await page.route(`**/api/clubs/${club}/manage/players/*`, async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    await route.fulfill({ json: { ...await (await route.fetch()).json(), upcoming: [booking] } });
+  });
+  await page.goto(`/manage/${club}/players`);
+  await page.getByRole('link', { name: /Pat Player/u }).click();
+  await expect(page.getByText(/, Normal Table 4$/u)).toBeVisible();
+});
