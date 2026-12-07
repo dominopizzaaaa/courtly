@@ -1,7 +1,7 @@
 import { prisma } from '../db.js';
 import { OPEN_STATUSES, closeCheckoutAttempt } from './checkout.js';
 import type { PaymentProvider } from './provider.js';
-import { executePreparedRefund, resumableRefund } from './refunds.js';
+import { closeUnknownRefund, executePreparedRefund, resumableRefund } from './refunds.js';
 import { paymentRuntime } from './runtime.js';
 
 const RETRY_AFTER_MS = 5 * 60_000;
@@ -60,12 +60,8 @@ export async function sweepStripePayments(
   const refunds = await prisma.paymentRefund.findMany({
     where: {
       ...scope, status: 'PENDING', updatedAt: { lt: retryBefore }, paymentIntentId: { not: null },
-      // A club that disconnected Stripe cannot be asked about a refund Stripe
-      // accepted, so that one waits. One Stripe never accepted is tried once
-      // more: Stripe refuses it, and the buyer gets back what it took.
-      OR: [{ business: { paymentAccount: { deauthorizedAt: null } } }, { providerRefundId: null }],
     },
-    include: { paymentIntent: true }, orderBy: { updatedAt: 'asc' }, take,
+    include: { paymentIntent: true, business: { select: { paymentAccount: true } } }, orderBy: { updatedAt: 'asc' }, take,
   });
   for (const refund of refunds) {
     if (outOfTime()) return result;
@@ -73,7 +69,18 @@ export async function sweepStripePayments(
       where: { id: refund.id, status: 'PENDING', updatedAt: refund.updatedAt }, data: { updatedAt: new Date() },
     });
     if (!claimed.count) continue;
-    try { await executePreparedRefund(resumableRefund(refund, refund.paymentIntent!), provider); result.refunds += 1; }
+    // Stripe only answers for the account the payment was made on, while the
+    // club still has it connected. Once it is disconnected or replaced, Stripe
+    // refuses every question, and a refusal says nothing about the refund: a
+    // pending one was sent, and may have gone through. So Stripe is not asked,
+    // and the refund is closed as unknown without giving anything back.
+    const account = refund.business.paymentAccount;
+    const reachable = account && !account.deauthorizedAt && account.providerAccountId === refund.paymentIntent!.providerAccountReference;
+    try {
+      if (reachable) await executePreparedRefund(resumableRefund(refund, refund.paymentIntent!), provider);
+      else await closeUnknownRefund(refund.id);
+      result.refunds += 1;
+    }
     catch (error) {
       result.failed += 1;
       console.error(`Could not finish refund ${refund.id}`, error instanceof Error ? error.message : 'unknown error');

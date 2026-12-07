@@ -70,10 +70,11 @@ export async function cancelUnpaidPlaceOrder(tx: Tx, placeId: string): Promise<v
 
 /** Money still held for a place: paid online or at the counter, not refunded or
  * on its way back, and not already turned into credits by a cheaper move.
- * Cancelling may turn at most this into credits. */
+ * Cancelling may turn at most this into credits. Money that may have gone back
+ * (refundUnknown) is not held either: it must never also become credits. */
 export async function moneyHeldForPlace(tx: Tx, placeId: string) {
   const order = await tx.order.findFirst({ where: { placeId, status: 'PAID' } });
-  return order ? Math.max(0, order.amount - order.refundedAmount - await refundPending(tx, order.id) - await creditsGrantedForPlace(tx, placeId)) : 0;
+  return order ? Math.max(0, order.amount - order.refundedAmount - await refundPending(tx, order.id) - await refundUnknown(tx, order.id) - await creditsGrantedForPlace(tx, placeId)) : 0;
 }
 
 /* ---- Buying a package or a membership ------------------------------------ */
@@ -227,6 +228,16 @@ export const DUPLICATE_PAYMENT = 'DUPLICATE_PAYMENT';
 export const ownRefunds = (orderId: string): Prisma.PaymentRefundWhereInput => ({
   orderId, OR: [{ paymentIntentId: null }, { paymentIntent: { OR: [{ failureCode: null }, { failureCode: { not: DUPLICATE_PAYMENT } }] } }],
 });
+/** A refund Courtly could no longer ask Stripe about, because the club's Stripe
+ * account was disconnected or replaced while it was on its way. Nobody here
+ * knows whether the money went back, so what it took is never returned on a
+ * guess, and it counts as standing until Stripe says otherwise. */
+export const REFUND_OUTCOME_UNKNOWN = 'OUTCOME_UNKNOWN';
+export const unknownRefund = { status: 'FAILED', failureCode: REFUND_OUTCOME_UNKNOWN } satisfies Prisma.PaymentRefundWhereInput;
+export async function refundUnknown(tx: Tx, orderId: string) {
+  const total = await tx.paymentRefund.aggregate({ where: { ...ownRefunds(orderId), ...unknownRefund }, _sum: { amount: true } });
+  return total._sum.amount ?? 0;
+}
 export async function refundPending(tx: Tx, orderId: string) {
   const total = await tx.paymentRefund.aggregate({ where: { ...ownRefunds(orderId), status: 'PENDING' }, _sum: { amount: true } });
   return total._sum.amount ?? 0;

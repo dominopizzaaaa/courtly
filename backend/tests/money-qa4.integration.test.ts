@@ -87,6 +87,14 @@ describe('a refund made in the club’s Stripe Dashboard', () => {
 describe('a refund Stripe never answered', () => {
   const stripeIsDown = () => vi.mocked(stripe.provider.createRefund).mockRejectedValueOnce(new PaymentProviderError('PROVIDER_TIMEOUT', { status: 504, transient: true }));
   const stripeRefuses = (providerCode: string, status = 400) => vi.mocked(stripe.provider.createRefund).mockRejectedValueOnce(new PaymentProviderError('PROVIDER_REJECTED', { status, providerCode }));
+  const stripeAccepts = () => vi.mocked(stripe.provider.createRefund).mockImplementationOnce(async input => ({ id: `re_${randomUUID()}`, paymentIntentId: input.paymentIntentId, amount: input.amount, state: 'PENDING', providerStatus: 'pending', currency: 'SGD', failureCode: null }));
+  const toCheck = () => prisma.notification.findMany({ where: { userId: sample.owner.id, title: 'Check a card refund in Stripe' }, orderBy: { createdAt: 'asc' } });
+  const reconnect = () => prisma.businessPaymentAccount.update({ where: { businessId: sample.club.id }, data: { providerAccountId: account, deauthorizedAt: null, chargesEnabled: true, payoutsEnabled: true, onboardingState: 'ACTIVE' } });
+  const disconnect = () => ok(deliver('account.application.deauthorized', account, { id: 'ca_courtly', object: 'application' }));
+  const unknown = { status: 'FAILED', failureCode: 'OUTCOME_UNKNOWN' };
+  /** What Stripe says about a refund when it does report, on the account the payment was made on. */
+  const stripeSays = (row: { id: string; amount: number }, stripeId: string, status: 'succeeded' | 'failed') =>
+    ok(deliver(status === 'failed' ? 'refund.failed' : 'refund.updated', account, { id: `re_${row.id}`, payment_intent: stripeId, status, amount: row.amount, currency: 'sgd', metadata: { courtlyPaymentRefundId: row.id } }));
 
   it('tells the club when Stripe refuses it later, because nobody is watching by then', async () => {
     const { user, order } = await paidPackage();
@@ -101,39 +109,98 @@ describe('a refund Stripe never answered', () => {
     expect(await attention()).toBe(before + 1);
   });
 
-  it('does not stay pending for ever when the club then disconnects Stripe', async () => {
+  it('is closed as unknown when the club disconnects Stripe, and gives nothing back on a guess', async () => {
     const { user, order } = await paidPackage();
+    // The request timed out: Stripe may or may not have made the refund.
     stripeIsDown();
-    await refund(order.id, 12000).expect(200);
-    await ok(deliver('account.application.deauthorized', account, { id: 'ca_courtly', object: 'application' }));
+    const key = randomUUID();
+    await owner.post(manage(`/orders/${order.id}/refund`)).send({ idempotencyKey: key, amount: 12000, reason: 'Sorry' }).expect(200);
+    await disconnect();
     try {
-      // Stripe no longer lets Courtly act for this account.
-      stripeRefuses('account_invalid', 403);
-      const before = await attention();
-      await quietly(later);
-      expect(await orderNow(order.id)).toMatchObject({ status: 'PAID', refundedAmount: 0, refunds: [expect.objectContaining({ status: 'FAILED', failureCode: 'account_invalid' })] });
-      // The buyer has what the refund took, and staff can settle it another way.
-      expect(await balanceOf(sample, user.id)).toBe(14400);
-      expect(await attention()).toBe(before + 1);
-    } finally {
-      await prisma.businessPaymentAccount.update({ where: { businessId: sample.club.id }, data: { deauthorizedAt: null, chargesEnabled: true, payoutsEnabled: true, onboardingState: 'ACTIVE' } });
+      vi.mocked(stripe.provider.createRefund).mockClear();
+      const [failed, checks] = [await attention(), (await toCheck()).length];
+      await later();
+      // Stripe refuses every question about a disconnected account, which says nothing about the refund, so it is not asked.
+      expect(stripe.provider.createRefund).not.toHaveBeenCalled();
+      expect(await orderNow(order.id)).toMatchObject({ status: 'PAID', refundedAmount: 0, refunds: [expect.objectContaining(unknown)] });
+      // The money may have gone back, so the credits stay taken.
+      expect(await balanceOf(sample, user.id)).toBe(0);
+      expect(await attention()).toBe(failed);
+      const notices = await toCheck();
+      expect(notices).toHaveLength(checks + 1);
+      expect(notices.at(-1)!.body).toMatch(/could not find out whether this refund reached the player.*Stripe Dashboard.*If it did not go through, pay the player back another way.*has not been returned/su);
+      // It no longer shows as on its way, and pressing the old button again explains why.
+      expect((await owner.get(manage('/orders')).expect(200)).body.items.find((item: OrderDetail) => item.id === order.id)).toMatchObject({ refundPending: 0 });
+      const again = await owner.post(manage(`/orders/${order.id}/refund`)).send({ idempotencyKey: key, amount: 12000, reason: 'Sorry' });
+      expect([again.status, again.body.error]).toEqual([409, expect.stringContaining('could not find out whether this refund reached the player')]);
+      // Another pass adds nothing.
+      await later();
+      expect(await toCheck()).toHaveLength(checks + 1);
+    } finally { await reconnect(); }
+  });
+
+  it('never returns the credits as well, whatever staff try next, and lands where Stripe says if it ever reports', async () => {
+    for (const outcome of ['succeeded', 'failed'] as const) {
+      const { user, order, stripeId } = await paidPackage();
+      stripeIsDown();
+      await refund(order.id, 12000).expect(200);
+      await disconnect();
+      try {
+        await later();
+        const first = await prisma.paymentRefund.findFirstOrThrow({ where: { orderId: order.id } });
+        expect(first).toMatchObject(unknown);
+        // Staff are not blocked, but a second refund Stripe refuses must not hand back what the first one took.
+        stripeRefuses('account_invalid', 403);
+        expect((await refund(order.id, 12000)).status).toBe(400);
+        expect(await balanceOf(sample, user.id)).toBe(0);
+        // Stripe reports on the first one after all.
+        await stripeSays(first, stripeId, outcome);
+        if (outcome === 'succeeded') {
+          expect(await orderNow(order.id)).toMatchObject({ status: 'REFUNDED', refundedAmount: 12000 });
+          expect(await balanceOf(sample, user.id)).toBe(0);
+        } else {
+          expect(await orderNow(order.id)).toMatchObject({ status: 'PAID', refundedAmount: 0 });
+          expect(await prisma.paymentRefund.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({ status: 'FAILED', failureCode: null });
+          // Now it is known not to have gone through, so what it took comes back, once.
+          expect(await balanceOf(sample, user.id)).toBe(14400);
+          await stripeSays(first, stripeId, outcome);
+          expect(await balanceOf(sample, user.id)).toBe(14400);
+        }
+      } finally { await reconnect(); }
     }
   });
 
-  it('keeps waiting for one Stripe had accepted before the club disconnected', async () => {
-    const { user, order } = await paidPackage();
-    vi.mocked(stripe.provider.createRefund).mockImplementationOnce(async input => ({ id: `re_${randomUUID()}`, paymentIntentId: input.paymentIntentId, amount: input.amount, state: 'PENDING', providerStatus: 'pending', currency: 'SGD', failureCode: null }));
-    await refund(order.id, 12000).expect(200);
-    await ok(deliver('account.application.deauthorized', account, { id: 'ca_courtly', object: 'application' }));
+  it('is closed as unknown too when Stripe had accepted it, or the club now uses another Stripe account', async () => {
+    for (const how of ['disconnected', 'replaced'] as const) {
+      const { user, order } = await paidPackage();
+      stripeAccepts();
+      await refund(order.id, 12000).expect(200);
+      if (how === 'disconnected') await disconnect();
+      // Connecting again makes a new account; the payment stays on the old one.
+      else await prisma.businessPaymentAccount.update({ where: { businessId: sample.club.id }, data: { providerAccountId: `acct_${randomUUID()}`, deauthorizedAt: null } });
+      try {
+        await later();
+        expect(stripe.provider.retrieveRefund).not.toHaveBeenCalled();
+        expect(await orderNow(order.id)).toMatchObject({ status: 'PAID', refunds: [expect.objectContaining(unknown)] });
+        expect(await balanceOf(sample, user.id)).toBe(0);
+      } finally { await reconnect(); }
+    }
+  });
+
+  it('does not let the same money become credits when its booking is cancelled afterwards', async () => {
+    const user = await newPerson('Careful Booker'); const agent = await signIn(user);
+    const held = await ok<MyBooking>(agent.post(`/api/clubs/${sample.club.slug}/bookings`).send({ target: tableTarget(sample, clubHour(sample, 10, 10).at, 7), method: 'CARD', expectedPrice: 1600, idempotencyKey: retryKey() }));
+    const intent = await opened(agent, held.orderId!);
+    await ok(deliver('payment_intent.succeeded', account, succeededEvent(stripe.pay(intent.stripeId), intent.id)));
+    stripeIsDown();
+    await refund(held.orderId!, 1000).expect(200);
+    await disconnect();
     try {
       await later();
-      expect(stripe.provider.retrieveRefund).not.toHaveBeenCalled();
-      // The money is on its way, so the credits stay taken back.
-      expect(await orderNow(order.id)).toMatchObject({ status: 'PAID', refunds: [expect.objectContaining({ status: 'PENDING' })] });
-      expect(await balanceOf(sample, user.id)).toBe(0);
-    } finally {
-      await prisma.businessPaymentAccount.update({ where: { businessId: sample.club.id }, data: { deauthorizedAt: null, chargesEnabled: true, payoutsEnabled: true, onboardingState: 'ACTIVE' } });
-    }
+      await ok(agent.post(`/api/me/bookings/${held.placeId}/cancel`).send(await reviewedCancellation(agent, held.placeId)));
+      // Only the S$6 that certainly stayed becomes credits.
+      expect(await balanceOf(sample, user.id)).toBe(600);
+    } finally { await reconnect(); }
   });
 });
 
@@ -150,7 +217,7 @@ describe('a card booking moved to a cheaper time while its refund was on its way
     const row = await prisma.paymentRefund.findFirstOrThrow({ where: { orderId: held.orderId! } });
     const answer = (status: string) => ok(deliver(status === 'failed' ? 'refund.failed' : 'refund.updated', account, { id: row.providerRefundId, payment_intent: intent.stripeId, status, amount, currency: 'sgd', metadata: { courtlyPaymentRefundId: row.id } }));
     const cancel = async () => ok(agent.post(`/api/me/bookings/${held.placeId}/cancel`).send(await reviewedCancellation(agent, held.placeId)));
-    return { user, answer, cancel };
+    return { user, answer, cancel, placeId: held.placeId };
   }
 
   it('gets the difference as credits when Stripe refuses the refund, and no more than was paid', async () => {
@@ -160,6 +227,8 @@ describe('a card booking moved to a cheaper time while its refund was on its way
     await answer('failed');
     expect(await balanceOf(sample, user.id)).toBe(400);
     expect((await noticesTo(user.id)).at(-1)).toMatchObject({ title: '4 credits added', body: expect.stringContaining('moved to a cheaper time') });
+    // The club hears about the credits too, and that the refund itself is still owed.
+    expect((await noticesTo(sample.owner.id)).at(-1)).toMatchObject({ title: 'A card refund did not go through', body: expect.stringMatching(/moved to a cheaper time.*4 credits.*still to be made/su) });
     // Stripe repeating itself adds nothing.
     await answer('failed');
     expect(await balanceOf(sample, user.id)).toBe(400);
@@ -174,6 +243,25 @@ describe('a card booking moved to a cheaper time while its refund was on its way
     await answer('failed');
     expect(await balanceOf(sample, user.id)).toBe(400);
     await cancel();
+    expect(await balanceOf(sample, user.id)).toBe(1600);
+  });
+
+  it('still gets the difference after cancelling too late, and never the price of the late cancellation', async () => {
+    const { user, answer, cancel, placeId } = await refunding(16, 1600);
+    // Time passes: the free cancellation limit is behind them when they cancel.
+    const { bookingId } = await prisma.place.findUniqueOrThrow({ where: { id: placeId } });
+    const soon = { startAt: new Date(clubHour(sample, 1, 16).at), endAt: new Date(Date.parse(clubHour(sample, 1, 16).at) + 3_600_000) };
+    await prisma.$transaction([prisma.bookingTable.updateMany({ where: { bookingId }, data: soon }), prisma.booking.update({ where: { id: bookingId }, data: soon })]);
+    await cancel();
+    expect(await prisma.place.findUniqueOrThrow({ where: { id: placeId } })).toMatchObject({ status: 'CANCELLED', lateCancel: true });
+    expect(await balanceOf(sample, user.id)).toBe(0);
+    await answer('failed');
+    // S$16 was paid for what became a S$12 booking: 4 credits, and the S$12 stays with the club.
+    expect(await balanceOf(sample, user.id)).toBe(400);
+    await answer('failed');
+    expect(await balanceOf(sample, user.id)).toBe(400);
+    // Staff can still give the late cancellation itself back, and that is all there is.
+    await ok(owner.post(manage(`/places/${placeId}/cancel`)).send({ reason: '', giveBack: true }));
     expect(await balanceOf(sample, user.id)).toBe(1600);
   });
 
