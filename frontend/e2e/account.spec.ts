@@ -1,9 +1,39 @@
 import { createHmac } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import type { Me, NotificationItem } from '../src/lib/contract';
 import { installFakeApi } from './fixtures';
+import { sampleBooking } from './fixtures/club';
 import { expectGoodPage, fillSignIn, sampleOwner, signIn } from './fixtures/pages';
 
 test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
+test('a booking notification shows the club and opens the booking address', async ({ page }) => {
+  const booking = sampleBooking();
+  const me: Me = {
+    user: { id: 'notice-player', name: 'Pat Player', email: 'player@sample.test', phone: '', emailVerified: true },
+    clubs: [], unreadNotifications: 0,
+  };
+  const time = 'Fri 11 Dec, 7:30 pm to 8:30 pm';
+  const notice: NotificationItem = {
+    id: 'booking-notice', type: 'BOOKING_CONFIRMED', title: 'Booked: Normal Table 3',
+    body: `${time} at ${booking.club.name}, ${booking.outlet.name}. ${booking.outlet.address}.`,
+    href: `/bookings/${booking.placeId}`, clubName: booking.club.name,
+    createdAt: '2026-12-08T00:00:00.000Z', readAt: '2026-12-08T00:01:00.000Z',
+  };
+  await page.route('**/api/auth/me', route => route.fulfill({ json: me }));
+  await page.route('**/api/me/notifications', route => route.fulfill({ json: { items: [notice], nextCursor: null } }));
+  await page.route(`**/api/me/bookings/${booking.placeId}`, route => route.fulfill({ json: booking }));
+
+  await page.goto('/notifications');
+  const row = page.getByRole('link', { name: /^Booked: Normal Table 3/u });
+  await expect(row.getByText(booking.club.name, { exact: true })).toBeVisible();
+  await expect(row.getByText(time, { exact: true })).toBeVisible();
+  await expect(page.getByText(booking.outlet.address)).toHaveCount(0);
+
+  await row.click();
+  await expect(page).toHaveURL(notice.href);
+  await expect(page.getByText(booking.outlet.address, { exact: true })).toBeVisible();
+});
 
 test('sign up, look around the account, sign out and sign in again', async ({ page }) => {
   await installFakeApi(page); // only for "coming up" on the home page; everything else here is the real API

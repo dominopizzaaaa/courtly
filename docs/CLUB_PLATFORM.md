@@ -284,9 +284,9 @@ shrunk in the browser and the API refuses more than 600 KB.
 
 ## 9. Engineering rules
 
-- The notification list shows short summaries for routine booking confirmations,
-  reminders, credit top-ups and refunds, with the club named separately.
-  Each notice still opens its booking, wallet or payment.
+- Booking confirmations, acceptances and reminders show the session time and
+  club. Press the notice to open that booking and see the outlet address.
+  Credit top-up and refund notices show a short summary and open the wallet or payment.
 
 - One owner per fact: `pricing.ts` (price), `bookings/availability.ts` (what is free),
   `bookings/engine.ts` (create/move/cancel), `money/credits.ts` (balances),

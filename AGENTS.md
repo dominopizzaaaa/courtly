@@ -426,7 +426,8 @@ schema `legacy_20261204`. Nothing reads it.
 ### 5.17.1 — 2026-12-08
 
 Routine booking, credit top-up and refund notifications are shorter, including
-ones already in the list.
+ones already in the list. Press a booking confirmation, acceptance or reminder
+to see the address on that booking.
 
 ### 5.17.0 — 2026-12-07
 

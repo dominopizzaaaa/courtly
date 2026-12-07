@@ -6,11 +6,10 @@ export function notificationSummary({ type, title, body, href, clubName }: Notif
   if (!clubName) return body;
 
   if (href.startsWith('/bookings/') &&
-      ((type === 'BOOKING_CONFIRMED' && title.startsWith('Booked: ')) || type === 'BOOKING_REMINDER')) {
-    const locationStart = body.indexOf(` at ${clubName}, `);
-    const when = locationStart > 0 ? body.slice(0, locationStart) : '';
-    // Keep the full message for guest bookings and multi-date confirmations.
-    if (when && !/(?:, and \d+ more weekly dates?\.|\. For )/u.test(body)) return when;
+      (type === 'BOOKING_CONFIRMED' || type === 'BOOKING_REMINDER' || type === 'REQUEST_ACCEPTED')) {
+    // The saved message uses clubSpan and may predate a change to the club's name.
+    const timing = /^(\p{L}+ \d{1,2} \p{L}+, \d{1,2}:\d{2} (?:am|pm) to \d{1,2}:\d{2} (?:am|pm)) at /u.exec(body);
+    if (timing?.[1]) return timing[1];
   }
 
   if (type === 'CREDITS_ADDED' && href === '/wallet' && / credits? added$/u.test(title)) {

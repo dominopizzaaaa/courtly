@@ -10,16 +10,18 @@ const booking: NotificationItem = {
   href: '/bookings/place-1', clubName, readAt: null, createdAt: '2026-12-07T15:58:00.000Z',
 };
 
-it('keeps the time in player booking confirmations and reminders', () => {
+it('keeps the time in player booking confirmations, acceptances and reminders', () => {
   expect(notificationSummary(booking)).toBe(when);
+  expect(notificationSummary({ ...booking, type: 'REQUEST_ACCEPTED', title: 'Accepted: Private Table 7' })).toBe(when);
   expect(notificationSummary({ ...booking, type: 'BOOKING_REMINDER', title: 'Coming up: Private Table 7' })).toBe(when);
+  expect(notificationSummary({ ...booking, clubName: 'Renamed Table Tennis Club' })).toBe(when);
 });
 
-it('keeps guest and repeat booking details', () => {
+it('leaves guest and repeat booking details to the booking page', () => {
   for (const body of [
     `${booking.body} For Sam.`,
     `${when} at ${clubName}, Main hall, and 2 more weekly dates.`,
-  ]) expect(notificationSummary({ ...booking, body })).toBe(body);
+  ]) expect(notificationSummary({ ...booking, body })).toBe(when);
 });
 
 it('shows expiry in old and new top-up notices', () => {
