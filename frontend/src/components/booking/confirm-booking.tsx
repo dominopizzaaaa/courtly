@@ -16,7 +16,7 @@ import { approvalText, freeCancelText, refusedPassText, tableName } from '@/lib/
 import type { BookingTarget, ClassSession, ClubSite, CreateBookingInput, MyBooking, Quote, TableSlots, Wallet } from '@/lib/contract';
 import { useSession } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
-import { credits, dateKey, money } from '@/lib/utils';
+import { dateKey, money } from '@/lib/utils';
 
 /** `title` fits the reason. `placeId` when they already have this themselves.
  * `retry` when the very same choice may work in a moment. */
@@ -110,7 +110,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
   const methods = quote?.methods ?? [];
   const method = methods.find(item => methodKey(item) === picked && usable(item)) ?? methods.find(usable) ?? null;
   const creditsMethod = methods.find(item => item.method === 'CREDITS');
-  // Only needed to explain why some of their credits don't count here.
+  // Used to explain when only part of the club balance can pay for this booking.
   const wallet = useApi<Wallet>(userId ? `/clubs/${club.slug}/wallet` : null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -148,7 +148,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
         else setFailure(failureOf(cause, target.kind));
       } else if (code === 'ALREADY_YOURS' || code === 'TIME_NOT_BOOKABLE') { setFailure(failureOf(cause, target.kind)); } else if (code === 'QUOTE_CHANGED' || code === 'NOT_ENOUGH_CREDITS') {
         const [next] = await Promise.all([loadQuote(), wallet.reload()]);
-        if (next) setNotice(code === 'NOT_ENOUGH_CREDITS' ? 'You don’t have enough credits for this any more. Buy more or pay another way.'
+        if (next) setNotice(code === 'NOT_ENOUGH_CREDITS' ? 'You no longer have enough credits for this booking. Buy credits or choose another way to pay.'
           : next.price === quote.price ? 'The details of this booking changed. Check them, then book.' : `The price changed from ${money(quote.price, club.currency)} to ${money(next.price, club.currency)}. Check it, then book.`);
       } else if (errorMessage(cause) === unknownWriteMessage) setNotice(<>We lost the connection, so we don’t know if that went through. Look in <Link href="/bookings" className="font-semibold underline underline-offset-4">My bookings</Link> first. You can also press the button again: it never books the same thing twice.</>);
       else setNotice(errorMessage(cause));
@@ -195,5 +195,5 @@ function submitLabel(quote: Quote, method: Method | null, currency: string) {
   if (!method) return quote.needsApproval ? 'Send request' : 'Book';
   if (method.method === 'CARD') return quote.needsApproval ? 'Send request' : `Go to payment, ${money(quote.price, currency)}`;
   const verb = quote.needsApproval ? 'Send request' : 'Book';
-  return method.method === 'PASS' ? `${verb} with membership` : `${verb} for ${credits(quote.price)}`;
+  return method.method === 'PASS' ? `${verb} with membership` : `${verb} with credits`;
 }

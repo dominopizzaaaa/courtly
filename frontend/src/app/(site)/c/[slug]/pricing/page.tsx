@@ -11,7 +11,7 @@ import { POLICY_PATHS } from '@/lib/policies';
 type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const club = await loadClubSite((await params).slug);
-  return { title: 'Prices', description: `Table prices, packages and memberships at ${club.name}.`, alternates: { canonical: `/c/${club.slug}/pricing` } };
+  return { title: 'Prices', description: `Table prices, credit top-ups and memberships at ${club.name}.`, alternates: { canonical: `/c/${club.slug}/pricing` } };
 }
 
 export default async function PricingPage({ params }: Props) {
@@ -20,9 +20,9 @@ export default async function PricingPage({ params }: Props) {
   const sells = club.packages.length > 0 || club.passPlans.length > 0;
   if (!offers.pricing && !offers.classes && !offers.coaching) return <EmptyState title="No prices yet">Ask the club what it costs to play.</EmptyState>;
   return <>
-    <PageHeader title="Prices" description={!club.onlinePayment ? 'What it costs to play here.' : sells ? 'Pay each time, or buy a package or membership and pay less.' : 'Pay each time you play.'} />
+    <PageHeader title="Prices" description={!club.onlinePayment ? 'What it costs to play here.' : sells ? 'Pay each time you book, or use credits or a membership.' : 'Pay each time you play.'} />
     {!club.onlinePayment && <PayAtClub club={club} use="TABLE" className="mb-10" />}
-    {sells && <><PricingList club={club} /><p className="mt-5 max-w-2xl text-sm text-muted">One credit pays for S$1 of these prices, only at {club.name}. Credits can’t be turned back into money. <Link href={POLICY_PATHS.packageTerms} className="underline underline-offset-4">Read the terms</Link>.</p></>}
+    {sells && <><PricingList club={club} /><p className="mt-5 max-w-2xl text-sm text-muted">One credit pays for S$1 of eligible bookings at {club.name}. <Link href={POLICY_PATHS.packageTerms} className="underline underline-offset-4">Read the terms</Link>.</p></>}
     {offers.tables && <section className="mt-12"><Heading title="Tables" href={`/c/${club.slug}/tables`} link="Book a table" /><TableRates club={club} /></section>}
     {offers.classes && <section className="mt-12"><Heading title="Classes" href={`/c/${club.slug}/classes`} link="See dates" /><ClassRates club={club} /></section>}
     {offers.coaching && <section className="mt-12"><Heading title="1-1 coaching" href={`/c/${club.slug}/coaching`} link="Book a 1-1" /><CoachingRates club={club} /></section>}

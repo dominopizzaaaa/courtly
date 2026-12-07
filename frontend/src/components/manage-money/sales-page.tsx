@@ -39,7 +39,7 @@ export function SalesPage() {
     } catch (cause) { toast.error(errorMessage(cause)); } finally { setDownloading(false); }
   }
   return <>
-    <PageHeader title="Sales" description="Everything paid online or recorded at the counter. Credits spent on bookings are not sales; the sale was the package." actions={<Button variant="outline" busy={downloading} onClick={() => void download()}><Download size={18} aria-hidden />Download list</Button>} />
+    <PageHeader title="Sales" description="Payments made online or recorded at the counter, including when players buy credits." actions={<Button variant="outline" busy={downloading} onClick={() => void download()}><Download size={18} aria-hidden />Download list</Button>} />
     <div className="mb-5 space-y-4">
       <Segmented label="Show" value={status} onChange={setStatus} options={[{ value: 'PAID', label: 'Paid' }, { value: 'REFUNDED', label: 'Refunded' }, { value: 'PENDING', label: 'Waiting' }, { value: 'ALL', label: 'All' }]} />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-4 sm:grid-cols-[1fr_11rem_11rem]">

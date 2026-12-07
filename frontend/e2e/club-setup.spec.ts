@@ -134,20 +134,19 @@ test('a new owner sets up a club and publishes it', async ({ page }) => {
   await page.getByText('No', { exact: true }).click();
   await page.getByRole('button', { name: 'Save business details' }).click();
   await expect(page.getByText('Everything needed is ready.')).toBeVisible();
-  const packageStep = page.getByRole('link', { name: /Add your credit packages/ });
+  const packageStep = page.getByRole('link', { name: /Set up credit top-ups/ });
   await expect(packageStep).toContainText('Next step');
   await packageStep.click();
-  await page.getByRole('button', { name: 'Add your first package' }).click();
-  await page.getByLabel('Name').fill('10 + 2 hours');
-  await page.getByLabel('Price', { exact: true }).fill('140');
-  await page.getByLabel('Credits they get').fill('168');
-  await expect(page.getByText(/\$140 gives 168 credits = 12 hours on Normal\./)).toBeVisible();
-  await page.getByText('Only some things').click();
+  await page.getByRole('button', { name: 'Add your first top-up' }).click();
+  await page.getByLabel('Name').fill('100-credit top-up');
+  await page.getByLabel('Price', { exact: true }).fill('80');
+  await page.getByLabel('Credits they get').fill('100');
+  await expect(page.getByText(/\$80 gives 100 credits/)).toBeVisible();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('For tables only')).toBeVisible();
+  await expect(page.getByText('For tables, classes and 1-1')).toBeVisible();
   await fitsAndReads(page);
   await page.goto(`/manage/${slug}/settings`);
-  await expect(packageStep).toHaveAccessibleName(/Done: Add your credit packages/);
+  await expect(packageStep).toHaveAccessibleName(/Done: Set up credit top-ups/);
   await page.getByRole('button', { name: 'Publish club' }).click();
   await expect(page.getByText('Your club is published.')).toBeVisible();
   await fitsAndReads(page);
@@ -267,7 +266,7 @@ test('two people editing the same package and hours never undo each other', asyn
   for (const one of [page, other]) { await one.goto(`/manage/${slug}/packages`); await one.getByRole('button', { name: 'Edit Ten hours' }).click(); }
   await page.getByLabel('Price', { exact: true }).fill('130');
   await save(page);
-  await expect(page.getByText('Package saved')).toBeVisible();
+  await expect(page.getByText('Top-up saved')).toBeVisible();
   // The price changed, so the credits it buys have to be looked at again.
   await other.getByLabel('Credits they get').fill('160');
   await other.getByLabel('Description').fill('For regulars');
@@ -278,7 +277,7 @@ test('two people editing the same package and hours never undo each other', asyn
   await expect(other.getByLabel('Credits they get')).toHaveValue('160');
   expect(await saved()).toMatchObject({ price: 13000, credits: 14400, description: '' });
   await save(other);
-  await expect(other.getByText('Package saved')).toBeVisible();
+  await expect(other.getByText('Top-up saved')).toBeVisible();
   expect(await saved()).toMatchObject({ price: 13000, credits: 16000, description: 'For regulars' });
 
   for (const one of [page, other]) { await one.goto(`/manage/${slug}/tables`); await one.getByRole('button', { name: 'Change hours' }).click(); }

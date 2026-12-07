@@ -30,7 +30,7 @@ export function PlayerPage({ userId }: { userId: string }) {
   const close = () => setDialog(null);
   return <>
     <PageHeader title={data.name} description={<><a href={`mailto:${data.email}`} className="break-all underline underline-offset-4">{data.email}</a>{data.phone && <><br /><a href={`tel:${data.phone.replace(/\s/gu, '')}`} className="underline underline-offset-4">{data.phone}</a></>}</>}
-      actions={<><Button onClick={() => setDialog('SALE')}>Sell a package or membership</Button><Button variant="outline" onClick={() => setDialog('CREDITS')}>Add or take credits</Button></>} />
+      actions={<><Button onClick={() => setDialog('SALE')}>Sell credits or a membership</Button><Button variant="outline" onClick={() => setDialog('CREDITS')}>Add or take credits</Button></>} />
     <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
       <div className="space-y-5">
         <Card><h2 className="mb-2 font-semibold">Credits</h2><Balance wallet={data.wallet} />

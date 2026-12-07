@@ -62,7 +62,7 @@ export function SignInFirst({ club, kind, here, startAt }: { club: ClubSite; kin
     {club.onlinePayment ? <p className="mt-1.5 text-muted">Your choice is kept. You’ll come straight back here to pay and confirm.</p>
       : <><PayAtClub club={club} use={kind} className="mt-3" /><p className="mt-4">Do you have credits{passes && ' or a membership'} here already? Then sign in. Your choice is kept, and you’ll come straight back here.</p></>}
     <div className="mt-4 grid gap-2 sm:flex"><Button asChild size="lg"><Link href={signInHref(here)}>Sign in</Link></Button><Button asChild size="lg" variant="outline"><Link href={signInHref(here, '/signup')}>Create an account</Link></Button></div>
-    <p className="mt-5 text-sm text-muted">{club.onlinePayment && `Pay by card or PayNow, or with credits${passes ? ' or a membership' : ''}. `}{kind === 'COACHING' && 'The coach has to say yes first. '}{freeCancelText(until, club.timezone)}</p>
+    <p className="mt-5 text-sm text-muted">{club.onlinePayment && `Pay for this booking by card or PayNow, or use credits${passes ? ' or a membership' : ''}. `}{kind === 'COACHING' && 'The coach has to say yes first. '}{freeCancelText(until, club.timezone)}</p>
   </section>;
 }
 
@@ -81,13 +81,13 @@ export function AlreadyThen({ overlap, kind, timezone, again, onCarryOn }: { ove
 /** Leads to every way the club can be reached. */
 const AskClub = ({ club }: { club: ClubSite }) => <Link href={`/c/${club.slug}#ask-the-club`} className="font-semibold text-ink underline underline-offset-4">Ask {club.name}</Link>;
 
-/** Packages that would pay for this, when credits run short. */
+/** Credit top-ups that work for this booking. */
 export function BuyCredits({ club, kind, short, here }: { club: ClubSite; kind: BookingTarget['kind']; short: number; here: string }) {
   if (!club.onlinePayment) return <PayAtClub club={club} use={kind} className="mt-4" />;
   const packages = packagesFor(club.packages, kind).filter(item => item.price > 0).sort((a, b) => Number(b.credits >= short) - Number(a.credits >= short) || a.price - b.price).slice(0, 3);
-  if (!packages.length) return <p className="mt-3 text-sm text-muted">You need {credits(short)} more to use credits for this. <AskClub club={club} /> how to get them.</p>;
+  if (!packages.length) return <p className="mt-3 text-sm text-muted">You need {credits(short)} more for this booking. <AskClub club={club} /> about buying credits.</p>;
   return <section aria-labelledby="buy-credits" className="mt-4 rounded-2xl border border-line bg-surface p-4">
-    <h3 id="buy-credits" className="font-semibold">Buy credits for {creditUseWords[kind]}</h3><p className="text-sm text-muted">You need {credits(short)} more. Afterwards you come back here.</p>
+    <h3 id="buy-credits" className="font-semibold">Buy credits for {creditUseWords[kind]}</h3><p className="text-sm text-muted">You need {credits(short)} more. After buying credits, you’ll return here to book.</p>
     <ul className="mt-2 divide-y divide-line">{packages.map(item => <li key={item.id} className="flex items-center justify-between gap-4 py-3">
       <div className="min-w-0 text-sm"><p className="font-semibold">{item.name}</p><p className="text-muted">{[credits(item.credits), creditUseLabel(item.usableFor)].filter(Boolean).join('. ')}</p></div>
       <BuyButton slug={club.slug} item={{ kind: 'PACKAGE', packageId: item.id }} next={here} variant="outline" className="shrink-0" aria-label={`Buy ${item.name} for ${money(item.price, club.currency)}`}>Buy, {money(item.price, club.currency)}</BuyButton>
@@ -95,17 +95,17 @@ export function BuyCredits({ club, kind, short, here }: { club: ClubSite; kind: 
   </section>;
 }
 
-/** Says which credits count when some are limited to other things. */
+/** The quote counts only credits eligible for this booking. */
 function creditsHeld(balance: number, total: number | null, kind: BookingTarget['kind']) {
-  return total !== null && total !== balance ? `You have ${credits(balance)} you can use for ${creditUseWords[kind]}, out of ${credits(total)} in all` : `You have ${credits(balance)}`;
+  return total !== null && total !== balance ? `${credits(balance)} available for ${creditUseWords[kind]} out of ${credits(total)} total.` : `${credits(balance)} available.`;
 }
 
 export function MethodRow({ method, club, price, kind, total, needsApproval, checked, onPick }: { method: Method; club: ClubSite; price: number; kind: BookingTarget['kind']; total: number | null; needsApproval: boolean; checked: boolean; onPick: () => void }) {
   const enough = usable(method);
   const { icon: Icon, label, detail } = method.method === 'CREDITS' ? {
-    icon: Coins, label: `Credits, ${credits(price)}`, detail: `${creditsHeld(method.balance, total, kind)}. ${enough ? `${credits(method.balance - price)} left after this.` : 'That isn’t enough.'}`,
+    icon: Coins, label: `Use ${credits(price)}`, detail: `${creditsHeld(method.balance, total, kind)} ${enough ? `${credits(method.balance - price)} left after booking.` : 'That doesn’t cover this booking.'}`,
   } : method.method === 'PASS' ? { icon: BadgeCheck, label: method.name, detail: 'Your membership covers this. Nothing to pay.' }
-    : { icon: CreditCard, label: `Card or PayNow, ${money(price, club.currency)}`, detail: needsApproval ? `You pay ${club.name} after the answer is yes.` : `You pay ${club.name} on the next page.` };
+    : { icon: CreditCard, label: `Pay ${money(price, club.currency)} for this booking`, detail: needsApproval ? 'Pay by card or PayNow after approval.' : 'Pay by card or PayNow on the next page.' };
   return <label className={cn('flex items-center gap-3.5 rounded-2xl border p-4 font-normal transition-colors', checked ? 'border-brand bg-brand-soft' : enough ? 'border-line bg-surface hover:bg-sunken' : 'cursor-not-allowed border-line bg-sunken')}>
     <input type="radio" name="method" checked={checked} disabled={!enough} onChange={onPick} />
     <span className="min-w-0 flex-1"><span className="block text-base font-semibold">{label}</span><span className="block text-muted">{detail}</span></span><Icon size={20} aria-hidden className="shrink-0 text-muted" />

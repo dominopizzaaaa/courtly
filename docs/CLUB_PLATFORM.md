@@ -88,12 +88,14 @@ tennis. Do not bring them back without an owner decision.
 
 - All money is integer cents. **One credit is S$1 of list price**, so credits
   are also integer cents and every bookable thing has one `price`. Discounts
-  come from packages granting more credits than they cost (S$120 → 144).
-- Credits belong to one player at one club and never work at another. A package
-  works for tables, classes and 1-1 unless the club limits it to some of those
-  (`usableFor`; empty means everything). Screens show one total, and what can be
-  spent on the thing being booked when limited credits make that different. A
-  package says what it works for before it is bought.
+  come from top-ups granting more credits than they cost, such as 100 for S$80.
+- Credits belong to one player at one club. A new top-up covers tables, classes
+  and 1-1 by default. A club may choose to limit an offer to some activities
+  (`usableFor`; empty means everything). The offer shows its price, credits,
+  expiry and any limits before purchase. Previously sold credits keep their
+  terms. Players see one balance per club and the amount eligible at checkout.
+  They can use credits or pay for the individual booking if online payment is
+  available.
 - `CreditLot` is one grant with its own expiry; `CreditEntry` is the append-only
   history. Spending uses the lot that
   expires soonest, then limited credits before flexible ones. Only `credits.ts` writes
@@ -101,9 +103,8 @@ tennis. Do not bring them back without an owner decision.
 - Ways to pay: `CREDITS`, `CARD` (card or PayNow through the club's own Stripe
   account), `PASS` (a membership covers the table), `COUNTER` (an admin took
   cash or a transfer) and `FREE` (admin only).
-- Buying packages and passes online through Stripe is the main path. An admin
-  can also give a player a package, pass or credits after payment at the
-  counter.
+- Players can buy credits and memberships online through Stripe. Staff can also
+  record a top-up or membership sale after payment at the counter.
 - A club that takes no online payment says so, with its contact buttons, before
   anyone is asked for an account. Its players book with credits or a membership
   the club gave them.
@@ -111,9 +112,9 @@ tennis. Do not bring them back without an owner decision.
   weekday/time windows for one fixed period, with an optional limit on bookings
   per day. One membership holds one table at a time. Its
   owner may use it to book for someone else. No auto-renewal.
-- Credit packages have their own optional setup step once the required club
+- Credit top-ups have their own optional setup step once the required club
   details are complete.
-- Every package has its own validity in days, or none. Admins can extend a
+- Every top-up has its own validity in days, or none. Admins can extend a
   player's credits. Players are emailed before credits expire.
 - Buying the same pass again before it ends starts the new one when the old one
   ends. Owners are reminded 3 days before a pass ends, and 14 days before credits

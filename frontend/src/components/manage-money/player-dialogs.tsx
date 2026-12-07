@@ -34,7 +34,7 @@ function useStaffWrite({ slug, player, open, onChange }: Props) {
   };
 }
 
-/** Sell or give a package or membership after the player paid in person. */
+/** Sell or give credits or a membership after the player paid in person. */
 export function SaleDialog(props: Props) {
   const { slug, player, open, onClose } = props;
   const write = useStaffWrite(props);
@@ -51,7 +51,7 @@ export function SaleDialog(props: Props) {
   return <FormDialog open={open} onClose={onClose} title={`Sell to ${player.name}`} submitLabel={!choice || amount === null ? 'Record sale' : amount ? `Record ${money(amount)} paid` : 'Give it for free'} disabled={!choice || amount === null}
     description={<>For cash or a transfer you have already received. The player gets it at once. {player.name} has {credits(player.balance)} now.</>}
     onSubmit={() => write('sales', { item: choice!.item, amount: amount!, note })}>
-    {catalogue.error ? <LoadError message={catalogue.error} retry={catalogue.reload} /> : !catalogue.data ? <Loading /> : !choices.length ? <Notice>There is nothing on sale yet. Add a package or membership first.</Notice> : <>
+    {catalogue.error ? <LoadError message={catalogue.error} retry={catalogue.reload} /> : !catalogue.data ? <Loading /> : !choices.length ? <Notice>There is nothing on sale yet. Set up a credit top-up or membership first.</Notice> : <>
       <Field label="What"><select required value={picked} onChange={event => { setPicked(event.target.value); setAmount(choices.find(row => row.id === event.target.value)?.price ?? null); }}>
         <option value="" disabled>Choose…</option>{choices.map(row => <option key={row.id} value={row.id}>{row.name}, {money(row.price)}</option>)}</select></Field>
       {choice && <p className="text-sm text-muted">{choice.gives}</p>}

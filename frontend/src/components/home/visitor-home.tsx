@@ -12,7 +12,7 @@ const ways = [
   { title: 'A class', text: 'See every date with its level, age group, coach and places left. Book one date at a time.' },
   { title: 'A coach', text: 'Ask for a 1-1 at a time your coach is free. The table is included and held while you wait for a yes.' },
 ];
-const forClubs = ['Draw your floor and set a price for each kind of table', 'Run classes and 1-1 coaching with your own coaches', 'Sell packages and memberships', 'See who is playing, who has paid and what each coach is owed', 'Get paid into your own Stripe account, or take cash at the counter'];
+const forClubs = ['Draw your floor and set a price for each kind of table', 'Run classes and 1-1 coaching with your own coaches', 'Sell credits and memberships', 'See who is playing, who has paid and what each coach is owed', 'Get paid into your own Stripe account, or take cash at the counter'];
 
 export async function VisitorHome() {
   // The page must still open, and build, when the API can't answer.

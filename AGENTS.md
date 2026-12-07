@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.12.0** · Last updated 2026-12-07
+**Version 5.13.0** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -53,7 +53,7 @@ Screens and code use different words for a few things.
 | --- | --- | --- |
 | Club | `Business` | One seller. `slug` is its address |
 | Membership | `PassPlan` on sale, `Pass` bought | Covers tables for a period |
-| Package | `Package` on sale, `CreditLot` bought | Credits with one expiry |
+| Credit top-up | `Package` on sale, `CreditLot` bought | Credits with one expiry |
 | Credits | integer cents | 1 credit is S$1, so 1200 is 12 credits |
 | Booking | `Booking` | A stretch of time holding tables and perhaps a coach |
 | My booking | `Place` | One person in a booking, with their payment state |
@@ -410,6 +410,11 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.13.0 — 2026-12-07
+
+Clubs sell credit top-ups. Players can use eligible credits or pay for one booking
+at checkout. New top-ups cover all bookings at the club by default.
 
 ### 5.12.0 — 2026-12-07
 

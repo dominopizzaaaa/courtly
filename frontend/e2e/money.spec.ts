@@ -27,7 +27,7 @@ test('staff sell a package, add limited credits and refund; the player sees all 
   await expect(page.getByRole('heading', { name: 'Pat Player', level: 1 })).toBeVisible();
   await expectReadable(page);
 
-  await page.getByRole('button', { name: 'Sell a package or membership' }).press('Enter');
+  await page.getByRole('button', { name: 'Sell credits or a membership' }).press('Enter');
   const sale = page.getByRole('dialog');
   await sale.getByLabel('What').selectOption({ label: '10 + 2 hours, Normal table, S$120' });
   await expect(sale.getByLabel('Amount you were paid')).toHaveValue('120');

@@ -32,11 +32,11 @@ export function PackagesPage() {
   const prices: Prices = { tiers: tiers.items ?? [], classes: classes.items ?? [], coaching: coaching.items ?? [] };
   const [editingPackage, setEditingPackage] = useState<ManagePackage | 'new' | null>(null);
   const [editingPlan, setEditingPlan] = useState<ManagePassPlan | 'new' | null>(null);
-  return <><PageHeader title="Packages and memberships" description="Ways for regular players to pay less. Changing one never changes what someone already bought." />
+  return <><PageHeader title="Credit top-ups and memberships" description="Ways for regular players to pay less. Changing one never changes what someone already bought." />
     <div className="space-y-12">
-      <Section title="Credit packages" description="Players pay once and spend the credits as they book. One credit is worth S$1 of your normal prices." action={packages.items && packages.items.length > 0 && <Button variant="outline" onClick={() => setEditingPackage('new')}><Plus size={17} aria-hidden />Add a package</Button>}>
+      <Section title="Credit top-ups" description="Players pay once and spend the credits as they book. One credit is worth S$1 of your normal prices." action={packages.items && packages.items.length > 0 && <Button variant="outline" onClick={() => setEditingPackage('new')}><Plus size={17} aria-hidden />Add a top-up</Button>}>
         {packages.error && !packages.items ? <LoadError message={packages.error} retry={packages.reload} /> : !packages.items ? <Loading />
-          : !packages.items.length ? <EmptyState title="Reward players who pay ahead" action={<Button onClick={() => setEditingPackage('new')}>Add your first package</Button>}>For example, pay S$120 and get 144 credits: 12 hours on a S$12 table for the price of 10.</EmptyState>
+          : !packages.items.length ? <EmptyState title="Reward players who pay ahead" action={<Button onClick={() => setEditingPackage('new')}>Add your first top-up</Button>}>For example, sell 100 credits for S$80. Players get S$100 toward bookings.</EmptyState>
             : <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{packages.items.map(pack => <ItemCard key={pack.id} title={pack.name} price={`${money(pack.price)} for ${creditText(pack.credits)}`} onEdit={() => setEditingPackage(pack)}
               badges={<>{pack.category && <Badge>{pack.category}</Badge>}{packageBonus(pack.price, pack.credits) && <Badge tone={pack.credits > pack.price ? 'success' : 'warning'}>{packageBonus(pack.price, pack.credits)}</Badge>}{sold(pack.soldCount)}</>}
               lines={[usesText(pack.usableFor), packageExample(pack.price, pack.credits, pack.usableFor, prices), validityText(pack.validityDays)]} />)}</div>}
@@ -76,13 +76,13 @@ function PackageDialog({ pack, packages, prices, onClose }: { pack: ManagePackag
   const { price, credits, validityDays, usableFor: uses } = value;
   const field = (key: 'name' | 'description' | 'category') => ({ value: value[key], onChange: (event: { target: { value: string } }) => edit({ [key]: event.target.value }) });
   async function store() {
-    const problem = price === null ? 'Enter what the package costs.' : !credits ? 'Enter how many credits people get.' : validityDays === 0 ? 'Enter how many days the credits last.' : uses?.length === 0 ? 'Tick at least one thing the credits can be used for.' : null;
+    const problem = price === null ? 'Enter what the top-up costs.' : !credits ? 'Enter how many credits people get.' : validityDays === 0 ? 'Enter how many days the credits last.' : uses?.length === 0 ? 'Tick at least one thing the credits can be used for.' : null;
     if (problem) return save.setError(problem);
-    if (await send(input => packages.save(pack?.id ?? null, input), pack ? 'Package saved' : 'Package added')) onClose();
+    if (await send(input => packages.save(pack?.id ?? null, input), pack ? 'Top-up saved' : 'Top-up added')) onClose();
   }
-  return <FormDialog open wide onClose={onClose} title={pack ? `Edit ${pack.name}` : 'Add a credit package'} description={pack?.soldCount ? 'Changes are for new buyers. Packages already sold stay as they were.' : undefined} save={save} news={news} onSave={() => void store()}
+  return <FormDialog open wide onClose={onClose} title={pack ? `Edit ${pack.name}` : 'Add a credit top-up'} description={pack?.soldCount ? 'Changes apply to future purchases.' : undefined} save={save} news={news} onSave={() => void store()}
     extra={pack && <ArchiveButton name={pack.name} archive={() => packages.archive(pack.id)} onDone={onClose} explain="Nobody can buy it any more. Players keep the credits they have, and you can bring it back later." />}>
-    <Field label="Name"><input {...field('name')} maxLength={80} required placeholder="10 + 2 hours" /></Field>
+    <Field label="Name"><input {...field('name')} maxLength={80} required placeholder="100-credit top-up" /></Field>
     <div className="grid items-end gap-5 sm:grid-cols-2">
       <Field label="Price"><MoneyInput value={price} onChange={next => edit({ price: next })} required /></Field>
       <Field label="Credits they get" hint="1 credit pays for S$1"><MoneyInput value={credits} onChange={next => edit({ credits: next })} prefix="" required /></Field>
@@ -91,10 +91,10 @@ function PackageDialog({ pack, packages, prices, onClose }: { pack: ManagePackag
     <div className="space-y-3"><h3 className="text-sm font-semibold">What can these credits be used for?</h3>
       <Segmented label="What can these credits be used for?" value={uses ? 'some' : 'all'} options={[{ value: 'all', label: 'Everything' }, { value: 'some', label: 'Only some things' }]} onChange={choice => edit({ usableFor: choice === 'all' ? null : pack?.usableFor.length ? pack.usableFor : ['TABLE'] })} />
       {uses && <div className="flex flex-wrap gap-x-6 gap-y-3">{allUses.map(use => <CheckRow key={use.value} label={use.label} checked={uses.includes(use.value)} onChange={event => edit({ usableFor: allUses.map(other => other.value).filter(other => (other === use.value ? event.target.checked : uses.includes(other))) })} />)}</div>}
-      <p className="text-sm text-muted">Limit a discounted table package to tables, so its cheaper credits don’t also pay for coaching.</p></div>
+      <p className="text-sm text-muted">New top-ups work for all bookings by default. You can limit an offer to selected activities.</p></div>
     <div className="space-y-3"><CheckRow label="Credits expire" checked={validityDays !== null} onChange={event => edit({ validityDays: event.target.checked ? pack?.validityDays ?? 180 : null })} />
       {validityDays !== null && <Field label="Days they last" hint="Counted from the day of buying"><WholeNumber value={validityDays || null} onChange={days => edit({ validityDays: days ?? 0 })} suffix="days" /></Field>}</div>
-    <Field label="List it under" optional hint="Packages with the same heading are shown together, such as Table rental"><input {...field('category')} maxLength={60} /></Field>
+    <Field label="List it under" optional hint="An optional label shown with the offer, such as Table rental"><input {...field('category')} maxLength={60} /></Field>
     <Field label="Description" optional><textarea rows={2} {...field('description')} maxLength={2000} /></Field>
   </FormDialog>;
 }

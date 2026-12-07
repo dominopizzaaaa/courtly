@@ -40,7 +40,7 @@ test('classes beyond the table advance window survive deep links, paging and boo
     await expect(choose).toBeVisible();
     await expectGoodPage(page, 'class beyond table advance window');
     await choose.click();
-    await page.getByRole('button', { name: /^Book for 70 credits$/u }).click();
+    await page.getByRole('button', { name: /^Book with credits$/u }).click();
     await expect(page.getByText('You’re booked')).toBeVisible();
     const placeId = new URL(page.url()).pathname.split('/').at(-1)!;
     const stored: MyBooking = await (await page.request.get(`/api/me/bookings/${placeId}`)).json();
@@ -61,7 +61,7 @@ test('a stale equal-price move shows the newer booking before explicit reconfirm
   await signIn(page, `/c/sample-club/tables?date=${day}`);
   await page.getByText('10:00 am', { exact: true }).click();
   await page.getByRole('link', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: /^Book for/u }).click();
+  await page.getByRole('button', { name: /^Book with credits$/u }).click();
   await expect(page.getByText('You’re booked')).toBeVisible();
   const placeId = new URL(page.url()).pathname.split('/').at(-1)!;
   const path = `/api/me/bookings/${placeId}`;

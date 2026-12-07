@@ -19,7 +19,7 @@ export function WalletPage() {
   return <>
     <PageHeader title="Credits and memberships" description="Credits work only at the club where you got them. One credit pays for S$1 of its prices." />
     {wallets.error && !wallets.data ? <LoadError message={wallets.error} retry={wallets.reload} /> : !wallets.data ? <Loading />
-      : !wallets.data.length ? <EmptyState title="No credits yet" action={<Button asChild><Link href="/clubs">See clubs</Link></Button>}>Buy a package at a club and its credits appear here.</EmptyState>
+      : !wallets.data.length ? <EmptyState title="No credits yet" action={<Button asChild><Link href="/clubs">See clubs</Link></Button>}>Buy credits from a club and they’ll appear here.</EmptyState>
         : <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">{wallets.data.map(wallet => <WalletCard key={wallet.club.slug} wallet={wallet} onChanged={wallets.reload} />)}</div>}
     <Purchases />
   </>;
@@ -35,7 +35,7 @@ function WalletCard({ wallet, onChanged }: { wallet: Wallet; onChanged: () => Pr
       {wallet.lots.length > 0 && <div className="mt-4 border-t border-line"><LotList lots={wallet.lots} /></div>}
       {wallet.passes.length > 0 && <><h3 className="mt-5 font-semibold">Memberships</h3><PassList passes={wallet.passes} action={pass => pass.startToday ? <StartToday slug={club.slug} pass={pass} startToday={pass.startToday} onStarted={onChanged} /> : null} /></>}
       <div className="mt-4 flex flex-wrap gap-2">
-        {club.live ? <><Button asChild><Link href={`/c/${club.slug}/pricing`}>Buy more<span className="sr-only"> at {club.name}</span></Link></Button>
+        {club.live ? <><Button asChild><Link href={`/c/${club.slug}/pricing`}>Buy credits<span className="sr-only"> at {club.name}</span></Link></Button>
           <Button asChild variant="outline"><Link href={`/c/${club.slug}`}>Book<span className="sr-only"> at {club.name}</span></Link></Button></>
           : <p className="w-full text-sm text-muted">This club isn’t taking bookings on Courtly at the moment. What you have here is kept, with the same end dates.</p>}
         <Button variant="ghost" aria-expanded={open} aria-controls={`history-${club.slug}`} onClick={() => setOpen(!open)}>{open ? 'Hide history' : 'History'}<span className="sr-only"> at {club.name}</span></Button>

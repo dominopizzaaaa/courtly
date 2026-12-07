@@ -6,8 +6,8 @@ import type { ClubPermission, MyClubRole } from '@/lib/contract';
 /** What each kind of access means, the way a club owner would say it. */
 export const permissionCopy: Array<{ value: ClubPermission; label: string; hint: string }> = [
   { value: 'BOOKINGS', label: 'Bookings', hint: 'Book, move, cancel and block tables for anyone, and take attendance' },
-  { value: 'PLAYERS', label: 'Players and credits', hint: 'See players, sell packages at the counter and change credits' },
-  { value: 'CATALOGUE', label: 'Tables, classes and prices', hint: 'Change outlets, the map, prices, classes, packages and memberships' },
+  { value: 'PLAYERS', label: 'Players and credits', hint: 'See players, sell credits at the counter and change credits' },
+  { value: 'CATALOGUE', label: 'Tables, classes and prices', hint: 'Change outlets, the map, prices, classes, credit top-ups and memberships' },
   { value: 'MONEY', label: 'Money', hint: 'See sales, give refunds, pay coaches and connect Stripe' },
   { value: 'SETTINGS', label: 'Club page and rules', hint: 'Change the club’s page, booking rules and business details' },
   { value: 'TEAM', label: 'Coaches and staff', hint: 'Invite people and change what others can do. Only the owner can give this' },
