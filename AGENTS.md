@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.7.0** · Last updated 2026-12-07
+**Version 5.8.0** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -32,7 +32,7 @@ Pages in `frontend/src/app` are thin and only place a component.
 | Price of a table or session | `pricing.ts` only | `lib/booking/price-preview.ts` | 4 | `pricing`, `price-preview` |
 | A player books, moves, cancels | `bookings/target.ts`, `engine.ts`, `ending.ts` | `booking/` | 4–8 | `bookings-player`, `card-booking` |
 | Staff or coach calendar, live tables | `bookings/staff.ts`, `places.ts`, `today.ts` | `calendar/` | 4–6 | `bookings-staff` |
-| Credits and memberships | `money/credits.ts`, `passes.ts` | `money/` | 3 | `database-rules`, `money` |
+| Credits and memberships | `money/credits.ts`, `passes.ts` | `money/` | 3 | `database-rules`, `money`, `owner-decisions` |
 | Buying, refunds, receipts, Stripe | `money/orders.ts`, `payments/` | `money/order-page.tsx`, `manage-money/` | 3 | `money`, `payment-*` |
 | Coach pay | `money/coach-pay.ts` | `manage-money/coach-pay-*` | 7 | `coach-pay` |
 | Table map and its editor | `clubs/map.ts` | `map/floor-map.tsx`, `setup/map/` | 4 | `clubs-map` |
@@ -168,6 +168,11 @@ frontend/               Next.js App Router, Tailwind
   that fails with nobody watching tells the club. A refund still pending when the
   club's Stripe account is disconnected or replaced is closed as `OUTCOME_UNKNOWN`
   without asking Stripe: it gives nothing back and still counts as standing.
+- An unpaid package or membership order is only payable on the club's terms of
+  this moment: `saleChange()` in `money/orders.ts` decides, pay and success both
+  ask it, and `closeChangedSale()` closes it. A place keeps the price of its hold.
+- A membership bought ahead starts early only by its holder's choice
+  (`startTodayUntil()` in `money/passes.ts`); nothing moves a pass by itself.
 - Someone no longer on the team has no access to edit: only bringing them back
   changes it, and that goes through `assertMayChangeAccess`. Whoever changes the
   team is read again under `lockTeam()` (`teamManager()`), for invitations too.
@@ -244,6 +249,9 @@ frontend/               Next.js App Router, Tailwind
 - A person's own booking is never "taken": `decide()` answers `ALREADY_YOURS`. So does
   the last class place held for them until they pay.
   Pass `moving` (the place) to the slot lists and the quote when moving one.
+  A booking the club made free keeps its kind of table when its player moves it
+  (`keptTier()` in `bookings/target.ts`); slot lists given `moving` offer only that
+  kind. One sold at a counter price is brought up to the list price by a move.
 
 ## 4. Working here
 
@@ -386,6 +394,15 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.8.0 — 2026-12-07
+
+Owner decisions of 2026-12-07. A membership bought ahead can be started today by
+its holder when the one before it is refunded or taken back; it keeps its length.
+An open purchase no longer keeps an old price: after the club changes or stops
+selling a package or membership, an unpaid order for it cannot be paid, and money
+that still arrives is refunded. A booking the club made free stays on its kind of
+table when its player moves it.
 
 ### 5.7.0 — 2026-12-07
 
