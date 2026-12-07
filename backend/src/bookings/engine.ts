@@ -14,7 +14,7 @@ import { bookingInclude, canMove, comesBack, movePending, type FullBooking, type
 import { tellCoachPlayerLeft, tellConfirmed, tellDeskPlayerLeft, tellMoved, tellMoveRequested, tellRequested } from './news.js';
 import { takesCards } from './online-payment.js';
 import { bookingRevision } from './review.js';
-import { answerBy, anyFreeTable, assertBookableTime, cancelHoursNow, closedThen, coachedType, decide, freeCoachingTable, listPrice, named, type Decision } from './target.js';
+import { answerBy, anyFreeTable, assertBookableTime, cancelHoursNow, closedThen, coachedType, decide, freeCoachingTable, freeKeepsKind, keptTier, listPrice, named, type Decision } from './target.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -185,6 +185,8 @@ async function moveTable(tx: Tx, booking: FullBooking, place: FullPlace, startAt
   if (!times) throw new HttpError(409, 'This outlet is no longer open for bookings. Please contact the club.');
   if (!times.isOpen(startAt, minutes)) throw closedThen();
   const current = booking.tables[0]!.table;
+  const keep = keptTier(place.method, booking.kind, { id: current.tierId, name: current.tier.name });
+  if (keep && input.tableId && times.tables.some(candidate => candidate.id === input.tableId && candidate.tierId !== keep.id)) throw freeKeepsKind(keep);
   // Without a table named, the same kind as now, picked as the quote picks it.
   const table = input.tableId
     ? times.freeTables({ startAt, endAt }).find(candidate => candidate.id === input.tableId)

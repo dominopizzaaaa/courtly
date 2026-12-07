@@ -4,6 +4,9 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Balance, HistoryList, LotList, PassList } from './credit-lots';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { apiPost, errorMessage } from '@/lib/api';
+import type { PassSummary } from '@/lib/contract';
 import { Badge, Card, EmptyState, LoadError, Loading, PageHeader } from '@/components/ui/surface';
 import type { CreditHistoryItem, OrderDetail, Wallet } from '@/lib/contract';
 import { longDate, orderState } from '@/lib/money-text';
@@ -17,12 +20,12 @@ export function WalletPage() {
     <PageHeader title="Credits and memberships" description="Credits work only at the club where you got them. One credit pays for S$1 of its prices." />
     {wallets.error && !wallets.data ? <LoadError message={wallets.error} retry={wallets.reload} /> : !wallets.data ? <Loading />
       : !wallets.data.length ? <EmptyState title="No credits yet" action={<Button asChild><Link href="/clubs">See clubs</Link></Button>}>Buy a package at a club and its credits appear here.</EmptyState>
-        : <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">{wallets.data.map(wallet => <WalletCard key={wallet.club.slug} wallet={wallet} />)}</div>}
+        : <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">{wallets.data.map(wallet => <WalletCard key={wallet.club.slug} wallet={wallet} onChanged={wallets.reload} />)}</div>}
     <Purchases />
   </>;
 }
 
-function WalletCard({ wallet }: { wallet: Wallet }) {
+function WalletCard({ wallet, onChanged }: { wallet: Wallet; onChanged: () => Promise<void> }) {
   const { club } = wallet;
   const [open, setOpen] = useState(false);
   return <Card>
@@ -30,7 +33,7 @@ function WalletCard({ wallet }: { wallet: Wallet }) {
       <h2 id={`wallet-${club.slug}`} className="mb-3 flex items-center gap-3 font-semibold">{club.logoUrl && <img src={club.logoUrl} alt="" className="h-9 w-9 rounded-lg object-cover" />}{club.name}</h2>
       <Balance wallet={wallet} />
       {wallet.lots.length > 0 && <div className="mt-4 border-t border-line"><LotList lots={wallet.lots} /></div>}
-      {wallet.passes.length > 0 && <><h3 className="mt-5 font-semibold">Memberships</h3><PassList passes={wallet.passes} /></>}
+      {wallet.passes.length > 0 && <><h3 className="mt-5 font-semibold">Memberships</h3><PassList passes={wallet.passes} action={pass => pass.startToday ? <StartToday slug={club.slug} pass={pass} endsAt={pass.startToday.endsAt} onStarted={onChanged} /> : null} /></>}
       <div className="mt-4 flex flex-wrap gap-2">
         {club.live ? <><Button asChild><Link href={`/c/${club.slug}/pricing`}>Buy more<span className="sr-only"> at {club.name}</span></Link></Button>
           <Button asChild variant="outline"><Link href={`/c/${club.slug}`}>Book<span className="sr-only"> at {club.name}</span></Link></Button></>
@@ -40,6 +43,29 @@ function WalletCard({ wallet }: { wallet: Wallet }) {
       <div id={`history-${club.slug}`} hidden={!open} className="mt-4 border-t border-line pt-2">{open && <History slug={club.slug} />}</div>
     </section>
   </Card>;
+}
+
+/** A membership bought ahead waits for the one before it. When that one is gone,
+ * its holder may start this one today; it keeps its length. Leaving it is fine too. */
+function StartToday({ slug, pass, endsAt, onStarted }: { slug: string; pass: PassSummary; endsAt: string; onStarted: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function start() {
+    setBusy(true); setError(null);
+    try { await apiPost<Wallet>(`/clubs/${slug}/passes/${encodeURIComponent(pass.id)}/start`, {}); await onStarted(); setOpen(false); }
+    catch (cause) { setError(errorMessage(cause)); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <Button variant="outline" size="sm" onClick={() => setOpen(true)}>Start it today<span className="sr-only">: {pass.name}</span></Button>
+    <Dialog open={open} onOpenChange={next => { if (!busy) { setError(null); setOpen(next); } }}><DialogContent>
+      <DialogTitle className="text-xl font-semibold tracking-tight">Start {pass.name} today?</DialogTitle>
+      <DialogDescription className="mt-2 text-muted">It would start today and end on {longDate(endsAt)}, instead of running from {longDate(pass.startsAt)} to {longDate(pass.endsAt)}. It lasts just as long, and this can’t be undone. If you leave it, nothing changes.</DialogDescription>
+      {error && <p role="alert" className="mt-4 text-sm text-danger">{error}</p>}
+      <div className="mt-6 flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>Leave it</Button><Button busy={busy} onClick={() => void start()}>Start it today</Button></div>
+    </DialogContent></Dialog>
+  </>;
 }
 
 function History({ slug }: { slug: string }) {

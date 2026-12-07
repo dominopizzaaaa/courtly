@@ -114,6 +114,19 @@ tennis. Do not bring them back without an owner decision.
 - Buying the same pass again before it ends starts the new one when the old one
   ends. Owners are reminded 3 days before a pass ends, and 14 days before credits
   expire.
+- When the earlier pass is refunded or taken back, the one bought after it still
+  starts on its date, and nothing moves by itself. Its holder may choose to start
+  it today instead (owner decision, 2026-12-07): it keeps its length, so it ends
+  that much sooner, and the choice cannot be undone. The refund notice says so.
+  Only the next one in line can be started, never past a booking it already pays
+  for, and only at a club that is live.
+- An open purchase does not keep an old price (owner decision, 2026-12-07). When
+  the club changes the price of a package or pass, what it gives (credits, how
+  long and for what they work; a pass's length, tables, times and daily limit), or
+  takes it off sale, an unpaid order for it can no longer be paid: the buyer is
+  told the price changed and starts again at the new one. Money that still arrives
+  for it is refunded in full by itself. A new name or description changes nothing.
+  A card booking keeps the price its 15-minute hold was made at.
 - A refund takes back all the credits still unused, or ends the pass, even when
   only part of the money goes back. Credits already spent stay spent, and an
   existing booking stays until someone cancels it. Cancelling then returns
@@ -222,6 +235,11 @@ the reason. Afterwards the booking and its payment show what actually came back.
 
 Moving a table keeps the same table when it is free and of the kind asked for.
 Otherwise the page says which table it becomes.
+A booking the club made free keeps to its kind of table when its player moves it
+(owner decision, 2026-12-07): any free time, on a table of the tier it has now, and
+only those are offered. Staff can move it to another kind. A player who moves a
+booking staff sold at a special counter price pays the difference up to the list
+price of the new time.
 
 A 1-1 keeps its old time until the coach accepts the move; an unanswered move
 lapses like a request. A request nobody has accepted can always be withdrawn for

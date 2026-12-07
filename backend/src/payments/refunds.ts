@@ -8,6 +8,7 @@ import { lockOrder } from '../locks.js';
 import { creditsHeldByPlace } from '../money/credits.js';
 import { formatCredits, formatMoney } from '../money/format.js';
 import { giveBack, lockBooking, placeIn } from '../bookings/ending.js';
+import { waitingPassWords } from '../money/passes.js';
 import { claimStaffWrite, DUPLICATE_PAYMENT, giveBackOrder, moneyHeldForPlace, ownRefunds, REFUND_OUTCOME_UNKNOWN, settleRefunds, takeBackOrder, unknownRefund } from '../money/orders.js';
 import { notify, teamWith } from '../notify.js';
 import { PaymentProviderError, type PaymentProvider, type ProviderRefund } from './provider.js';
@@ -104,12 +105,14 @@ export async function refundOrder(businessId: string, orderId: string, input: Re
 type RefundWithParts = Prisma.PaymentRefundGetPayload<{ include: typeof refundInclude }>;
 const refundInclude = { paymentIntent: true, order: { include: { business: true } } } satisfies Prisma.PaymentRefundInclude;
 
-async function notifyRefunded(tx: Tx, refund: PaymentRefund, order: Order & { business: { id: string; name: string } }) {
+async function notifyRefunded(tx: Tx, refund: PaymentRefund, order: Order & { business: { id: string; name: string; timezone: string } }) {
   if (!order.userId || refund.reason.startsWith(AUTOMATIC_REFUND)) return;
   const amount = formatMoney(refund.amount, order.currency);
+  // The refund ended this membership, and one bought after it may be waiting.
+  const waiting = order.passPlanId ? await waitingPassWords(tx, order.business, { businessId: order.businessId, userId: order.userId }, order.passPlanId) : '';
   await notify(tx, [order.userId], {
     type: 'PAYMENT_REFUNDED', businessId: order.businessId, title: `${amount} refunded`,
-    body: `${order.business.name} refunded ${amount} for ${order.description}. ${refund.paymentIntentId ? 'It goes back to how you paid. Banks can take up to 10 days to show it.' : 'The club gave it back to you directly.'}`,
+    body: `${order.business.name} refunded ${amount} for ${order.description}. ${refund.paymentIntentId ? 'It goes back to how you paid. Banks can take up to 10 days to show it.' : 'The club gave it back to you directly.'}${waiting}`,
     href: `/orders/${order.id}`, email: { key: `refund:${refund.id}`, actionLabel: 'See the payment', essential: true },
   });
 }

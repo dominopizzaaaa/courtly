@@ -22,12 +22,12 @@ export const LotList = ({ lots, action }: { lots: Wallet['lots']; action?: (lot:
   </li>)}
 </ul>;
 
-export const PassList = ({ passes }: { passes: PassSummary[] }) => <ul className="divide-y divide-line">
-  {passes.map(pass => <li key={pass.id} className="py-3 text-sm"><p className="font-semibold">{pass.name}</p>
+export const PassList = ({ passes, action }: { passes: PassSummary[]; action?: (pass: PassSummary) => ReactNode }) => <ul className="divide-y divide-line">
+  {passes.map(pass => <li key={pass.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm"><div className="min-w-0"><p className="font-semibold wrap-anywhere">{pass.name}</p>
     <p className="text-muted">{[
       Date.parse(pass.startsAt) > Date.now() ? `Starts ${longDate(pass.startsAt)}, ends ${longDate(pass.endsAt)}` : `Until ${longDate(pass.endsAt)}`,
       ...(pass.windows.length ? pass.windows.map(windowText) : ['Any opening time']), ...(pass.maxBookingsPerDay ? [`Up to ${pass.maxBookingsPerDay} a day`] : []),
-    ].join('. ')}</p></li>)}
+    ].join('. ')}</p></div>{action?.(pass)}</li>)}
 </ul>;
 
 export const HistoryList = ({ items }: { items: CreditHistoryItem[] }) => <ul className="divide-y divide-line">

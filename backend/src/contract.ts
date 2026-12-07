@@ -31,7 +31,12 @@ export type ApiErrorCode =
   | 'QUOTE_CHANGED'
   /** Someone else saved the same thing after this form was opened. Nothing was stored. */
   | 'CHANGED_SINCE'
-  | 'CLUB_NOT_LIVE' | 'ONLINE_PAYMENT_UNAVAILABLE' | 'CHECKOUT_REVIEW_CHANGED' | 'PAYMENT_PROCESSING';
+  | 'CLUB_NOT_LIVE' | 'ONLINE_PAYMENT_UNAVAILABLE' | 'CHECKOUT_REVIEW_CHANGED' | 'PAYMENT_PROCESSING'
+  /** The club changed what an unpaid purchase would give or cost, or took it off
+   *  sale. It can no longer be paid: start again (OrderDetail.item) at today's terms. */
+  | 'PRICE_CHANGED' | 'NO_LONGER_ON_SALE'
+  /** A booking the club made free stays on its kind of table when its player moves it. */
+  | 'FREE_KEEPS_KIND';
 
 export type ClubStatus = 'DRAFT' | 'PENDING' | 'LIVE' | 'SUSPENDED';
 export type ClubPermission = 'BOOKINGS' | 'PLAYERS' | 'CATALOGUE' | 'MONEY' | 'TEAM' | 'SETTINGS';
@@ -291,7 +296,12 @@ export type Wallet = {
   lots: Array<{ id: string; label: string; usableFor: CreditUse[]; remaining: number; granted: number; expiresAt: string | null }>;
   passes: PassSummary[];
 };
-export type PassSummary = { id: string; name: string; startsAt: string; endsAt: string; windows: TimeWindow[]; tierIds: string[]; maxBookingsPerDay: number | null };
+export type PassSummary = {
+  id: string; name: string; startsAt: string; endsAt: string; windows: TimeWindow[]; tierIds: string[]; maxBookingsPerDay: number | null;
+  /** Only in a wallet, for a membership bought ahead that its holder may start
+   *  today: when it would then end. POST /api/clubs/:slug/passes/:passId/start {} -> Wallet */
+  startToday?: { endsAt: string } | null;
+};
 /** GET /api/clubs/:slug/wallet/history -> Page<CreditHistoryItem> */
 export type CreditHistoryItem = {
   id: string; delta: number; reason: 'GRANT' | 'SPEND' | 'RETURN' | 'ADJUST' | 'EXPIRE' | 'REVOKE';
@@ -314,6 +324,11 @@ export type OrderDetail = {
   place: Pick<MyBooking, 'kind' | 'status' | 'cancelledBy' | 'lateCancel' | 'creditsReturned'> | null;
   /** On its way back through Stripe, not yet in refundedAmount. */
   refundPending: number;
+  /** What to ask POST /api/clubs/:slug/orders for to buy the same again. Null for a place. */
+  item: OrderItem | null;
+  /** An unpaid online purchase the club has since changed or taken off sale. It
+   *  can no longer be paid; paying answers 409 with the same code. */
+  saleChange: 'PRICE_CHANGED' | 'NO_LONGER_ON_SALE' | null;
 };
 /** GET /api/me/orders/:orderId/checkout -> CheckoutReview, shown before paying.
  *  POST /api/me/orders/:orderId/checkout { acceptance, idempotencyKey } -> CheckoutSession

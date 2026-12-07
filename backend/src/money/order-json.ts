@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { clubDate } from '../club-time.js';
 import { placeReturned } from '../bookings/ending.js';
 import type { ManageOrder, MyBooking, OrderDetail } from '../contract.js';
-import { orderLots, refundPending } from './orders.js';
+import { orderItem, orderLots, refundPending, saleChange } from './orders.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -25,6 +25,8 @@ export async function orderJson(tx: Tx, order: OrderRow): Promise<OrderDetail> {
       creditsReturned: place.status === 'CANCELLED' ? (await placeReturned(tx, place)).credits : 0,
     },
     refundPending: order.status === 'PAID' && order.method === 'CARD' ? await refundPending(tx, order.id) : 0,
+    // Also once it was closed, so the page can still say why and offer today's terms.
+    item: orderItem(order), saleChange: order.status === 'PENDING' || order.status === 'CANCELLED' ? await saleChange(tx, order) : null,
   };
 }
 

@@ -25,11 +25,12 @@ export const TABLE_STEP = 'which-table';
  * Where, how long, which day, what kind, what time, which table. Booking and
  * moving use the same one; moving fixes the place and the length.
  */
-export function TableChooser({ club, today, choices, onChange, moving, keepTableId, children }: {
+export function TableChooser({ club, today, choices, onChange, moving, keepTableId, fixedKind = false, children }: {
   club: ClubSite; today: string; choices: TableChoices;
   onChange: (changes: Partial<Record<'outlet' | 'minutes' | 'date' | 'tier' | 'start' | 'table', string | number | null>>) => void;
   /** The place being moved. */
-  moving?: string; /** The table it has now, kept unless they pick another. */ keepTableId?: string; children: (choice: TableChoice | null) => ReactNode;
+  moving?: string; /** The table it has now, kept unless they pick another. */ keepTableId?: string;
+  /** A booking the club made free stays on its kind of table, so there is no kind to choose. */ fixedKind?: boolean; children: (choice: TableChoice | null) => ReactNode;
 }) {
   const outlets = outletsWithTables(club);
   const outlet = outlets.find(item => item.id === choices.outletId) ?? outlets[0];
@@ -61,7 +62,7 @@ export function TableChooser({ club, today, choices, onChange, moving, keepTable
     {!moving && outlets.length > 1 && <Step title="Where"><Segmented label="Where" value={outlet.id} options={outlets.map(item => ({ value: item.id, label: item.name }))} onChange={id => onChange({ outlet: id, start: null, table: null })} /></Step>}
     {!moving && <Step title="How long"><Segmented label="How long" value={choices.minutes} options={bookingLengths(club.rules).map(minutes => ({ value: minutes, label: duration(minutes) }))} onChange={minutes => onChange({ minutes })} /></Step>}
     <Step title="Which day"><DayPicker value={choices.date} min={today} max={lastDate(club, today)} week={week} onWeek={setWeek} closed={closed} onChange={date => onChange({ date, start: null, table: null })} /></Step>
-    {tiers.length > 1 && <Step title="What kind of table" hint="Prices are for one hour."><Segmented label="What kind of table" value={choices.tierId ?? ''} onChange={tier => onChange({ tier: tier || null, table: null })}
+    {tiers.length > 1 && !fixedKind && <Step title="What kind of table" hint="Prices are for one hour."><Segmented label="What kind of table" value={choices.tierId ?? ''} onChange={tier => onChange({ tier: tier || null, table: null })}
       options={[{ value: '', label: 'Any' }, ...tiers.map(tier => ({ value: tier.id, label: <span className="flex items-center gap-2"><TierDot color={tier.color} /><span>{tier.name} <span className="font-normal text-muted">{hourPrice(tier, club.currency)}</span></span></span> }))]} /></Step>}
     </div>
     <Step className="lg:border-t-0 lg:pt-0" title="What time" hint={`${shortDateKey(choices.date)}, ${duration(choices.minutes)}`}>
