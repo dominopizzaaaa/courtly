@@ -41,6 +41,20 @@ describe('an email address', () => {
     expect(await search(money, sample.player.email)).toContain(orderId);
     expect(await search(money, sample.player.email.slice(0, -3))).not.toContain(orderId);
   });
+  it('cannot be worked out letter by letter from the booking desk’s player search', async () => {
+    // "pat.player.<random>@sample.test": the start of the address is not in the name.
+    const start = sample.player.email.slice(0, sample.player.email.indexOf('@'));
+    expect('Pat Player'.toLowerCase()).not.toContain(start);
+    const found = async (agent: Agent, q: string) => (await agent.get(manage('/player-search')).query({ q }).expect(200)).body.map((row: { userId: string }) => row.userId);
+    const desk = await staff('BOOKINGS');
+    expect(await found(desk, 'pat pl')).toEqual([sample.player.id]);
+    expect(await found(desk, start)).toEqual([]);
+    expect(await found(desk, sample.player.email.slice(3))).toEqual([]);
+    expect(await found(desk, sample.player.email.toUpperCase())).toEqual([sample.player.id]);
+    // Someone who sees emails on the Players page anyway may search by part of one.
+    expect(await found(await staff('BOOKINGS', 'PLAYERS'), start)).toEqual([sample.player.id]);
+    expect(await found(owner, start)).toEqual([sample.player.id]);
+  });
 });
 
 describe('the club’s history', () => {
