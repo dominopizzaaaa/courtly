@@ -10,7 +10,7 @@ import type { ClubSettings } from '@/lib/contract';
 import { cn } from '@/lib/utils';
 import { useSave } from '../use-save';
 
-const places: Record<ClubSettings['checklist'][number]['key'], string> = { OUTLET: '/tables', HOURS: '/tables', TABLES: '/tables', PROFILE: '/settings#club-page', BUSINESS_DETAILS: '/settings#business', PACKAGES: '/packages', SELLING: '/packages', PAYMENTS: '/payments' };
+const places: Record<ClubSettings['checklist'][number]['key'], string> = { OUTLET: '/tables', HOURS: '/tables', TABLES: '/tables', PROFILE: '/settings#club-page', BUSINESS_DETAILS: '/settings#business', PACKAGES: '/top-ups', SELLING: '/top-ups', PAYMENTS: '/payments' };
 /** What a club would otherwise only find out from a player who could not book. */
 const notes: Partial<typeof places> = { PAYMENTS: 'Until then, players can only book with credits or a membership you have given them' };
 

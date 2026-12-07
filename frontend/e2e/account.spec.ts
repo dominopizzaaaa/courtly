@@ -115,7 +115,7 @@ test('two-step sign-in can be turned on and then guards the account', async ({ p
 });
 
 test('the first Tab in club tools can skip the menu', async ({ page }) => {
-  await signIn(page, '/manage/sample-club/packages', sampleOwner);
+  await signIn(page, '/manage/sample-club/top-ups', sampleOwner);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const skip = page.getByRole('link', { name: 'Skip to content' });
   await page.reload();
@@ -316,7 +316,7 @@ test('an email address can only have one account', async ({ page }) => {
 });
 
 test('every kept page is readable on its own', async ({ page }) => {
-  for (const path of ['/forgot-password', '/reset-password', '/auth/mfa', '/account/verify-email', '/account/confirm-email', '/security', '/legal', '/legal/terms', '/legal/privacy', '/legal/acceptable-use', '/legal/cancellation-refunds', '/legal/package-terms', '/no-such-page']) {
+  for (const path of ['/forgot-password', '/reset-password', '/auth/mfa', '/account/verify-email', '/account/confirm-email', '/security', '/legal', '/legal/terms', '/legal/privacy', '/legal/acceptable-use', '/legal/cancellation-refunds', '/legal/top-up-terms', '/no-such-page']) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: /moment|Loading/u })).toHaveCount(0);

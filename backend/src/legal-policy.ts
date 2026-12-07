@@ -1,15 +1,15 @@
 import { config, production } from './config.js';
 
-export const CURRENT_TERMS_VERSION = '2026-12-04.3' as const;
-export const CURRENT_PRIVACY_NOTICE_VERSION = '2026-12-04.3' as const;
-export const CURRENT_LEGAL_POLICY_SET_HASH = 'e370e3ce9dd80d0ae34f0c9deeca1278a2667001a9e5a7de532182e16b8e4471' as const;
+export const CURRENT_TERMS_VERSION = '2026-12-07.1' as const;
+export const CURRENT_PRIVACY_NOTICE_VERSION = '2026-12-07.1' as const;
+export const CURRENT_LEGAL_POLICY_SET_HASH = '5b9515cb3e32445ae9d18c8b082609f7623f3d6d8da5da6a240450db3d7b50b6' as const;
 
 export const LEGAL_ROUTES = Object.freeze({
   terms: '/legal/terms',
   privacy: '/legal/privacy',
   acceptableUse: '/legal/acceptable-use',
   cancellationRefunds: '/legal/cancellation-refunds',
-  packageTerms: '/legal/package-terms',
+  packageTerms: '/legal/top-up-terms',
 });
 
 export const DATA_PROTECTION_OFFICER = Object.freeze({

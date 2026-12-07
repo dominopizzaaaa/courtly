@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.15.0** · Last updated 2026-12-07
+**Version 5.16.0** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -61,6 +61,11 @@ Screens and code use different words for a few things.
 | Coach, staff, owner | `ClubMember` | One person's role at one club. Not the Stripe or pass kind of member |
 | Player | `ClubPlayer` | A person this club knows |
 | 1-1 | `COACHING` | |
+
+People only ever read "credit top-up". The database, the API path `/packages`, the
+policy key `packageTerms` and `PACKAGE_TERMS` on stored checkout records keep the
+old name on purpose: renaming them would rewrite payment history for nothing anyone
+sees. Old addresses (`/legal/package-terms`, `/manage/<slug>/packages`) redirect.
 
 A request waiting for a coach is an `ACTIVE` booking whose only place is
 `REQUESTED`. It already holds the table and the coach.
@@ -230,6 +235,13 @@ frontend/               Next.js App Router, Tailwind
   `CheckRow` grow by themselves; a link standing alone takes `tap`, a link inside a
   row of text `tap-around` (`globals.css`). Tables on a map are the exception,
   because the list beside it does the same job.
+- A bar fixed to the bottom of a phone takes `keyboard-away` (`globals.css`): iPhone
+  Safari keeps it above the keyboard, on top of the form. A panel that fills the
+  screen and has boxes to type in renders `AboveKeyboard` from `ui/dialog.tsx`.
+- A dialog people type in also tells `useUnsaved`: `FormDialog` and `useKeepTyped`
+  do. Back never closes a dialog; it leaves the page and asks first. When an action
+  removes the row it was pressed in, the focus goes to what was around it
+  (`giveFocusBack`), never to the top of the page.
 - Two small boxes side by side use an `auto-fit` grid measured in rem
   (`calendar/when-fields.tsx`), so enlarged text stacks them instead of hiding
   their values.
@@ -393,7 +405,7 @@ schema `legacy_20261204`. Nothing reads it.
 ## 6. Legal and payment gates
 
 - Policies live in `frontend/src/content/policies.json`. The version names the
-  text (`2026-12-04.3` is the third set that day) and `effectiveDate` is the day.
+  text (`2026-12-07.1` is the first set that day) and `effectiveDate` is the day.
   Their version and
   content hash are repeated in `frontend/src/lib/policies.ts`,
   `backend/src/legal-policy.ts` and `backend/src/payments/compliance.ts`; tests
@@ -411,12 +423,27 @@ schema `legacy_20261204`. Nothing reads it.
 
 ## Changelog
 
-### 5.15.0 — 2026-12-07
+### 5.16.0 — 2026-12-07
 
 Players booking a table see the club's map and the numbered list together on
 every screen, phones included, and can press a table on either. Staff booking and
 moving forms show the outlet's map too, where tables can be pressed as well as
 chosen by number.
+### 5.15.1 — 2026-12-07
+
+Fourth QA round, phones with real keyboards (iOS Simulator Safari, Android emulator
+Chrome, WebKit). The player's bottom menu no longer floats over a form on iPhone;
+the map editor keeps a table's number above the keyboard; the operator's privacy
+form no longer zooms; Back asks before dropping a typed staff booking or setup
+form; the focus stays beside an answered request or a reviewed club.
+
+### 5.15.0 — 2026-12-07
+
+Policy set `2026-12-07.1`, approved by the owner: the legal text says credit top-up
+instead of package and no longer says a club may limit credits to some activities.
+The terms are at `/legal/top-up-terms` and club setup at `/manage/<slug>/top-ups`;
+the old addresses redirect. The setup checklist and the Stripe description say
+top-up too.
 
 ### 5.14.0 — 2026-12-07
 

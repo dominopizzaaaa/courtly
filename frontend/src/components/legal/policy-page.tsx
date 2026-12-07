@@ -68,7 +68,7 @@ export function PolicyCallout({ title, tone = 'info', children }: { title: strin
 
 const roles = [
   { who: 'Courtly', what: 'Provides the software: accounts, club pages, booking, credits and records, and the link to the club’s payment provider. It does not run activities.' },
-  { who: 'The club', what: 'Sells and delivers tables, classes, 1-1 coaching, packages and memberships. It sets prices, hours, coaches and cancellation limits, and is responsible for safety, refunds and taxes.' },
+  { who: 'The club', what: 'Sells and delivers tables, classes, 1-1 coaching, credit top-ups and memberships. It sets prices, hours, coaches and cancellation limits, and is responsible for safety, refunds and taxes.' },
 ];
 /** Who does what, side by side, or one above the other on a phone. */
 export const RolesTable = () => <dl className="grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2">{roles.map(role =>

@@ -69,6 +69,14 @@
 @utility tap { @media (pointer: coarse) { display: inline-flex; min-height: 2.75rem; align-items: center; } }
 /* The same for a link inside a row of text, without moving the lines around it: the finger's area grows, the link does not. */
 @utility tap-around { @media (pointer: coarse) { position: relative; &::after { content: ''; position: absolute; inset: -.75rem 0; } } }
+/* A bar fixed to the bottom gets out of the way while someone types on a phone: iPhone Safari keeps it
+   above the keyboard, in the middle of what is left of the page and on top of the form. It comes back a
+   moment after the box loses the focus, so the tap that took the focus away lands on what was pressed
+   and not on a bar that appeared under the finger. */
+@utility keyboard-away { @media (pointer: coarse) {
+  transition: visibility 0s linear .4s;
+  body:has(:is(input:not([type=checkbox], [type=radio], [type=file], [type=range]), textarea):focus) & { visibility: hidden; transition-delay: 0s; }
+} }
 /* The toast's close button is 20px: let a finger land a little around it. */
 @media (pointer: coarse) { [data-sonner-toast] [data-close-button]::after { content: ''; position: absolute; inset: -.75rem; } }
 @media (max-height: 30rem) { html { scroll-padding: .5rem 0 5rem; } }

@@ -131,7 +131,7 @@ tennis. Do not bring them back without an owner decision.
   never moved past a booking it already pays for either: then nothing moves, and
   the message names that pass and booking.
 - An open purchase does not keep an old price (owner decision, 2026-12-07). When
-  the club changes the price of a package or pass, what it gives (credits, how
+  the club changes the price of a credit top-up or pass, what it gives (credits, how
   long and for what they work; a pass's length, tables, times and daily limit), or
   takes it off sale, an unpaid order for it can no longer be paid: the buyer is
   told the price changed and starts again at the new one. Money that still arrives
@@ -192,7 +192,7 @@ tennis. Do not bring them back without an owner decision.
 - A class type has price, length, level, age text, capacity and a switch for
   "club approves each booking" (off by default). An admin schedules dates with a
   coach and tables, once or weekly. Players book single dates; a "10 sessions"
-  deal is simply a package. Classes can be booked until they start: notice and
+  deal is simply a credit top-up. Classes can be booked until they start: notice and
   advance limits are for tables and 1-1. One place per person, plus one for each
   named guest, so a parent with a place can still add a child. A class that needs
   approval follows the 1-1 rules below.

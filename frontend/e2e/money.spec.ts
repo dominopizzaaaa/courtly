@@ -70,7 +70,8 @@ test('staff sell a top-up, add credits and refund; the player sees all of it', a
   await wallet.getByRole('button', { name: /^History/ }).click();
   await expect(wallet.getByText('Taken back after a refund: Credit top-up').first()).toBeVisible();
   await expectReadable(page);
-  const payment = page.getByRole('link', { name: /^Credit top-up/ }).filter({ hasText: 'S$99.50' });
+  // Each viewport's run sells and refunds one of its own, on the same database.
+  const payment = page.getByRole('link', { name: /^Credit top-up/ }).filter({ hasText: 'S$99.50' }).first();
   await expect(payment).not.toContainText('10 + 2 hours');
   await payment.click();
   await expect(page.getByRole('heading', { name: 'This was refunded' })).toBeVisible();

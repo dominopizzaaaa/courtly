@@ -19,7 +19,7 @@ describe('public policy contract', () => {
   it('publishes one complete, versioned policy set at stable paths', () => {
     expect(POLICY_DOCUMENTS.map(document => document.path)).toEqual([
       '/legal/privacy', '/legal/terms',
-      '/legal/acceptable-use', '/legal/cancellation-refunds', '/legal/package-terms',
+      '/legal/acceptable-use', '/legal/cancellation-refunds', '/legal/top-up-terms',
     ]);
     expect(new Set(POLICY_DOCUMENTS.map(document => document.path)).size).toBe(POLICY_DOCUMENTS.length);
     expect(Object.keys(policies).sort()).toEqual(POLICY_DOCUMENTS.map(document => document.key).sort());
@@ -53,7 +53,7 @@ describe('public policy contract', () => {
   it('names the club as the seller and keeps the liability limits lawful', () => {
     const content = JSON.stringify(policies);
     expect(content).toContain('one-year period before the request');
-    expect(content).toContain('The club named in Courtly offers, sells, and delivers its table bookings, classes, 1-1 coaching, packages, and memberships.');
+    expect(content).toContain('The club named in Courtly offers, sells, and delivers its table bookings, classes, 1-1 coaching, credit top-ups, and memberships.');
     expect(content).toContain('is responsible for delivering it and for any refund it owes you');
     // These carve-outs are what keeps the rest of the section enforceable.
     expect(content).toContain('death or personal injury caused by our negligence, for fraud');
@@ -131,7 +131,7 @@ describe('public policy contract', () => {
     for (const rule of [
       'You must be 13 or older to have an account.', 'you need the permission of a parent or guardian before you buy anything',
       'you may book for a child or another person by typing their name', 'that you may give them to Courtly and the club',
-      'They cannot be exchanged for cash, sold, or moved to another person or another club.', 'A club may limit a package’s credits to some activities',
+      'They cannot be exchanged for cash, sold, or moved to another person or another club.', 'Credits pay for any table, class, or 1-1 coaching booking at that club.',
       'It does not renew', 'A 1-1 session is a request until the coach or the club accepts it.', 'Each club sets its own limits for free cancellation.',
     ]) expect(content).toContain(rule);
   });

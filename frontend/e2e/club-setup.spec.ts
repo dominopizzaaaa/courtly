@@ -264,7 +264,7 @@ test('two people editing the same package and hours never undo each other', asyn
   const saved = async () => (await call(page, 'get', `${base}/packages`))[0];
   const save = (who: Page, name = 'Save') => who.getByRole('button', { name, exact: true }).click();
 
-  for (const one of [page, other]) { await one.goto(`/manage/${slug}/packages`); await one.getByRole('button', { name: 'Edit Ten hours' }).click(); }
+  for (const one of [page, other]) { await one.goto(`/manage/${slug}/top-ups`); await one.getByRole('button', { name: 'Edit Ten hours' }).click(); }
   await page.getByLabel('Price', { exact: true }).fill('130');
   await save(page);
   await expect(page.getByText('Top-up saved')).toBeVisible();

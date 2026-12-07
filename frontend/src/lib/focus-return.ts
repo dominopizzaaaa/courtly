@@ -29,12 +29,26 @@ const tryFocus = (element: HTMLElement | null | undefined) => {
   return document.activeElement === element;
 };
 
+const lost = () => !document.activeElement || document.activeElement === document.body;
+/** The nearest thing around what was pressed that is still there, else the page's heading. */
+function nearest(around: HTMLElement[]) {
+  const within = around.slice(0, Math.max(0, around.findIndex(item => item.matches('main, [role=dialog]'))));
+  if (within.some(tryFocus) || !lost()) return;
+  if (!tryFocus(document.querySelector<HTMLElement>('main h1'))) tryFocus(document.querySelector<HTMLElement>('main'));
+}
+
 /** Back to what opened it. When that is gone, to the nearest thing around it that
- * is still there, so Tab goes on from the same place; else to the page's heading. */
+ * is still there, so Tab goes on from the same place; else to the page's heading.
+ * What opened it may leave a moment later, when the list it was in is read again
+ * (an approved club, a removed row): the focus then follows the same way. */
 export function giveFocusBack(path: HTMLElement[]) {
   const [opener, ...around] = path;
-  if (opener?.isConnected) { opener.focus({ preventScroll: true }); if (document.activeElement === opener) return; }
-  const within = around.slice(0, Math.max(0, around.findIndex(item => item.matches('main, [role=dialog]'))));
-  if (within.some(tryFocus) || (document.activeElement && document.activeElement !== document.body)) return;
-  if (!tryFocus(document.querySelector<HTMLElement>('main h1'))) tryFocus(document.querySelector<HTMLElement>('main'));
+  if (opener?.isConnected) {
+    opener.focus({ preventScroll: true });
+    if (document.activeElement === opener) {
+      for (const wait of [300, 1000, 2500]) setTimeout(() => { if (!opener.isConnected && lost()) nearest(around); }, wait);
+      return;
+    }
+  }
+  nearest(around);
 }

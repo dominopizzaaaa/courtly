@@ -32,7 +32,7 @@ const groups: Array<{ label: string; items: Item[] }> = [
   { label: 'Set up', items: [
     { path: '/tables', label: 'Outlets and tables', icon: Map, needs: ['CATALOGUE'] },
     { path: '/classes', label: 'Classes and 1-1', icon: GraduationCap, needs: ['CATALOGUE'] },
-    { path: '/packages', label: 'Credit top-ups and memberships', icon: Package, needs: ['CATALOGUE'] },
+    { path: '/top-ups', label: 'Credit top-ups and memberships', icon: Package, needs: ['CATALOGUE'] },
     { path: '/team', label: 'Coaches and staff', icon: UserCog, needs: ['TEAM'] },
     { path: '/settings', label: 'Club page and rules', icon: Settings, needs: ['SETTINGS'] },
   ] },

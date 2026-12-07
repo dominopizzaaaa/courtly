@@ -1,6 +1,7 @@
 'use client';
 
-import { type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useUnsaved } from '@/components/shell/unsaved-guard';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Notice } from '@/components/ui/surface';
@@ -19,11 +20,16 @@ export function FormDialog({ open, onClose, title, description, saveLabel = 'Sav
   /** Another action, shown apart from Save, such as Archive. */
   extra?: ReactNode; wide?: boolean;
 }) {
+  // Back, a link to another page and closing the tab ask before they drop what was
+  // typed here, as for any form with its own Save: on a phone Back is one press away.
+  const [typed, setTyped] = useState(false);
+  useEffect(() => { if (!open) setTyped(false); }, [open]);
+  useUnsaved(open && typed);
   return <Dialog open={open} onOpenChange={next => { if (!next && !save.busy) onClose(); }}>
     <DialogContent className={wide ? 'max-w-2xl' : undefined} {...(description ? {} : { 'aria-describedby': undefined })}>
       <DialogTitle className="text-xl font-semibold">{title}</DialogTitle>
       {description && <DialogDescription className="mt-1 text-sm text-muted">{description}</DialogDescription>}
-      <form className="mt-5 space-y-5" onSubmit={event => { event.preventDefault(); event.stopPropagation(); onSave(); }}>
+      <form className="mt-5 space-y-5" onChange={() => setTyped(true)} onSubmit={event => { event.preventDefault(); event.stopPropagation(); onSave(); }}>
         {children}
         {save.error && <SaveProblem error={save.error} news={news} />}
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">
