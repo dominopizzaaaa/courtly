@@ -259,7 +259,13 @@ test('the bottom menu gets out of the way while someone types, and comes back', 
   await expect(menu).toBeVisible();
   await page.getByLabel('Phone').focus();
   await expect(menu).toBeHidden();
+  // The tap that takes the focus away must land on what was pressed, not on a bar that came back under the finger.
+  await page.getByLabel('Phone').blur();
+  expect(await menu.evaluate(bar => getComputedStyle(bar).visibility), 'the bar waits a moment before it comes back').toBe('hidden');
+  await expect(menu).toBeVisible();
   // A tick box opens no keyboard.
+  await page.getByLabel('Phone').focus();
+  await expect(menu).toBeHidden();
   await page.getByRole('checkbox').first().focus();
   await expect(menu).toBeVisible();
 });
