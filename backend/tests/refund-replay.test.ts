@@ -11,6 +11,7 @@ vi.mock('../src/notify.js', () => ({ notify: vi.fn(), teamWith: vi.fn() }));
 vi.mock('../src/payments/runtime.js', () => ({ paymentRuntime: { provider: mocks.provider }, providerHttpError: (error: unknown) => error }));
 vi.mock('../src/money/orders.js', () => ({
   claimStaffWrite: mocks.claim, takeBackOrder: mocks.takeBack, giveBackOrder: vi.fn(), ownRefunds: (orderId: string) => ({ orderId }), settleRefunds: vi.fn(), DUPLICATE_PAYMENT: 'DUPLICATE',
+  REFUND_OUTCOME_UNKNOWN: 'OUTCOME_UNKNOWN', unknownRefund: { status: 'FAILED', failureCode: 'OUTCOME_UNKNOWN' },
 }));
 import { refundOrder } from '../src/payments/refunds.js';
 const input = { idempotencyKey: 'same-request', amount: 1000, reason: 'Asked for it' };
