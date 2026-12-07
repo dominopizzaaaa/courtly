@@ -255,13 +255,13 @@ test('the bottom menu gets out of the way while someone types, and comes back', 
   // iPhone Safari keeps a bar fixed to the bottom above its keyboard, on top of the form.
   await signIn(page, 'player');
   await page.goto('/account');
-  const menu = page.getByRole('navigation', { name: 'Main' }).last();
+  // By its class: a hidden bar has no role to be found by.
+  const menu = page.locator('nav.keyboard-away');
   await expect(menu).toBeVisible();
   await page.getByLabel('Phone').focus();
   await expect(menu).toBeHidden();
   // The tap that takes the focus away must land on what was pressed, not on a bar that came back under the finger.
-  await page.getByLabel('Phone').blur();
-  expect(await menu.evaluate(bar => getComputedStyle(bar).visibility), 'the bar waits a moment before it comes back').toBe('hidden');
+  expect(await menu.evaluate(bar => { (document.activeElement as HTMLElement).blur(); return getComputedStyle(bar).visibility; }), 'the bar waits a moment before it comes back').toBe('hidden');
   await expect(menu).toBeVisible();
   // A tick box opens no keyboard.
   await page.getByLabel('Phone').focus();
