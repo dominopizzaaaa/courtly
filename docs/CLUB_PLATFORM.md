@@ -284,6 +284,10 @@ shrunk in the browser and the API refuses more than 600 KB.
 
 ## 9. Engineering rules
 
+- The notification list shows short summaries for routine booking confirmations,
+  reminders, credit top-ups and refunds, with the club named separately.
+  Each notice still opens its booking, wallet or payment.
+
 - One owner per fact: `pricing.ts` (price), `bookings/availability.ts` (what is free),
   `bookings/engine.ts` (create/move/cancel), `money/credits.ts` (balances),
   `money/passes.ts` (what a membership covers), `money/orders.ts` (purchases), `notify.ts` (alert + email), `access.ts` (who may do what).
