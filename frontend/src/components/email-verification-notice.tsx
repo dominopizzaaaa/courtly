@@ -36,7 +36,7 @@ export function EmailVerificationNotice({ email, forClub = false }: { email: str
   }
   if (!available) return <Notice tone="warning" title="Keep your password safe">Courtly can’t send account emails yet, so a forgotten password can’t be reset online. Check that <span className="break-all font-semibold">{email}</span> is right.</Notice>;
   return <Notice tone="warning" title={forClub ? 'Confirm your email to create a club' : 'Confirm your email'}>
-    <p>Open the link we sent to <span className="break-all font-semibold">{email}</span>. {forClub ? 'Then come back here. Approval and messages about your club go to this address.' : 'It lets us help you if you lose your password.'}</p>
+    <p>Open the link we sent to <span className="break-all font-semibold">{email}</span>. {forClub ? 'Then come back here. Messages about your club go to this address.' : 'It lets us help you if you lose your password.'}</p>
     <Button variant="outline" className="mt-3" busy={busy} onClick={() => void resend()}>Send it again</Button>
     <p role={result?.failed ? 'alert' : 'status'} className={result ? 'mt-3 font-semibold' : 'sr-only'}>{result?.text}</p>
   </Notice>;

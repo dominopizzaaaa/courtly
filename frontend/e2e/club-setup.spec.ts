@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { CURRENT_LEGAL_POLICY_SET_HASH, CURRENT_PRIVACY_NOTICE_VERSION, CURRENT_TERMS_VERSION } from '../src/lib/policies';
 
-/** A new owner creates a club, places its tables, sets a price and submits it. */
+/** A new owner creates a club, places its tables, sets a price and publishes it. */
 async function signUp(page: Page) {
   const response = await page.request.post('/api/auth/register', { data: {
     name: 'Nadia Owner', email: `nadia.${Date.now()}.${Math.random().toString(36).slice(2, 8)}@example.com`, phone: '+65 8123 4567', password: 'courtly-journey', accepted: true,
@@ -16,7 +16,7 @@ async function fitsAndReads(page: Page) {
   expect(violations.map(violation => `${violation.id}: ${violation.nodes.map(node => node.target).join(' ')}`)).toEqual([]);
 }
 
-test('a new owner sets up a club and submits it', async ({ page }) => {
+test('a new owner sets up a club and publishes it', async ({ page }) => {
   // Colours fading in would fail a contrast check for no reason.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await signUp(page);
@@ -26,7 +26,17 @@ test('a new owner sets up a club and submits it', async ({ page }) => {
   await page.getByRole('button', { name: 'Create club' }).click();
 
   await expect(page.getByRole('heading', { name: 'Get your club live' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Submit for approval' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Publish club' })).toBeDisabled();
+  const hint = page.getByRole('tooltip');
+  if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {
+    await page.getByLabel('Publish club unavailable').hover();
+    await expect(hint).toHaveCSS('opacity', '1');
+  }
+  await page.getByLabel('Publish club unavailable').focus();
+  await expect(hint).toHaveCSS('opacity', '1');
+  await expect(page.getByLabel('Publish club unavailable')).toHaveAccessibleDescription('Finish the required setup steps before publishing your club.');
+  const earlySlug = /\/manage\/([^/]+)/.exec(page.url())![1];
+  expect((await page.request.post(`/api/clubs/${earlySlug}/manage/submit`, { data: {} })).status()).toBe(409);
   await fitsAndReads(page);
 
   // Prices come first, because every table needs one.
@@ -138,21 +148,15 @@ test('a new owner sets up a club and submits it', async ({ page }) => {
   await fitsAndReads(page);
   await page.goto(`/manage/${slug}/settings`);
   await expect(packageStep).toHaveAccessibleName(/Done: Add your credit packages/);
-  await page.getByRole('button', { name: 'Submit for approval' }).click();
-  await expect(page.getByRole('heading', { name: 'Courtly is checking your club' })).toBeVisible();
-  await expect(page.getByText('Waiting for Courtly to approve your club')).toBeVisible();
+  await page.getByRole('button', { name: 'Publish club' }).click();
+  await expect(page.getByText('Your club is published.')).toBeVisible();
   await fitsAndReads(page);
 
-  // Its team can look at the page already. Nobody else can.
-  await page.goto(`/c/${slug}`);
-  await expect(page.getByText('Only your team can see this page')).toBeVisible();
-  await expect(page.getByText('Six friendly tables in the middle of Toa Payoh.')).toBeVisible();
-  await fitsAndReads(page);
-  await page.getByRole('link', { name: 'Book a table' }).first().click();
-  await expect(page.getByText('Players will book here')).toBeVisible();
   await page.context().clearCookies();
   await page.goto(`/c/${slug}`);
-  await expect(page.getByRole('heading', { name: 'We couldn’t find that club' })).toBeVisible();
+  await expect(page.getByText('Six friendly tables in the middle of Toa Payoh.')).toBeVisible();
+  await expect(page.getByText('Only your team can see this page')).toHaveCount(0);
+  await fitsAndReads(page);
 });
 
 test('changes are not lost by leaving, or by an older window', async ({ page, context }) => {
@@ -328,4 +332,19 @@ test('two fingers zoom the map and never turn a table', async ({ page, browserNa
   await fingers('touchEnd', []);
   await expect(table).not.toHaveAttribute('transform', where!);
   await expect(page.getByRole('button', { name: 'Save map' })).toBeEnabled();
+});
+
+test('a suspended club has no self-publish control', async ({ page }) => {
+  await signUp(page);
+  const created = await page.request.post('/api/clubs', { data: { name: `Hidden Club ${Date.now()}` } });
+  const { slug } = await created.json();
+  // The API refusal and operator restoration use real suspended rows in backend tests.
+  await page.route(`**/api/clubs/${slug}/manage/settings`, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), status: 'SUSPENDED', statusNote: 'Checking a report.' } });
+  });
+  await page.goto(`/manage/${slug}/settings`);
+  await expect(page.getByRole('heading', { name: 'Your club is hidden', exact: true })).toBeVisible();
+  await expect(page.getByText('Checking a report.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Publish club' })).toHaveCount(0);
 });

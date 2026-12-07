@@ -37,7 +37,7 @@ export function CreateClub() {
     await refresh();
     router.push(`/manage/${club}/settings`);
   });
-  return <main className="mx-auto max-w-xl px-4 py-8 sm:px-6 sm:py-12"><PageHeader title="Create your club" description="Start with a name and an address. Next you add your tables, prices and photos, and Courtly checks the club before players can see it." />
+  return <main className="mx-auto max-w-xl px-4 py-8 sm:px-6 sm:py-12"><PageHeader title="Create your club" description="Start with a name and an address. Next you add your tables, prices and club details, then publish it for players to see." />
     {me && !confirmed && <div className="mb-5"><EmailVerificationNotice email={me.user.email} forClub /></div>}
     <div role="status">{waited && confirmed && <Notice tone="success" title="Your email is confirmed" className="mb-5">You can create your club now.</Notice>}</div>
     <Card><form className="space-y-5" onSubmit={event => { event.preventDefault(); void store(); }}>

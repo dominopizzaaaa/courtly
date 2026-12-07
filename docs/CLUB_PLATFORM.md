@@ -26,18 +26,20 @@ tennis. Do not bring them back without an owner decision.
 - A club is created by a person, who becomes its **owner**. `ClubMember` links a
   person to a club: owner, coach (`isCoach`) and/or staff (`permissions`).
   A coach keeps playing and booking with the same login.
-- A club is `DRAFT` until its owner submits it, `PENDING` until the Courtly
-  operator approves it, then `LIVE`. Approving checks the submission list again. Only `LIVE` clubs are public or can take
-  bookings and money from players. `SUSPENDED` hides it again: people still get
-  reminders and other messages about what they already hold there, but no message
-  links to the hidden page (it opens their own booking, or their credits and
-  memberships). Creating a club
-  needs a confirmed email, where Courtly can send one. Booking and buying do not.
-- To be submitted, a club needs an address, opening hours and tables at every
-  outlet, a description with one way to contact it, and its business details.
-  Online payment and things to sell are optional. Its team can look at the page
-  before it is live, except to book. The operator sees its words, addresses and
-  pictures before deciding.
+- A club starts as `DRAFT`. Someone with SETTINGS can publish it directly as
+  `LIVE` once the required checklist is complete. Existing `PENDING` clubs can
+  publish the same way. The server checks current setup inside the transaction
+  under the club row lock. Publishing records approvedAt for compatibility,
+  audits the change and informs other owners; no operator approval email is sent.
+  Only `LIVE` clubs are public or can take bookings and money from players.
+  `SUSPENDED` clubs cannot self-publish: operators retain suspension and restoration.
+  Messages about existing holdings continue without links to hidden club pages.
+  Creating a club needs a confirmed email where Courtly can send one.
+- Publishing requires an address, opening hours and tables at every open outlet,
+  a description with one way to contact it, and business details. Online payment
+  and things to sell are optional. The publish button is disabled and lighter
+  until required steps are done, with an explanation on hover and keyboard focus
+  that screen readers can read. The team can preview its page before publishing.
 - A live club keeps what it needed to go live (an open outlet with its address,
   hours and tables, its description and a way to contact it, its business
   details) for as long as anyone has a booking ahead there or money with it:

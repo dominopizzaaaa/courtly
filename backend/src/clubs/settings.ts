@@ -3,11 +3,11 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { requirePermission, type TeamRequest } from '../access.js';
 import { historyFor, recordAudit } from '../audit.js';
-import { config } from '../config.js';
 import type { AuditItem, ClubSettings } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
-import { queueOutboundEmail } from '../outbound-events.js';
+import { personRateLimit } from '../rate-limit.js';
+import { notify } from '../notify.js';
 import { emptyPage, pageFrom, pageOf, pageQuery } from '../paging.js';
 import { merchantMissingFields } from '../payments/compliance.js';
 import { acceptsOnlinePayments } from '../payments/connect.js';
@@ -215,26 +215,28 @@ settingsRouter.patch('/settings', requirePermission('SETTINGS'), asyncRoute<Team
 }));
 
 /** What a club still needs before it can go live, in words, or null when nothing.
- * Submitting and approving both ask this, so the two can never disagree. */
+ * Publishing and operator restoration both ask this. */
 export async function stillNeeded(businessId: string, db: Prisma.TransactionClient = prisma) {
   const missing = (await settingsJson(businessId, db)).checklist.filter(item => item.required && !item.done);
   return missing.length ? listed(missing.map(({ label }) => label[0]!.toLowerCase() + label.slice(1))) : null;
 }
 
-settingsRouter.post('/submit', requirePermission('SETTINGS'), asyncRoute<TeamRequest>(async (req, res) => {
+const publishLimit = personRateLimit({ name: 'club-publish', windowMs: 60 * 60_000, limit: 30, message: { error: 'You have tried publishing many times. Please try again in an hour.' } });
+settingsRouter.post('/submit', requirePermission('SETTINGS'), publishLimit, asyncRoute<TeamRequest>(async (req, res) => {
   z.object({}).strict().parse(req.body ?? {});
   const businessId = req.club.id;
-  const missing = await stillNeeded(businessId);
-  if (missing) throw new HttpError(409, `Finish these first: ${missing}.`);
   await prisma.$transaction(async tx => {
-    const submitted = await tx.business.updateMany({ where: { id: businessId, status: 'DRAFT' }, data: { status: 'PENDING', submittedAt: new Date(), statusNote: '' } });
-    if (!submitted.count) throw new HttpError(409, 'This club was already submitted. Reload the page to see where it stands.');
-    await recordAudit(tx, req.auth.user, { businessId, action: 'club.submitted', resourceType: 'club', resourceId: businessId, summary: 'Submitted the club for approval' });
-    // Operators sign in separately and have no alerts, so email is how they hear.
-    if (config.email.enabled) for (const operator of config.adminOperators) await queueOutboundEmail(tx, {
-      eventType: 'CLUB_STATUS', dedupeKey: `club-submitted:${businessId}:${Date.now()}`, recipientEmail: operator.email, recipientName: operator.name, businessId,
-      title: `${req.club.name} is waiting for approval`, message: `${req.auth.user.name} finished setting up ${req.club.name}. Look at its page and details, then approve it or send it back with a note.`,
-      actionUrl: `${config.publicAppOrigin}/admin`, actionLabel: 'Review the club',
+    await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${businessId} FOR NO KEY UPDATE`;
+    const club = await tx.business.findUniqueOrThrow({ where: { id: businessId } });
+    if (club.status !== 'DRAFT' && club.status !== 'PENDING') throw new HttpError(409, 'This club cannot be published. Reload the page to see where it stands.');
+    const missing = await stillNeeded(businessId, tx);
+    if (missing) throw new HttpError(409, `Finish these first: ${missing}.`);
+    await tx.business.update({ where: { id: businessId }, data: { status: 'LIVE', submittedAt: club.submittedAt ?? new Date(), approvedAt: new Date(), statusNote: '' } });
+    await recordAudit(tx, req.auth.user, { businessId, action: 'club.published', resourceType: 'club', resourceId: businessId, summary: 'Published the club' });
+    const owners = await tx.clubMember.findMany({ where: { businessId, isOwner: true, userId: { not: req.auth.user.id } } });
+    await notify(tx, owners.map(member => member.userId), {
+      type: 'CLUB_STATUS', businessId, title: 'Your club is live', body: `${club.name} is published. Players can now find it.`, href: `/manage/${club.slug}`,
+      email: { key: `club-published:${businessId}`, essential: true, actionLabel: 'Open your club' },
     });
   });
   res.json(await settingsJson(businessId));

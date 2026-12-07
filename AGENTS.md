@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.11.0** · Last updated 2026-12-07
+**Version 5.12.0** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -410,6 +410,13 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.12.0 — 2026-12-07
+
+Clubs publish themselves once required setup is complete, including previously
+pending clubs. The disabled Publish club button explains missing setup on hover
+and keyboard focus. Operators still suspend and restore clubs.
+
 
 ### 5.11.0 — 2026-12-07
 

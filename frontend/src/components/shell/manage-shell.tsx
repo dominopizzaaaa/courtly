@@ -99,9 +99,9 @@ function Shell({ slug, children }: { slug: string; children: ReactNode }) {
       {/* Under the bar that stays on screen, however far down the page someone is. */}
       <div id="club-menu" hidden={!open} className="fixed inset-x-0 bottom-0 top-14 z-40 overflow-y-auto overscroll-contain bg-surface p-4 lg:hidden">{nav}</div>
       {/* Covered by the open menu, so nobody can press or tab to what they can't see. */}
-      <div inert={open}>{role.status !== 'LIVE' && <div className="px-4 pt-4 sm:px-8"><Notice tone="warning" title={role.status === 'PENDING' ? 'Waiting for Courtly to approve your club' : role.status === 'SUSPENDED' ? 'Your club is hidden from players' : 'Your club isn’t public yet'}>
+      <div inert={open}>{role.status !== 'LIVE' && <div className="px-4 pt-4 sm:px-8"><Notice tone="warning" title={role.status === 'SUSPENDED' ? 'Your club is hidden from players' : 'Your club isn’t public yet'}>
         {role.status === 'SUSPENDED' && may(role, 'SETTINGS') ? <>Your team can still use every tool here. <Link href={`${base}/settings`} className="font-semibold underline">See why</Link></>
-          : role.status !== 'DRAFT' ? 'Your team can still use every tool here.' : !may(role, 'SETTINGS') ? 'Its owner is still setting it up. You can already look around.' : <>Finish <Link href={`${base}/settings`} className="font-semibold underline">setting up</Link>, then submit it for approval.</>}</Notice></div>}
+          : role.status === 'SUSPENDED' ? 'Your team can still use every tool here.' : !may(role, 'SETTINGS') ? 'Its owner is still setting it up. You can already look around.' : <>Finish <Link href={`${base}/settings`} className="font-semibold underline">setting up</Link>, then publish your club.</>}</Notice></div>}
       <main id="club-page-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-6 outline-none sm:px-8 sm:py-8">{allowed ? children : <PageHeader title="Your role at this club doesn’t include this page" description="Ask the club’s owner if you need it." />}</main></div>
     </div>
   </div></RoleContext.Provider>;

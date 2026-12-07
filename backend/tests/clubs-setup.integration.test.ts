@@ -60,7 +60,7 @@ describe('a new club', () => {
     config.email.enabled = before;
     expect([refused.status, refused.body.code]).toEqual([403, 'EMAIL_VERIFICATION_REQUIRED']);
   });
-  it('is submitted once everything needed is there', async () => {
+  it('publishes directly once everything needed is there', async () => {
     const settings: ClubSettings = (await owner.get(`${base}/settings`)).body;
     expect(keys(settings, true)).toEqual([]);
     const early = await owner.post(`${base}/submit`).send({});
@@ -90,15 +90,17 @@ describe('a new club', () => {
 
     const before = { email: config.email.enabled, operators: config.adminOperators };
     config.email.enabled = true; config.adminOperators = [{ id: 'op', name: 'Op', email: 'operator@sample.test', passwordHash: 'x' }] as typeof config.adminOperators;
-    expect((await owner.post(`${base}/submit`).send({})).body.status).toBe('PENDING');
+    expect((await owner.post(`${base}/submit`).send({})).body.status).toBe('LIVE');
     config.email.enabled = before.email; config.adminOperators = before.operators;
     const told = await prisma.outboundDelivery.findFirst({ where: { recipientEmail: 'operator@sample.test' }, orderBy: { createdAt: 'desc' } });
-    expect(told).toMatchObject({ status: 'QUEUED', payload: { title: expect.stringContaining('waiting for approval') } });
+    expect(told).toBeNull();
+    expect((await prisma.business.findUniqueOrThrow({ where: { slug } })).approvedAt).not.toBeNull();
     expect((await owner.post(`${base}/submit`).send({})).status).toBe(409);
-    expect((await request(app).get(`/api/public/clubs/${slug}`)).status).toBe(404);
+    expect((await request(app).get(`/api/public/clubs/${slug}`)).status).toBe(200);
   });
 
-  it('goes back to the owner with a note, then live', async () => {
+  it('lets legacy pending clubs publish, and reserves suspension restoration for operators', async () => {
+    await prisma.business.update({ where: { slug }, data: { status: 'PENDING' } });
     const operator = { id: 'ops_club_test', name: 'Operator', email: 'ops.club@example.test', passwordHash: await bcrypt.hash('Courtly-operator-123', 12), totpSecret: 'JBSWY3DPEHPK3PXP' };
     Object.assign(config, { adminOperators: [operator], adminSessionSecret: Buffer.alloc(32, 7), adminSessionSecretConfigured: true });
     await prisma.rateLimitCounter.deleteMany({ where: { namespace: 'admin-login' } });
@@ -109,22 +111,24 @@ describe('a new club', () => {
     await admin.post(`/api/admin/clubs/${slug}/send-back`).send({ note: 'Please add a photo.' }).expect(200);
     expect((await owner.get(`${base}/settings`)).body).toMatchObject({ status: 'DRAFT', statusNote: 'Please add a photo.' });
 
-    expect((await owner.post(`${base}/submit`).send({})).body).toMatchObject({ status: 'PENDING', statusNote: '' });
+    await prisma.business.update({ where: { slug }, data: { status: 'PENDING' } });
     // Its team can still change it while it waits: approving checks again.
     const [outlet] = (await owner.get(`${base}/outlets`)).body;
     await owner.patch(`${base}/outlets/${outlet.id}`).send({ openingHours: [] }).expect(200);
-    const early = await admin.post(`/api/admin/clubs/${slug}/approve`).send({});
+    const early = await owner.post(`${base}/submit`).send({});
     expect(early.status).toBe(409);
     expect(early.body.error).toContain('set opening hours');
     expect((await owner.get(`${base}/settings`)).body.status).toBe('PENDING');
     await owner.patch(`${base}/outlets/${outlet.id}`).send({ openingHours: everyDay }).expect(200);
-    await admin.post(`/api/admin/clubs/${slug}/approve`).send({}).expect(200);
-    expect((await prisma.notification.findFirstOrThrow({ where: { business: { slug }, title: 'Your club is live' } })).body).toContain('Online payment isn’t on yet');
+    expect((await owner.post(`${base}/submit`).send({})).body).toMatchObject({ status: 'LIVE', statusNote: '' });
     expect((await request(app).get(`/api/public/clubs/${slug}`)).body).toMatchObject({ status: 'LIVE', onlinePayment: false, tiers: [{ name: 'Normal' }] });
     const listed = (await request(app).get(`/api/public/clubs?search=${encodeURIComponent(clubName)}`)).body.items;
     expect(listed).toEqual([expect.objectContaining({ slug, fromHourlyPrice: 1200, outlets: [{ name: 'Toa Payoh', address: '1 Lorong 1' }] })]);
     await admin.post(`/api/admin/clubs/${slug}/suspend`).send({ note: 'Checking a report.' }).expect(200);
     expect((await request(app).get(`/api/public/clubs/${slug}`)).status).toBe(404);
+
+    await owner.post(`${base}/submit`).send({}).expect(409);
+    await admin.post(`/api/admin/clubs/${slug}/approve`).send({}).expect(200);
 
     // Many clubs: the newest come first, the rest a page further, and any can be found.
     const stamp = randomBytes(3).toString('hex');
