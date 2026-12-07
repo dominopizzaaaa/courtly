@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.15.0** · Last updated 2026-12-07
+**Version 5.15.1** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -235,6 +235,13 @@ frontend/               Next.js App Router, Tailwind
   `CheckRow` grow by themselves; a link standing alone takes `tap`, a link inside a
   row of text `tap-around` (`globals.css`). Tables on a map are the exception,
   because the list beside it does the same job.
+- A bar fixed to the bottom of a phone takes `keyboard-away` (`globals.css`): iPhone
+  Safari keeps it above the keyboard, on top of the form. A panel that fills the
+  screen and has boxes to type in renders `AboveKeyboard` from `ui/dialog.tsx`.
+- A dialog people type in also tells `useUnsaved`: `FormDialog` and `useKeepTyped`
+  do. Back never closes a dialog; it leaves the page and asks first. When an action
+  removes the row it was pressed in, the focus goes to what was around it
+  (`giveFocusBack`), never to the top of the page.
 - Two small boxes side by side use an `auto-fit` grid measured in rem
   (`calendar/when-fields.tsx`), so enlarged text stacks them instead of hiding
   their values.
@@ -415,6 +422,14 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.15.1 — 2026-12-07
+
+Fourth QA round, phones with real keyboards (iOS Simulator Safari, Android emulator
+Chrome, WebKit). The player's bottom menu no longer floats over a form on iPhone;
+the map editor keeps a table's number above the keyboard; the operator's privacy
+form no longer zooms; Back asks before dropping a typed staff booking or setup
+form; the focus stays beside an answered request or a reviewed club.
 
 ### 5.15.0 — 2026-12-07
 

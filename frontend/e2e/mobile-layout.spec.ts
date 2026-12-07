@@ -360,13 +360,13 @@ test('Back asks before it throws away what was typed in a staff booking', async 
   await expect(page).not.toHaveURL(/\/calendar/);
   await expect(ask).toBeHidden();
 });
-test('Back asks before it throws away a package being added', async ({ page }) => {
+test('Back asks before it throws away a top-up being added', async ({ page }) => {
   await signIn(page, 'owner');
   await page.goto(`/manage/${club}`);
   await page.getByRole('button', { name: 'Menu' }).click();
-  await page.getByRole('link', { name: 'Packages and memberships' }).click();
-  await page.getByRole('button', { name: 'Add a package' }).click();
-  const form = page.getByRole('dialog', { name: 'Add a credit package' });
+  await page.getByRole('link', { name: 'Credit top-ups and memberships' }).click();
+  await page.getByRole('button', { name: 'Add a top-up' }).click();
+  const form = page.getByRole('dialog', { name: 'Add a credit top-up' });
   await form.getByLabel('Name').fill('Ten hours');
   await page.goBack();
   const ask = page.getByRole('dialog', { name: 'Leave without saving?' });
@@ -375,6 +375,6 @@ test('Back asks before it throws away a package being added', async ({ page }) =
   // Cancelled, it has nothing left to lose.
   await form.getByRole('button', { name: 'Cancel' }).click();
   await page.goBack();
-  await expect(page).not.toHaveURL(/\/packages/);
+  await expect(page).not.toHaveURL(/\/top-ups/);
 });
 
