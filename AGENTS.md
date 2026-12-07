@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.5.1** · Last updated 2026-12-06
+**Version 5.5.2** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -131,7 +131,9 @@ frontend/               Next.js App Router, Tailwind
 - An expired hold stops counting at once; `livePlace()` and `holdsItsTime()` are
   the filters. The sweep only tidies up. PostgreSQL still counts such a hold, so
   anything that writes a schedule lets go of expired holds at that time first. A
-  move nobody answered in time stops counting at once too (`movePending()`).
+  move nobody answered in time stops counting at once too (`movePending()`). A series
+  move lets go of expired holds for every date's own coach. A booking time is
+  between 2000 and 2199 (`instant` in `bookings/input.ts`), like a date.
 - A place's own `cancelHours` decides when it was free to cancel, through
   `freeCancelUntil()`. What came back is `placeReturned()` in `bookings/ending.ts`:
   never show the price instead.
@@ -217,7 +219,8 @@ frontend/               Next.js App Router, Tailwind
 - The price shown while choosing is a preview of `backend/src/pricing.ts`, and a
   test keeps the two equal. The quote decides.
 - Times read "7:30 pm" on screens and in emails (`time`, `clubWhen`, `clubSpan`).
-- A person's own booking is never "taken": `decide()` answers `ALREADY_YOURS`.
+- A person's own booking is never "taken": `decide()` answers `ALREADY_YOURS`. So does
+  the last class place held for them until they pay.
   Pass `moving` (the place) to the slot lists and the quote when moving one.
 
 ## 4. Working here
@@ -358,6 +361,16 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.5.2 — 2026-12-07
+
+Fourth QA round, bookings. Moving a series is no longer stopped by a lapsed request
+to a stand-in coach elsewhere; a no-show taken back pays the coach again whatever
+the rule is now; staff cancelling for a player reads the clock after the lock; a
+weekly booking longer than a week says so; the last class place held for you reads
+as yours to pay for; a named table of another kind is quoted as itself; times
+outside 2000–2199 are refused instead of failing; saving a booking unchanged no
+longer sends a player back to review a cancellation.
 
 ### 5.5.1 — 2026-12-06
 
