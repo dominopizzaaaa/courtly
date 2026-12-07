@@ -335,3 +335,100 @@ describe('a page that starts after a row from another list', () => {
     expect((await staff.get(`${at}?take=1&cursor=${newer.id}`).expect(200)).body.items.map((item: { id: string }) => item.id)).toEqual([older.id]);
   });
 });
+
+describe('a live club that someone has a booking or money with', () => {
+  const HOUR = 3_600_000;
+  const fresh = async () => { const club = await prisma.$transaction(tx => createSampleClub(tx)); return { club, boss: await signIn(club.owner), manage: `/api/clubs/${club.club.slug}/manage` }; };
+  const ahead = (club: SampleClub, place: object | null, kind: 'TABLE' | 'BLOCK' = 'TABLE') => {
+    const startAt = new Date(Date.now() + 48 * HOUR);
+    return prisma.booking.create({ data: {
+      businessId: club.club.id, outletId: club.outlet.id, kind, startAt, endAt: new Date(startAt.getTime() + HOUR), tables: { create: [{ tableId: club.tables[0]!.id, startAt, endAt: startAt }] },
+      ...(place ? { places: { create: { userId: club.player.id, method: 'FREE', price: 0, ...place } } } : {}),
+    } });
+  };
+  /** Each takes away something approval asked for. */
+  const undoings = (club: SampleClub, manage: string, boss: Agent) => ({
+    'clearing the hours': () => boss.patch(`${manage}/outlets/${club.outlet.id}`).send({ openingHours: [] }),
+    'clearing the address': () => boss.patch(`${manage}/outlets/${club.outlet.id}`).send({ address: '' }),
+    'clearing the description': () => boss.patch(`${manage}/settings`).send({ description: '' }),
+    'clearing every contact': () => boss.patch(`${manage}/settings`).send({ publicEmail: '', publicPhone: '', whatsapp: '' }),
+    'clearing the legal name': () => boss.patch(`${manage}/settings`).send({ business: { legalName: '' } }),
+    'taking every table off the map': async () => { const [outlet] = (await boss.get(`${manage}/outlets`)).body; return boss.put(`${manage}/outlets/${club.outlet.id}/map`).send({ version: outlet.mapVersion, floors: outlet.floors.map((room: { tables: unknown[] }) => ({ ...room, tables: [] })) }); },
+  });
+
+  it('keeps what approval required while a booking is still to come', async () => {
+    const { club, boss, manage } = await fresh();
+    // Only the booking is at stake here: the credits the sample player starts with have run out.
+    await prisma.creditLot.updateMany({ where: { businessId: club.club.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    const booking = await ahead(club, { status: 'CONFIRMED' });
+    for (const [what, undo] of Object.entries(undoings(club, manage, boss))) {
+      if (what === 'taking every table off the map') continue; // Its own rule about that table's booking answers first.
+      const answer = await undo();
+      expect([what, answer.status]).toEqual([what, 409]);
+      expect(answer.body.error).toContain('Bukit Merah Table Tennis is live and still has 1 booking to come');
+    }
+    const hours = await boss.patch(`${manage}/outlets/${club.outlet.id}`).send({ openingHours: [] });
+    expect(hours.body.error).toBe('Bukit Merah Table Tennis is live and still has 1 booking to come. This change would leave it with no opening hours, so nobody could book. Move or cancel what is booked in the calendar first, then try again.');
+    // What does not take anything away is saved as always.
+    expect((await boss.patch(`${manage}/settings`).send({ description: 'New words.', publicPhone: '' })).status).toBe(200);
+    expect((await boss.patch(`${manage}/outlets/${club.outlet.id}`).send({ openingHours: [{ weekday: 1, startMinute: 600, endMinute: 660 }] })).status).toBe(200);
+    // A request waiting for its answer and a table someone is paying for are bookings too; one whose hold ran out is not, nor a block.
+    await prisma.booking.update({ where: { id: booking.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
+    const clear = () => boss.patch(`${manage}/settings`).send({ description: '' });
+    const restore = () => boss.patch(`${manage}/settings`).send({ description: 'Back.' }).expect(200);
+    for (const place of [{ status: 'REQUESTED', holdExpiresAt: new Date(Date.now() + HOUR) }, { status: 'AWAITING_PAYMENT', method: 'CARD', holdExpiresAt: new Date(Date.now() + 60_000) }]) {
+      const held = await ahead(club, place);
+      expect((await clear()).status).toBe(409);
+      await prisma.place.updateMany({ where: { bookingId: held.id }, data: { holdExpiresAt: new Date(Date.now() - 1000) } });
+      expect((await clear()).status).toBe(200);
+      await restore();
+      await prisma.booking.update({ where: { id: held.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
+    }
+    await ahead(club, null, 'BLOCK');
+    expect((await clear()).status).toBe(200);
+  });
+
+  it('keeps it while players hold credits, a membership, or money on its way', async () => {
+    const { club, boss, manage } = await fresh();
+    const holder = { businessId: club.club.id, userId: club.player.id };
+    const clear = () => boss.patch(`${manage}/settings`).send({ description: '' });
+    const refusedFor = async (what: string) => { const answer = await clear(); expect([answer.status, answer.body.error]).toEqual([409, `Bukit Merah Table Tennis is live and ${what}. This change would leave it with no description, so nobody could book. Wait until that is used up, ended or refunded, then try again.`]); };
+    // The sample player starts with credits.
+    await refusedFor('players still hold credits');
+    for (const [what, undo] of Object.entries(undoings(club, manage, boss))) expect([what, (await undo()).status]).toEqual([what, 409]);
+    const closing = await boss.delete(`${manage}/outlets/${club.outlet.id}`).send({});
+    expect([closing.status, closing.body.error]).toEqual([409, 'Bukit Merah Table Tennis is live and players still hold credits. This change would leave it with no open outlet, so nobody could book. Wait until that is used up, ended or refunded, then try again.']);
+    expect((await boss.patch(`${manage}/outlets/${club.outlet.id}`).send({ active: false })).status).toBe(409);
+    // Spent or run out, they are nobody's money any more.
+    await prisma.creditLot.updateMany({ where: holder, data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await clear()).status).toBe(200);
+    await boss.patch(`${manage}/settings`).send({ description: 'Back.' }).expect(200);
+    const pass = await prisma.pass.create({ data: { ...holder, planId: club.passPlan.id, name: 'Monthly', tierIds: [], windows: [], startsAt: new Date(Date.now() + 86_400_000), endsAt: new Date(Date.now() + 30 * 86_400_000) } });
+    await refusedFor('a membership is still running or about to start');
+    await prisma.pass.update({ where: { id: pass.id }, data: { cancelledAt: new Date() } });
+    const order = await prisma.order.create({ data: { ...holder, kind: 'PACKAGE', method: 'CARD', packageId: club.package.id, description: 'Ten hours', snapshot: {}, amount: 12_000, currency: 'SGD', status: 'PENDING' } });
+    await refusedFor('a purchase or refund is still on its way');
+    await prisma.order.update({ where: { id: order.id }, data: { status: 'CANCELLED' } });
+    expect((await clear()).status).toBe(200);
+  });
+
+  it('lets a club nobody has anything with undo it all, and any club close an outlet that is not its last', async () => {
+    const { club, boss, manage } = await fresh();
+    await prisma.creditLot.updateMany({ where: { businessId: club.club.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    for (const [what, undo] of Object.entries(undoings(club, manage, boss))) expect([what, (await undo()).status]).toEqual([what, 200]);
+    expect((await boss.delete(`${manage}/outlets/${club.outlet.id}`).send({})).body.active).toBe(false);
+    expect((await boss.get(`${manage}/settings`)).body.status).toBe('LIVE');
+
+    // Two outlets, credits held: the second closes as before, the last one does not.
+    const two = await fresh();
+    const second = (await two.boss.post(`${two.manage}/outlets`).send({ ...outletInput, name: 'Second hall', openingHours: everyDay })).body;
+    // Adding one that is not ready yet is not taking anything away, nor is renaming it.
+    expect(second.floors[0].tables).toEqual([]);
+    expect((await two.boss.patch(`${two.manage}/outlets/${second.id}`).send({ name: 'Annexe' })).status).toBe(200);
+    expect((await two.boss.delete(`${two.manage}/outlets/${second.id}`).send({})).body.active).toBe(false);
+    expect((await two.boss.delete(`${two.manage}/outlets/${two.club.outlet.id}`).send({})).status).toBe(409);
+    // A club that is not live is still being set up: nothing is refused.
+    await prisma.business.update({ where: { id: two.club.club.id }, data: { status: 'SUSPENDED' } });
+    expect((await two.boss.patch(`${two.manage}/settings`).send({ description: '' })).status).toBe(200);
+  });
+});

@@ -38,6 +38,12 @@ tennis. Do not bring them back without an owner decision.
   Online payment and things to sell are optional. Its team can look at the page
   before it is live, except to book. The operator sees its words, addresses and
   pictures before deciding.
+- A live club keeps what it needed to go live (an open outlet with its address,
+  hours and tables, its description and a way to contact it, its business
+  details) for as long as anyone has a booking ahead there or money with it:
+  credits not yet used or expired, a membership running or about to start, a
+  purchase or refund on its way. The edit is refused with the reason. With no
+  booking ahead and no money held, its team may take any of it away.
 - Staff can add a player by email only once the club is live, because the answer
   shows who that person is.
 - The club's history is for whoever runs the page. Its parts about bookings,

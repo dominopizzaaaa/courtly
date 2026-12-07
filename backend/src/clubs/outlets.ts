@@ -13,6 +13,7 @@ import { changesTo, wasInput } from './changes.js';
 import { name, openingHours, plural, text, webAddress } from './input.js';
 import { byOrder, manageOutletInclude, manageOutletJson, outletInclude, outletJson } from './json.js';
 import { saveMap, saveMapInput } from './map.js';
+import { keepsWhatApprovalRequired } from './settings.js';
 
 const outletInput = z.object({
   name: name('this outlet'), address: text(300), directions: text(1000), mapsUrl: webAddress, active: z.boolean().optional(), openingHours,
@@ -38,6 +39,8 @@ async function outletsJson(outlets: OutletRow[]): Promise<ManageOutlet[]> {
 const savedOutlet = async (businessId: string, id: string) =>
   (await outletsJson([await prisma.outlet.findFirstOrThrow({ where: { id, businessId }, include: manageOutletInclude() })]))[0]!;
 
+/** The club's row, before the outlet. NO KEY UPDATE, never FOR UPDATE: see the map save. */
+const lockClub = (tx: Prisma.TransactionClient, businessId: string) => tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${businessId} FOR NO KEY UPDATE`;
 /** Lock first, then read: bookings are made under the same lock. */
 async function lockedOutlet(tx: Prisma.TransactionClient, businessId: string, id: string) {
   await lockOutlets(tx, id);
@@ -84,6 +87,7 @@ outletsRouter.patch('/outlets/:id', requirePermission('CATALOGUE'), asyncRoute<T
   const businessId = req.club.id; const id = String(req.params.id);
   if (input.active === false) await letGoOfExpiredHolds(businessId, id);
   await prisma.$transaction(async tx => {
+    await lockClub(tx, businessId);
     const outlet = await lockedOutlet(tx, businessId, id);
     const { name, address, directions, mapsUrl, openingHours: hoursNow } = outletJson(outlet);
     const what = input.openingHours && Object.keys(input).length === 1 ? 'These opening hours' : 'This outlet';
@@ -91,7 +95,9 @@ outletsRouter.patch('/outlets/:id', requirePermission('CATALOGUE'), asyncRoute<T
     // Saving a form as it was is not news for the history.
     if (!hours && !Object.keys(details).length) return;
     if (details.active === false) await assertNoFutureBookings(tx, outlet);
+    const stillBookable = await keepsWhatApprovalRequired(tx, businessId);
     await tx.outlet.update({ where: { id }, data: { ...details, ...(hours ? { openingHours: { deleteMany: {}, create: hours } } : {}) } });
+    await stillBookable();
     const title = details.name ?? outlet.name;
     await recordAudit(tx, req.auth.user, {
       businessId, action: 'outlet.updated', resourceType: 'outlet', resourceId: id,
@@ -107,10 +113,13 @@ outletsRouter.delete('/outlets/:id', requirePermission('CATALOGUE'), asyncRoute<
   const businessId = req.club.id; const id = String(req.params.id);
   await letGoOfExpiredHolds(businessId, id);
   await prisma.$transaction(async tx => {
+    await lockClub(tx, businessId);
     const outlet = await lockedOutlet(tx, businessId, id);
     if (!outlet.active) return;
     await assertNoFutureBookings(tx, outlet);
+    const stillBookable = await keepsWhatApprovalRequired(tx, businessId);
     await tx.outlet.update({ where: { id }, data: { active: false } });
+    await stillBookable();
     await recordAudit(tx, req.auth.user, { businessId, action: 'outlet.closed', resourceType: 'outlet', resourceId: id, summary: `Closed the outlet ${outlet.name}` });
   });
   res.json(await savedOutlet(businessId, id));
@@ -155,9 +164,11 @@ outletsRouter.put('/outlets/:id/map', requirePermission('CATALOGUE'), asyncRoute
     // puts a table on a price archived while it was being saved. NO KEY UPDATE:
     // a booking inserted meanwhile only needs KEY SHARE on the club for its foreign
     // key, and must not wait on this while it holds the outlet lock we wait for.
-    await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${businessId} FOR NO KEY UPDATE`;
+    await lockClub(tx, businessId);
     const outlet = await lockedOutlet(tx, businessId, id);
+    const stillBookable = await keepsWhatApprovalRequired(tx, businessId);
     const summary = await saveMap(tx, { businessId, outletId: id, outletName: outlet.name }, input);
+    await stillBookable();
     if (summary) await recordAudit(tx, req.auth.user, { businessId, action: 'map.saved', resourceType: 'outlet', resourceId: id, summary });
   });
   res.json(await savedOutlet(businessId, id));
