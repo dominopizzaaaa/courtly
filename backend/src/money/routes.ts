@@ -61,8 +61,8 @@ moneyAccountRouter.get('/clubs/:slug/wallet/history', asyncRoute(async (req, res
 // A membership bought ahead, started today by its holder. Only at a club that
 // is open for bookings: at a hidden one it would only use up days.
 moneyAccountRouter.post('/clubs/:slug/passes/:passId/start', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
-  z.object({}).strict().parse(req.body ?? {});
-  await startPassToday(req.club, myId(req), req.params.passId!);
+  const { bringLater } = z.object({ bringLater: z.boolean().optional() }).strict().parse(req.body ?? {});
+  await startPassToday(req.club, myId(req), req.params.passId!, bringLater);
   res.json(await walletJson(prisma, await walletClub(req), myId(req)));
 }));
 

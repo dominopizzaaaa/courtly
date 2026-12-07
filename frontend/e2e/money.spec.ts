@@ -279,3 +279,42 @@ test('a membership bought ahead can be started today after a confirm step', asyn
   await expect(page.getByText(/^Until /u)).toBeVisible();
   await expect(page.getByRole('button', { name: /Start it today/u })).toHaveCount(0);
 });
+
+test('starting a membership today asks whether the ones waiting behind it follow', async ({ page }) => {
+  await signIn(page, 'player');
+  const day = 86_400_000;
+  const at = (days: number) => new Date(Date.now() + days * day).toISOString();
+  const pass = (id: string, from: number, startToday: Wallet['passes'][number]['startToday'] = null) =>
+    ({ id, name: 'Off-peak month', startsAt: at(from), endsAt: at(from + 30), windows: [], tierIds: [], maxBookingsPerDay: null, startToday });
+  const wallet = (passes: Wallet['passes']): Wallet => ({
+    club: { slug: CLUB, name: 'Bukit Merah Table Tennis', logoUrl: null, live: true }, balance: 0, usable: { TABLE: 0, CLASS: 0, COACHING: 0 }, lots: [], passes,
+  });
+  const waiting = wallet([pass('pass_next', 20, { endsAt: at(30), later: { count: 1, nextStartsAt: at(50), broughtEndsAt: at(60) } }), pass('pass_last', 50)]);
+  const brought = wallet([pass('pass_next', 0), pass('pass_last', 30)]);
+  const sent: unknown[] = [];
+  await page.route('**/api/me/wallets', route => route.fulfill({ json: [sent.length ? brought : waiting] }));
+  await page.route(`**/api/clubs/${CLUB}/passes/pass_next/start`, route => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: brought }); });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/wallet');
+  await page.getByRole('button', { name: /Start it today/u }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('group', { name: 'You have one more of this membership after it' })).toBeVisible();
+  // Nothing behind it moves unless the holder picks that.
+  const only = dialog.getByRole('radio', { name: /Start only this one today/u });
+  const both = dialog.getByRole('radio', { name: /bring my next one forward too/u });
+  await expect(only).toBeChecked();
+  await expect(dialog).toContainText('Your next one still starts on');
+  await expect(dialog).toContainText('you are covered without a gap until');
+  await expectReadable(page);
+  // By keyboard: the arrow keys move between the two choices.
+  await only.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(both).toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await dialog.getByRole('button', { name: 'Start it today' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([{ bringLater: true }]);
+  await expect(page.getByRole('button', { name: /Start it today/u })).toHaveCount(0);
+});
+

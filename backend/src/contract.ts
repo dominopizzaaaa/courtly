@@ -299,8 +299,13 @@ export type Wallet = {
 export type PassSummary = {
   id: string; name: string; startsAt: string; endsAt: string; windows: TimeWindow[]; tierIds: string[]; maxBookingsPerDay: number | null;
   /** Only in a wallet, for a membership bought ahead that its holder may start
-   *  today: when it would then end. POST /api/clubs/:slug/passes/:passId/start {} -> Wallet */
-  startToday?: { endsAt: string } | null;
+   *  today: when it would then end. `later` is set when more of the same
+   *  membership wait behind it: how many, when the next one starts if it is left
+   *  where it is, and when the last one ends if they are brought forward to
+   *  follow this one back to back.
+   *  POST /api/clubs/:slug/passes/:passId/start { bringLater?: boolean } -> Wallet.
+   *  Without `bringLater` only this one moves. */
+  startToday?: { endsAt: string; later?: { count: number; nextStartsAt: string; broughtEndsAt: string } | null } | null;
 };
 /** GET /api/clubs/:slug/wallet/history -> Page<CreditHistoryItem> */
 export type CreditHistoryItem = {

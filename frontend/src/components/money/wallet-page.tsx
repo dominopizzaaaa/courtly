@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Balance, HistoryList, LotList, PassList } from './credit-lots';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -12,7 +12,7 @@ import type { CreditHistoryItem, OrderDetail, Wallet } from '@/lib/contract';
 import { longDate, orderState } from '@/lib/money-text';
 import { useApi } from '@/lib/use-api';
 import { usePages } from '@/lib/use-pages';
-import { money } from '@/lib/utils';
+import { cn, money } from '@/lib/utils';
 
 export function WalletPage() {
   const wallets = useApi<Wallet[]>('/me/wallets');
@@ -33,7 +33,7 @@ function WalletCard({ wallet, onChanged }: { wallet: Wallet; onChanged: () => Pr
       <h2 id={`wallet-${club.slug}`} className="mb-3 flex items-center gap-3 font-semibold">{club.logoUrl && <img src={club.logoUrl} alt="" className="h-9 w-9 rounded-lg object-cover" />}{club.name}</h2>
       <Balance wallet={wallet} />
       {wallet.lots.length > 0 && <div className="mt-4 border-t border-line"><LotList lots={wallet.lots} /></div>}
-      {wallet.passes.length > 0 && <><h3 className="mt-5 font-semibold">Memberships</h3><PassList passes={wallet.passes} action={pass => pass.startToday ? <StartToday slug={club.slug} pass={pass} endsAt={pass.startToday.endsAt} onStarted={onChanged} /> : null} /></>}
+      {wallet.passes.length > 0 && <><h3 className="mt-5 font-semibold">Memberships</h3><PassList passes={wallet.passes} action={pass => pass.startToday ? <StartToday slug={club.slug} pass={pass} startToday={pass.startToday} onStarted={onChanged} /> : null} /></>}
       <div className="mt-4 flex flex-wrap gap-2">
         {club.live ? <><Button asChild><Link href={`/c/${club.slug}/pricing`}>Buy more<span className="sr-only"> at {club.name}</span></Link></Button>
           <Button asChild variant="outline"><Link href={`/c/${club.slug}`}>Book<span className="sr-only"> at {club.name}</span></Link></Button></>
@@ -46,22 +46,38 @@ function WalletCard({ wallet, onChanged }: { wallet: Wallet; onChanged: () => Pr
 }
 
 /** A membership bought ahead waits for the one before it. When that one is gone,
- * its holder may start this one today; it keeps its length. Leaving it is fine too. */
-function StartToday({ slug, pass, endsAt, onStarted }: { slug: string; pass: PassSummary; endsAt: string; onStarted: () => Promise<void> }) {
+ * its holder may start this one today; it keeps its length. Leaving it is fine too.
+ * With more of the same waiting behind it, they also choose whether those follow. */
+function StartToday({ slug, pass, startToday, onStarted }: { slug: string; pass: PassSummary; startToday: NonNullable<PassSummary['startToday']>; onStarted: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Nothing behind it moves unless its holder picks that.
+  const [bringLater, setBringLater] = useState(false);
+  const group = useId();
+  const { endsAt, later } = startToday;
+  const next = later && later.count > 1 ? 'next ones' : 'next one';
   async function start() {
     setBusy(true); setError(null);
-    try { await apiPost<Wallet>(`/clubs/${slug}/passes/${encodeURIComponent(pass.id)}/start`, {}); await onStarted(); setOpen(false); }
+    try { await apiPost<Wallet>(`/clubs/${slug}/passes/${encodeURIComponent(pass.id)}/start`, later ? { bringLater } : {}); await onStarted(); setOpen(false); }
     catch (cause) { setError(errorMessage(cause)); }
     finally { setBusy(false); }
   }
+  const choice = (picked: boolean, label: string, detail: string) => <label className={cn('flex items-start gap-3 rounded-2xl border p-4 font-normal transition-colors', bringLater === picked ? 'border-brand bg-brand-soft' : 'border-line bg-surface hover:bg-sunken')}>
+    <input type="radio" name={group} className="mt-0.5" checked={bringLater === picked} disabled={busy} onChange={() => setBringLater(picked)} />
+    <span className="min-w-0 flex-1"><span className="block font-semibold">{label}</span><span className="block text-muted">{detail}</span></span>
+  </label>;
   return <>
-    <Button variant="outline" size="sm" onClick={() => setOpen(true)}>Start it today<span className="sr-only">: {pass.name}</span></Button>
+    <Button variant="outline" size="sm" onClick={() => { setBringLater(false); setOpen(true); }}>Start it today<span className="sr-only">: {pass.name}</span></Button>
     <Dialog open={open} onOpenChange={next => { if (!busy) { setError(null); setOpen(next); } }}><DialogContent>
       <DialogTitle className="text-xl font-semibold tracking-tight">Start {pass.name} today?</DialogTitle>
       <DialogDescription className="mt-2 text-muted">It would start today and end on {longDate(endsAt)}, instead of running from {longDate(pass.startsAt)} to {longDate(pass.endsAt)}. It lasts just as long, and this can’t be undone. If you leave it, nothing changes.</DialogDescription>
+      {later && <fieldset className="mt-5"><legend className="font-semibold">You have {later.count === 1 ? 'one more' : `${later.count} more`} of this membership after it</legend>
+        <div className="mt-3 grid grid-cols-1 gap-2">
+          {choice(false, 'Start only this one today', `Your $next one still starts on ${longDate(later.nextStartsAt)}, so you have no membership from ${longDate(endsAt)} until then.`)}
+          {choice(true, `Start this one today and bring my ${next} forward too`, `${later.count === 1 ? 'It then follows' : 'They then follow'} straight on, each just as long, and you are covered without a gap until ${longDate(later.broughtEndsAt)}.`)}
+        </div>
+      </fieldset>}
       {error && <p role="alert" className="mt-4 text-sm text-danger">{error}</p>}
       <div className="mt-6 flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>Leave it</Button><Button busy={busy} onClick={() => void start()}>Start it today</Button></div>
     </DialogContent></Dialog>

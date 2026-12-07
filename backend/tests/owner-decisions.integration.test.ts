@@ -134,6 +134,99 @@ describe('a membership bought ahead', () => {
     await prisma.booking.update({ where: { id: booking.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
     await ok(start(holder.agent, next!.id));
   });
+
+  /** Owner decision, 2026-12-07: the holder chooses whether the ones behind it move up too. */
+  describe('with more of the same waiting behind it', () => {
+    const bring = (agent: Agent, passId: string) => agent.post(`/api/clubs/${sample.club.slug}/passes/${passId}/start`).send({ bringLater: true });
+    const length = (pass: { startsAt: string | Date; endsAt: string | Date }) => new Date(pass.endsAt).getTime() - new Date(pass.startsAt).getTime();
+    const told = async (userId: string) => (await noticesTo(userId)).filter(notice => notice.title === 'Off-peak membership started today');
+    /** `count` of the same membership in a row, the first one refunded: the next can start today. */
+    async function row(name: string, count: number) {
+      const holder = await member(name);
+      for (let sold = 0; sold < count; sold += 1) await sell(holder.user.id);
+      await refundFirst(holder.user.id);
+      return { ...holder, waiting: (await wallet(holder.agent)).passes };
+    }
+
+    it('says what each choice gives, and only when there is something to choose', async () => {
+      const { agent, waiting: [next, last] } = await row('Chooser', 3);
+      expect(last!.startToday).toBeNull();
+      const { endsAt, later } = next!.startToday!;
+      // Left where it is, the next one still starts on its date; brought forward, both run for 60 days from today.
+      expect(later).toMatchObject({ count: 1, nextStartsAt: last!.startsAt });
+      expect(Date.parse(later!.broughtEndsAt) - Date.parse(endsAt)).toBe(30 * DAY);
+      expect(Math.abs(Date.parse(later!.broughtEndsAt) - (Date.now() + 60 * DAY))).toBeLessThan(60_000);
+      const alone = await row('Nothing To Choose', 2);
+      expect(alone.waiting[0]!.startToday).toMatchObject({ later: null });
+      expect((await agent.post(`/api/clubs/${sample.club.slug}/passes/${next!.id}/start`).send({ bringLater: 'yes' })).status).toBe(400);
+    });
+
+    it('leaves the later ones where they are unless asked, as before', async () => {
+      const { user, agent, waiting: [next, last] } = await row('Only This One', 3);
+      const [started, after] = (await ok<Wallet>(start(agent, next!.id))).passes;
+      expect(length(started!)).toBe(30 * DAY);
+      expect(after).toMatchObject({ id: last!.id, startsAt: last!.startsAt, endsAt: last!.endsAt });
+      expect(Date.parse(after!.startsAt)).toBeGreaterThan(Date.parse(started!.endsAt));
+      expect((await told(user.id))[0]!.body).toBe(`You started your membership at ${sample.club.name} early. It now runs until ${clubWhen(sample.club, new Date(started!.endsAt))} instead of ${clubWhen(sample.club, new Date(next!.endsAt))}. It doesn’t renew by itself.`);
+    });
+
+    it('brings them forward back to back, each as long as it was, and touches no other membership', async () => {
+      const { user, agent, waiting: [next, second, third] } = await row('Bring Them All', 4);
+      expect(next!.startToday!.later).toMatchObject({ count: 2 });
+      // Another membership of theirs, also bought twice, is none of this one's business.
+      const plan = await prisma.passPlan.create({ data: { businessId: sample.club.id, name: 'Weekend month', price: 5000, durationDays: 30, tiers: { create: [{ tierId: sample.tiers.normal.id }] } } });
+      for (const _ of [1, 2]) await ok(owner.post(manage(`/players/${user.id}/sales`)).send({ idempotencyKey: randomUUID(), item: { kind: 'PASS', passPlanId: plan.id }, amount: 5000, note: 'Cash' }));
+      const others = () => prisma.pass.findMany({ where: { userId: user.id, planId: plan.id }, orderBy: { startsAt: 'asc' }, select: { startsAt: true, endsAt: true } });
+      const untouched = await others();
+
+      const answers = await Promise.all([bring(agent, next!.id), bring(agent, next!.id), bring(agent, next!.id)]);
+      expect(answers.map(answer => answer.status)).toEqual([200, 200, 200]);
+      const [a, b, c] = (await wallet(agent)).passes.filter(pass => pass.name === 'Off-peak membership');
+      expect([a!.id, b!.id, c!.id]).toEqual([next!.id, second!.id, third!.id]);
+      expect([length(a!), length(b!), length(c!)]).toEqual([30 * DAY, 30 * DAY, 30 * DAY]);
+      expect([b!.startsAt, c!.startsAt]).toEqual([a!.endsAt, b!.endsAt]);
+      expect(Math.abs(Date.parse(a!.startsAt) - Date.now())).toBeLessThan(60_000);
+      expect(await others()).toEqual(untouched);
+      // One message, with the club's dates, however often the button was pressed.
+      const notices = await told(user.id);
+      expect(notices).toHaveLength(1);
+      expect(notices[0]!.body).toBe(`You started your membership at ${sample.club.name} early. It now runs until ${clubWhen(sample.club, new Date(a!.endsAt))} instead of ${clubWhen(sample.club, new Date(next!.endsAt))}. Your next 2 follow it back to back, until ${clubWhen(sample.club, new Date(c!.endsAt))} instead of ${clubWhen(sample.club, new Date(third!.endsAt))}. It doesn’t renew by itself.`);
+      // Asking again, either way, changes nothing.
+      await ok(bring(agent, next!.id)); await ok(start(agent, next!.id));
+      expect((await wallet(agent)).passes.filter(pass => pass.name === 'Off-peak membership')).toMatchObject([{ endsAt: a!.endsAt }, { startsAt: b!.startsAt }, { endsAt: c!.endsAt }]);
+      expect(await told(user.id)).toHaveLength(1);
+    });
+
+    it('is nobody else’s to bring forward', async () => {
+      const { agent, waiting } = await row('Row Holder', 3);
+      const stranger = await member('Row Stranger');
+      expect(await bring(stranger.agent, waiting[0]!.id)).toMatchObject({ status: 404, body: { error: 'Membership not found' } });
+      expect((await bring(owner, waiting[0]!.id)).status).toBe(404);
+      expect((await bring(agent, 'nothing')).status).toBe(404);
+      expect((await wallet(agent)).passes).toMatchObject(waiting.map(({ id, startsAt, endsAt }) => ({ id, startsAt, endsAt })));
+    });
+
+    it('refuses to bring forward a membership past a booking it already pays for, and names it', async () => {
+      const { agent, waiting: [next, last] } = await row('Later Booker', 3);
+      const startAt = new Date(Date.parse(last!.endsAt) - 2 * DAY);
+      const booking = await prisma.booking.create({ data: {
+        businessId: sample.club.id, outletId: sample.outlet.id, kind: 'TABLE', startAt, endAt: new Date(startAt.getTime() + 3_600_000),
+        tables: { create: [{ tableId: sample.tables[2]!.id, startAt, endAt: new Date(startAt.getTime() + 3_600_000) }] },
+      } });
+      await prisma.place.create({ data: { businessId: sample.club.id, bookingId: booking.id, userId: (await prisma.pass.findUniqueOrThrow({ where: { id: last!.id } })).userId, status: 'CONFIRMED', method: 'PASS', passId: last!.id, price: 0 } });
+      const refused = await bring(agent, next!.id);
+      expect(refused.status).toBe(409);
+      expect(refused.body.error).toContain(`Your Off-peak membership that starts on ${clubWhen(sample.club, new Date(last!.startsAt))} already pays for a booking on ${clubWhen(sample.club, startAt)}.`);
+      expect(refused.body.error).toContain('Cancel or move that booking first, or start only this one today.');
+      expect(refused.body.error).toContain('Brought forward it would end on ');
+      // Nothing moved, not even the one that could have started.
+      expect((await wallet(agent)).passes).toMatchObject([{ id: next!.id, startsAt: next!.startsAt, endsAt: next!.endsAt }, { id: last!.id, startsAt: last!.startsAt, endsAt: last!.endsAt }]);
+      // Starting only this one is still theirs to choose: the later one stays and still covers its booking.
+      const [started, after] = (await ok<Wallet>(start(agent, next!.id))).passes;
+      expect(length(started!)).toBe(30 * DAY);
+      expect(after).toMatchObject({ id: last!.id, startsAt: last!.startsAt, endsAt: last!.endsAt });
+    });
+  });
 });
 
 describe('an open purchase', () => {
