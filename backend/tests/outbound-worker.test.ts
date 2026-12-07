@@ -35,10 +35,13 @@ describe('outbound worker', () => {
   });
 
   it('stops starting messages when the pass is out of time', async () => {
-    const { db } = database(job);
+    const { db, updateMany } = database(job);
     const provider = new CaptureEmailProvider();
     await processOutboundDeliveries({ provider, from: { email: 'updates@courtly.test', name: 'Courtly' }, db, until: Date.now() - 1 });
     expect(provider.messages).toEqual([]);
+    // What it claimed goes back as it was, for the next run to take at once.
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(updateMany).toHaveBeenCalledWith({ where: { id: { in: ['delivery-1'] }, leaseToken: expect.any(String), status: 'SENDING' }, data: { status: 'QUEUED', leasedUntil: null, leaseToken: null } });
   });
 
   it('reconstructs a valid email-verification URL without persisting the bearer token', async () => {
