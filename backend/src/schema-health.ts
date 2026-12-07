@@ -23,6 +23,9 @@ export const REQUIRED_RULES = {
     // An email, a calendar copy or a club player that exists once; one logo, cover and coach photo; one price of a name.
     'OutboundDelivery_channel_dedupeKey_recipientKey_key', 'CalendarSyncJob_bookingId_key', 'CalendarEventProjection_connectionId_bookingId_key',
     'ClubPlayer_businessId_userId_key', 'ClubImage_one_logo', 'ClubImage_one_cover', 'ClubImage_one_per_coach', 'TableTier_businessId_name_key',
+    // Refusals the code answers with a sentence: a second open privacy request of one
+    // kind, a second calendar for one person, a Google account someone else connected.
+    'PrivacyRequest_one_open_type_per_subject', 'CalendarConnection_userId_key', 'CalendarConnection_provider_providerAccountId_key',
   ],
 };
 

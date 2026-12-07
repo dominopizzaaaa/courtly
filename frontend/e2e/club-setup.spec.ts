@@ -173,6 +173,22 @@ test('changes are not lost by leaving, or by an older window', async ({ page, co
   await other.getByRole('button', { name: 'Save club page' }).click();
   await expect(other.getByText('Club page saved')).toBeVisible();
   expect(await call('get', `${base}/settings`)).toMatchObject({ description: 'From the first window', tagline: 'From the second window' });
+
+  // Both changing the same field: the later one is told what is saved now, keeps
+  // what was typed, and can cancel in favour of what is saved.
+  for (const one of [page, other]) await one.goto(`/manage/${slug}/settings`);
+  await page.getByLabel('One short line').fill('First');
+  await page.getByRole('button', { name: 'Save club page' }).click();
+  await expect(page.getByText('Club page saved')).toBeVisible();
+  await other.getByLabel('One short line').fill('Second');
+  await other.getByRole('button', { name: 'Save club page' }).click();
+  const told = other.getByRole('alert').filter({ hasText: 'These settings changed while you had this open' });
+  await expect(told).toContainText('One short line: First');
+  await expect(other.getByLabel('One short line')).toHaveValue('Second');
+  await other.getByRole('button', { name: 'Cancel my change' }).click();
+  await expect(told).toBeHidden();
+  await expect(other.getByLabel('One short line')).toHaveValue('First');
+  expect((await call('get', `${base}/settings`)).tagline).toBe('First');
   await follow('Outlets and tables');
   await expect(asked).toBeHidden();
 

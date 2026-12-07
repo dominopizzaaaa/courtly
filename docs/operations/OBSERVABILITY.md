@@ -9,7 +9,7 @@ are signals, not evidence that production is monitored.
 | Signal | Contract | Suggested use |
 | --- | --- | --- |
 | GET /api/live | Cheap process liveness; no database query | Restart/unresponsive-process detection |
-| GET /api/health | PostgreSQL connection, runtime schema probe, configuration-derived capabilities; HTTP 503 on database/schema failure | Deployment readiness and external availability check |
+| GET /api/health | PostgreSQL connection, runtime schema probe, configuration-derived capabilities, and `backgroundJobs.lastFullPassAt` (when the scheduled pass of background work last finished; null when none has in a week); HTTP 503 on database/schema failure | Deployment readiness and external availability check. A `lastFullPassAt` older than about two hours means the hourly schedule is not reaching the API: reminders, expiries and queued email then wait for someone's visit |
 | GET /api/metrics | Prometheus counters and duration sums grouped only by method, bounded route group, and status class | Authenticated scraping, error rate and latency-derived alerts |
 | stdout JSON | Request ID, method, bounded route group, status, and duration | Search/correlation and redacted service dashboards |
 | stderr JSON | Unexpected error class and request ID only | 5xx triage without leaking exception detail |

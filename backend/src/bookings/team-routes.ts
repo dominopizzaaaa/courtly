@@ -1,7 +1,7 @@
 import { Router, type Request } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { can, requirePermission, type TeamRequest } from '../access.js';
+import { can, emailSearch, requirePermission, type TeamRequest } from '../access.js';
 import type { AddPlaceInput, BookFor, CalendarBooking, CalendarRange, LiveTables, PlayerMatch, StaffBookingInput, StaffCancelInput, StaffCancelPlaceInput, StaffCancelPreview, StaffMoveInput } from '../contract.js';
 import { clubDate } from '../club-time.js';
 import { closureJson } from '../clubs/json.js';
@@ -84,10 +84,11 @@ bookingsTeamRouter.get('/player-search', asyncRoute<TeamRequest>(async (req, res
   const query = z.object({ q: z.string().trim().max(80), price: z.coerce.number().int().min(0).optional(), use: z.enum(['TABLE', 'CLASS', 'COACHING']).optional() }).parse(req.query);
   if (query.q.length < 2) { res.json([]); return; }
   // A coach may look people up by name, not test which emails exist.
+  // The desk may find someone by their whole address: emailSearch() says how much of one counts.
   const byName = { name: { contains: query.q, mode: 'insensitive' as const } };
   const digits = query.q.replace(/\D/g, '');
   const players = await prisma.clubPlayer.findMany({
-    where: { businessId: club.id, user: can(member, 'BOOKINGS') ? { OR: [byName, { email: { startsWith: query.q.toLowerCase() } }, ...(digits.length >= 4 ? [{ phone: { contains: digits } }] : [])] } : byName },
+    where: { businessId: club.id, user: can(member, 'BOOKINGS') ? { OR: [byName, { email: emailSearch(member, query.q) }, ...(digits.length >= 4 ? [{ phone: { contains: digits } }] : [])] } : byName },
     include: { user: { select: { id: true, name: true, phone: true } } }, orderBy: { user: { name: 'asc' } }, take: 12,
   });
   const mayAsk = query.price !== undefined && query.use && (can(member, 'BOOKINGS') || (query.use === 'COACHING' && await isOwnPrice(club.id, member.id, query.price)));

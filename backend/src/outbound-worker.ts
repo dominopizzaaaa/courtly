@@ -156,8 +156,17 @@ export async function processOutboundDeliveries(options: { provider: EmailProvid
   let waitsInARow = 0;
   for (let index = 0; index < jobs.length; index += 1) {
     const job = jobs[index]!;
-    // The rest go out once their lease ends.
-    if (options.until && Date.now() >= options.until) break;
+    if (options.until && Date.now() >= options.until) {
+      // Out of time. None of these was handed to the provider, so give them back
+      // untouched: left leased, the next run (the same pass sends email again
+      // last) could not take them, and on a host without timers they would wait
+      // for the next pass.
+      await db.outboundDelivery.updateMany({
+        where: { id: { in: jobs.slice(index).map(left => left.id) }, leaseToken: job.leaseToken, status: 'SENDING' },
+        data: { status: 'QUEUED', leasedUntil: null, leaseToken: null },
+      });
+      break;
+    }
     // Keep under the provider's rate, rather than spend tries on its refusals.
     const gap = (options.minIntervalMs ?? 0) - (Date.now() - lastSentAt);
     if (gap > 0) await wait(gap);

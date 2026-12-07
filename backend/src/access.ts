@@ -14,6 +14,11 @@ type Authority = Pick<ClubMember, 'isOwner' | 'isCoach' | 'permissions' | 'activ
 export const effectivePermissions = (member: Authority): ClubPermission[] =>
   !member.active ? [] : member.isOwner ? [...ALL_PERMISSIONS] : member.permissions;
 export const can = (member: Authority, permission: ClubPermission) => effectivePermissions(member).includes(permission);
+/** How a search by `text` may match an email address. Part of one would let
+ * someone who may not see emails spell an address out, so without PLAYERS it
+ * has to be typed in full. */
+export const emailSearch = (member: Authority, text: string) =>
+  can(member, 'PLAYERS') ? { contains: text, mode: 'insensitive' as const } : { equals: text, mode: 'insensitive' as const };
 
 /** A player's request to a club that is open to the public. */
 export type ClubRequest = AuthRequest & { club: Business };

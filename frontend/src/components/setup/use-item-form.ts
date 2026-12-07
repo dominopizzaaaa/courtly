@@ -14,6 +14,18 @@ const only = <Input extends object>(item: Input, input: Input) => Object.fromEnt
 const savedNow = (cause: unknown) => (errorCode(cause) === 'CHANGED_SINCE' ? ((cause as ApiError).details as ApiErrorBody).latest ?? null : null);
 
 /**
+ * What a form that stays open goes on from after a save: what the API says it
+ * stored. That can be tidier than what was sent (text loses the spaces around it,
+ * a web address gains its https://), and sending the untidied words as `was`
+ * with the next save would look like someone else's change. An answer that does
+ * not hold a field leaves it as sent.
+ */
+export function afterSave<Input extends object>(opened: Input, sent: Partial<Input>, answer: unknown): Input {
+  const stored = answer !== null && typeof answer === 'object' ? answer as Record<string, unknown> : {};
+  return { ...opened, ...sent, ...Object.fromEntries(Object.keys(sent).filter(key => Object.hasOwn(stored, key)).map(key => [key, stored[key]])) };
+}
+
+/**
  * A form for one thing of the club that others on the team can edit too. Saving
  * sends only what this person changed, and what they were looking at when they did.
  * When that is no longer what is saved, the API stores nothing. The form then
@@ -32,9 +44,10 @@ export function useItemForm<Input extends object, Form extends object>({ item, b
 }) {
   const [opened, setOpened] = useState(item);
   const [news, setNews] = useState<Array<{ label: string; text: string }>>([]);
-  const { value, edit, dirty } = useEdits(opened ? read(opened) : blank!);
+  const { value, edit, dirty, stored } = useEdits(opened ? read(opened) : blank!);
   const save = useSave();
-  /** Answers whether the dialog is done. */
+  /** Answers whether the dialog is done. `send` answers with the saved item when
+   * the form stays open afterwards. */
   async function store(send: (input: Input | EditInput<Input>) => Promise<unknown>, done: string) {
     const input = write(value);
     if (!opened) return save.run(() => send(input), done);
@@ -43,9 +56,11 @@ export function useItemForm<Input extends object, Form extends object>({ item, b
     if (!Object.keys(changes).length) return true;
     return save.run(async () => {
       try {
-        await send({ ...changes, was });
-        // A page that stays open goes on from here.
-        setOpened({ ...opened, ...changes });
+        const answer = await send({ ...changes, was });
+        // A page that stays open goes on from here, showing what was stored.
+        // Anything typed while it was saving stays.
+        setOpened(afterSave(opened, changes, answer));
+        stored(value);
       } catch (cause) {
         const latest = savedNow(cause) as Input | null;
         if (latest) {
