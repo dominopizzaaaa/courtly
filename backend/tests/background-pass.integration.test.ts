@@ -40,7 +40,8 @@ it('gives back the emails it claimed but had no time for, so the next run takes 
   await prisma.outboundDelivery.updateMany({ where: mine, data: { availableAt: new Date('2000-01-01T00:00:00Z') } });
   const sent: string[] = [];
   const provider: EmailProvider = { kind: 'capture', send: async message => {
-    sent.push(message.deliveryId);
+    // The second run may also take what another test left queued.
+    if (message.to.email.startsWith('burst-')) sent.push(message.deliveryId);
     await new Promise(resolve => setTimeout(resolve, 80));
     return { providerMessageId: `slow_${message.deliveryId}`, acceptedAt: new Date() };
   } };
