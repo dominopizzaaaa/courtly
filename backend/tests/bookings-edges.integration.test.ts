@@ -39,7 +39,7 @@ const booked = async (...args: Parameters<typeof book>) => {
 };
 const mine = async (agent: Agent, placeId: string) => (await agent.get(`/api/me/bookings/${placeId}`)).body as MyBooking;
 const manage = (path: string) => `/api/clubs/${sample.club.slug}/manage${path}`;
-const topUp = (userId: string, amount: number) => prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId }, { amount, source: 'ADMIN', label: 'Test', usableFor: [], expiresAt: null }));
+const topUp = (userId: string, amount: number) => prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId }, { amount, source: 'ADMIN', label: 'Test', expiresAt: null }));
 const askToMove = async (placeId: string, startAt: string) => player.post(`/api/me/bookings/${placeId}/move`).send(await reviewedMove(player, placeId, { startAt, expectedPrice: 8000 }));
 const runOut = (placeId: string) => prisma.place.update({ where: { id: placeId }, data: { holdExpiresAt: new Date(Date.now() - 1) } });
 

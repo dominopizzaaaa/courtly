@@ -210,18 +210,15 @@ register({
 
 /* Credit packages */
 const validity = z.number().int().min(1, 'Enter at least 1 day').max(3650, 'Enter at most 3,650 days (10 years)');
-const creditUses = ['TABLE', 'CLASS', 'COACHING'] as const;
-/** What the credits may pay for. Everything is always stored as an empty list.
- * Credits already bought carry their own copy, so an edit leaves them alone. */
-const usableFor = z.array(z.enum(creditUses)).refine(uses => new Set(uses).size === uses.length, 'The same use is listed twice')
-  .transform(uses => (uses.length === creditUses.length ? [] : creditUses.filter(use => uses.includes(use))));
+// Older tabs may still send an empty list when saving a general top-up.
+const usableFor = z.array(z.enum(['TABLE', 'CLASS', 'COACHING'])).max(0, 'Credits work for all bookings at this club').optional();
 const packageFields = z.object({
-  name: name('this package'), description: text(2000), category: text(60), price: cents, credits: cents.refine(value => value > 0, 'Enter how many credits people get'), validityDays: validity.nullable(), usableFor,
+  name: name('this credit top-up'), description: text(2000), category: text(60), price: cents, credits: cents.refine(value => value > 0, 'Enter how many credits people get'), validityDays: validity.nullable(), usableFor,
 }).strict();
 register({
-  path: 'packages', noun: 'package', sells: packageId => ({ kind: 'PACKAGE', packageId }), together: ['price', 'credits', 'validityDays', 'usableFor'],
+  path: 'packages', noun: 'credit top-up', sells: packageId => ({ kind: 'PACKAGE', packageId }), together: ['price', 'credits', 'validityDays'],
   input: packageFields, patch: packageFields.partial(),
-  list: async (db, where): Promise<ManagePackage[]> => (await db.package.findMany({ where, orderBy: listOrder, include: { _count: { select: { orders: { where: { status: { in: ['PAID', 'REFUNDED'] } } } } } } }))
+  list: async (db, where): Promise<ManagePackage[]> => (await db.package.findMany({ where: { ...where, usableFor: { isEmpty: true } }, orderBy: listOrder, include: { _count: { select: { orders: { where: { status: { in: ['PAID', 'REFUNDED'] } } } } } } }))
     .map(pack => ({ ...packageJson(pack), active: pack.active, soldCount: pack._count.orders })),
   create: (tx, businessId, input, sortOrder) => tx.package.create({ data: { ...input, businessId, sortOrder } }),
   update: async (tx, _businessId, before, input) => {

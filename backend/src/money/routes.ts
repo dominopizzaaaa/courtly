@@ -150,7 +150,7 @@ moneyTeamRouter.post('/players/:userId/credits', players, playerNoticeLimit, req
   const input = z.object({
     idempotencyKey, amount: z.number().int().min(-MOST_CENTS).max(MOST_CENTS).refine(value => value !== 0, 'Enter how many credits'),
     note: note.min(1, 'Say why, so the player understands'), expiresAt: futureDate.optional(),
-    usableFor: z.array(z.enum(['TABLE', 'CLASS', 'COACHING'])).max(3).transform(uses => [...new Set(uses)]).optional(),
+    usableFor: z.array(z.enum(['TABLE', 'CLASS', 'COACHING'])).max(0, 'Credits work for all bookings at this club').optional(),
   }).strict().parse(req.body);
   await adjustCredits(req.club, req.params.userId!, input, req.auth.user);
   res.json(await playerDetail(req.club, req.params.userId!));

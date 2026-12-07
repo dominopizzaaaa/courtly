@@ -183,7 +183,7 @@ describe.sequential('Calendar projection worker', () => {
   /** Ask for a 1-1 and, unless told not to, have the coach accept it. */
   async function coachingBooking(user: { id: string; email: string }, options: { accept?: boolean } = {}) {
     day += 1;
-    await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: user.id }, { amount: 8000, source: 'ADMIN', label: 'Test', usableFor: [], expiresAt: null }));
+    await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: user.id }, { amount: 8000, source: 'ADMIN', label: 'Test', expiresAt: null }));
     const { body } = await (await signIn(user)).post(`/api/clubs/${sample.club.slug}/bookings`)
       .send({ target: coachingTarget(sample, clubHour(sample, 5 + day, 10).at), method: 'CREDITS', expectedPrice: 8000, idempotencyKey: retryKey() }).expect(201);
     const { bookingId } = await prisma.place.findUniqueOrThrow({ where: { id: body.placeId } });

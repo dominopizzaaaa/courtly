@@ -9,7 +9,7 @@ export const clubHour = (sample: Pick<SampleClub, 'club'>, days: number, hour: n
   const date = new Date(Date.parse(clubDate(sample.club, new Date())) + days * 86_400_000).toISOString().slice(0, 10);
   return { date, at: atClubMinute(sample.club, date, hour * 60).toISOString() };
 };
-export const balanceOf = (sample: Pick<SampleClub, 'club'>, userId: string) => creditBalance(prisma, { businessId: sample.club.id, userId }, null);
+export const balanceOf = (sample: Pick<SampleClub, 'club'>, userId: string) => creditBalance(prisma, { businessId: sample.club.id, userId });
 export const retryKey = () => randomUUID();
 export const newPerson = (name: string) => createPerson(prisma, name);
 export const tableTarget = (sample: SampleClub, startAt: string, tableIndex: number | null = 0, minutes = 60) =>

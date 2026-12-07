@@ -289,7 +289,7 @@ describe('an open purchase', () => {
   });
 
   it('is closed the same way when what the money buys changed, or before any payment was opened', async () => {
-    for (const data of [{ credits: 13000 }, { validityDays: 90 }, { usableFor: ['TABLE' as const] }]) {
+    for (const data of [{ credits: 13000 }, { validityDays: 90 }]) {
       const item = await pack();
       const { agent, order } = await buyer({ kind: 'PACKAGE', packageId: item.id });
       const seen = await ok<CheckoutReview>(review(agent, order.id));
@@ -313,7 +313,7 @@ describe('an open purchase', () => {
     await prisma.package.update({ where: { id: item.id }, data: { active: false } });
     expect(await mine(agent, order.id)).toMatchObject({ saleChange: 'NO_LONGER_ON_SALE' });
     const refused = await pay(agent, order.id, intent.seen);
-    expect(refused).toMatchObject({ status: 409, body: { code: 'NO_LONGER_ON_SALE', error: 'This package is no longer on sale. See what the club sells now.' } });
+    expect(refused).toMatchObject({ status: 409, body: { code: 'NO_LONGER_ON_SALE', error: 'This credit top-up is no longer on sale. See what the club sells now.' } });
     expect(stripe.intents.get(intent.stripeId)).toMatchObject({ state: 'CANCELLED' });
     expect(await orderNow(order.id)).toMatchObject({ status: 'CANCELLED' });
     expect(await balanceOf(sample, user.id)).toBe(0);
@@ -570,7 +570,7 @@ describe('a booking staff made for a player', () => {
 
   it('paid by credits or at the counter: another kind is still theirs to choose', async () => {
     const { user, agent } = await member('Paying Guest');
-    await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: user.id }, { amount: 5000, source: 'ADMIN', label: 'Test', usableFor: [], expiresAt: null }));
+    await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: user.id }, { amount: 5000, source: 'ADMIN', label: 'Test', expiresAt: null }));
     const at = clubHour(sample, 13, 10).at;
     const booking = await book(user.id, at, 0, { method: 'CREDITS' });
     const moved = await ok<MyBooking>(move(agent, booking.places[0]!.id, { startAt: at, tableId: sample.tables[7]!.id, expectedPrice: 1600 }));
@@ -580,7 +580,7 @@ describe('a booking staff made for a player', () => {
 
   it('sold at a special counter price: moving it takes the difference up to the list price', async () => {
     const { user, agent } = await member('Counter Guest');
-    await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: user.id }, { amount: 5000, source: 'ADMIN', label: 'Test', usableFor: [], expiresAt: null }));
+    await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: user.id }, { amount: 5000, source: 'ADMIN', label: 'Test', expiresAt: null }));
     const booking = await book(user.id, clubHour(sample, 14, 10).at, 0, { method: 'COUNTER', price: 500 });
     const placeId = booking.places[0]!.id;
     const later = clubHour(sample, 14, 11).at;

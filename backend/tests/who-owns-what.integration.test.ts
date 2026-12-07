@@ -39,7 +39,7 @@ const booked = async (...args: Parameters<typeof book>) => {
 };
 const manage = (path: string) => `/api/clubs/${x.club.slug}/manage${path}`;
 const topUp = (userId: string, at: SampleClub, amount = 50_000) =>
-  prisma.$transaction(tx => grantCredits(tx, { businessId: at.club.id, userId }, { amount, source: 'ADMIN', label: 'Test', usableFor: [], expiresAt: null }));
+  prisma.$transaction(tx => grantCredits(tx, { businessId: at.club.id, userId }, { amount, source: 'ADMIN', label: 'Test', expiresAt: null }));
 /** Days ahead whose club date is a weekday, for the membership's weekday mornings. */
 const weekday = (from: number) => {
   for (let days = from; ; days += 1) if (![0, 6].includes(new Date(clubHour(x, days, 9).date).getUTCDay())) return days;

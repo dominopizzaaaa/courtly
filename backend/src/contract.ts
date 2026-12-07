@@ -217,7 +217,7 @@ export type Quote = {
   table: { id: string; number: number; tierId: string } | null;
   /** Methods this person can use now, best first. */
   methods: Array<
-    /** Only credits that work for this kind of booking count. */
+    /** Available credits at this club. */
     | { method: 'CREDITS'; balance: number; enough: boolean }
     | { method: 'PASS'; passId: string; name: string }
     | { method: 'CARD' }>;
@@ -294,7 +294,7 @@ export type Wallet = {
   club: { slug: string; name: string; logoUrl: string | null; live: boolean };
   /** Everything, limited credits included. */
   balance: number;
-  /** What can be spent on each kind. Limited credits make these differ. */
+  /** Kept for older clients. All three values equal the balance. */
   usable: Record<CreditUse, number>;
   lots: Array<{ id: string; label: string; usableFor: CreditUse[]; remaining: number; granted: number; expiresAt: string | null }>;
   passes: PassSummary[];
@@ -430,7 +430,7 @@ export type ClassTypeInput = Omit<ManageClassType, 'id' | 'active'>;
 export type ManageCoachingType = CoachingType & { coachPay: number; active: boolean };
 export type CoachingTypeInput = Omit<ManageCoachingType, 'id' | 'active' | 'coachPrices'>;
 export type ManagePackage = PackageOffer & { active: boolean; soldCount: number };
-export type PackageInput = Omit<PackageOffer, 'id'>;
+export type PackageInput = Omit<PackageOffer, 'id' | 'usableFor'>;
 export type ManagePassPlan = PassPlan & { active: boolean; soldCount: number };
 export type PassPlanInput = Omit<PassPlan, 'id'>;
 
@@ -587,7 +587,7 @@ export type PlayerDetail = ClubPlayer & {
 };
 /** PATCH /manage/players/:userId { notes } */
 /** POST /manage/players/:userId/credits (PLAYERS). Positive adds a lot; negative takes away. */
-export type AdjustCreditsInput = { /** The same for every try of one change, which then happens once. */ idempotencyKey?: string; amount: number; note: string; expiresAt?: string | null; /** Adding only. Omitted works for everything. */ usableFor?: CreditUse[] };
+export type AdjustCreditsInput = { /** The same for every try of one change, which then happens once. */ idempotencyKey?: string; amount: number; note: string; expiresAt?: string | null };
 /** PATCH /manage/credit-lots/:id { expiresAt } (PLAYERS) */
 /** GET /manage/sellable (PLAYERS): what staff can sell at the counter, whatever the club's status. */
 export type Sellable = { packages: PackageOffer[]; passPlans: PassPlan[] };

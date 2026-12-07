@@ -28,7 +28,7 @@ const created = async (agent: Agent, input: Input) => {
 };
 const walkIn = (startAt: string, extra: object = {}): Input => ({ kind: 'TABLE', startAt, minutes: 60, for: { walkIn: 'Walk In' }, method: 'FREE', ...extra });
 const lesson = (startAt: string, extra: object = {}): Input => ({ kind: 'COACHING', startAt, coachingTypeId: sample.coachingType.id, memberId: sample.coachMember.id, for: { userId: sample.player.id }, method: 'CREDITS', tableIds: [], ...extra });
-const topUp = (userId: string, amount: number, usableFor: Array<'TABLE'> = []) => prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId }, { amount, source: 'ADMIN', label: 'Test', usableFor, expiresAt: null }));
+const topUp = (userId: string, amount: number) => prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId }, { amount, source: 'ADMIN', label: 'Test', expiresAt: null }));
 
 describe('booking for people', () => {
   it('takes walk-ins, counter money and a player’s credits, at any hour', async () => {
@@ -147,7 +147,7 @@ describe('a coach without BOOKINGS', () => {
       expect((await create(coach, input)).status).toBe(403);
     }
     const poor = await newPerson('Poor Player'); await prisma.clubPlayer.create({ data: { businessId: sample.club.id, userId: poor.id } });
-    await topUp(poor.id, 7999); await topUp(poor.id, 9000, ['TABLE']);
+    await topUp(poor.id, 7999);
     const refused = await create(coach, lesson(at, { for: { userId: poor.id } }));
     expect(refused.body).toEqual({ code: 'NOT_ENOUGH_CREDITS', error: 'This player does not have enough credits for this.' });
     await topUp(poor.id, 1);

@@ -23,7 +23,7 @@ it('keeps reminding people of a hidden club, and never links to the page they ca
     tables: { create: [{ tableId: sample.tables[0]!.id, startAt: start, endAt: start }] },
     places: { create: { userId: sample.player.id, status: 'CONFIRMED', method: 'FREE', price: 0, createdAt: new Date(Date.now() - 3 * DAY) } },
   }, include: { places: true } });
-  await prisma.$transaction(tx => grantCredits(tx, holder, { amount: 5000, source: 'ADMIN', label: 'Hidden pack', usableFor: [], expiresAt: new Date(Date.now() + 5 * DAY) }));
+  await prisma.$transaction(tx => grantCredits(tx, holder, { amount: 5000, source: 'ADMIN', label: 'Hidden pack', expiresAt: new Date(Date.now() + 5 * DAY) }));
   await prisma.creditLot.updateMany({ where: { ...holder, label: 'Hidden pack' }, data: { createdAt: new Date(Date.now() - 3 * DAY) } });
   await prisma.pass.create({ data: { ...holder, planId: sample.passPlan.id, name: 'Hidden membership', tierIds: [], windows: [], startsAt: new Date(Date.now() - 20 * DAY), endsAt: new Date(Date.now() + 2 * DAY) } });
   await prisma.business.update({ where: { id: sample.club.id }, data: { status: 'SUSPENDED' } });

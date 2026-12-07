@@ -18,6 +18,6 @@ export function PayAtClubFirst({ club, use }: { club: ClubSite; use: CreditUse }
   const { me } = useSession();
   const wallet = useApi<Wallet>(me && !club.onlinePayment ? `/clubs/${club.slug}/wallet` : null);
   if (club.onlinePayment || me === undefined) return null;
-  if (me && (!wallet.data || wallet.data.usable[use] > 0 || (use === 'TABLE' && wallet.data.passes.length > 0))) return null;
+  if (me && (!wallet.data || wallet.data.balance > 0 || (use === 'TABLE' && wallet.data.passes.length > 0))) return null;
   return <PayAtClub club={club} use={use} className="mb-7" />;
 }

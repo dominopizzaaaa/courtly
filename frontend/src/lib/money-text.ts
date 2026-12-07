@@ -22,3 +22,11 @@ export function orderState(order: Pick<OrderDetail, 'status' | 'refundedAmount' 
   if (order.status === 'PENDING') return { label: 'Waiting for payment', tone: 'warning' };
   return order.refundedAmount ? { label: 'Partly refunded', tone: 'neutral' } : { label: 'Paid', tone: 'success' };
 }
+
+export function topUpValidity(days: number | null) {
+  return days === null ? 'Doesn’t expire' : `Use within ${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
+export function purchaseName(order: Pick<OrderDetail, 'kind' | 'description'>) {
+  return order.kind === 'PACKAGE' ? 'Credit top-up' : order.description;
+}

@@ -6,7 +6,7 @@ export type SchemaHealth = { ready: boolean; missing: string[] };
  * must not take bookings or money. Add a name here with the rule's migration. */
 export const REQUIRED_RULES = {
   constraints: [
-    'BookingTable_no_overlap', 'Booking_coach_no_overlap', 'Booking_shape_check', 'Place_shape_check', 'Place_move_request_check', 'CreditLot_balance_check', 'CreditEntry_shape_check',
+    'BookingTable_no_overlap', 'Booking_coach_no_overlap', 'Booking_shape_check', 'Place_shape_check', 'Place_move_request_check', 'CreditLot_balance_check', 'Package_active_general_credits_check', 'CreditEntry_shape_check',
     'Order_shape_check', 'CoachPayout_amount_check', 'PaymentIntent_shape_check', 'PaymentRefund_shape_check', 'ClubMember_owner_active_check', 'User_email_check', 'StaffWrite_pkey', 'StaffWrite_receipt_shape_check', 'OperatorSession_pkey', 'OperatorSession_idHash_check',
     'ClubImage_shape_check', 'Business_rules_check',
   ],

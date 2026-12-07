@@ -93,7 +93,7 @@ bookingsTeamRouter.get('/player-search', asyncRoute<TeamRequest>(async (req, res
   });
   const mayAsk = query.price !== undefined && query.use && (can(member, 'BOOKINGS') || (query.use === 'COACHING' && await isOwnPrice(club.id, member.id, query.price)));
   res.json(await Promise.all(players.map(async ({ user }) => ({
-    userId: user.id, name: user.name, enoughFor: mayAsk ? await creditBalance(prisma, { businessId: club.id, userId: user.id }, query.use!) >= query.price! : null,
+    userId: user.id, name: user.name, enoughFor: mayAsk ? await creditBalance(prisma, { businessId: club.id, userId: user.id }) >= query.price! : null,
     ...(user.phone.replace(/\D/g, '').length >= 4 ? { hint: `ends ${user.phone.replace(/\D/g, '').slice(-4)}` } : {}),
   }))) satisfies PlayerMatch[]);
 }));

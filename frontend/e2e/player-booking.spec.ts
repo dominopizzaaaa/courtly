@@ -40,9 +40,10 @@ test('anyone can read a club’s pages, and search engines get the facts', async
   }
   await page.goto(`${home}/pricing`);
   await expect(page.getByRole('heading', { name: 'Buy credits' })).toBeVisible();
-  const tableTopUp = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: '10 + 2 hours, Normal table' }) });
+  const tableTopUp = page.getByRole('listitem').filter({ hasText: '144 credits for S$120' });
   await expect(tableTopUp).toContainText('144 credits for S$120');
-  await expect(tableTopUp).toContainText(usesFixtures ? 'For tables only' : 'For any booking at this club');
+  await expect(tableTopUp).toContainText('For any booking at this club');
+  await expect(tableTopUp).not.toContainText('10 + 2 hours');
   expect((await page.goto('/c/no-such-club'))!.status()).toBe(404);
   await expect(page.getByRole('heading', { name: 'We couldn’t find that club' })).toBeVisible();
 });
@@ -330,24 +331,23 @@ test.describe('when something changes while booking', () => {
     await page.getByRole('button', { name: /^Book with credits$/u }).click();
     await expect(page.getByText('The details of this booking changed. Check them, then book.')).toBeVisible();
   });
-  test('credits run out, and only packages that help are offered', async ({ page }) => {
+  test('credits run out and general top-ups are offered', async ({ page }) => {
     await signIn(page, address('table-3'));
     fake!.nextBooking = 'credits';
     await page.getByRole('button', { name: /^Book with credits$/u }).click();
     await expect(page.getByText('0 credits available. That doesn’t cover this booking.')).toBeVisible();
-    const offers = page.getByRole('region', { name: 'Buy credits for tables' });
+    const offers = page.getByRole('region', { name: 'Buy credits' });
     await expect(offers.getByRole('listitem')).toHaveCount(2);
-    await expect(offers).toContainText('For tables only');
-    await expect(offers).not.toContainText('beginner classes');
+    await expect(offers).toContainText('100 credits');
     await expectGoodPage(page, 'not enough credits');
     await expect(page.getByRole('button', { name: /^Go to payment/u })).toBeVisible();
     await offers.getByRole('button', { name: /^Buy 100 credits/u }).click();
     await page.waitForURL(/\/orders\/order-9\?next=/u);
   });
-  test('limited credits are explained for a class', async ({ page }) => {
+  test('the full club balance can pay for a class', async ({ page }) => {
     await signIn(page, `${home}/classes`);
     await page.getByRole('link', { name: /^Book Beginner class/u }).first().click();
-    await expect(page.getByText('200 credits available for classes out of 232 credits total. 130 credits left after booking.')).toBeVisible();
+    await expect(page.getByText('232 credits available. 162 credits left after booking.')).toBeVisible();
   });
   test('a player with an eligible balance can pay separately for this booking', async ({ page }) => {
     await signIn(page, address('table-3'));

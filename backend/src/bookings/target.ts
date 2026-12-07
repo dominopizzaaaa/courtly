@@ -214,7 +214,7 @@ export async function quote(db: Db, club: Business, user: Pick<User, 'id'>, targ
   const decision = await decide(db, club, user, target, now, moving);
   const { price } = decision;
   const [balance, card, passes, overlapping] = await Promise.all([
-    creditBalance(db as Parameters<typeof creditBalance>[0], { businessId: club.id, userId: user.id }, decision.kind, now),
+    creditBalance(db as Parameters<typeof creditBalance>[0], { businessId: club.id, userId: user.id }, now),
     takesCards(db, club, price),
     decision.kind === 'TABLE' ? judgePasses(db as Parameters<typeof judgePasses>[0], club, user.id, { tierId: decision.table.tierId, startAt: decision.startAt, minutes: decision.minutes }, { from: now, ignorePlaceId: moving?.placeId }) : [],
     overlappingPlace(db, club, user.id, decision, now, moving),

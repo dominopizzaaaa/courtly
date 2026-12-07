@@ -11,7 +11,7 @@ import { apiPost, errorCode, errorMessage } from '@/lib/api';
 import type { CheckoutReview, CheckoutSession, OrderDetail } from '@/lib/contract';
 import { safeLocalReturnPath } from '@/lib/account-security';
 import { bookAgainHref, cameBackText } from '@/lib/booking/words';
-import { longDate, orderState } from '@/lib/money-text';
+import { longDate, orderState, purchaseName } from '@/lib/money-text';
 import { POLICY_PATHS } from '@/lib/policies';
 import { useApi } from '@/lib/use-api';
 import { useNow } from '@/lib/use-now';
@@ -80,9 +80,9 @@ function Pay({ order, failed, reload, onChange, onPaid }: {
   }
 
   const back = order.club.live ? <Link href={`/c/${order.club.slug}`} className="tap font-semibold underline underline-offset-4">Back to {order.club.name}</Link> : order.club.name;
-  if (order.saleChange) return <><PageHeader title={order.description} description={back} /><SaleChanged order={order} /></>;
+  if (order.saleChange) return <><PageHeader title={purchaseName(order)} description={back} /><SaleChanged order={order} /></>;
   if (over || review.error) return <>
-    <PageHeader title={order.description} description={back} />
+    <PageHeader title={purchaseName(order)} description={back} />
     <Notice tone="warning" title={over ? 'The time to pay ran out' : 'This can’t be paid here right now'}>{over
       ? <><p>This place was released. If you had already paid, you get the place or all of your money back.</p>{order.place && order.club.live && <Button asChild className="mt-4"><Link href={bookAgainHref(order.club.slug, order.place.kind)}>Book again</Link></Button>}</> : review.error}</Notice>
   </>;
@@ -194,7 +194,7 @@ function Settled({ order, next }: { order: OrderDetail; next: string | null }) {
     <PageHeader title={title}
       description={order.club.live ? <Link href={`/c/${order.club.slug}`} className="tap font-semibold underline underline-offset-4">{order.club.name}</Link> : order.club.name} />
     <Card className="max-w-xl">
-      <div className="flex items-start justify-between gap-4"><h2 className="min-w-0 text-lg font-semibold wrap-anywhere">{order.description}</h2><span className="shrink-0"><Badge tone={state.tone}>{state.label}</Badge></span></div>
+      <div className="flex items-start justify-between gap-4"><h2 className="min-w-0 text-lg font-semibold wrap-anywhere">{purchaseName(order)}</h2><span className="shrink-0"><Badge tone={state.tone}>{state.label}</Badge></span></div>
       <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-sm">
         <dt className="text-muted">Price</dt><dd>{money(order.amount, order.currency)}</dd>
         {order.paidAt && <><dt className="text-muted">Paid</dt><dd>{longDate(order.paidAt)}, {order.method === 'CARD' ? 'online' : 'at the counter'}</dd></>}

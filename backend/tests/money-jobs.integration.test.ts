@@ -16,7 +16,7 @@ beforeAll(async () => { config.email.enabled = true; sample = await prisma.$tran
 afterAll(async () => { config.email.enabled = emailEnabled; await prisma.$disconnect(); });
 
 it('warns once, 14 days before credits expire, then empties them', async () => {
-  const lot = await prisma.$transaction(tx => grantCredits(tx, holder(), { amount: 5000, source: 'ADMIN', label: 'Spring pack', usableFor: [], expiresAt: inDays(30) }));
+  const lot = await prisma.$transaction(tx => grantCredits(tx, holder(), { amount: 5000, source: 'ADMIN', label: 'Spring pack', expiresAt: inDays(30) }));
   const at = (now: Date) => ({ now, businessId: sample.club.id });
   await warnExpiringCredits(at(inDays(15)));
   expect(await told('Spring pack')).toBe(0);
@@ -28,11 +28,11 @@ it('warns once, 14 days before credits expire, then empties them', async () => {
   expect((await prisma.creditLot.findUniqueOrThrow({ where: { id: lot.id } })).remaining).toBe(5000);
   await Promise.all([expireCredits(at(inDays(31))), expireCredits(at(inDays(31)))]);
   expect(await prisma.creditEntry.findMany({ where: { lotId: lot.id, reason: 'EXPIRE' } })).toEqual([expect.objectContaining({ delta: -5000 })]);
-  expect(await creditBalance(prisma, holder(), null)).toBe(20000);
+  expect(await creditBalance(prisma, holder())).toBe(20000);
 });
 
 it('does not warn about short credits the moment they are given', async () => {
-  await prisma.$transaction(tx => grantCredits(tx, holder(), { amount: 1000, source: 'ADMIN', label: 'Weekend', usableFor: [], expiresAt: inDays(3) }));
+  await prisma.$transaction(tx => grantCredits(tx, holder(), { amount: 1000, source: 'ADMIN', label: 'Weekend', expiresAt: inDays(3) }));
   await warnExpiringCredits({ businessId: sample.club.id });
   expect(await told('Weekend')).toBe(0);
 });
@@ -60,7 +60,7 @@ it('closes purchases nobody paid for', async () => {
 it('emails people about their own credits and membership before their address is confirmed', async () => {
   const buyer = await prisma.$transaction(tx => createSampleClub(tx));
   await prisma.user.update({ where: { id: buyer.player.id }, data: { emailVerifiedAt: null } });
-  await prisma.$transaction(tx => grantCredits(tx, { businessId: buyer.club.id, userId: buyer.player.id }, { amount: 1000, source: 'ADMIN', label: 'Autumn', usableFor: [], expiresAt: inDays(20) }));
+  await prisma.$transaction(tx => grantCredits(tx, { businessId: buyer.club.id, userId: buyer.player.id }, { amount: 1000, source: 'ADMIN', label: 'Autumn', expiresAt: inDays(20) }));
   await recordCounterSale(buyer.club, buyer.player.id, { item: { kind: 'PASS', passPlanId: buyer.passPlan.id }, amount: 0, note: '' }, buyer.owner);
   await warnExpiringCredits({ now: inDays(10), businessId: buyer.club.id });
   await warnEndingPasses({ now: inDays(28), businessId: buyer.club.id });

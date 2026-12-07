@@ -10,7 +10,7 @@ import { HttpError } from '../http.js';
 import { lockWallet } from '../locks.js';
 import { notify, teamWith } from '../notify.js';
 import { closeCreditLot, creditsGrantedForPlace, grantCredits, refundMark, reopenCreditLot } from './credits.js';
-import { formatCredits, formatCreditUse, formatMoney } from './format.js';
+import { formatCredits, formatMoney } from './format.js';
 
 type Tx = Prisma.TransactionClient;
 const DAY_MS = 86_400_000;
@@ -82,7 +82,7 @@ export async function moneyHeldForPlace(tx: Tx, placeId: string) {
 async function saleTerms(tx: Tx | PrismaClient, businessId: string, item: OrderItem) {
   if (item.kind === 'PACKAGE') {
     const pack = await tx.package.findFirst({ where: { id: item.packageId, businessId, active: true } });
-    if (!pack) throw new HttpError(404, 'This package is no longer on sale.');
+    if (!pack) throw new HttpError(404, 'This credit top-up is no longer on sale.');
     const snapshot: OrderSnapshot = { kind: 'PACKAGE', name: pack.name, description: pack.description, credits: pack.credits, validityDays: pack.validityDays, usableFor: pack.usableFor };
     return { kind: item.kind, packageId: pack.id, description: pack.name, price: pack.price, snapshot };
   }
@@ -155,7 +155,7 @@ export async function saleChange(tx: Tx | PrismaClient, order: Pick<Order, 'busi
 }
 export const saleChangeWords = (change: NonNullable<OrderDetail['saleChange']>, kind: Order['kind']) => change === 'PRICE_CHANGED'
   ? 'The price changed. Refresh to see the new price.'
-  : `This ${kind === 'PASS' ? 'membership' : 'package'} is no longer on sale. See what the club sells now.`;
+  : `This ${kind === 'PASS' ? 'membership' : 'credit top-up'} is no longer on sale. See what the club sells now.`;
 
 export async function sellable(tx: Tx, businessId: string): Promise<Sellable> {
   const onSale = { where: { businessId, active: true }, orderBy: [{ sortOrder: 'asc' as const }, { name: 'asc' as const }] };
@@ -250,11 +250,10 @@ export async function deliverOrder(tx: Tx, order: Order, paidAt: Date): Promise<
   let news: { type: 'CREDITS_ADDED' | 'PASS_ADDED'; title: string; body: string };
   if (terms.kind === 'PACKAGE') {
     const expiresAt = terms.validityDays === null ? null : new Date(paidAt.getTime() + terms.validityDays * DAY_MS);
-    await grantCredits(tx, holder, { amount: terms.credits, source: 'PACKAGE', label: terms.name, usableFor: terms.usableFor, expiresAt, orderId: order.id, actorId: order.recordedById });
-    const limit = formatCreditUse(terms.usableFor);
+    await grantCredits(tx, holder, { amount: terms.credits, source: 'PACKAGE', label: terms.name, expiresAt, orderId: order.id, actorId: order.recordedById });
     news = {
       type: 'CREDITS_ADDED', title: `${formatCredits(terms.credits)} added`,
-      body: `You have ${terms.name} at ${club.name}.${limit && ` ${limit}.`} ${expiresAt ? `Use the credits by ${clubWhen(club, expiresAt)}.` : 'The credits don’t expire.'}`,
+      body: `${formatCredits(terms.credits)} were added to your balance at ${club.name}. ${expiresAt ? `Use the credits by ${clubWhen(club, expiresAt)}.` : 'The credits don’t expire.'}`,
     };
   } else if (terms.kind === 'PASS') {
     // Buying the same membership early adds time instead of wasting days.

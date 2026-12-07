@@ -1,6 +1,6 @@
 import type { Business, Pass, Prisma } from '@prisma/client';
 import { clubWhen } from '../club-time.js';
-import type { CreditHistoryItem, CreditUse, Page, PassSummary, TimeWindow, Wallet } from '../contract.js';
+import type { CreditHistoryItem, Page, PassSummary, TimeWindow, Wallet } from '../contract.js';
 import { clubImageUrl } from '../images.js';
 import { emptyPage, pageFrom, pageOf } from '../paging.js';
 import { tableName } from './format.js';
@@ -23,9 +23,6 @@ function startTodayJson(pass: Pass, held: Pass[], now: Date): PassSummary['start
   return { endsAt: endsAt.toISOString(), later: later.length ? { count: later.length, nextStartsAt: later[0]!.startsAt.toISOString(), broughtEndsAt: broughtForward(later, endsAt).at(-1)!.endsAt.toISOString() } : null };
 }
 
-const total = (lots: Array<{ remaining: number; usableFor: CreditUse[] }>, use?: CreditUse) =>
-  lots.reduce((sum, lot) => sum + (!use || !lot.usableFor.length || lot.usableFor.includes(use) ? lot.remaining : 0), 0);
-
 /** One person's credits and memberships at one club. */
 export async function walletJson(tx: Tx, club: WalletClub, userId: string, now = new Date()): Promise<Wallet> {
   const holder = { businessId: club.id, userId };
@@ -36,10 +33,11 @@ export async function walletJson(tx: Tx, club: WalletClub, userId: string, now =
     }),
     tx.pass.findMany({ where: heldPasses(holder, now), orderBy: { startsAt: 'asc' } }),
   ]);
+  const balance = lots.reduce((sum, lot) => sum + lot.remaining, 0);
   return {
     club: { slug: club.slug, name: club.name, logoUrl: clubImageUrl(club.images[0]?.id ?? null), live: club.status === 'LIVE' },
-    balance: total(lots), usable: { TABLE: total(lots, 'TABLE'), CLASS: total(lots, 'CLASS'), COACHING: total(lots, 'COACHING') },
-    lots: lots.map(lot => ({ id: lot.id, label: lot.label, usableFor: lot.usableFor, remaining: lot.remaining, granted: lot.granted, expiresAt: lot.expiresAt?.toISOString() ?? null })),
+    balance, usable: { TABLE: balance, CLASS: balance, COACHING: balance },
+    lots: lots.map(lot => ({ id: lot.id, label: lot.label, usableFor: [], remaining: lot.remaining, granted: lot.granted, expiresAt: lot.expiresAt?.toISOString() ?? null })),
     // Nothing can be booked at a hidden club, so starting early would only lose days.
     passes: passes.map(pass => ({ ...passJson(pass), startToday: club.status === 'LIVE' ? startTodayJson(pass, passes, now) : null })),
   };
@@ -55,19 +53,20 @@ export async function walletsFor(tx: Tx, userId: string) {
 }
 
 const entryInclude = {
-  lot: { select: { label: true } },
+  lot: { select: { label: true, source: true } },
   place: { select: { booking: { select: { startAt: true, kind: true, classType: { select: { name: true } }, coachingType: { select: { name: true } }, tables: { select: { table: { select: { number: true, tier: { select: { name: true } } } } } } } } } },
 } satisfies Prisma.CreditEntryInclude;
 
 function entryLabel(club: WalletClub, entry: Prisma.CreditEntryGetPayload<{ include: typeof entryInclude }>) {
   const booking = entry.place?.booking;
-  const what = booking ? `${booking.classType?.name ?? booking.coachingType?.name ?? (booking.tables.length === 1 ? tableName(booking.tables[0]!.table) : 'Tables')}, ${clubWhen(club, booking.startAt)}` : entry.lot.label;
+  const label = entry.lot.source === 'PACKAGE' ? 'Credit top-up' : entry.lot.label;
+  const what = booking ? `${booking.classType?.name ?? booking.coachingType?.name ?? (booking.tables.length === 1 ? tableName(booking.tables[0]!.table) : 'Tables')}, ${clubWhen(club, booking.startAt)}` : label;
   if (entry.reason === 'SPEND') return what;
   if (entry.reason === 'RETURN') return `Returned: ${what}`;
-  if (entry.reason === 'EXPIRE') return `Expired: ${entry.lot.label}`;
-  if (entry.reason === 'REVOKE') return `Taken back after a refund: ${entry.lot.label}`;
+  if (entry.reason === 'EXPIRE') return `Expired: ${label}`;
+  if (entry.reason === 'REVOKE') return `Taken back after a refund: ${label}`;
   if (entry.reason === 'ADJUST') return entry.note || 'Changed by the club';
-  return entry.lot.label;
+  return label;
 }
 
 export async function creditHistory(tx: Tx, club: WalletClub, userId: string, page: { cursor?: string; take: number }): Promise<Page<CreditHistoryItem>> {

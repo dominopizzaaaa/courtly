@@ -20,9 +20,7 @@ const taken = () => fail(409, { error: 'That time was just taken. Please pick an
 
 export class FakeApi {
   bookings: MyBooking[] = [];
-  /** Credits by what they work for, like a wallet with one limited lot. */
-  flexible = 20_000;
-  tablesOnly = 3_200;
+  balance = 23_200;
   /** Make the next booking or quote go wrong the way a busy club does. */
   nextBooking: 'ok' | 'taken' | 'price' | 'credits' | 'lost' = 'ok';
   busy = new Set<string>();
@@ -106,8 +104,8 @@ export class FakeApi {
   }
   private wallet(): Wallet {
     return {
-      club: { slug: club.slug, name: club.name, logoUrl: null, live: true }, balance: this.flexible + this.tablesOnly, usable: { TABLE: this.flexible + this.tablesOnly, CLASS: this.flexible, COACHING: this.flexible },
-      lots: [{ id: 'lot-1', label: 'Welcome credits', usableFor: [], remaining: this.flexible, granted: 20_000, expiresAt: null }, { id: 'lot-2', label: 'Table credits', usableFor: ['TABLE'], remaining: this.tablesOnly, granted: 3_200, expiresAt: null }], passes: [],
+      club: { slug: club.slug, name: club.name, logoUrl: null, live: true }, balance: this.balance, usable: { TABLE: this.balance, CLASS: this.balance, COACHING: this.balance },
+      lots: [{ id: 'lot-1', label: 'Welcome credits', usableFor: [], remaining: this.balance, granted: 23_200, expiresAt: null }], passes: [],
     };
   }
   private quote(target: BookingTarget, moving?: string): FakeAnswer {
@@ -126,17 +124,13 @@ export class FakeApi {
       const session = this.classes(target.bookingId.replace('session-', ''), 1)[0]!;
       ({ startAt, price } = session); minutes = 120; cancelHours = club.rules.classCancelHours;
     } else { startAt = target.startAt; price = this.coachingPrice(target.memberId); minutes = 60; cancelHours = club.rules.coachingCancelHours; }
-    const balance = this.wallet().usable[target.kind];
+    const balance = this.balance;
     const endAt = new Date(Date.parse(startAt) + minutes * 60_000).toISOString();
     const overlapping = this.bookings.find(item => item.placeId !== moving && item.status !== 'CANCELLED' && item.kind !== 'CLASS' && item.startAt < endAt && item.endAt > startAt) ?? null;
     return ok<Quote>({
       price, startAt, endAt, table, refusedPasses: [], overlapping,
       methods: [{ method: 'CREDITS', balance, enough: balance >= price }, { method: 'CARD' }], needsApproval: target.kind === 'COACHING' ? 'COACH' : null, freeCancelUntil: new Date(Date.parse(startAt) - cancelHours * HOUR).toISOString(),
     });
-  }
-  private spend(amount: number, kind: MyBooking['kind']) {
-    const limited = kind === 'TABLE' ? Math.min(this.tablesOnly, amount) : 0;
-    this.tablesOnly -= limited; this.flexible -= amount - limited;
   }
   private book(input: CreateBookingInput): FakeAnswer {
     const before = this.keys.get(input.idempotencyKey);
@@ -145,14 +139,14 @@ export class FakeApi {
     this.nextBooking = 'ok';
     if (trouble === 'taken') { if (input.target.kind === 'TABLE') this.busy.add(`${input.target.tableId}@${input.target.startAt}`); return taken(); }
     if (trouble === 'price') return fail(409, { error: 'The price changed.', code: 'QUOTE_CHANGED' });
-    if (trouble === 'credits') { this.flexible = 0; this.tablesOnly = 0; return fail(409, { error: 'You don’t have enough credits.', code: 'NOT_ENOUGH_CREDITS' }); }
+    if (trouble === 'credits') { this.balance = 0; return fail(409, { error: 'You don’t have enough credits.', code: 'NOT_ENOUGH_CREDITS' }); }
     const answer = this.quote(input.target);
     if (answer.status !== 200) return answer;
     const quote = answer.body as Quote;
     const { target } = input;
     const coached = target.kind === 'COACHING' ? { coachingTypeId: target.coachingTypeId, memberId: target.memberId } : null;
     const card = input.method === 'CARD';
-    if (!card) this.spend(quote.price, target.kind);
+    if (!card) this.balance -= quote.price;
     if (quote.table) this.busy.add(`${quote.table.id}@${quote.startAt}`);
     const booking = sampleBooking({
       placeId: `place-${++this.count}`, kind: target.kind, status: coached ? 'REQUESTED' : card ? 'AWAITING_PAYMENT' : 'CONFIRMED',
@@ -169,13 +163,13 @@ export class FakeApi {
   }
   private replace(booking: MyBooking) { this.bookings = this.bookings.map(item => item.placeId === booking.placeId ? booking : item); return booking; }
   private cancel(booking: MyBooking) {
-    this.flexible += booking.creditsBackNow;
+    this.balance += booking.creditsBackNow;
     return this.replace({ ...booking, status: 'CANCELLED', canCancel: false, canMove: false, lateCancel: booking.creditsBackNow === 0 && booking.method === 'CREDITS', creditsReturned: booking.creditsBackNow, cancelledBy: 'PLAYER', creditsBackNow: 0 });
   }
   private move(booking: MyBooking, input: MoveBookingInput) {
     if (booking.kind === 'COACHING') return this.replace({ ...booking, status: 'CONFIRMED', holdExpiresAt: null, moveToStartAt: input.startAt });
     const table = tables.find(item => item.id === input.tableId)!;
-    this.spend(input.expectedPrice - booking.price, booking.kind);
+    this.balance += booking.price - input.expectedPrice;
     return this.replace({ ...booking, startAt: input.startAt, endAt: new Date(Date.parse(input.startAt) + Date.parse(booking.endAt) - Date.parse(booking.startAt)).toISOString(), price: input.expectedPrice, creditsBackNow: input.expectedPrice, tables: [{ id: table.id, number: table.number, tierName: club.tiers.find(tier => tier.id === table.tierId)!.name }] });
   }
   private order(): OrderDetail {

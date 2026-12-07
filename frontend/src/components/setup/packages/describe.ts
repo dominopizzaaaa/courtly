@@ -1,5 +1,4 @@
-import type { CreditUse, TimeWindow } from '@/lib/contract';
-import { creditUseLabel } from '@/lib/credit-use';
+import type { TimeWindow } from '@/lib/contract';
 import { windowText } from '@/lib/money-text';
 import { credits as creditText, duration, money } from '@/lib/utils';
 
@@ -9,21 +8,16 @@ import { credits as creditText, duration, money } from '@/lib/utils';
 type Priced = { name: string };
 export type Prices = { tiers: Array<Priced & { hourlyPrice: number }>; classes: Array<Priced & { price: number }>; coaching: Array<Priced & { price: number }> };
 
-export const allUses: Array<{ value: CreditUse; label: string }> = [{ value: 'TABLE', label: 'Tables' }, { value: 'CLASS', label: 'Classes' }, { value: 'COACHING', label: '1-1 coaching' }];
-/** What the credits pay for, also when that is everything. */
-export const usesText = (uses: CreditUse[]) => creditUseLabel(uses) ?? 'For tables, classes and 1-1';
-
-const works = (uses: CreditUse[], use: CreditUse) => !uses.length || uses.includes(use);
 const times = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 /** "S$120 gives 144 credits = 12 hours on Normal". Uses the first thing the
  * credits can pay for, tables before classes before coaching. */
-export function packageExample(price: number, credits: number, uses: CreditUse[], prices: Prices): string {
+export function packageExample(price: number, credits: number, prices: Prices): string {
   const gives = `${money(price)} gives ${creditText(credits)}`;
-  const tier = works(uses, 'TABLE') ? prices.tiers.find(item => item.hourlyPrice > 0) : undefined;
+  const tier = prices.tiers.find(item => item.hourlyPrice > 0);
   // Tables are booked by the half hour.
   if (tier) { const hours = Math.floor((credits / tier.hourlyPrice) * 2) / 2; if (hours) return `${gives} = ${hours < 1 ? '30 minutes' : duration(hours * 60)} on ${tier.name}`; }
-  const type = [...(works(uses, 'CLASS') ? prices.classes : []), ...(works(uses, 'COACHING') ? prices.coaching : [])].find(item => item.price > 0 && item.price <= credits);
+  const type = [...prices.classes, ...prices.coaching].find(item => item.price > 0 && item.price <= credits);
   return type ? `${gives} = ${times(Math.floor(credits / type.price), 'session')} of ${type.name}` : gives;
 }
 /** How much more the credits are worth than they cost. */
