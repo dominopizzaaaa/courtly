@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.13.0** · Last updated 2026-12-07
+**Version 5.14.0** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -410,6 +410,13 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.14.0 — 2026-12-07
+
+Credits cover any booking at their club. Restricted offers are retired and
+existing credits keep their amount and expiry. Players see one balance and
+credit top-ups by amount and price. Original purchases and receipts stay in
+the payment history.
 
 ### 5.13.0 — 2026-12-07
 

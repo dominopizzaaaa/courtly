@@ -30,7 +30,7 @@ const booked = async (...args: Parameters<typeof book>) => {
 };
 const quote = (agent: Agent, target: CreateBookingInput['target']) => agent.post(`/api/clubs/${sample.club.slug}/quote`).send({ target });
 const manage = (path: string) => `/api/clubs/${sample.club.slug}/manage${path}`;
-const topUp = (userId: string, amount: number, club = sample) => prisma.$transaction(tx => grantCredits(tx, { businessId: club.club.id, userId }, { amount, source: 'ADMIN', label: 'Test', usableFor: [], expiresAt: null }));
+const topUp = (userId: string, amount: number, club = sample) => prisma.$transaction(tx => grantCredits(tx, { businessId: club.club.id, userId }, { amount, source: 'ADMIN', label: 'Test', expiresAt: null }));
 const staffBooks = async (input: object) => {
   const response = await owner.post(manage('/bookings')).send({ outletId: sample.outlet.id, weeks: 1, notes: '', ...input });
   if (response.status !== 201) throw new Error(`${response.status} ${JSON.stringify(response.body)}`);

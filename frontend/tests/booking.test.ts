@@ -3,7 +3,7 @@ import { club, sampleBooking } from '../e2e/fixtures/club';
 import { bookingCalendarFile } from '../src/lib/booking/calendar-file';
 import { bookingLengths, chooseAgainHref, classFrom, confirmHref, groupTimes, readCoachingChoices, readConfirmTarget, readTableChoices } from '../src/lib/booking/choices';
 import { forgetGuest, readGuest, saveGuest } from '../src/lib/booking/guest';
-import { approvalText, bookingStatus, cameBackText, cancellationInput, cancelOutcome, freeCancelText, holdEnded, moveDifference, moveProblem, packagesFor, paidText, refusedPassText, tableName, tableText, timeLeft } from '../src/lib/booking/words';
+import { approvalText, bookingStatus, cameBackText, cancellationInput, cancelOutcome, freeCancelText, holdEnded, moveDifference, moveProblem, paidText, refusedPassText, tableName, tableText, timeLeft } from '../src/lib/booking/words';
 import type { BookingTarget, PassRefusal, Quote } from '../src/lib/contract';
 
 const today = '2026-12-04';
@@ -127,7 +127,7 @@ describe('what a booking says', () => {
     expect(moveDifference(sampleBooking({ method: 'PASS', price: 0 }), 1800)).toBe('Moving costs nothing.');
     expect(moveProblem(sampleBooking({ method: 'PASS', price: 0 }), quoted(1200, [{ method: 'CREDITS', balance: 0, enough: false }]), club)).toContain('doesn’t cover that time or table');
     expect(moveProblem(sampleBooking({ method: 'PASS', price: 0 }), quoted(1200, [{ method: 'PASS', passId: 'p', name: 'Off-peak' }]), club)).toBeNull();
-    expect(moveProblem(sampleBooking(), quoted(1800, [{ method: 'CREDITS', balance: 500, enough: false }]), club)).toBe('The new time costs 6 credits more, and you have 5 credits for tables. Buy more, or pick a time that costs less.');
+    expect(moveProblem(sampleBooking(), quoted(1800, [{ method: 'CREDITS', balance: 500, enough: false }]), club)).toBe('The new time costs 6 credits more, and you have 5 credits at this club. Buy more, or pick a time that costs less.');
     expect(moveProblem(sampleBooking(), quoted(1800, [{ method: 'CREDITS', balance: 600, enough: false }]), club)).toBeNull();
     const pass = { id: 'p', name: 'Off-peak membership', startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-31T00:00:00Z', windows: club.passPlans[0]!.windows, tierIds: ['tier-normal'], maxBookingsPerDay: 2 };
     const why = (reason: PassRefusal) => refusedPassText({ pass, reason }, quoted(1200, []), club);
@@ -138,10 +138,6 @@ describe('what a booking says', () => {
     expect(why('DAY_LIMIT')).toBe('You’ve used the 2 bookings a day your Off-peak membership covers. One you cancelled too late counts too.');
     expect(paidText(sampleBooking({ method: 'CARD' }))).toBe('S$12, paid online');
     expect([45_000, 600_000, 3_600_000 + 300_000, 5 * 3_600_000].map(ms => timeLeft(new Date(now + ms).toISOString(), now))).toEqual(['45 seconds left', '10:00 left', '1 hour 5 min left', '5 hours left']);
-  });
-  it('offers only packages that pay for this kind of booking', () => {
-    expect(packagesFor(club.packages, 'TABLE').map(item => item.id)).toEqual(['package-12', 'package-any']);
-    expect(packagesFor(club.packages, 'COACHING').map(item => item.id)).toEqual(['package-any']);
   });
 });
 

@@ -30,7 +30,7 @@ const booked = async (...args: Parameters<typeof book>) => {
 const mine = async (agent: Agent, placeId: string) => (await agent.get(`/api/me/bookings/${placeId}`)).body as MyBooking;
 const cancel = async (agent: Agent, placeId: string) => agent.post(`/api/me/bookings/${placeId}/cancel`).send(await reviewedCancellation(agent, placeId));
 const manage = (path: string) => `/api/clubs/${sample.club.slug}/manage${path}`;
-const topUp = (userId: string, amount: number, extra: object = {}, at = sample) => prisma.$transaction(tx => grantCredits(tx, { businessId: at.club.id, userId }, { amount, source: 'ADMIN', label: 'Test', usableFor: [], expiresAt: null, ...extra }));
+const topUp = (userId: string, amount: number, extra: object = {}, at = sample) => prisma.$transaction(tx => grantCredits(tx, { businessId: at.club.id, userId }, { amount, source: 'ADMIN', label: 'Test', expiresAt: null, ...extra }));
 let day = 5;
 /** A fresh day for each test, beyond every cancellation limit. */
 beforeEach(() => { day += 1; });
@@ -153,23 +153,25 @@ describe('booking a table', () => {
   });
 });
 
-describe('limited credits', () => {
-  it('for tables only cannot pay for a 1-1 or a class', async () => {
-    const person = await newPerson('Table Only'); const agent = await signIn(person);
-    await topUp(person.id, 20_000, { usableFor: ['TABLE'] });
-    const { at } = clubHour(sample, day, 10);
-    const session = await prisma.booking.create({ data: { businessId: sample.club.id, outletId: sample.outlet.id, kind: 'CLASS', classTypeId: sample.classType.id, capacity: 4, startAt: at, endAt: new Date(Date.parse(at) + 7_200_000) } });
-    const classTarget = { kind: 'CLASS' as const, bookingId: session.id };
-    for (const [target, expectedPrice] of [[coachingTarget(sample, at), 8000], [classTarget, 7000]] as const) {
-      expect((await agent.post(`/api/clubs/${sample.club.slug}/quote`).send({ target })).body.methods).toContainEqual({ method: 'CREDITS', balance: 0, enough: false });
-      expect((await book(agent, { target, expectedPrice })).body.code).toBe('NOT_ENOUGH_CREDITS');
-    }
-    expect((await book(agent, { target: tableTarget(sample, at), expectedPrice: 1200 })).status).toBe(201);
-    expect(await balanceOf(sample, person.id)).toBe(18_800);
-    // The coach is told the same.
-    const search = await coach.get(manage('/player-search')).query({ q: 'Table Only', price: 8000, use: 'COACHING' });
-    expect(search.body).toEqual([expect.objectContaining({ userId: person.id, enoughFor: false })]);
-  });
+it('uses one balance for table, class and coaching bookings', async () => {
+  const person = await newPerson('General Credits'); const agent = await signIn(person);
+  await prisma.clubPlayer.create({ data: { businessId: sample.club.id, userId: person.id } });
+  await topUp(person.id, 20_000);
+  const tableAt = clubHour(sample, day, 10).at;
+  const coachAt = clubHour(sample, day, 12).at;
+  const classAt = clubHour(sample, day, 14).at;
+  const session = await prisma.booking.create({ data: { businessId: sample.club.id, outletId: sample.outlet.id, kind: 'CLASS', classTypeId: sample.classType.id, capacity: 4, startAt: classAt, endAt: new Date(Date.parse(classAt) + 7_200_000) } });
+  const search = await coach.get(manage('/player-search')).query({ q: 'General Credits', price: 8000, use: 'COACHING' });
+  expect(search.body).toEqual([expect.objectContaining({ userId: person.id, enoughFor: true })]);
+  let balance = 20_000;
+  for (const [target, expectedPrice] of [
+    [tableTarget(sample, tableAt), 1200], [coachingTarget(sample, coachAt), 8000], [{ kind: 'CLASS', bookingId: session.id }, 7000],
+  ] as const) {
+    expect((await agent.post(`/api/clubs/${sample.club.slug}/quote`).send({ target })).body.methods).toContainEqual({ method: 'CREDITS', balance, enough: true });
+    expect((await book(agent, { target, expectedPrice })).status).toBe(201);
+    balance -= expectedPrice;
+  }
+  expect(await balanceOf(sample, person.id)).toBe(3800);
 });
 
 describe('cancelling', () => {

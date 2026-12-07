@@ -7,7 +7,6 @@ import { generateTotpCode } from '../src/account-security-crypto.js';
 import { config } from '../src/config.js';
 import type { ClubSettings } from '../src/contract.js';
 import { prisma } from '../src/db.js';
-import { grantCredits } from '../src/money/credits.js';
 import { createPerson, createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { signIn } from './helpers/session.js';
 
@@ -283,19 +282,19 @@ describe('what a club sells', () => {
     await prisma.booking.delete({ where: { id: session.id } });
   });
 
-  it('limits what a package pays for without touching credits already bought', async () => {
+  it('allows general top-ups and keeps retired restricted offers off sale', async () => {
     const owner = await signIn(sample.owner); const base = `/api/clubs/${sample.club.slug}/manage/packages`;
-    const input = { name: 'Tables only', description: '', category: 'Table rental', price: 12000, credits: 14400, validityDays: 180 };
-    expect((await owner.post(base).send({ ...input, usableFor: ['TABLE', 'TABLE'] })).status).toBe(400);
-    expect((await owner.post(base).send({ ...input, usableFor: ['BLOCK'] })).status).toBe(400);
-    const pack = (await owner.post(base).send({ ...input, usableFor: ['CLASS', 'TABLE'] })).body;
-    expect(pack.usableFor).toEqual(['TABLE', 'CLASS']);
-    const onSite = async () => (await request(app).get(`/api/public/clubs/${sample.club.slug}`)).body.packages.find((item: { id: string }) => item.id === pack.id);
-    expect((await onSite()).usableFor).toEqual(['TABLE', 'CLASS']);
-    const lot = await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: sample.player.id }, { amount: 100, source: 'PACKAGE', label: 'Tables only', usableFor: ['TABLE', 'CLASS'], expiresAt: null }));
-    expect((await owner.patch(`${base}/${pack.id}`).send({ usableFor: ['COACHING', 'CLASS', 'TABLE'] })).body.usableFor).toEqual([]);
-    expect((await onSite()).usableFor).toEqual([]);
-    expect((await prisma.creditLot.findUniqueOrThrow({ where: { id: lot.id } })).usableFor).toEqual(['TABLE', 'CLASS']);
+    const input = { name: 'Club credits', description: '', category: '', price: 8000, credits: 10000, validityDays: 180 };
+    await owner.post(base).send({ ...input, usableFor: ['TABLE'] }).expect(400);
+    const pack = (await owner.post(base).send(input).expect(201)).body;
+    expect(pack.usableFor).toEqual([]);
+    await owner.patch(`${base}/${pack.id}`).send({ usableFor: ['CLASS'] }).expect(400);
+    const retired = await prisma.package.create({ data: { ...input, name: 'Private table offer', businessId: sample.club.id, active: false, usableFor: ['TABLE'] } });
+    await owner.patch(`${base}/${retired.id}`).send({ active: true }).expect(404);
+    expect((await owner.get(base).expect(200)).body).not.toContainEqual(expect.objectContaining({ id: retired.id }));
+    const publicOffers = (await request(app).get(`/api/public/clubs/${sample.club.slug}`).expect(200)).body.packages;
+    expect(publicOffers).toContainEqual(expect.objectContaining({ id: pack.id, usableFor: [] }));
+    expect(publicOffers).not.toContainEqual(expect.objectContaining({ id: retired.id }));
   });
 
   it('shows closures until they are over', async () => {

@@ -29,7 +29,7 @@ export function reviewForOrder(order: CheckoutOrder, now = new Date()): Accepted
   const limit = terms.kind === 'PACKAGE' ? formatCreditUse(terms.usableFor) : '';
   if (terms.kind === 'PACKAGE') return sealReview({
     ...shared,
-    item: { name: terms.name, details: [
+    item: { name: limit ? terms.name : 'Credit top-up', details: [
       `${formatCredits(terms.credits)} to use at ${business.name}`,
       ...(limit ? [limit] : []),
       terms.validityDays === null ? 'The credits don’t expire' : `The credits last ${plural(terms.validityDays, 'day')} from when you pay`,

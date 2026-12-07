@@ -12,7 +12,7 @@ async function expectReadable(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 
-test('staff sell a package, add limited credits and refund; the player sees all of it', async ({ page }, info) => {
+test('staff sell a top-up, add credits and refund; the player sees all of it', async ({ page }, info) => {
   const tag = `${info.project.name} ${Date.now()}`;
   await signIn(page, 'owner');
   const balance = async () => ((await (await page.request.get(`/api/clubs/${CLUB}/manage/players?search=player@sample.test`)).json()) as { items: Array<{ balance: number }> }).items[0]!.balance / 100;
@@ -42,10 +42,9 @@ test('staff sell a package, add limited credits and refund; the player sees all 
   const credits = page.getByRole('dialog');
   await credits.getByLabel('How many credits').fill('7.5');
   await credits.getByLabel('Reason').fill(`Prize ${tag}`);
-  await credits.getByLabel('Tables').uncheck();
   await credits.getByRole('button', { name: 'Add 7.5 credits' }).click();
   await expect(credits).toBeHidden();
-  await expect(page.getByText(`Prize ${tag}. For classes and 1-1. Doesn’t expire`)).toBeVisible();
+  await expect(page.getByText(`Prize ${tag}. Doesn’t expire`)).toBeVisible();
 
   await page.goto(`/manage/${CLUB}/orders`);
   await page.getByLabel('Search by player, item or receipt number').fill(tag);
@@ -68,11 +67,12 @@ test('staff sell a package, add limited credits and refund; the player sees all 
   await page.goto('/wallet');
   const wallet = page.getByRole('region', { name: 'Bukit Merah Table Tennis' });
   await expect(wallet.getByText(shown(before + 7.5), { exact: true })).toBeVisible();
-  await expect(wallet).toContainText(/can be spent on tables, [\d.,]+ on classes and 1-1\./);
   await wallet.getByRole('button', { name: /^History/ }).click();
-  await expect(wallet.getByText('Taken back after a refund: 10 + 2 hours, Normal table').first()).toBeVisible();
+  await expect(wallet.getByText('Taken back after a refund: Credit top-up').first()).toBeVisible();
   await expectReadable(page);
-  await page.getByRole('link', { name: /10 \+ 2 hours/ }).first().click();
+  const payment = page.getByRole('link', { name: /^Credit top-up/ }).filter({ hasText: 'S$99.50' });
+  await expect(payment).not.toContainText('10 + 2 hours');
+  await payment.click();
   await expect(page.getByRole('heading', { name: 'This was refunded' })).toBeVisible();
 });
 

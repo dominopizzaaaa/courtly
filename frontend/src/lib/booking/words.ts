@@ -1,4 +1,4 @@
-import type { CancelBookingInput, ClubSite, CreditUse, MyBooking, PackageOffer, Quote } from '../contract';
+import type { CancelBookingInput, ClubSite, MyBooking, Quote } from '../contract';
 import type { Tone } from '@/components/ui/surface';
 import { windowText } from '../money-text';
 import { credits, duration, money, shortDate, time } from '../utils';
@@ -65,11 +65,6 @@ function cancelledText(booking: MyBooking) {
 /** What a table is called everywhere: "Normal Table 4". */
 export const tableName = (table: { number: number }, tierName?: string | null) =>
   !tierName ? `Table ${table.number}` : /\btable$/iu.test(tierName.trim()) ? `${tierName.trim()} ${table.number}` : `${tierName.trim()} Table ${table.number}`;
-/** What a kind of booking is called in "credits you can use for …". */
-export const creditUseWords: Record<CreditUse, string> = { TABLE: 'tables', CLASS: 'classes', COACHING: '1-1 coaching' };
-/** Packages whose credits pay for this kind of booking. */
-export const packagesFor = (packages: PackageOffer[], use: CreditUse) => packages.filter(item => !item.usableFor.length || item.usableFor.includes(use));
-
 /** "Premium Table 3", "Normal Table 1 and Normal Table 2", or nothing yet. backend/src/money/format.ts tablesName() says the same. */
 export function tableText(tables: MyBooking['tables']) {
   if (!tables.length) return null;
@@ -153,7 +148,7 @@ export function moveProblem(booking: Pick<MyBooking, 'method' | 'price'>, quote:
   if (booking.method === 'FREE') return null;
   const balance = quote.methods.find(method => method.method === 'CREDITS')?.balance ?? 0;
   const extra = quote.price - booking.price;
-  return extra > balance ? `The new time costs ${credits(extra)} more, and you have ${credits(balance)} for tables. Buy more, or pick a time that costs less.` : null;
+  return extra > balance ? `The new time costs ${credits(extra)} more, and you have ${credits(balance)} at this club. Buy more, or pick a time that costs less.` : null;
 }
 
 /** "4 min left", for a place that is held. */

@@ -13,7 +13,7 @@ type Agent = Awaited<ReturnType<typeof signIn>>;
 let sample: SampleClub; let player: Agent; let coach: Agent; let day = 5;
 beforeAll(async () => {
   sample = await prisma.$transaction(tx => createSampleClub(tx));
-  await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: sample.player.id }, { amount: 100000, source: 'ADMIN', label: 'Regression credits', usableFor: [], expiresAt: null }));
+  await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: sample.player.id }, { amount: 100000, source: 'ADMIN', label: 'Regression credits', expiresAt: null }));
   [player, coach] = await Promise.all([signIn(sample.player), signIn(sample.coach)]);
 });
 afterEach(() => vi.useRealTimers());

@@ -1,4 +1,4 @@
-import type { CreditReason, CreditSource, CreditUse, Prisma } from '@prisma/client';
+import type { CreditReason, CreditSource, Prisma } from '@prisma/client';
 import { HttpError } from '../http.js';
 
 type Tx = Prisma.TransactionClient;
@@ -16,28 +16,20 @@ export const RETURNED_CREDIT_DAYS = 30;
 
 const NEVER = Number.MAX_SAFE_INTEGER;
 const expiryOrder = (a: { expiresAt: Date | null }, b: { expiresAt: Date | null }) => (a.expiresAt?.getTime() ?? NEVER) - (b.expiresAt?.getTime() ?? NEVER);
-/** How many kinds a lot works for. Empty means all of them. */
-const breadth = (lot: { usableFor: CreditUse[] }) => lot.usableFor.length || 4;
-
-/** `use` null counts every credit, whatever it is limited to. */
-const usable = (holder: Holder, use: CreditUse | null, now: Date): Prisma.CreditLotWhereInput => ({
-  ...holder, remaining: { gt: 0 }, AND: [
-    { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
-    ...(use ? [{ OR: [{ usableFor: { isEmpty: true } }, { usableFor: { has: use } }] }] : []),
-  ],
+const usable = (holder: Holder, now: Date): Prisma.CreditLotWhereInput => ({
+  ...holder, remaining: { gt: 0 }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
 });
 
-/** What this person can spend on `use`, or everything they hold when null. */
-export async function creditBalance(tx: Tx, holder: Holder, use: CreditUse | null, now = new Date()) {
-  const total = await tx.creditLot.aggregate({ where: usable(holder, use, now), _sum: { remaining: true } });
+export async function creditBalance(tx: Tx, holder: Holder, now = new Date()) {
+  const total = await tx.creditLot.aggregate({ where: usable(holder, now), _sum: { remaining: true } });
   return total._sum.remaining ?? 0;
 }
 
 export async function grantCredits(tx: Tx, holder: Holder, grant: {
-  amount: number; source: CreditSource; label: string; usableFor: CreditUse[]; expiresAt: Date | null; orderId?: string | null; placeId?: string | null; actorId?: string | null; note?: string;
+  amount: number; source: CreditSource; label: string; expiresAt: Date | null; orderId?: string | null; placeId?: string | null; actorId?: string | null; note?: string;
 }) {
   const lot = await tx.creditLot.create({ data: {
-    ...holder, source: grant.source, label: grant.label, usableFor: grant.usableFor, granted: grant.amount, remaining: grant.amount,
+    ...holder, source: grant.source, label: grant.label, granted: grant.amount, remaining: grant.amount,
     expiresAt: grant.expiresAt, orderId: grant.orderId ?? null,
   } });
   await tx.creditEntry.create({ data: {
@@ -46,24 +38,23 @@ export async function grantCredits(tx: Tx, holder: Holder, grant: {
   return lot;
 }
 
-/** Take `amount` from credits that work for `use`: soonest expiry first, then
- * limited credits before ones that work for everything. */
-export async function spendCredits(tx: Tx, holder: Holder, use: CreditUse, amount: number, placeId: string, actorId: string | null = null, now = new Date()) {
-  await take(tx, holder, use, amount, { reason: 'SPEND', placeId, actorId }, now);
+/** Spend the credits expiring soonest first. */
+export async function spendCredits(tx: Tx, holder: Holder, amount: number, placeId: string, actorId: string | null = null, now = new Date()) {
+  await take(tx, holder, amount, { reason: 'SPEND', placeId, actorId }, now);
 }
 
 /** An admin takes credits away by hand. */
 export async function removeCredits(tx: Tx, holder: Holder, amount: number, actorId: string, note: string, now = new Date()) {
-  await take(tx, holder, null, amount, { reason: 'ADJUST', actorId, note }, now);
+  await take(tx, holder, amount, { reason: 'ADJUST', actorId, note }, now);
 }
 
-async function take(tx: Tx, holder: Holder, use: CreditUse | null, amount: number, entry: { reason: CreditReason; placeId?: string; actorId: string | null; note?: string }, now: Date) {
+async function take(tx: Tx, holder: Holder, amount: number, entry: { reason: CreditReason; placeId?: string; actorId: string | null; note?: string }, now: Date) {
   let left = amount;
   if (left <= 0) return;
   const lots = await tx.creditLot.findMany({
-    where: usable(holder, use, now), orderBy: { createdAt: 'asc' },
+    where: usable(holder, now), orderBy: { createdAt: 'asc' },
   });
-  lots.sort((a, b) => expiryOrder(a, b) || breadth(a) - breadth(b));
+  lots.sort(expiryOrder);
   if (lots.reduce((sum, lot) => sum + lot.remaining, 0) < left) {
     throw new HttpError(409, 'There are not enough credits for this.', { code: 'NOT_ENOUGH_CREDITS' });
   }

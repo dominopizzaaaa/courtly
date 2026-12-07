@@ -75,7 +75,7 @@ export async function giveBack(tx: Tx, booking: FullBooking, place: FullPlace, a
   // Money already refunded, or on its way back, cannot also become credits.
   const rest = paid ? Math.min(amount - returned, await moneyHeldForPlace(tx, place.id)) : 0;
   if (rest > 0) await grantCredits(tx, holder, {
-    amount: rest, source: 'REFUND', label: `From ${bookingName(booking)}, ${bookingWhen(booking)}`, usableFor: [], expiresAt: null, placeId: place.id, actorId,
+    amount: rest, source: 'REFUND', label: `From ${bookingName(booking)}, ${bookingWhen(booking)}`, expiresAt: null, placeId: place.id, actorId,
     // Names the payment it came from, so refunding that payment takes it back.
     orderId: part === undefined && !paid!.creditLot ? paid!.id : null,
   });

@@ -37,7 +37,7 @@ describe('two people with the same thing open', () => {
     { path: 'tiers', what: 'This table price', id: () => sample.tiers.normal.id, first: { hourlyPrice: 1300 }, apart: { description: 'New nets' }, clash: { peakPrices: [{ weekdays: [1], startMinute: 1080, endMinute: 1320, hourlyPrice: 1250 }] } },
     { path: 'classes', what: 'This class', id: () => sample.classType.id, first: { price: 7500 }, apart: { level: 'All levels' }, clash: { coachPay: 9000 } },
     { path: 'coaching', what: 'This 1-1 session', id: () => sample.coachingType.id, first: { minutes: 90 }, apart: { name: 'Private lesson' }, clash: { price: 8500 } },
-    { path: 'packages', what: 'This top-up', id: () => sample.package.id, first: { price: 13000 }, apart: { category: 'Tables' }, clash: { credits: 20000 } },
+    { path: 'packages', what: 'This credit top-up', id: () => sample.package.id, first: { price: 13000 }, apart: { category: 'Tables' }, clash: { credits: 20000 } },
     { path: 'pass-plans', what: 'This membership', id: () => sample.passPlan.id, first: { windows: [{ weekdays: [6], startMinute: 540, endMinute: 720 }] }, apart: { description: 'Quiet hours' }, clash: { tierIds: () => [sample.tiers.premium.id] } },
   ];
   it.each(kinds)('keeps both changes to $path, and refuses one that replaces the other', async ({ path, what, id, first, apart, clash: given }) => {

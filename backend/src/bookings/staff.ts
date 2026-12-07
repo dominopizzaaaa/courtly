@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Business, Prisma } from '@prisma/client';
 import { can } from '../access.js';
 import { recordAudit } from '../audit.js';
-import type { AddPlaceInput, BookFor, CancelEffect, CreditUse, StaffBookingInput, StaffBookingPreview, StaffCancelInput, StaffCancelPreview, StaffMoveInput } from '../contract.js';
+import type { AddPlaceInput, BookFor, CancelEffect, StaffBookingInput, StaffBookingPreview, StaffCancelInput, StaffCancelPreview, StaffMoveInput } from '../contract.js';
 import { atClubMinute, clubDate, clubWhen, localTime, minuteOfDay, weeksLater } from '../club-time.js';
 import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
@@ -88,7 +88,7 @@ async function workOut(db: Db, club: Business, input: StaffBookingInput, { plan,
   }
   const total = prices.reduce((sum, price) => sum + price, 0);
   // Only ever "enough" or "not enough": coaches may not know the balance.
-  const enough = 'method' in input && input.method === 'CREDITS' ? await creditBalance(db as Tx, { businessId: club.id, userId: player!.userId! }, input.kind, now) >= total : null;
+  const enough = 'method' in input && input.method === 'CREDITS' ? await creditBalance(db as Tx, { businessId: club.id, userId: player!.userId! }, now) >= total : null;
   const closed = slots.flatMap(slot => { const closure = times.closureDuring(slot); return closure ? [{ startAt: slot.startAt, text: `${clubWhen(club, slot.startAt)}${closure.reason ? ` (${closure.reason})` : ''}` }] : []; });
   return { clashes, closed, tablesAt, prices, passIds, total, enough };
 }
@@ -176,7 +176,7 @@ async function addConfirmedPlace(tx: Tx, actor: Actor, bookingId: string, player
   } });
   if (player.userId) await rememberPlayer(tx, actor.club.id, player.userId);
   const booking = await reload(tx, bookingId);
-  if (method === 'CREDITS') await spendCredits(tx, { businessId: actor.club.id, userId: player.userId! }, booking.kind as CreditUse, price, place.id, actor.user.id, now);
+  if (method === 'CREDITS') await spendCredits(tx, { businessId: actor.club.id, userId: player.userId! }, price, place.id, actor.user.id, now);
   if (method === 'COUNTER') await recordCounterPlaceOrder(tx, place, named(actor.club, bookingName(booking), booking.startAt), actor.user.id);
   return place;
 }
@@ -417,7 +417,7 @@ export async function addPlace(actor: Actor, bookingId: string, input: AddPlaceI
     if (places.length >= booking.capacity!) throw new HttpError(409, 'This class is full.');
     if (player.userId && places.some(place => place.userId === player.userId && place.guestName === player.guestName)) throw new HttpError(409, 'They already have a place in this class.');
     const price = input.method === 'FREE' ? 0 : input.method === 'COUNTER' ? input.price ?? booking.classType!.price : booking.classType!.price;
-    if (input.method === 'CREDITS' && await creditBalance(tx, { businessId: actor.club.id, userId: player.userId! }, 'CLASS', now) < price) throw notEnough();
+    if (input.method === 'CREDITS' && await creditBalance(tx, { businessId: actor.club.id, userId: player.userId! }, now) < price) throw notEnough();
     const place = await addConfirmedPlace(tx, actor, bookingId, player, input.method, price, now);
     await enqueueCalendarSync(tx, bookingId);
     const after = await reload(tx, bookingId);

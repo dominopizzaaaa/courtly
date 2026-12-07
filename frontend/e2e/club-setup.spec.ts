@@ -142,8 +142,9 @@ test('a new owner sets up a club and publishes it', async ({ page }) => {
   await page.getByLabel('Price', { exact: true }).fill('80');
   await page.getByLabel('Credits they get').fill('100');
   await expect(page.getByText(/\$80 gives 100 credits/)).toBeVisible();
+  await expect(page.getByText('Credits work for any booking at your club.')).toBeVisible();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('For tables, classes and 1-1')).toBeVisible();
+  await expect(page.getByText('Top-up added')).toBeVisible();
   await fitsAndReads(page);
   await page.goto(`/manage/${slug}/settings`);
   await expect(packageStep).toHaveAccessibleName(/Done: Set up credit top-ups/);
@@ -271,7 +272,7 @@ test('two people editing the same package and hours never undo each other', asyn
   await other.getByLabel('Credits they get').fill('160');
   await other.getByLabel('Description').fill('For regulars');
   await save(other);
-  const refused = other.getByRole('alert').filter({ hasText: 'This top-up changed while you had this open' });
+  const refused = other.getByRole('alert').filter({ hasText: 'This credit top-up changed while you had this open' });
   await expect(refused).toContainText('Price: S$130');
   await expect(other.getByLabel('Price', { exact: true })).toHaveValue('130');
   await expect(other.getByLabel('Credits they get')).toHaveValue('160');

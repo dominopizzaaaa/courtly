@@ -13,7 +13,7 @@ import { chooseAgainHref, readConfirmTarget } from '@/lib/booking/choices';
 import { forgetGuest, useGuest } from '@/lib/booking/guest';
 import { cheapestTable } from '@/lib/booking/price-preview';
 import { approvalText, freeCancelText, refusedPassText, tableName } from '@/lib/booking/words';
-import type { BookingTarget, ClassSession, ClubSite, CreateBookingInput, MyBooking, Quote, TableSlots, Wallet } from '@/lib/contract';
+import type { BookingTarget, ClassSession, ClubSite, CreateBookingInput, MyBooking, Quote, TableSlots } from '@/lib/contract';
 import { useSession } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { dateKey, money } from '@/lib/utils';
@@ -110,8 +110,6 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
   const methods = quote?.methods ?? [];
   const method = methods.find(item => methodKey(item) === picked && usable(item)) ?? methods.find(usable) ?? null;
   const creditsMethod = methods.find(item => item.method === 'CREDITS');
-  // Used to explain when only part of the club balance can pay for this booking.
-  const wallet = useApi<Wallet>(userId ? `/clubs/${club.slug}/wallet` : null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -147,7 +145,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
         if (next?.table) setNotice(`${quote.table ? tableName(quote.table, tierName(quote.table)) : 'That table'} was just taken. ${tableName(next.table, tierName(next.table))} is free instead. Check it, then book.`);
         else setFailure(failureOf(cause, target.kind));
       } else if (code === 'ALREADY_YOURS' || code === 'TIME_NOT_BOOKABLE') { setFailure(failureOf(cause, target.kind)); } else if (code === 'QUOTE_CHANGED' || code === 'NOT_ENOUGH_CREDITS') {
-        const [next] = await Promise.all([loadQuote(), wallet.reload()]);
+        const next = await loadQuote();
         if (next) setNotice(code === 'NOT_ENOUGH_CREDITS' ? 'You no longer have enough credits for this booking. Buy credits or choose another way to pay.'
           : next.price === quote.price ? 'The details of this booking changed. Check them, then book.' : `The price changed from ${money(quote.price, club.currency)} to ${money(next.price, club.currency)}. Check it, then book.`);
       } else if (errorMessage(cause) === unknownWriteMessage) setNotice(<>We lost the connection, so we don’t know if that went through. Look in <Link href="/bookings" className="font-semibold underline underline-offset-4">My bookings</Link> first. You can also press the button again: it never books the same thing twice.</>);
@@ -176,7 +174,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
                 </div><p className="text-sm text-muted">{!hasPlace && 'You still pay and get the messages. '}The club and coach see this. By booking, you confirm that you may share it and, for a child, that you are their parent or guardian or have that person’s permission.</p></div>}
               </section>
               <fieldset><legend className="mb-3 text-lg font-semibold tracking-tight">How to pay</legend><div className="space-y-2">
-                {methods.map(item => <MethodRow key={methodKey(item)} method={item} club={club} price={quote.price} kind={target.kind} total={wallet.data?.balance ?? null} needsApproval={quote.needsApproval !== null} checked={item === method} onPick={() => setPicked(methodKey(item))} />)}
+                {methods.map(item => <MethodRow key={methodKey(item)} method={item} club={club} price={quote.price} needsApproval={quote.needsApproval !== null} checked={item === method} onPick={() => setPicked(methodKey(item))} />)}
               </div>
                 {!methods.some(item => item.method === 'PASS') && quote.refusedPasses.map(item => <p key={item.pass.id} className="mt-3 text-sm text-muted">{refusedPassText(item, quote, club)}</p>)}
                 {creditsMethod && !creditsMethod.enough && <BuyCredits club={club} kind={target.kind} short={quote.price - creditsMethod.balance} here={here} />}

@@ -53,12 +53,11 @@ const lotOf = (orderId: string) => prisma.creditLot.findUniqueOrThrow({ where: {
 
 describe('buying online', () => {
   it('turns a paid package into credits, a receipt and one email, however often Stripe repeats itself', async () => {
-    await prisma.package.update({ where: { id: sample.package.id }, data: { usableFor: ['TABLE'] } });
     const before = await wallet();
     const order = await buyPackage();
     expect(order).toMatchObject({ kind: 'PACKAGE', status: 'PENDING', method: 'CARD', amount: 12000 });
     const { review, session, remote } = await checkout(order.id);
-    expect(review).toMatchObject({ amount: 12000, merchant: { legalName: 'Bukit Merah Table Tennis Pte. Ltd.' }, item: { name: '10 + 2 hours, Normal table', details: ['144 credits to use at Bukit Merah Table Tennis', 'For tables only', 'The credits last 180 days from when you pay'] } });
+    expect(review).toMatchObject({ amount: 12000, merchant: { legalName: 'Bukit Merah Table Tennis Pte. Ltd.' }, item: { name: 'Credit top-up', details: ['144 credits to use at Bukit Merah Table Tennis', 'The credits last 180 days from when you pay'] } });
     expect(session).toMatchObject({ publishableKey: 'pk_test_x', stripeAccountId: account, clientSecret: `${remote}_secret` });
     // A new name or description is not a new deal, so the open purchase still stands.
     await prisma.package.update({ where: { id: sample.package.id }, data: { description: 'Edited while the payment page was open.' } });
@@ -75,12 +74,12 @@ describe('buying online', () => {
 
     const after = await wallet();
     expect(after.balance).toBe(before.balance + 14400);
-    expect(after.usable).toEqual({ TABLE: before.balance + 14400, CLASS: before.balance, COACHING: before.balance });
-    expect(after.lots).toContainEqual(expect.objectContaining({ label: '10 + 2 hours, Normal table', usableFor: ['TABLE'], remaining: 14400 }));
+    expect(after.usable).toEqual({ TABLE: before.balance + 14400, CLASS: before.balance + 14400, COACHING: before.balance + 14400 });
+    expect(after.lots).toContainEqual(expect.objectContaining({ label: '10 + 2 hours, Normal table', usableFor: [], remaining: 14400 }));
     const paid = (await player.get(`/api/me/orders/${order.id}`)).body as OrderDetail;
     expect(paid).toMatchObject({ status: 'PAID', refundedAmount: 0, receiptId: expect.any(String) });
     const receipt = (await player.get(`/api/me/receipts/${paid.receiptId}`).expect(200)).body;
-    expect(receipt).toMatchObject({ amount: 12000, purchaser: { email: sample.player.email }, item: { details: expect.arrayContaining(['For tables only']) }, merchant: review.merchant });
+    expect(receipt).toMatchObject({ amount: 12000, purchaser: { email: sample.player.email }, item: { name: 'Credit top-up', details: expect.arrayContaining(['144 credits to use at Bukit Merah Table Tennis']) }, merchant: review.merchant });
     expect(receipt.number).toMatch(/^RCT-\d{8}-[A-F0-9]{20}$/u);
     const mail = await prisma.outboundDelivery.findMany({ where: { dedupeKey: `payment-receipt:${paid.receiptId}` } });
     expect(mail).toHaveLength(1);
@@ -164,7 +163,7 @@ describe('refunds', () => {
     const { place } = await heldPlace(sample);
     await prisma.$transaction(async tx => {
       await tx.creditLot.update({ where: { id: lot.id }, data: { expiresAt: new Date(Date.now() + 86_400_000) } });
-      await spendCredits(tx, holder, 'TABLE', 5000, place.id);
+      await spendCredits(tx, holder, 5000, place.id);
     });
     const listed = ((await owner.get(manage('/orders?status=PAID')).expect(200)).body.items as ManageOrder[]).find(row => row.id === order.id)!;
     expect(listed).toMatchObject({ playerName: 'Pat Player', unusedCredits: 9400 });
@@ -226,7 +225,7 @@ describe('refunds', () => {
     expect(await moneyHeldForPlace(prisma, held.place.id)).toBe(1200);
     const lot = await prisma.$transaction(async tx => {
       await tx.place.update({ where: { id: held.place.id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: 'PLAYER' } });
-      return grantCredits(tx, { businessId: sample.club.id, userId: sample.player.id }, { amount: 1200, source: 'REFUND', label: 'Cancelled booking', usableFor: [], expiresAt: null, placeId: held.place.id });
+      return grantCredits(tx, { businessId: sample.club.id, userId: sample.player.id }, { amount: 1200, source: 'REFUND', label: 'Cancelled booking', expiresAt: null, placeId: held.place.id });
     });
     await refund(held.order.id, 1200).expect(200);
     expect((await prisma.creditLot.findUniqueOrThrow({ where: { id: lot.id } })).remaining).toBe(0);
@@ -305,14 +304,15 @@ describe('at the counter', () => {
     expect((await boss.get(manage('/today', fresh)).expect(200)).body.takenThisMonth).toBe((await list('?status=PAID')).taken);
   });
 
-  it('adds and takes credits with a reason, an end date and a limit', async () => {
+  it('adds and takes general credits with a reason and an end date', async () => {
     const before = (await wallet()).balance;
     const credits = (body: object) => owner.post(manage(`/players/${sample.player.id}/credits`)).send(body);
     const soon = new Date(Date.now() + 20 * 86_400_000).toISOString();
-    const added = (await credits({ amount: 3000, note: 'Prize', expiresAt: soon, usableFor: ['CLASS', 'COACHING'] }).expect(200)).body as PlayerDetail;
+    await credits({ amount: 3000, note: 'Prize', expiresAt: soon, usableFor: ['CLASS', 'COACHING'] }).expect(400);
+    const added = (await credits({ amount: 3000, note: 'Prize', expiresAt: soon }).expect(200)).body as PlayerDetail;
     const lot = added.wallet.lots.find(row => row.label === 'Prize')!;
-    expect(lot).toMatchObject({ remaining: 3000, expiresAt: soon, usableFor: ['CLASS', 'COACHING'] });
-    expect(await prisma.notification.findFirst({ where: { userId: sample.player.id, title: '30 credits added' } })).toMatchObject({ body: expect.stringContaining('For classes and 1-1.') });
+    expect(lot).toMatchObject({ remaining: 3000, expiresAt: soon, usableFor: [] });
+    expect(await prisma.notification.findFirst({ where: { userId: sample.player.id, title: '30 credits added' } })).toMatchObject({ body: expect.stringContaining('Prize.') });
     const extended = (await owner.patch(manage(`/credit-lots/${lot.id}`)).send({ expiresAt: null }).expect(200)).body as PlayerDetail;
     expect(extended.wallet.lots.find(row => row.id === lot.id)!.expiresAt).toBeNull();
     await owner.patch(manage(`/credit-lots/${lot.id}`)).send({ expiresAt: '2020-01-01T00:00:00Z' }).expect(400);

@@ -1,18 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import type { StripeStatus } from '../src/lib/contract';
-import { creditUseLabel, usableText } from '../src/lib/credit-use';
-import { orderState, windowText } from '../src/lib/money-text';
+import { orderState, topUpValidity, windowText } from '../src/lib/money-text';
 import { stripeView } from '../src/lib/stripe-view';
 
-describe('what credits work for', () => {
-  it('says it plainly, and nothing when they work for everything', () => {
-    expect([creditUseLabel([]), creditUseLabel(['COACHING', 'TABLE', 'CLASS'])]).toEqual([null, null]);
-    expect([creditUseLabel(['TABLE']), creditUseLabel(['COACHING', 'CLASS'])]).toEqual(['For tables only', 'For classes and 1-1']);
-  });
-  it('splits the total only when limited credits make a difference', () => {
-    expect(usableText({ balance: 20000, usable: { TABLE: 20000, CLASS: 20000, COACHING: 20000 } })).toBeNull();
-    expect(usableText({ balance: 20750, usable: { TABLE: 20000, CLASS: 20750, COACHING: 20750 } })).toBe('200 can be spent on tables, 207.5 on classes and 1-1.');
-  });
+it('describes when general credits expire', () => {
+  expect([topUpValidity(null), topUpValidity(1), topUpValidity(180)]).toEqual(['Doesn’t expire', 'Use within 1 day', 'Use within 180 days']);
 });
 
 it('reads times and states the way people say them', () => {

@@ -109,7 +109,7 @@ async function takePlace(tx: Tx, club: Business, user: User, bookingId: string, 
   } });
   await rememberPlayer(tx, club.id, user.id);
   // Credits are taken with the request, so two requests cannot spend them twice.
-  if (method === 'CREDITS') await spendCredits(tx, { businessId: club.id, userId: user.id }, decision.kind, decision.price, place.id, null, now);
+  if (method === 'CREDITS') await spendCredits(tx, { businessId: club.id, userId: user.id }, decision.price, place.id, null, now);
   if (status === 'AWAITING_PAYMENT') await openPlaceOrder(tx, place, named(club, describe(decision), decision.startAt));
   return place;
 }
@@ -206,8 +206,8 @@ async function moveTable(tx: Tx, booking: FullBooking, place: FullPlace, startAt
   const holder = { businessId: club.id, userId: place.userId! };
   if (price > place.price) {
     const extra = price - place.price;
-    if (await creditBalance(tx, holder, 'TABLE', now) < extra) throw new HttpError(409, `This time costs ${formatCredits(extra)} more than yours, and you don’t have enough that work for tables.`, { code: 'NOT_ENOUGH_CREDITS' });
-    await spendCredits(tx, holder, 'TABLE', extra, place.id, null, now);
+    if (await creditBalance(tx, holder, now) < extra) throw new HttpError(409, `This time costs ${formatCredits(extra)} more than yours, and you don’t have enough credits.`, { code: 'NOT_ENOUGH_CREDITS' });
+    await spendCredits(tx, holder, extra, place.id, null, now);
   } else if (price < place.price) await giveBack(tx, booking, place, null, now, place.price - price);
 
   await moveBooking(tx, booking, { startAt, endAt, tableIds: [table.id] }, now);

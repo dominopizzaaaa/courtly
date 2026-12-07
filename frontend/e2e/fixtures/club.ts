@@ -33,8 +33,7 @@ export const club: ClubSite = {
     { memberId: 'coach-lin', name: 'Lin Coach', title: 'Coach', bio: '', photoUrl: null },
   ],
   packages: [
-    { id: 'package-12', name: '10 + 2 hours, Normal table', description: '', category: 'Table rental', price: 12000, credits: 14400, validityDays: 180, usableFor: ['TABLE'] },
-    { id: 'package-class', name: '10 beginner classes', description: '', category: 'Classes', price: 65000, credits: 70000, validityDays: 90, usableFor: ['CLASS'] },
+    { id: 'package-12', name: '10 + 2 hours, Normal table', description: '', category: 'Table rental', price: 12000, credits: 14400, validityDays: 180, usableFor: [] },
     { id: 'package-any', name: '100 credits', description: '', category: 'For everything', price: 9500, credits: 10000, validityDays: null, usableFor: [] },
   ],
   passPlans: [{ id: 'pass-offpeak', name: 'Off-peak membership', description: 'Normal tables on weekday mornings.', price: 15000, durationDays: 30, maxBookingsPerDay: 2, windows: [{ weekdays: [1, 2, 3, 4, 5], startMinute: 480, endMinute: 720 }], tierIds: ['tier-normal'] }],

@@ -2,11 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { FormDialog } from '@/components/money/form-dialog';
-import { CheckRow, Field, MoneyInput, Segmented } from '@/components/ui/form';
+import { Field, MoneyInput, Segmented } from '@/components/ui/form';
 import { LoadError, Loading, Notice } from '@/components/ui/surface';
 import { api, ApiError, apiPatch, apiPost } from '@/lib/api';
-import type { AdjustCreditsInput, CounterSaleInput, CreditUse, PlayerDetail, Sellable, Wallet } from '@/lib/contract';
-import { creditUseLabel } from '@/lib/credit-use';
+import type { AdjustCreditsInput, CounterSaleInput, PlayerDetail, Sellable, Wallet } from '@/lib/contract';
 import { useApi } from '@/lib/use-api';
 import { atClubMinute, credits, dateKey, money } from '@/lib/utils';
 
@@ -44,7 +43,7 @@ export function SaleDialog(props: Props) {
   const [note, setNote] = useState('');
   useEffect(() => { if (open) { setPicked(''); setAmount(null); setNote(''); } }, [open]);
   const choices = [
-    ...(catalogue.data?.packages ?? []).map(offer => ({ id: offer.id, name: offer.name, price: offer.price, gives: [credits(offer.credits), creditUseLabel(offer.usableFor)].filter(Boolean).join('. '), item: { kind: 'PACKAGE', packageId: offer.id } as CounterSaleInput['item'] })),
+    ...(catalogue.data?.packages ?? []).map(offer => ({ id: offer.id, name: offer.name, price: offer.price, gives: credits(offer.credits), item: { kind: 'PACKAGE', packageId: offer.id } as CounterSaleInput['item'] })),
     ...(catalogue.data?.passPlans ?? []).map(plan => ({ id: plan.id, name: plan.name, price: plan.price, gives: `Membership for ${plan.durationDays} days`, item: { kind: 'PASS', passPlanId: plan.id } as CounterSaleInput['item'] })),
   ];
   const choice = choices.find(row => row.id === picked);
@@ -61,7 +60,6 @@ export function SaleDialog(props: Props) {
   </FormDialog>;
 }
 
-const uses: Array<{ use: CreditUse; label: string }> = [{ use: 'TABLE', label: 'Tables' }, { use: 'CLASS', label: 'Classes' }, { use: 'COACHING', label: '1-1 coaching' }];
 export function CreditsDialog(props: Props) {
   const { player, open, onClose } = props;
   const write = useStaffWrite(props);
@@ -69,12 +67,11 @@ export function CreditsDialog(props: Props) {
   const [amount, setAmount] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [until, setUntil] = useState('');
-  const [usableFor, setUsableFor] = useState<CreditUse[]>(uses.map(row => row.use));
-  useEffect(() => { if (open) { setWay('ADD'); setAmount(null); setNote(''); setUntil(''); setUsableFor(uses.map(row => row.use)); } }, [open]);
+  useEffect(() => { if (open) { setWay('ADD'); setAmount(null); setNote(''); setUntil(''); } }, [open]);
   const input: AdjustCreditsInput = way === 'TAKE' ? { amount: -(amount ?? 0), note } : {
-    amount: amount ?? 0, note, expiresAt: until ? endOfDay(until) : null, usableFor: usableFor.length === uses.length ? [] : usableFor,
+    amount: amount ?? 0, note, expiresAt: until ? endOfDay(until) : null,
   };
-  return <FormDialog open={open} onClose={onClose} title="Add or take credits" submitLabel={`${way === 'ADD' ? 'Add' : 'Take'} ${amount ? credits(amount) : 'credits'}`} danger={way === 'TAKE'} disabled={!amount || !note.trim() || (way === 'ADD' && !usableFor.length)}
+  return <FormDialog open={open} onClose={onClose} title="Add or take credits" submitLabel={`${way === 'ADD' ? 'Add' : 'Take'} ${amount ? credits(amount) : 'credits'}`} danger={way === 'TAKE'} disabled={!amount || !note.trim()}
     description={<>{player.name} has {credits(player.balance)}. One credit is worth S$1.</>}
     onSubmit={() => write('credits', input)}>
     <Segmented label="Add or take" value={way} onChange={setWay} options={[{ value: 'ADD', label: 'Add' }, { value: 'TAKE', label: 'Take away' }]} />
@@ -82,8 +79,6 @@ export function CreditsDialog(props: Props) {
     <Field label="Reason" hint={`${player.name} sees this.`}><input required maxLength={300} value={note} onChange={event => setNote(event.target.value)} /></Field>
     {way === 'ADD' && <>
       <Field label="Use by" hint="Leave empty for credits that don’t expire." optional><input type="date" min={today()} value={until} onChange={event => setUntil(event.target.value)} /></Field>
-      <fieldset><legend className="text-sm font-semibold">Works for</legend><div className="mt-2 space-y-2">{uses.map(row => <CheckRow key={row.use} label={row.label} checked={usableFor.includes(row.use)}
-        onChange={event => setUsableFor(event.target.checked ? [...usableFor, row.use] : usableFor.filter(use => use !== row.use))} />)}</div></fieldset>
     </>}
   </FormDialog>;
 }

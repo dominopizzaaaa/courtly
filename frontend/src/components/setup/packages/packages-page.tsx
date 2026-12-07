@@ -7,7 +7,7 @@ import { useClubRole } from '@/components/shell/manage-shell';
 import { Button } from '@/components/ui/button';
 import { CheckRow, Field, MoneyInput, Segmented } from '@/components/ui/form';
 import { Badge, EmptyState, LoadError, Loading, Notice, PageHeader } from '@/components/ui/surface';
-import type { ClassTypeInput, CoachingTypeInput, CreditUse, ManageClassType, ManageCoachingType, ManagePackage, ManagePassPlan, ManageTier, PackageInput, PassPlanInput, TierInput } from '@/lib/contract';
+import type { ClassTypeInput, CoachingTypeInput, ManageClassType, ManageCoachingType, ManagePackage, ManagePassPlan, ManageTier, PackageInput, PassPlanInput, TierInput } from '@/lib/contract';
 import { windowText } from '@/lib/money-text';
 import { credits as creditText, money } from '@/lib/utils';
 import { ArchiveButton, ArchivedList, ItemCard, Section } from '../catalogue-ui';
@@ -16,7 +16,7 @@ import { WholeNumber } from '../number-field';
 import { WindowsEditor } from '../time-windows';
 import { useCatalogue } from '../use-catalogue';
 import { asTyped, useItemForm, type Say } from '../use-item-form';
-import { allUses, packageBonus, packageExample, passExample, usesText, validityText, type Prices } from './describe';
+import { packageBonus, packageExample, passExample, validityText, type Prices } from './describe';
 
 type Packages = ReturnType<typeof useCatalogue<ManagePackage, PackageInput>>;
 type Plans = ReturnType<typeof useCatalogue<ManagePassPlan, PassPlanInput>>;
@@ -39,7 +39,7 @@ export function PackagesPage() {
           : !packages.items.length ? <EmptyState title="Reward players who pay ahead" action={<Button onClick={() => setEditingPackage('new')}>Add your first top-up</Button>}>For example, sell 100 credits for S$80. Players get S$100 toward bookings.</EmptyState>
             : <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{packages.items.map(pack => <ItemCard key={pack.id} title={pack.name} price={`${money(pack.price)} for ${creditText(pack.credits)}`} onEdit={() => setEditingPackage(pack)}
               badges={<>{pack.category && <Badge>{pack.category}</Badge>}{packageBonus(pack.price, pack.credits) && <Badge tone={pack.credits > pack.price ? 'success' : 'warning'}>{packageBonus(pack.price, pack.credits)}</Badge>}{sold(pack.soldCount)}</>}
-              lines={[usesText(pack.usableFor), packageExample(pack.price, pack.credits, pack.usableFor, prices), validityText(pack.validityDays)]} />)}</div>}
+              lines={[packageExample(pack.price, pack.credits, prices), validityText(pack.validityDays)]} />)}</div>}
         <ArchivedList items={packages.archived} restore={packages.restore} />
       </Section>
 
@@ -58,25 +58,24 @@ export function PackagesPage() {
 }
 const tierNames = (tiers: ManageTier[], ids: string[]) => tiers.filter(tier => ids.includes(tier.id)).map(tier => tier.name);
 
-/** Boxes can be empty while someone types. No days typed yet is 0, as null is credits that never expire;
- * nothing ticked yet is an empty list, as null is credits for everything. */
-type PackageForm = Omit<PackageInput, 'price' | 'credits' | 'usableFor'> & { price: number | null; credits: number | null; usableFor: CreditUse[] | null };
+/** No days typed yet is 0. Null means credits that never expire. */
+type PackageForm = Omit<PackageInput, 'price' | 'credits'> & { price: number | null; credits: number | null };
 const sayPackage: Say<PackageInput> = {
   name: ['Name', asTyped], description: ['Description', asTyped], category: ['List it under', asTyped], price: ['Price', money], credits: ['Credits they get', creditText],
-  validityDays: ['How long credits last', validityText], usableFor: ['What they can be used for', usesText],
+  validityDays: ['How long credits last', validityText],
 };
 
 function PackageDialog({ pack, packages, prices, onClose }: { pack: ManagePackage | null; packages: Packages; prices: Prices; onClose: () => void }) {
   const { value, edit, save, news, store: send } = useItemForm<PackageInput, PackageForm>({
-    item: pack, blank: { name: '', description: '', category: '', price: null, credits: null, validityDays: 180, usableFor: null },
-    read: ({ name, description, category, price, credits, validityDays, usableFor }) => ({ name, description, category, price, credits, validityDays, usableFor: usableFor.length ? usableFor : null }),
-    write: form => ({ ...form, price: form.price!, credits: form.credits!, usableFor: form.usableFor ?? [] }),
+    item: pack, blank: { name: '', description: '', category: '', price: null, credits: null, validityDays: 180 },
+    read: ({ name, description, category, price, credits, validityDays }) => ({ name, description, category, price, credits, validityDays }),
+    write: form => ({ ...form, price: form.price!, credits: form.credits! }),
     say: sayPackage, reload: packages.reload,
   });
-  const { price, credits, validityDays, usableFor: uses } = value;
+  const { price, credits, validityDays } = value;
   const field = (key: 'name' | 'description' | 'category') => ({ value: value[key], onChange: (event: { target: { value: string } }) => edit({ [key]: event.target.value }) });
   async function store() {
-    const problem = price === null ? 'Enter what the top-up costs.' : !credits ? 'Enter how many credits people get.' : validityDays === 0 ? 'Enter how many days the credits last.' : uses?.length === 0 ? 'Tick at least one thing the credits can be used for.' : null;
+    const problem = price === null ? 'Enter what the top-up costs.' : !credits ? 'Enter how many credits people get.' : validityDays === 0 ? 'Enter how many days the credits last.' : null;
     if (problem) return save.setError(problem);
     if (await send(input => packages.save(pack?.id ?? null, input), pack ? 'Top-up saved' : 'Top-up added')) onClose();
   }
@@ -87,15 +86,12 @@ function PackageDialog({ pack, packages, prices, onClose }: { pack: ManagePackag
       <Field label="Price"><MoneyInput value={price} onChange={next => edit({ price: next })} required /></Field>
       <Field label="Credits they get" hint="1 credit pays for S$1"><MoneyInput value={credits} onChange={next => edit({ credits: next })} prefix="" required /></Field>
     </div>
-    <div aria-live="polite">{price !== null && Boolean(credits) && <Notice tone={credits! < price ? 'warning' : 'brand'}>{packageExample(price, credits!, uses ?? [], prices)}.{credits! < price && ' That is less than they pay, so nobody would gain from it.'}</Notice>}</div>
-    <div className="space-y-3"><h3 className="text-sm font-semibold">What can these credits be used for?</h3>
-      <Segmented label="What can these credits be used for?" value={uses ? 'some' : 'all'} options={[{ value: 'all', label: 'Everything' }, { value: 'some', label: 'Only some things' }]} onChange={choice => edit({ usableFor: choice === 'all' ? null : pack?.usableFor.length ? pack.usableFor : ['TABLE'] })} />
-      {uses && <div className="flex flex-wrap gap-x-6 gap-y-3">{allUses.map(use => <CheckRow key={use.value} label={use.label} checked={uses.includes(use.value)} onChange={event => edit({ usableFor: allUses.map(other => other.value).filter(other => (other === use.value ? event.target.checked : uses.includes(other))) })} />)}</div>}
-      <p className="text-sm text-muted">New top-ups work for all bookings by default. You can limit an offer to selected activities.</p></div>
+    <div aria-live="polite">{price !== null && Boolean(credits) && <Notice tone={credits! < price ? 'warning' : 'brand'}>{packageExample(price, credits!, prices)}.{credits! < price && ' That is less than they pay, so nobody would gain from it.'}</Notice>}</div>
+    <p className="text-sm text-muted">Credits work for any booking at your club.</p>
     <div className="space-y-3"><CheckRow label="Credits expire" checked={validityDays !== null} onChange={event => edit({ validityDays: event.target.checked ? pack?.validityDays ?? 180 : null })} />
       {validityDays !== null && <Field label="Days they last" hint="Counted from the day of buying"><WholeNumber value={validityDays || null} onChange={days => edit({ validityDays: days ?? 0 })} suffix="days" /></Field>}</div>
-    <Field label="List it under" optional hint="An optional label shown with the offer, such as Table rental"><input {...field('category')} maxLength={60} /></Field>
-    <Field label="Description" optional><textarea rows={2} {...field('description')} maxLength={2000} /></Field>
+    <Field label="List it under" optional hint="An optional label your team sees"><input {...field('category')} maxLength={60} /></Field>
+    <Field label="Description" optional hint="Only your team sees this"><textarea rows={2} {...field('description')} maxLength={2000} /></Field>
   </FormDialog>;
 }
 
@@ -130,7 +126,7 @@ function PlanDialog({ plan, plans, tiers, onClose }: { plan: ManagePassPlan | nu
     <fieldset><legend className="text-sm font-semibold">Tables it covers</legend><div className="mt-2 flex flex-wrap gap-x-6 gap-y-3">{tiers.map(tier => <CheckRow key={tier.id} label={tier.name} checked={tierIds.includes(tier.id)} onChange={event => edit({ tierIds: event.target.checked ? [...tierIds, tier.id].sort() : tierIds.filter(other => other !== tier.id) })} />)}</div></fieldset>
     <div><h3 className="text-sm font-semibold">When it can be used</h3><p className="mb-3 mt-0.5 text-sm text-muted">{windows.length ? 'Bookings have to fit inside one of these times.' : 'Any time you are open. Add a time to limit it.'}</p>
       <WindowsEditor value={windows} onChange={next => edit({ windows: next })} addLabel="Add a time" itemLabel="Time" create={() => ({ weekdays: [1, 2, 3, 4, 5], startMinute: 540, endMinute: 1020 })} /></div>
-    <Field label="Description" optional><textarea rows={2} value={value.description} onChange={event => edit({ description: event.target.value })} maxLength={2000} /></Field>
+    <Field label="Description" optional hint="Only your team sees this"><textarea rows={2} value={value.description} onChange={event => edit({ description: event.target.value })} maxLength={2000} /></Field>
     {Boolean(durationDays) && <Notice tone="brand">{passExample({ tierNames: tierNames(tiers, tierIds), windows, durationDays: durationDays!, maxBookingsPerDay: limit || null })}</Notice>}
   </FormDialog>;
 }

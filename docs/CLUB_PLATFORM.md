@@ -89,17 +89,16 @@ tennis. Do not bring them back without an owner decision.
 - All money is integer cents. **One credit is S$1 of list price**, so credits
   are also integer cents and every bookable thing has one `price`. Discounts
   come from top-ups granting more credits than they cost, such as 100 for S$80.
-- Credits belong to one player at one club. A new top-up covers tables, classes
-  and 1-1 by default. A club may choose to limit an offer to some activities
-  (`usableFor`; empty means everything). The offer shows its price, credits,
-  expiry and any limits before purchase. Previously sold credits keep their
-  terms. Players see one balance per club and the amount eligible at checkout.
-  They can use credits or pay for the individual booking if online payment is
-  available.
-- `CreditLot` is one grant with its own expiry; `CreditEntry` is the append-only
-  history. Spending uses the lot that
-  expires soonest, then limited credits before flexible ones. Only `credits.ts` writes
-  either table.
+- Credits belong to one player at one club and cover any booking there. A top-up
+  shows its price, credit amount and expiry. At checkout players can use their
+  club balance or pay for the individual booking if online payment is available.
+  Legacy activity-specific offers were retired. Prior payments and receipts
+  keep their original records, and their credits keep their amount and expiry
+  with broader use at the club. A payment taken before retirement still gives
+  general credits on the original price, amount and expiry terms.
+- `CreditLot` is one grant with its own expiry. `CreditEntry` is the append-only
+  history. Spending uses the lot that expires soonest. Only `credits.ts` writes
+  either table in normal operation.
 - Ways to pay: `CREDITS`, `CARD` (card or PayNow through the club's own Stripe
   account), `PASS` (a membership covers the table), `COUNTER` (an admin took
   cash or a transfer) and `FREE` (admin only).

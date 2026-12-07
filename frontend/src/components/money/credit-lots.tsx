@@ -1,23 +1,18 @@
 import type { ReactNode } from 'react';
 import type { CreditHistoryItem, PassSummary, Wallet } from '@/lib/contract';
-import { creditUseLabel, usableText } from '@/lib/credit-use';
 import { longDate, windowText } from '@/lib/money-text';
 import { cn, credits } from '@/lib/utils';
 
 /** The same view of someone's credits for them and for the club's staff. */
 
 export function Balance({ wallet }: { wallet: Wallet }) {
-  const limits = usableText(wallet);
-  return <>
-    <p className="text-3xl font-semibold tracking-tight">{credits(wallet.balance)}</p>
-    {limits && <p className="mt-1 text-sm text-muted">{limits.split(/(1-1)/u).map((part, index) => part === '1-1' ? <span key={index} className="whitespace-nowrap">{part}</span> : part)}</p>}
-  </>;
+  return <p className="text-3xl font-semibold tracking-tight">{credits(wallet.balance)}</p>;
 }
 
 export const LotList = ({ lots, action }: { lots: Wallet['lots']; action?: (lot: Wallet['lots'][number]) => ReactNode }) => <ul className="divide-y divide-line">
   {lots.map(lot => <li key={lot.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm">
     <div className="min-w-0"><p className="font-semibold">{credits(lot.remaining)}{lot.remaining < lot.granted && <span className="font-normal text-muted"> left of {credits(lot.granted)}</span>}</p>
-      <p className="text-muted">{[lot.label, creditUseLabel(lot.usableFor), lot.expiresAt ? `Use by ${longDate(lot.expiresAt)}` : 'Doesn’t expire'].filter(Boolean).join('. ')}</p></div>
+      <p className="text-muted">{[lot.label, lot.expiresAt ? `Use by ${longDate(lot.expiresAt)}` : 'Doesn’t expire'].filter(Boolean).join('. ')}</p></div>
     {action?.(lot)}
   </li>)}
 </ul>;
