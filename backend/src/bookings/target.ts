@@ -78,7 +78,13 @@ export async function movingPlace(db: Db, club: Business, userId: string | undef
 /** Someone who goes back from the payment page must not read that a stranger
  * took their table: it is held for them. */
 async function assertNotAlreadyTheirs(db: Db, club: Business, user: Pick<User, 'id'>, target: BookingTarget, now: Date) {
-  if (target.kind === 'CLASS') return;
+  if (target.kind === 'CLASS') {
+    // Someone with a place may be here to add a child, and then a full class is
+    // full. But a place of theirs still waiting for payment is theirs to pay for.
+    const held = await db.place.findFirst({ where: { bookingId: target.bookingId, businessId: club.id, userId: user.id, status: 'AWAITING_PAYMENT', holdExpiresAt: { gt: now } }, orderBy: { createdAt: 'asc' }, select: { id: true, guestName: true } });
+    if (held) throw new HttpError(409, `${held.guestName ? `A place for ${held.guestName}` : 'Your place'} is held until you pay. To pay another way, cancel it there and book again.`, { code: 'ALREADY_YOURS', placeId: held.id });
+    return;
+  }
   const startAt = new Date(target.startAt);
   const place = await db.place.findFirst({
     where: { userId: user.id, businessId: club.id, ...livePlace(now), booking: {
@@ -103,7 +109,9 @@ async function decideTarget(db: Db, club: Business, user: Pick<User, 'id'>, targ
     const times = await loadOutletTimes(db, club, target.outletId, { startAt, endAt }, options);
     if (!times) throw new HttpError(404, 'Outlet not found');
     if (!times.isOpen(startAt, minutes)) throw closedThen();
-    const free = times.freeTables({ startAt, endAt }, target.tierId);
+    // A kind only narrows "any free table". A table that was named is judged by
+    // itself, as a move judges it, so one of another kind is never called taken.
+    const free = times.freeTables({ startAt, endAt }, target.tableId ? null : target.tierId);
     const table = target.tableId ? free.find(candidate => candidate.id === target.tableId) : anyFreeTable(club, free, startAt, minutes, moving?.tableIds);
     if (!table) {
       if (target.tableId && !times.tables.some(candidate => candidate.id === target.tableId)) throw new HttpError(404, 'Table not found');

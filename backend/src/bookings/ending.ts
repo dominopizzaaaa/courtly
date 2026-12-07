@@ -121,12 +121,13 @@ export async function endBooking(tx: Tx, booking: FullBooking, ending: { reason:
  * answered. The background job sweeps everything; before someone books, the
  * times they want are swept too, because the job may run only every half hour.
  */
-export async function releaseExpiredHolds(scope: { outletId?: string; coachUserId?: string; bookingId?: string; window?: Interval } = {}, now = new Date(), limit = 100, until = Infinity) {
+export async function releaseExpiredHolds(scope: { outletId?: string; coachUserId?: string; /** Every coach whose time is about to be written. */ coachUserIds?: string[]; bookingId?: string; window?: Interval } = {}, now = new Date(), limit = 100, until = Infinity) {
   const overlap = scope.window ? { startAt: { lt: scope.window.endAt }, endAt: { gt: scope.window.startAt } } : {};
+  const coachUserIds = [...new Set([...(scope.coachUserId ? [scope.coachUserId] : []), ...(scope.coachUserIds ?? [])])];
   const expired = await prisma.place.findMany({
     where: { ...expiredHold(now), booking: {
       ...overlap, ...(scope.bookingId ? { id: scope.bookingId } : {}),
-      ...(scope.outletId || scope.coachUserId ? { OR: [...(scope.outletId ? [{ outletId: scope.outletId }] : []), ...(scope.coachUserId ? [{ coachUserId: scope.coachUserId }] : [])] } : {}),
+      ...(scope.outletId || coachUserIds.length ? { OR: [...(scope.outletId ? [{ outletId: scope.outletId }] : []), ...(coachUserIds.length ? [{ coachUserId: { in: coachUserIds } }] : [])] } : {}),
     } }, select: { id: true, bookingId: true }, orderBy: { holdExpiresAt: 'asc' }, take: limit,
   });
   let released = 0;

@@ -4,7 +4,11 @@ import { DAY, LONGEST_BOOKING, MINUTE } from './availability.js';
 
 /** The pieces request bodies of this slice are built from. */
 export const id = z.string().min(1).max(64);
-export const instant = z.string().datetime({ offset: true, message: 'Please choose a valid time.' }).transform(value => new Date(value).toISOString());
+/** Within the years a `date` may name. Further out, a start plus a length passes
+ * the last year PostgreSQL and the browser agree on, which is an error, not an answer. */
+export const instant = z.string().datetime({ offset: true, message: 'Please choose a valid time.' })
+  .refine(value => { const at = Date.parse(value); return at >= Date.parse('2000-01-01T00:00:00Z') && at < Date.parse('2200-01-01T00:00:00Z'); }, 'Please choose a valid time.')
+  .transform(value => new Date(value).toISOString());
 export const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Please choose a valid date.').refine(value => {
   const at = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(at.getTime()) && at.toISOString().startsWith(value) && value >= '2000-01-01' && value < '2200-01-01';
