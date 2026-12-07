@@ -428,6 +428,9 @@ accountSecurityRouter.post('/email-change', emailChangeRequestLimit, requireRece
       where: { newEmail: email, expiresAt: { lte: now }, consumedAt: null, revokedAt: null },
       data: { revokedAt: now },
     });
+    // One open request for an address at a time (EmailChangeClaim_one_live_per_destination).
+    // Say so in the same words as for an address in use, not as a clash of names.
+    if (await tx.emailChangeClaim.count({ where: { newEmail: email, userId: { not: user.id }, consumedAt: null, revokedAt: null } })) throw new HttpError(409, 'This email address is not available');
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:email-change:${user.id}`}, 0))`;
     await tx.emailChangeClaim.updateMany({
       where: { userId: user.id, consumedAt: null, revokedAt: null }, data: { revokedAt: now },
