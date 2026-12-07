@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.8.0** · Last updated 2026-12-07
+**Version 5.9.0** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -170,9 +170,16 @@ frontend/               Next.js App Router, Tailwind
   without asking Stripe: it gives nothing back and still counts as standing.
 - An unpaid package or membership order is only payable on the club's terms of
   this moment: `saleChange()` in `money/orders.ts` decides, pay and success both
-  ask it, and `closeChangedSale()` closes it. A place keeps the price of its hold.
+  ask it, and `closeChangedSale()` closes it. Money Stripe took while the deal
+  still stood is honoured: `dealStoodAt()` compares Stripe's own payment time
+  (`ProviderPaymentIntent.paidAt`, never our clock) with `DealChange`, which
+  `endedDeal()` writes for whoever edits or archives a package or membership.
+  `dealOf()` is the one list of what the deal is. A place keeps the price of its hold.
 - A membership bought ahead starts early only by its holder's choice
-  (`startTodayUntil()` in `money/passes.ts`); nothing moves a pass by itself.
+  (`startTodayUntil()` in `money/passes.ts`); nothing moves a pass by itself. With
+  `bringLater` the later ones of that plan follow back to back (`broughtForward()`).
+  A pass never moves past a booking it already pays for: its holder cancels or
+  moves that booking first (owner decision, 2026-12-07).
 - Someone no longer on the team has no access to edit: only bringing them back
   changes it, and that goes through `assertMayChangeAccess`. Whoever changes the
   team is read again under `lockTeam()` (`teamManager()`), for invitations too.
@@ -394,6 +401,13 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.9.0 — 2026-12-07
+
+Owner decisions of 2026-12-07, second part. A payment Stripe took before the club
+changed or stopped selling a package or membership is honoured on the terms it was
+sold, however late the news arrives; later ones are refunded as before. Starting a
+waiting membership today now asks whether the ones behind it come forward too.
 
 ### 5.8.0 — 2026-12-07
 

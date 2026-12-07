@@ -74,7 +74,7 @@ function StartToday({ slug, pass, startToday, onStarted }: { slug: string; pass:
       <DialogDescription className="mt-2 text-muted">It would start today and end on {longDate(endsAt)}, instead of running from {longDate(pass.startsAt)} to {longDate(pass.endsAt)}. It lasts just as long, and this can’t be undone. If you leave it, nothing changes.</DialogDescription>
       {later && <fieldset className="mt-5"><legend className="font-semibold">You have {later.count === 1 ? 'one more' : `${later.count} more`} of this membership after it</legend>
         <div className="mt-3 grid grid-cols-1 gap-2">
-          {choice(false, 'Start only this one today', `Your $next one still starts on ${longDate(later.nextStartsAt)}, so you have no membership from ${longDate(endsAt)} until then.`)}
+          {choice(false, 'Start only this one today', `Your next one still starts on ${longDate(later.nextStartsAt)}, so you have no membership from ${longDate(endsAt)} until then.`)}
           {choice(true, `Start this one today and bring my ${next} forward too`, `${later.count === 1 ? 'It then follows' : 'They then follow'} straight on, each just as long, and you are covered without a gap until ${longDate(later.broughtEndsAt)}.`)}
         </div>
       </fieldset>}
