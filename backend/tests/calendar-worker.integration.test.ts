@@ -306,6 +306,21 @@ describe.sequential('Calendar projection worker', () => {
     expect([...google.events.values()].filter(event => bookingIdFrom(event.body) === bookingId)).toHaveLength(2);
   });
 
+  it('gives back what a run claimed but had no time for, so the next run takes it at once', async () => {
+    const { bookingId, coach } = await confirmedBooking();
+    await prisma.calendarConnection.update({ where: { id: coach.connection.id }, data: { busyCheckEnabled: true, busyRefreshAfter: new Date(Date.now() - 60_000) } });
+    const over = Date.now() - 1;
+    await processCalendarSyncJobs(over);
+    await refreshDueCalendarBusyIntervals(over);
+    // Nothing was sent to Google, and nothing waits a minute on a lease nobody is using.
+    expect(google.calls).toEqual([]);
+    expect(await prisma.calendarSyncJob.findUniqueOrThrow({ where: { bookingId } })).toMatchObject({ leasedUntil: null, leaseToken: null, attempts: 0 });
+    expect(await prisma.calendarConnection.findUniqueOrThrow({ where: { id: coach.connection.id } })).toMatchObject({ busyRefreshLeaseUntil: null, busyRefreshLeaseToken: null });
+    expect(await refreshDueCalendarBusyIntervals(over)).toBe(1);
+    expect(await processCalendarSyncJobs()).toBe(1);
+    expect(await prisma.calendarEventProjection.count({ where: { bookingId } })).toBe(2);
+  });
+
   it('does not project a request and creates both events once the coach accepts', async () => {
     const player = await newPerson('Pending Calendar Player');
     await connection(sample.coach.id, 'pending-coach');

@@ -11,18 +11,77 @@ import { queueOutboundEmail } from '../outbound-events.js';
 import { emptyPage, pageFrom, pageOf, pageQuery } from '../paging.js';
 import { merchantMissingFields } from '../payments/compliance.js';
 import { acceptsOnlinePayments } from '../payments/connect.js';
-import { color, halfHours, listed, name, optionalEmail, text, webAddress } from './input.js';
+import { livePlace } from '../bookings/availability.js';
+import { color, halfHours, listed, name, optionalEmail, plural, text, webAddress } from './input.js';
 import { byOrder, imageFields, imageJson } from './json.js';
 import { changesTo } from './changes.js';
 import { slugInput, slugTaken } from './slug.js';
 
 const settingsInclude = {
   images: { select: imageFields, orderBy: byOrder },
-  outlets: { where: { active: true }, select: { name: true, address: true, _count: { select: { openingHours: true, tables: { where: { active: true } } } } } },
+  outlets: { where: { active: true }, select: { id: true, name: true, address: true, _count: { select: { openingHours: true, tables: { where: { active: true } } } } } },
   paymentAccount: true,
   _count: { select: { packages: { where: { active: true } }, passPlans: { where: { active: true } }, classTypes: { where: { active: true } }, coachingTypes: { where: { active: true } } } },
 } satisfies Prisma.BusinessInclude;
 type SettingsRow = Prisma.BusinessGetPayload<{ include: typeof settingsInclude }>;
+
+type SettingsOutlet = SettingsRow['outlets'][number];
+/** What approval asks of every open outlet. The checklist and the rule for a live
+ * club below both read it from here. */
+const outletHas = {
+  OUTLET: (outlet: SettingsOutlet) => Boolean(outlet.address),
+  HOURS: (outlet: SettingsOutlet) => outlet._count.openingHours > 0,
+  TABLES: (outlet: SettingsOutlet) => outlet._count.tables > 0,
+};
+const without = { OUTLET: 'no address', HOURS: 'no opening hours', TABLES: 'no tables' } as const;
+
+/** Each thing approval required that the club lacks, by a name that stays the
+ * same from one moment to the next, with the words for it. */
+function gaps(club: SettingsRow): Map<string, string> {
+  const at = (outlet: SettingsOutlet) => (club.outlets.length > 1 ? ` at ${outlet.name}` : '');
+  return new Map<string, string>([
+    ...(club.outlets.length ? [] : [['NO_OUTLET', 'no open outlet'] as const]),
+    ...club.outlets.flatMap(outlet => (Object.keys(outletHas) as Array<keyof typeof outletHas>).filter(key => !outletHas[key](outlet)).map(key => [`${key}:${outlet.id}`, `${without[key]}${at(outlet)}`] as const)),
+    ...(club.description ? [] : [['DESCRIPTION', 'no description'] as const]),
+    ...(club.publicEmail || club.publicPhone || club.whatsapp ? [] : [['CONTACT', 'no way to contact it'] as const]),
+    ...(merchantMissingFields(club).length ? [['BUSINESS_DETAILS', 'incomplete business details'] as const] : []),
+  ]);
+}
+
+/**
+ * A live club may undo what approval required only when nobody has a booking
+ * ahead or money with it (owner decision, 2026-12-07). Call it under the club's
+ * row lock before the edit, and call what it returns after writing, in the same
+ * transaction: it refuses when the edit took something away and someone still
+ * depends on the club. Adding to a club (a new outlet that is not ready yet)
+ * and edits to a club that is not live are never refused.
+ *
+ * Counted: a booking still to come with someone in it (a request or a hold that
+ * has not run out counts, a block does not); credits with a balance that have
+ * not expired; a membership running or about to start; a purchase not yet paid
+ * or a refund not yet settled.
+ */
+export async function keepsWhatApprovalRequired(tx: Prisma.TransactionClient, businessId: string) {
+  const read = () => tx.business.findUniqueOrThrow({ where: { id: businessId }, include: settingsInclude });
+  const before = await read();
+  if (before.status !== 'LIVE') return async () => undefined;
+  const had = gaps(before);
+  return async () => {
+    const lost = [...gaps(await read())].filter(([key]) => !had.has(key)).map(([, words]) => words);
+    if (!lost.length) return;
+    const now = new Date();
+    const bookings = await tx.booking.count({ where: { businessId, status: 'ACTIVE', kind: { not: 'BLOCK' }, endAt: { gt: now }, places: { some: livePlace(now) } } });
+    const [credits, passes, orders, refunds] = bookings ? [0, 0, 0, 0] : await Promise.all([
+      tx.creditLot.count({ where: { businessId, remaining: { gt: 0 }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } }),
+      tx.pass.count({ where: { businessId, cancelledAt: null, endsAt: { gt: now } } }),
+      tx.order.count({ where: { businessId, status: 'PENDING' } }),
+      tx.paymentRefund.count({ where: { businessId, status: 'PENDING' } }),
+    ]);
+    const held = bookings ? `still has ${plural(bookings, 'booking')} to come` : credits ? 'players still hold credits' : passes ? 'a membership is still running or about to start' : orders || refunds ? 'a purchase or refund is still on its way' : null;
+    if (!held) return;
+    throw new HttpError(409, `${before.name} is live and ${held}. This change would leave it with ${listed(lost)}, so nobody could book. ${bookings ? 'Move or cancel what is booked in the calendar first' : 'Wait until that is used up, ended or refunded'}, then try again.`);
+  };
+}
 
 /** What is still missing. A club needs somewhere to play, times, tables, a page
  * people can read and a legal seller; the rest can come after it is live. */
@@ -35,9 +94,9 @@ function checklist(club: SettingsRow): ClubSettings['checklist'] {
   };
   const contact = Boolean(club.publicEmail || club.publicPhone || club.whatsapp);
   return [
-    { key: 'OUTLET', ...atEvery('Add your address', outlet => Boolean(outlet.address)) },
-    { key: 'HOURS', ...atEvery('Set opening hours', outlet => outlet._count.openingHours > 0) },
-    { key: 'TABLES', ...atEvery('Set table prices and place your tables on the map', outlet => outlet._count.tables > 0) },
+    { key: 'OUTLET', ...atEvery('Add your address', outletHas.OUTLET) },
+    { key: 'HOURS', ...atEvery('Set opening hours', outletHas.HOURS) },
+    { key: 'TABLES', ...atEvery('Set table prices and place your tables on the map', outletHas.TABLES) },
     { key: 'PROFILE', label: club.description && !contact ? 'Add a WhatsApp number, phone or email players can reach you on' : 'Describe your club and say how to contact it', required: true, done: Boolean(club.description) && contact },
     { key: 'BUSINESS_DETAILS', label: 'Fill in your business details', required: true, done: !merchantMissingFields(club).length },
     { key: 'SELLING', label: 'Add credit packages, memberships, classes or coaching', required: false, done: Object.values(selling).some(count => count > 0) },
@@ -136,7 +195,9 @@ settingsRouter.patch('/settings', requirePermission('SETTINGS'), asyncRoute<Team
       const data = changesTo('These settings', before, asked, flat(was), together);
       const changed = Object.keys(data) as Array<keyof typeof before>;
       if (!changed.length) return;
+      const stillBookable = await keepsWhatApprovalRequired(tx, businessId);
       await tx.business.update({ where: { id: businessId }, data });
+      await stillBookable();
       await recordAudit(tx, req.auth.user, {
         businessId, action: 'club.settings', resourceType: 'club', resourceId: businessId,
         summary: changed.length === 1 && changed[0] === 'slug' ? `Changed the club’s web address to /c/${data.slug}` : `Changed the club’s ${listed(changed.map(key => labels[key] ?? key))}`,

@@ -148,7 +148,7 @@ describe('connecting a club', () => {
     } finally { config.e2eRateLimitBypass = true; }
   });
 
-  it('is only for people with the money permission at this club', async () => {
+  it('is only for the club’s owner, while others with the money permission still see how it stands', async () => {
     const stranger = await signIn((await prisma.$transaction(tx => createSampleClub(tx))).owner);
     const coach = await signIn(sample.coach);
     expect([(await start({}, stranger)).status, (await start({}, coach)).status]).toEqual([404, 403]);
@@ -156,8 +156,27 @@ describe('connecting a club', () => {
     await prisma.clubMember.create({ data: { businessId: sample.club.id, userId: person.id, permissions: ['SETTINGS'] } });
     const staff = await signIn(person);
     expect((await start({}, staff)).status).toBe(403);
-    await prisma.clubMember.updateMany({ where: { userId: person.id }, data: { permissions: ['MONEY'] } });
-    expect((await start({}, staff)).status).toBe(201);
+    // Every permission there is still does not make someone the owner.
+    vi.mocked(connect.createConnectedAccount).mockClear();
+    await prisma.clubMember.updateMany({ where: { userId: person.id }, data: { permissions: ['BOOKINGS', 'PLAYERS', 'CATALOGUE', 'MONEY', 'TEAM', 'SETTINGS'] } });
+    const refused = await start({ email: 'staff@club.test' }, staff);
+    expect([refused.status, refused.body.error]).toEqual([403, 'Only the club’s owner can connect Stripe.']);
+    expect(connect.createConnectedAccount).not.toHaveBeenCalled();
+    expect(await prisma.businessPaymentAccount.count({ where: { businessId: sample.club.id } })).toBe(0);
+
+    // The owner starts it. Staff can neither continue it nor start it over.
+    expect((await start({ email: 'owner@club.test' })).status).toBe(201);
+    const { providerAccountId } = await row();
+    vi.mocked(connect.createOnboardingLink).mockClear();
+    expect([(await start({}, staff)).status, (await start({ startOver: true, email: 'other@club.test' }, staff)).status]).toEqual([403, 403]);
+    expect(connect.createOnboardingLink).not.toHaveBeenCalled();
+    expect((await row()).providerAccountId).toBe(providerAccountId);
+    // Reading the status, asking Stripe again and the on/off switch stay with the money permission.
+    expect((await staff.get(path('')).expect(200)).body).toMatchObject({ state: 'PENDING' });
+    accounts.set(providerAccountId, { ...READY, id: providerAccountId });
+    expect((await staff.get(path('?refresh=true')).expect(200)).body).toMatchObject({ state: 'ACTIVE' });
+    expect((await staff.post(path('/switch')).send({ on: false }).expect(200)).body).toMatchObject({ switchedOff: true });
+    expect((await staff.get(`/api/clubs/${sample.club.slug}/manage/orders`)).status).toBe(200);
   });
 
   it('cannot connect while Stripe is off for Courtly', async () => {

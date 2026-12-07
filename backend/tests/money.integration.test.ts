@@ -60,12 +60,15 @@ describe('buying online', () => {
     const { review, session, remote } = await checkout(order.id);
     expect(review).toMatchObject({ amount: 12000, merchant: { legalName: 'Bukit Merah Table Tennis Pte. Ltd.' }, item: { name: '10 + 2 hours, Normal table', details: ['144 credits to use at Bukit Merah Table Tennis', 'For tables only', 'The credits last 180 days from when you pay'] } });
     expect(session).toMatchObject({ publishableKey: 'pk_test_x', stripeAccountId: account, clientSecret: `${remote}_secret` });
-    // A later edit of the catalogue must not change what was bought.
-    await prisma.package.update({ where: { id: sample.package.id }, data: { credits: 1, usableFor: [] } });
+    // A new name or description is not a new deal, so the open purchase still stands.
+    await prisma.package.update({ where: { id: sample.package.id }, data: { description: 'Edited while the payment page was open.' } });
     stripe.pay(remote);
     const event = succeededEvent(stripe.intents.get(remote)!, session.intentId);
     const id = `evt_${randomUUID()}`; const created = Math.floor(Date.now() / 1000);
     await deliver('payment_intent.succeeded', account, event, { id, created }).expect(200);
+    // An edit of the catalogue after it was paid must not change what was bought.
+    // (One before the money arrives closes the purchase: owner-decisions tests.)
+    await prisma.package.update({ where: { id: sample.package.id }, data: { credits: 1, usableFor: [], description: '' } });
     await deliver('payment_intent.succeeded', account, event, { id, created }).expect(200);
     await Promise.all([deliver('payment_intent.succeeded', account, event).expect(200), deliver('payment_intent.succeeded', account, event).expect(200)]);
     await prisma.package.update({ where: { id: sample.package.id }, data: { credits: 14400 } });

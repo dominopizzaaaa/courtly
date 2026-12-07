@@ -20,7 +20,9 @@ const viewerOf = (req: ClubRequest) => (req as Partial<ClubRequest>).auth?.user.
 /** Someone moving their own booking may keep part of the time it has now. */
 const timesFor = async (req: ClubRequest, moving: string | null, now: Date) => {
   const own = await movingPlace(prisma, req.club, viewerOf(req), moving);
-  return { now, ignoreBookingIds: own ? [own.bookingId] : [] };
+  // A booking the club made free is only offered its own kind of table, so the
+  // lists never offer what the move would refuse.
+  return { now, ignoreBookingIds: own ? [own.bookingId] : [], tierId: (asked: string | null) => own?.keepTier?.id ?? asked };
 };
 
 bookingsPublicRouter.get('/clubs/:slug/outlets/:outletId/table-slots', requireLiveClub, optionalAuth, asyncRoute<ClubRequest>(async (req, res) => {
@@ -29,11 +31,12 @@ bookingsPublicRouter.get('/clubs/:slug/outlets/:outletId/table-slots', requireLi
   assertBookableLength(club, query.minutes);
   const now = new Date();
   const day = dayWindow(club, query.date);
-  const times = await loadOutletTimes(prisma, club, String(req.params.outletId), { startAt: day.startAt, endAt: plus(day.endAt, query.minutes) }, await timesFor(req, query.moving, now));
+  const own = await timesFor(req, query.moving, now);
+  const times = await loadOutletTimes(prisma, club, String(req.params.outletId), { startAt: day.startAt, endAt: plus(day.endAt, query.minutes) }, own);
   if (!times) throw noOutlet();
   res.json({
     date: query.date, minutes: query.minutes,
-    slots: tableStarts(club, times, query.date, query.minutes, query.tierId, now).map(slot => ({ startAt: slot.startAt.toISOString(), freeTableIds: slot.free.map(table => table.id) })),
+    slots: tableStarts(club, times, query.date, query.minutes, own.tierId(query.tierId), now).map(slot => ({ startAt: slot.startAt.toISOString(), freeTableIds: slot.free.map(table => table.id) })),
   } satisfies TableSlots);
 }));
 
@@ -47,9 +50,10 @@ bookingsPublicRouter.get('/clubs/:slug/open-dates', requireLiveClub, optionalAut
   // Only bookings on days someone could still choose are worth reading.
   const bookable = dates.filter(day => isBookableDate(club, day, now));
   const window = dayWindow(club, bookable[0] ?? from, bookable.length);
-  const times = await loadOutletTimes(prisma, club, query.outletId, { startAt: window.startAt, endAt: plus(window.endAt, query.minutes) }, await timesFor(req, query.moving, now));
+  const own = await timesFor(req, query.moving, now);
+  const times = await loadOutletTimes(prisma, club, query.outletId, { startAt: window.startAt, endAt: plus(window.endAt, query.minutes) }, own);
   if (!times) throw noOutlet();
-  res.json({ dates: dates.map(day => ({ date: day, open: hasTableStart(club, times, day, query.minutes, query.tierId, now) })) } satisfies OpenDates);
+  res.json({ dates: dates.map(day => ({ date: day, open: hasTableStart(club, times, day, query.minutes, own.tierId(query.tierId), now) })) } satisfies OpenDates);
 }));
 
 bookingsPublicRouter.get('/clubs/:slug/classes', requireLiveClub, optionalAuth, asyncRoute<ClubRequest>(async (req, res) => {

@@ -1,6 +1,10 @@
-import type { Pass, Prisma } from '@prisma/client';
+import type { Business, Pass, Prisma } from '@prisma/client';
 import type { PassRefusal, TimeWindow } from '../contract.js';
-import { atClubMinute, clubDate, inWindow, localTime, type ClubClock } from '../club-time.js';
+import { atClubMinute, clubDate, clubWhen, inWindow, localTime, type ClubClock } from '../club-time.js';
+import { retryingTransaction } from '../db.js';
+import { HttpError } from '../http.js';
+import { lockWallet } from '../locks.js';
+import { notify } from '../notify.js';
 import { SLOT_MINUTES } from '../pricing.js';
 
 type Tx = Prisma.TransactionClient;
@@ -59,4 +63,57 @@ export async function judgePasses(
 /** The person's passes that can pay for this table now, soonest to end first. */
 export async function usablePasses(tx: Tx, club: ClubClock & { id: string }, userId: string, booking: TableTime, ignorePlaceId?: string): Promise<Pass[]> {
   return (await judgePasses(tx, club, userId, booking, { ignorePlaceId })).filter(item => !item.refusal).map(item => item.pass);
+}
+
+/* ---- Starting a membership bought ahead ---------------------------------- */
+
+/** Passes that still count for something: not taken back and not over. */
+export const heldPasses = (holder: { businessId: string; userId: string }, now: Date) => ({ ...holder, cancelledAt: null, endsAt: { gt: now } }) satisfies Prisma.PassWhereInput;
+
+/**
+ * A membership bought again starts when the one before it ends. When that one
+ * is refunded or taken back, the next would leave its holder without one until
+ * then, so they may start it today instead: it keeps its length and ends that
+ * much sooner. Nothing moves by itself. Answers when it would end, or null when
+ * it has started or an earlier one of the same plan is still to be used up.
+ * `held` is everything heldPasses() finds for this person.
+ */
+export function startTodayUntil(pass: Pick<Pass, 'id' | 'planId' | 'startsAt' | 'endsAt'>, held: Array<Pick<Pass, 'id' | 'planId' | 'startsAt'>>, now: Date): Date | null {
+  if (pass.startsAt <= now) return null;
+  if (held.some(other => other.id !== pass.id && other.planId === pass.planId && other.startsAt < pass.startsAt)) return null;
+  return new Date(now.getTime() + (pass.endsAt.getTime() - pass.startsAt.getTime()));
+}
+
+/** What to tell someone whose membership just ended early while the next one
+ * of that plan waits: when it starts, and that they may start it today. */
+export async function waitingPassWords(tx: Tx, club: ClubClock, holder: { businessId: string; userId: string }, planId: string, now = new Date()) {
+  const held = await tx.pass.findMany({ where: heldPasses(holder, now), orderBy: { startsAt: 'asc' } });
+  const next = held.find(pass => pass.planId === planId && startTodayUntil(pass, held, now));
+  return next ? ` Your next ${next.name} starts on ${clubWhen(club, next.startsAt)}. You can start it today instead, under Credits and memberships.` : '';
+}
+
+/** Its holder starts a membership today. Asking twice starts it once. */
+export function startPassToday(club: Business, userId: string, passId: string) {
+  return retryingTransaction(async tx => {
+    const holder = { businessId: club.id, userId };
+    await lockWallet(tx, club.id, userId);
+    const now = new Date();
+    const pass = await tx.pass.findFirst({ where: { id: passId, ...holder, cancelledAt: null } });
+    if (!pass) throw new HttpError(404, 'Membership not found');
+    // A second click, or another tab: it has started, which is what was asked.
+    if (pass.startsAt <= now) return;
+    const endsAt = startTodayUntil(pass, await tx.pass.findMany({ where: heldPasses(holder, now) }), now);
+    if (!endsAt) throw new HttpError(409, 'Your earlier membership of this kind is still running, so this one starts when it ends.');
+    // A booking it already pays for must stay inside it.
+    const later = await tx.place.count({ where: { passId: pass.id, status: { not: 'CANCELLED' }, booking: { endAt: { gt: endsAt } } } });
+    if (later) {
+      throw new HttpError(409, `You have booked with this membership after ${clubWhen(club, endsAt)}, when it would end. Cancel or move ${later === 1 ? 'that booking' : 'those bookings'} first, or leave the membership as it is.`);
+    }
+    await tx.pass.update({ where: { id: pass.id }, data: { startsAt: now, endsAt, endWarnedAt: null } });
+    await notify(tx, [userId], {
+      type: 'PASS_ADDED', businessId: club.id, title: `${pass.name} started today`,
+      body: `You started your membership at ${club.name} early. It now runs until ${clubWhen(club, endsAt)} instead of ${clubWhen(club, pass.endsAt)}. It doesn’t renew by itself.`,
+      href: '/wallet', email: null,
+    });
+  });
 }

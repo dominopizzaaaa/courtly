@@ -28,17 +28,29 @@ tennis. Do not bring them back without an owner decision.
   A coach keeps playing and booking with the same login.
 - A club is `DRAFT` until its owner submits it, `PENDING` until the Courtly
   operator approves it, then `LIVE`. Approving checks the submission list again. Only `LIVE` clubs are public or can take
-  bookings and money from players. `SUSPENDED` hides it again. Creating a club
+  bookings and money from players. `SUSPENDED` hides it again: people still get
+  reminders and other messages about what they already hold there, but no message
+  links to the hidden page (it opens their own booking, or their credits and
+  memberships). Creating a club
   needs a confirmed email, where Courtly can send one. Booking and buying do not.
 - To be submitted, a club needs an address, opening hours and tables at every
   outlet, a description with one way to contact it, and its business details.
   Online payment and things to sell are optional. Its team can look at the page
   before it is live, except to book. The operator sees its words, addresses and
   pictures before deciding.
+- A live club keeps what it needed to go live (an open outlet with its address,
+  hours and tables, its description and a way to contact it, its business
+  details) for as long as anyone has a booking ahead there or money with it:
+  credits not yet used or expired, a membership running or about to start, a
+  purchase or refund on its way. The edit is refused with the reason. With no
+  booking ahead and no money held, its team may take any of it away.
 - Staff can add a player by email only once the club is live, because the answer
   shows who that person is.
 - The club's history is for whoever runs the page. Its parts about bookings,
   players, money and the team also need that permission.
+- Only the owner connects the club's Stripe account: starting, continuing and
+  starting it over. Others with the money permission see how it stands, can ask
+  Stripe again, and refund.
 - Only the owner gives or takes access to the team, and nobody changes the
   owner's access. Others can only give access they have. The owner can also be a
   coach. Someone with sessions ahead cannot stop coaching until those are given
@@ -102,11 +114,24 @@ tennis. Do not bring them back without an owner decision.
 - Buying the same pass again before it ends starts the new one when the old one
   ends. Owners are reminded 3 days before a pass ends, and 14 days before credits
   expire.
+- When the earlier pass is refunded or taken back, the one bought after it still
+  starts on its date, and nothing moves by itself. Its holder may choose to start
+  it today instead (owner decision, 2026-12-07): it keeps its length, so it ends
+  that much sooner, and the choice cannot be undone. The refund notice says so.
+  Only the next one in line can be started, never past a booking it already pays
+  for, and only at a club that is live.
+- An open purchase does not keep an old price (owner decision, 2026-12-07). When
+  the club changes the price of a package or pass, what it gives (credits, how
+  long and for what they work; a pass's length, tables, times and daily limit), or
+  takes it off sale, an unpaid order for it can no longer be paid: the buyer is
+  told the price changed and starts again at the new one. Money that still arrives
+  for it is refunded in full by itself. A new name or description changes nothing.
+  A card booking keeps the price its 15-minute hold was made at.
 - A refund takes back all the credits still unused, or ends the pass, even when
   only part of the money goes back. Credits already spent stay spent, and an
   existing booking stays until someone cancels it. Cancelling then returns
   nothing for credits whose purchase was refunded in full, because that money has
-  already gone back. If Stripe refuses the refund, the buyer gets everything back, including credits that came back after an earlier refund. Money from a booking cancelled in time while the refund was on its way becomes credits, as cancelling would have made it, and the player and staff are told. Credits that expired meanwhile get 30 more days. Money that arrived after its place had ended, or an order already refunded in full, gets nothing back this way. A partial refund made in the Stripe Dashboard
+  already gone back. If Stripe refuses the refund, the buyer gets everything back, including credits that came back after an earlier refund. Money from a booking cancelled in time while the refund was on its way becomes credits, as cancelling would have made it, and the player and staff are told. The difference of a move to a cheaper time made meanwhile becomes credits the same way, also after a late cancellation, whose own price stays with the club. A refund still on its way when the club's Stripe account is disconnected or replaced can no longer be checked: it is closed as unknown, nothing it took is returned, the money it covers never becomes credits, and the club is asked to look in its Stripe Dashboard. If Stripe reports on it later, that outcome is applied. Credits that expired meanwhile get 30 more days. Money that arrived after its place had ended, or an order already refunded in full, gets nothing back this way. A partial refund made in the Stripe Dashboard
   only changes the money.
 - A payment that arrives when nothing can be delivered is refunded in full by
   itself.
@@ -185,7 +210,7 @@ ended, were not cancelled, and are not yet in a payout. An admin pays outside
 Courtly and records the payout. The club chooses whether a late cancellation or
 no-show still pays the coach (default: yes). That rule is applied when it
 happens and kept on the booking (`coachPayDue`), so changing the setting later
-does not rewrite the past, and staff can decide either way for one session; marking attendance afterwards does not undo that decision. Giving a late cancellation back is about the player's money and does not change the coach's pay. That includes a class or 1-1 the club cancelled, which otherwise pays
+does not rewrite the past, and staff can decide either way for one session; marking attendance afterwards does not undo that decision. A no-show taken back is owed again, also when the club changed its rule in between. Giving a late cancellation back is about the player's money and does not change the coach's pay. That includes a class or 1-1 the club cancelled, which otherwise pays
 nothing. A class that ran always pays. Coaches see their own pay only.
 
 ## 8. Cancelling and moving
@@ -210,6 +235,11 @@ the reason. Afterwards the booking and its payment show what actually came back.
 
 Moving a table keeps the same table when it is free and of the kind asked for.
 Otherwise the page says which table it becomes.
+A booking the club made free keeps to its kind of table when its player moves it
+(owner decision, 2026-12-07): any free time, on a table of the tier it has now, and
+only those are offered. Staff can move it to another kind. A player who moves a
+booking staff sold at a special counter price pays the difference up to the list
+price of the new time.
 
 A 1-1 keeps its old time until the coach accepts the move; an unanswered move
 lapses like a request. A request nobody has accepted can always be withdrawn for

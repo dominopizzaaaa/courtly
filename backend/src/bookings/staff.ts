@@ -32,6 +32,12 @@ type Method = 'FREE' | 'CREDITS' | 'COUNTER' | 'PASS';
 /** Walk-ins are often typed in after they started. */
 const LATEST_ENTRY = DAY;
 const assertNotLongAgo = (startAt: Date, now: Date) => { if (startAt.getTime() < now.getTime() - LATEST_ENTRY) throw new HttpError(400, 'That was more than a day ago.'); };
+/** Dates of one series that ran into each other would only clash with themselves,
+ * which nobody else took: say so instead. */
+function assertApart(slots: Interval[]) {
+  const ordered = [...slots].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+  if (ordered.some((slot, index) => index > 0 && ordered[index - 1]!.endAt > slot.startAt)) throw new HttpError(400, 'That is too long to repeat: one date would run into the next. Make it shorter, or book the dates one by one.');
+}
 /** A session's table costs its coach nothing, so it gets one. */
 const assertOneTable = (tableIds: string[]) => { if (new Set(tableIds).size > 1) throw new HttpError(403, 'A 1-1 uses one table. Ask the booking desk if you need more.'); };
 
@@ -55,6 +61,7 @@ async function prepare(db: Db, actor: Actor, input: StaffBookingInput, now: Date
   const slots: Interval[] = Array.from({ length: input.weeks }, (_, week) => { const startAt = weeksLater(club, first, week); return { startAt, endAt: plus(startAt, plan.minutes) }; })
     .filter(slot => !leftOut.has(slot.startAt.getTime()));
   if (!slots.length) throw new HttpError(400, 'Every date is left out, so there is nothing to book.');
+  assertApart(slots);
   return { plan, player, slots, window: { startAt: slots[0]!.startAt, endAt: slots.at(-1)!.endAt } };
 }
 type Prepared = Awaited<ReturnType<typeof prepare>>;
@@ -243,8 +250,11 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
   }
   if (to.getTime() !== found.startAt.getTime()) assertNotLongAgo(to, new Date());
   // What is free is judged at the moment of this sweep, as PostgreSQL judges it.
+  // Every date's own coach counts: a later date can have a stand-in, whose time
+  // at another club PostgreSQL holds until an unanswered request there is let go.
   const swept = new Date();
-  await releaseExpiredHolds({ outletId: found.outletId, coachUserId: newCoach?.userId ?? found.coachUserId ?? undefined }, swept);
+  const theirCoaches = await prisma.booking.findMany({ where: { id: { in: ids }, coachUserId: { not: null } }, select: { coachUserId: true }, distinct: ['coachUserId'] });
+  await releaseExpiredHolds({ outletId: found.outletId, coachUserIds: [...theirCoaches.map(row => row.coachUserId!), ...(newCoach ? [newCoach.userId] : [])] }, swept);
 
   await retryingTransaction(async tx => {
     const now = new Date();
@@ -262,6 +272,7 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
       const startAt = booking.id === first.id ? to : shift(booking.startAt);
       return { startAt, endAt: input.minutes ? plus(startAt, input.minutes) : new Date(startAt.getTime() + booking.endAt.getTime() - booking.startAt.getTime()) };
     });
+    assertApart(slots);
     const window = { startAt: new Date(Math.min(...slots.map(slot => slot.startAt.getTime()))), endAt: new Date(Math.max(...slots.map(slot => slot.endAt.getTime()))) };
     // Without another choice every date keeps its own coach, also a stand-in.
     const changesCoach = newCoach !== null || (input.memberId === null && first.coachMemberId !== null);
@@ -435,7 +446,10 @@ export async function updateBooking(actor: Actor, bookingId: string, { notesWere
         summary: `${input.coachPayDue ? 'Will pay' : 'Will not pay'} ${booking.coachMember!.user.name} for ${bookingName(booking)}, ${bookingWhen(booking)}`,
       });
     }
-    await tx.booking.update({ where: { id: bookingId }, data: input });
+    // Saving what is already there must not look like a change: a player who is
+    // confirming a cancellation or a move would be sent back to review it.
+    const data = { ...(input.notes !== undefined && input.notes !== booking.notes ? { notes: input.notes } : {}), ...(input.coachPayDue !== undefined && input.coachPayDue !== booking.coachPayDue ? { coachPayDue: input.coachPayDue } : {}) };
+    if (Object.keys(data).length) await tx.booking.update({ where: { id: bookingId }, data });
   });
   return bookingId;
 }

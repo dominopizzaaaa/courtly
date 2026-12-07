@@ -135,6 +135,16 @@ describe('two people with the same thing open', () => {
   });
 });
 
+it('answers a save with the words as stored, which is what the next save has to carry as `was`', async () => {
+  const coach = await signIn(sample.coach); const page = `${base}/my-coach-page`;
+  const typed = 'Twenty years of coaching.\n';
+  const saved = (await coach.patch(page).send({ coachBio: typed, was: { coachBio: (await coach.get(page)).body.coachBio } })).body;
+  expect(saved.coachBio).toBe('Twenty years of coaching.');
+  // A form that kept what it sent would be told somebody else changed the page.
+  refused(await coach.patch(page).send({ coachBio: 'More.', was: { coachBio: typed } }), 'Your coach page');
+  expect((await coach.patch(page).send({ coachBio: 'More.', was: { coachBio: saved.coachBio } })).body.coachBio).toBe('More.');
+});
+
 it('writes nothing to the history when nothing changed', async () => {
   const club = await prisma.$transaction(tx => createSampleClub(tx)); const agent = await signIn(club.owner); const at = `/api/clubs/${club.club.slug}/manage`;
   const all = async <T>(path: string) => (await agent.get(`${at}/${path}`)).body as T[];

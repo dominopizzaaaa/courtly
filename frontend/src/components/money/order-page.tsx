@@ -37,6 +37,7 @@ export function OrderPage({ orderId }: { orderId: string }) {
   if (order.error && !order.data) return <LoadError message={order.error} retry={order.reload} />;
   if (!order.data) return <Loading />;
   const detail = order.data;
+  if (detail.status === 'CANCELLED' && detail.saleChange) return <><PageHeader title={detail.description} description={detail.club.name} /><SaleChanged order={detail} /></>;
   if (detail.status !== 'PENDING') return <Settled order={detail} next={next} />;
   if (waiting) return <Waiting orderId={orderId} onChange={setData} onGiveUp={() => setWaiting(false)} />;
   return <Pay order={detail} failed={returned === 'failed'} reload={order.reload} onChange={setData} onPaid={() => setWaiting(true)} />;
@@ -72,11 +73,14 @@ function Pay({ order, failed, reload, onChange, onPaid }: {
     } catch (cause) {
       if (errorCode(cause) === 'PAYMENT_PROCESSING') { onPaid(); return; }
       if (errorCode(cause) === 'CHECKOUT_REVIEW_CHANGED') { setAccepted(false); await review.reload(); }
+      // The club changed the price or stopped selling it: the order now says so.
+      if (errorCode(cause) === 'PRICE_CHANGED' || errorCode(cause) === 'NO_LONGER_ON_SALE') { await reload(); return; }
       setProblem(errorMessage(cause));
     } finally { setBusy(false); }
   }
 
   const back = order.club.live ? <Link href={`/c/${order.club.slug}`} className="tap font-semibold underline underline-offset-4">Back to {order.club.name}</Link> : order.club.name;
+  if (order.saleChange) return <><PageHeader title={order.description} description={back} /><SaleChanged order={order} /></>;
   if (over || review.error) return <>
     <PageHeader title={order.description} description={back} />
     <Notice tone="warning" title={over ? 'The time to pay ran out' : 'This can’t be paid here right now'}>{over
@@ -118,6 +122,27 @@ function Pay({ order, failed, reload, onChange, onPaid }: {
     </div>
   </>;
 }
+/** An open purchase never keeps an old price. Say so, and offer today's. */
+function SaleChanged({ order }: { order: OrderDetail }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const offSale = order.saleChange === 'NO_LONGER_ON_SALE';
+  async function again() {
+    setBusy(true); setError(null);
+    try { router.push(`/orders/${(await apiPost<OrderDetail>(`/clubs/${order.club.slug}/orders`, { item: order.item })).id}`); }
+    catch (cause) { setError(errorMessage(cause)); setBusy(false); }
+  }
+  return <Notice tone="warning" title={offSale ? 'This is no longer on sale' : 'The price changed'}>
+    <p>{offSale ? 'The club stopped selling this, so it can’t be paid for. You haven’t been charged.' : 'The club changed this after you opened it, so it can’t be paid at the old price. You haven’t been charged. Refresh to see the new price.'} If a payment still arrives for this one, all of it is returned automatically.</p>
+    {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
+    {order.club.live && <div className="mt-4 flex flex-wrap gap-2">
+      {!offSale && order.item && <Button busy={busy} onClick={() => void again()}>See the new price</Button>}
+      <Button asChild variant={offSale ? 'default' : 'outline'}><Link href={`/c/${order.club.slug}/pricing`}>See what the club sells</Link></Button>
+    </div>}
+  </Notice>;
+}
+
 const PolicyLink = ({ href, children }: { href: string; children: string }) => <Link href={href} target="_blank" className="underline underline-offset-4">{children}<span className="sr-only"> (opens in a new tab)</span></Link>;
 
 const CHECK_EVERY_MS = 2500;

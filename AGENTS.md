@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.5.1** · Last updated 2026-12-06
+**Version 5.8.0** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -32,7 +32,7 @@ Pages in `frontend/src/app` are thin and only place a component.
 | Price of a table or session | `pricing.ts` only | `lib/booking/price-preview.ts` | 4 | `pricing`, `price-preview` |
 | A player books, moves, cancels | `bookings/target.ts`, `engine.ts`, `ending.ts` | `booking/` | 4–8 | `bookings-player`, `card-booking` |
 | Staff or coach calendar, live tables | `bookings/staff.ts`, `places.ts`, `today.ts` | `calendar/` | 4–6 | `bookings-staff` |
-| Credits and memberships | `money/credits.ts`, `passes.ts` | `money/` | 3 | `database-rules`, `money` |
+| Credits and memberships | `money/credits.ts`, `passes.ts` | `money/` | 3 | `database-rules`, `money`, `owner-decisions` |
 | Buying, refunds, receipts, Stripe | `money/orders.ts`, `payments/` | `money/order-page.tsx`, `manage-money/` | 3 | `money`, `payment-*` |
 | Coach pay | `money/coach-pay.ts` | `manage-money/coach-pay-*` | 7 | `coach-pay` |
 | Table map and its editor | `clubs/map.ts` | `map/floor-map.tsx`, `setup/map/` | 4 | `clubs-map` |
@@ -131,7 +131,11 @@ frontend/               Next.js App Router, Tailwind
 - An expired hold stops counting at once; `livePlace()` and `holdsItsTime()` are
   the filters. The sweep only tidies up. PostgreSQL still counts such a hold, so
   anything that writes a schedule lets go of expired holds at that time first. A
-  move nobody answered in time stops counting at once too (`movePending()`).
+  move nobody answered in time stops counting at once too (`movePending()`). A series
+  move lets go of expired holds for every date's own coach. A booking time is
+  between 2000 and 2199 (`instant` in `bookings/input.ts`), like a date.
+  Anything that refuses "bookings to come" (removing a table, closing an outlet,
+  releasing a coach) lets go of expired holds first too.
 - A place's own `cancelHours` decides when it was free to cancel, through
   `freeCancelUntil()`. What came back is `placeReturned()` in `bookings/ending.ts`:
   never show the price instead.
@@ -158,6 +162,28 @@ frontend/               Next.js App Router, Tailwind
   `code` from the contract when the browser must react.
 - Money movement, refunds, payouts, team access and Stripe need
   `requireRecentAuth`. The browser asks for the password by itself.
+- Only the club's owner connects Stripe (`requireOwner` in `access.ts`); MONEY
+  still reads the status, switches payments and refunds.
+- A Stripe success is always applied, whatever was recorded before it. A refund
+  that fails with nobody watching tells the club. A refund still pending when the
+  club's Stripe account is disconnected or replaced is closed as `OUTCOME_UNKNOWN`
+  without asking Stripe: it gives nothing back and still counts as standing.
+- An unpaid package or membership order is only payable on the club's terms of
+  this moment: `saleChange()` in `money/orders.ts` decides, pay and success both
+  ask it, and `closeChangedSale()` closes it. A place keeps the price of its hold.
+- A membership bought ahead starts early only by its holder's choice
+  (`startTodayUntil()` in `money/passes.ts`); nothing moves a pass by itself.
+- Someone no longer on the team has no access to edit: only bringing them back
+  changes it, and that goes through `assertMayChangeAccess`. Whoever changes the
+  team is read again under `lockTeam()` (`teamManager()`), for invitations too.
+- Without PLAYERS an email matches a search only when typed in full
+  (`emailSearch()` in `access.ts`), in Sales and in the staff player search.
+- A live club keeps what approval required while anyone has a booking ahead or
+  money with it: `keepsWhatApprovalRequired()` in `clubs/settings.ts`, called
+  around any edit that can take it away, under the club row then the outlet.
+- A message may name a club's page; `openHref()` in `notify.ts` turns that into
+  `/wallet` while the club is not live. Never link a player to `/c/<slug>` any
+  other way.
 - `notify()` and `recordAudit()` belong in the same transaction as the change.
   The audit row's `resourceType` decides who may read it (`historyFor()`).
 - Every route is listed with its audience in `tests/access-matrix.integration.test.ts`,
@@ -207,6 +233,9 @@ frontend/               Next.js App Router, Tailwind
   and a settings form sends only what changed (`useEdits`). A dialog people type in
   spreads `useKeepTyped().guard`. A date box in the calendar is `calendar/date-input.tsx`:
   a controlled `type=date` loses what people type.
+- A form that stays open after saving goes on from what the API answered
+  (`afterSave()` in `use-item-form.ts`). A settings section uses `useSection`, which
+  shows what is saved now and offers to cancel after a refused save.
 - A table is called by its tier and number, "Normal Table 4", everywhere
   (`tableName`, also in `backend/src/money/format.ts` for emails). Several tables
   are each named that way (`tablesName()`, `tableText()`); only a calendar block too
@@ -217,8 +246,12 @@ frontend/               Next.js App Router, Tailwind
 - The price shown while choosing is a preview of `backend/src/pricing.ts`, and a
   test keeps the two equal. The quote decides.
 - Times read "7:30 pm" on screens and in emails (`time`, `clubWhen`, `clubSpan`).
-- A person's own booking is never "taken": `decide()` answers `ALREADY_YOURS`.
+- A person's own booking is never "taken": `decide()` answers `ALREADY_YOURS`. So does
+  the last class place held for them until they pay.
   Pass `moving` (the place) to the slot lists and the quote when moving one.
+  A booking the club made free keeps its kind of table when its player moves it
+  (`keptTier()` in `bookings/target.ts`); slot lists given `moving` offer only that
+  kind. One sold at a counter price is brought up to the list price by a move.
 
 ## 4. Working here
 
@@ -284,7 +317,8 @@ credentials into it, its issues, its pull requests, or its CI logs.
   the jobs marked `afterWrites`.
   **Add repeated work to an area's `jobs.ts`; nothing else needs wiring.** One that
   calls a provider starts no new call after `until`: Vercel ends the function at
-  60 seconds and the other jobs need their share.
+  60 seconds and the other jobs need their share. It gives back what it claimed
+  but did not reach, so the next run can take it at once.
 - `CRON_SECRET` must match in the `courtly-api` environment and the GitHub
   Actions secret. Vercel's free plan allows each cron once a day, so there is one
   per hour. Never depend on the GitHub schedule: it had not run once on its first day.
@@ -329,6 +363,8 @@ by Google, so people see a warning when they connect and only 100 people ever
 can. Never put it back to "Testing": Google then ends every connection after 7
 days. Asking for verification needs a domain Courtly owns, so it waits for one.
 A new site address needs its callback added to the project's web client.
+Busy times are trusted for 150 minutes, longer than two hourly passes can be
+apart; a test ties that to `vercel.json`.
 
 **Operators.** `ADMIN_OPERATORS_JSON` and `ADMIN_SESSION_SECRET` on `courtly-api`
 hold the owner's `/admin` login. The readable copy is on the owner's Mac in
@@ -358,6 +394,46 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.8.0 — 2026-12-07
+
+Owner decisions of 2026-12-07. A membership bought ahead can be started today by
+its holder when the one before it is refunded or taken back; it keeps its length.
+An open purchase no longer keeps an old price: after the club changes or stops
+selling a package or membership, an unpaid order for it cannot be paid, and money
+that still arrives is refunded. A booking the club made free stays on its kind of
+table when its player moves it.
+
+### 5.7.0 — 2026-12-07
+
+Fourth QA round, access and setup. Nobody can write access onto someone who left
+the team; the desk's player search no longer spells out emails; a burst of emails
+and calendar copies leaves in one pass; a hold that ran out no longer blocks
+removing its table, closing its outlet or releasing its coach; a coach's Google
+busy times hold through a quiet hour; settings say what someone else saved and
+offer to cancel; a coach can save their page twice. Owner decisions, 2026-12-07: a
+suspended club's messages keep going without a link to its hidden page, and a live
+club keeps what it needed to go live while anyone has a booking or money there.
+
+### 5.6.0 — 2026-12-07
+
+Fourth QA round, money. Only the owner connects the club's Stripe account (owner
+decision, 2026-12-07). A payment success is never dropped; simultaneous Dashboard
+refund events are both recorded; a refund refused after its sender stopped waiting
+tells the club; a refund on its way when the club disconnects or replaces Stripe is
+closed as unknown instead of staying pending, never returning both money and
+credits; a cheaper move during a refund that fails returns its difference, also
+after a late cancellation.
+
+### 5.5.2 — 2026-12-07
+
+Fourth QA round, bookings. Moving a series is no longer stopped by a lapsed request
+to a stand-in coach elsewhere; a no-show taken back pays the coach again whatever
+the rule is now; staff cancelling for a player reads the clock after the lock; a
+weekly booking longer than a week says so; the last class place held for you reads
+as yours to pay for; a named table of another kind is quoted as itself; times
+outside 2000–2199 are refused instead of failing; saving a booking unchanged no
+longer sends a player back to review a cancellation.
 
 ### 5.5.1 — 2026-12-06
 

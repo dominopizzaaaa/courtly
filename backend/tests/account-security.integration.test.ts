@@ -256,6 +256,20 @@ describe.sequential('account security', () => {
     expect(await prisma.accountMfaRecoveryCode.count({ where: { userId: user.id, consumedAt: null } })).toBe(9);
   });
 
+  it('says an address someone else is already changing to is not available, as for one in use', async () => {
+    const [first, second] = [await createUser(), await createUser()];
+    const destination = `${randomUUID()}@example.test`;
+    const ask = async (userId: string, email = destination) => request(app).post('/api/account/security/email-change').set('Cookie', (await sessionFor(userId)).cookie).send({ email });
+    expect((await ask(first.id)).status).toBe(202);
+    const taken = await ask(second.id);
+    expect([taken.status, taken.body]).toEqual([409, { error: 'This email address is not available' }]);
+    expect((await ask(second.id, first.email!)).body).toEqual({ error: 'This email address is not available' });
+    // Whoever asked first may ask again, and once their link has run out the address is free.
+    expect((await ask(first.id)).status).toBe(202);
+    await prisma.emailChangeClaim.updateMany({ where: { userId: first.id, consumedAt: null, revokedAt: null }, data: { createdAt: new Date(Date.now() - 7_200_000), expiresAt: new Date(Date.now() - 1000) } });
+    expect((await ask(second.id)).status).toBe(202);
+  });
+
   it('confirms an email change from the account’s session, notifies the old address, and revokes all sessions', async () => {
     const user = await createUser();
     const session = await sessionFor(user.id);

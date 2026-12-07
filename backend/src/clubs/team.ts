@@ -6,6 +6,7 @@ import { recordAudit } from '../audit.js';
 import type { ClubMember as ClubMemberJson, CoachRate, MyCoachPage, MyCoachPageInput } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError, requireRecentAuth } from '../http.js';
+import { releaseExpiredHolds } from '../bookings/ending.js';
 import { clubImageUrl } from '../images.js';
 import { lockCoaches } from '../locks.js';
 import { notify } from '../notify.js';
@@ -14,7 +15,7 @@ import { changesTo, wasInput } from './changes.js';
 import { cancelInvitesBeyond } from './invites.js';
 import { cents, id, plural, text } from './input.js';
 import { byOrder } from './json.js';
-import { assertMayChangeAccess, assertSomeRole, lockTeam, permissionList, roleWords } from './team-rules.js';
+import { assertMayChangeAccess, assertSomeRole, lockTeam, permissionList, roleWords, teamManager } from './team-rules.js';
 
 type Tx = Prisma.TransactionClient;
 const memberInclude = { user: { select: { name: true, email: true } }, coachRates: { orderBy: { id: 'asc' } } } satisfies Prisma.ClubMemberInclude;
@@ -59,16 +60,25 @@ const recentAuthForAccess: RequestHandler = (req, res, next) => {
 
 async function updateMember(req: TeamRequest, memberId: string, input: z.infer<typeof updateInput>, was?: Record<string, unknown>) {
   const businessId = req.club.id; const actor = req.auth.user;
+  if (input.isCoach === false || input.active === false) {
+    // A request nobody answered in time is no session to come, though it stays
+    // in the calendar until it is let go of. That takes locks, so it goes first.
+    const coach = await prisma.clubMember.findFirst({ where: { id: memberId, businessId, isCoach: true }, select: { userId: true } });
+    if (coach) await releaseExpiredHolds({ coachUserId: coach.userId });
+  }
   await prisma.$transaction(async tx => {
     await lockTeam(tx, businessId);
     // Read again under the lock: the actor's own access may just have changed.
-    const me = await tx.clubMember.findUniqueOrThrow({ where: { id: req.member.id } });
-    if (!can(me, 'TEAM')) throw new HttpError(403, 'Your access at this club just changed. Reload the page.');
+    const me = await teamManager(tx, req.member.id);
     const member = await tx.clubMember.findFirst({ where: { id: memberId, businessId }, include: memberInclude });
     if (!member) throw new HttpError(404, 'That person is not on this club’s team');
     const after = { isCoach: input.isCoach ?? member.isCoach, permissions: input.permissions ?? member.permissions, active: input.active ?? member.active };
     const accessChanged = after.isCoach !== member.isCoach || after.active !== member.active || permissionList(after.permissions).join() !== permissionList(member.permissions).join();
 
+    // Someone who left has no access to edit. Without this, "may remove" below
+    // would be the only rule for writing onto them, and the owner would bring
+    // back whatever was written. Coming back is the one change, checked in full.
+    if (!member.active && !after.active && accessChanged) throw new HttpError(409, `${member.user.name} is no longer on the team. Bring them back first, then change what they do.`);
     if (member.isOwner) {
       if (me.id !== member.id) throw new HttpError(403, 'Only the owner can change their own details.');
       if (input.permissions || input.active === false) throw new HttpError(409, 'The owner always has full access and can’t be removed.');

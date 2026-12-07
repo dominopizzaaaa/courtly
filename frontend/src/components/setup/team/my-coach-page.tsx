@@ -22,13 +22,13 @@ export function MyCoachPageForm() {
       : <Card className="max-w-2xl space-y-6">
         <ImagePicker slug={slug} kind="COACH" memberId={data.memberId} label="Your photo" hint="Any photo from your phone works. We make it smaller for you." className="h-24 w-24 rounded-full"
           imageId={data.photoId} url={data.photoUrl} onChange={image => setData({ ...data, photoId: image?.id ?? null, photoUrl: image?.url ?? null })} />
-        <Words key={data.memberId} page={data} reload={reload} save={input => apiPatch<MyCoachPage>(path, input).then(setData)} />
+        <Words key={data.memberId} page={data} reload={reload} save={async input => { const saved = await apiPatch<MyCoachPage>(path, input); setData(saved); return saved; }} />
       </Card>}</>;
 }
 
 type CoachWords = Pick<MyCoachPage, 'coachTitle' | 'coachBio'>;
 
-function Words({ page, reload, save }: { page: MyCoachPage; reload: () => unknown; save: (input: MyCoachPageInput) => Promise<void> }) {
+function Words({ page, reload, save }: { page: MyCoachPage; reload: () => unknown; save: (input: MyCoachPageInput) => Promise<MyCoachPage> }) {
   // Whoever runs the team can change these too.
   const { value, edit, dirty, save: saving, news, store } = useItemForm<CoachWords, CoachWords>({
     item: page, read: ({ coachTitle, coachBio }) => ({ coachTitle, coachBio }), write: form => form, reload,

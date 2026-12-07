@@ -159,8 +159,9 @@ export async function lapseMoveRequests(now = new Date(), limit = 100, until = I
 export async function cancelPlaceByStaff(actor: Actor, placeId: string, input: { reason: string; giveBack: boolean; byClub?: boolean }) {
   const bookingId = await bookingOfPlace(actor.club, placeId);
   await retryingTransaction(async tx => {
-    const now = new Date();
     const booking = await lockBooking(tx, bookingId);
+    // After the lock, so waiting for it cannot stretch the free cancellation time.
+    const now = new Date();
     const place = placeIn(booking, placeId);
     const who = `${playerName(place)}, ${bookingName(booking)}, ${bookingWhen(booking)}`;
     if (place.status === 'CANCELLED') {
@@ -200,9 +201,11 @@ export async function markAttendance(actor: Actor, placeId: string, attendance: 
     await tx.place.update({ where: { id: placeId }, data: { attendance } });
     // A club that does not pay for no-shows stops owing a 1-1, until corrected,
     // unless someone who looks after the money already decided it for this session.
-    const noShowChanged = place.attendance === 'ABSENT' || attendance === 'ABSENT';
-    if (booking.kind === 'COACHING' && noShowChanged && !booking.coachPayoutId && !booking.business.payCoachForLateCancel && !await payDecided(tx, booking)) {
-      await tx.booking.update({ where: { id: bookingId }, data: { coachPayDue: attendance !== 'ABSENT' } });
+    // The rule of the moment decides a no-show; taking one back always owes again,
+    // also when the club has changed its rule since.
+    const coachPayDue = attendance === 'ABSENT' ? booking.business.payCoachForLateCancel && booking.coachPayDue : place.attendance === 'ABSENT' ? true : booking.coachPayDue;
+    if (booking.kind === 'COACHING' && coachPayDue !== booking.coachPayDue && !booking.coachPayoutId && !await payDecided(tx, booking)) {
+      await tx.booking.update({ where: { id: bookingId }, data: { coachPayDue } });
     }
   });
   return bookingId;

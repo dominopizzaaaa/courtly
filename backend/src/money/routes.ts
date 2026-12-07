@@ -1,7 +1,7 @@
 import { Router, type Request, type RequestHandler } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { can, requireLiveClub, requirePermission, type ClubRequest, type TeamRequest } from '../access.js';
+import { can, emailSearch, requireLiveClub, requireOwner, requirePermission, type ClubRequest, type TeamRequest } from '../access.js';
 import { date, id } from '../bookings/input.js';
 import { atClubMinute, clubDate } from '../club-time.js';
 import { config } from '../config.js';
@@ -19,6 +19,7 @@ import { personRateLimit } from '../rate-limit.js';
 import { coachPayDetail, coachPaySummary, recordPayout, reversePayout } from './coach-pay.js';
 import { manageOrderJson, orderInclude, orderJson, ordersCsv, type OrderRow } from './order-json.js';
 import { moneyTaken, openOrder, recordCounterSale, sellable } from './orders.js';
+import { startPassToday } from './passes.js';
 import { addPlayer, adjustCredits, listPlayers, playerDetail, setLotExpiry, setPlayerNotes } from './players.js';
 import { creditHistory, walletClubSelect, walletJson, walletsFor } from './wallet.js';
 
@@ -55,6 +56,14 @@ moneyAccountRouter.get('/me/wallets', asyncRoute(async (req, res) => { res.json(
 moneyAccountRouter.get('/clubs/:slug/wallet', asyncRoute(async (req, res) => { res.json(await walletJson(prisma, await walletClub(req), myId(req))); }));
 moneyAccountRouter.get('/clubs/:slug/wallet/history', asyncRoute(async (req, res) => {
   res.json(await creditHistory(prisma, await walletClub(req), myId(req), pageQuery.parse(req.query)));
+}));
+
+// A membership bought ahead, started today by its holder. Only at a club that
+// is open for bookings: at a hidden one it would only use up days.
+moneyAccountRouter.post('/clubs/:slug/passes/:passId/start', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
+  z.object({}).strict().parse(req.body ?? {});
+  await startPassToday(req.club, myId(req), req.params.passId!);
+  res.json(await walletJson(prisma, await walletClub(req), myId(req)));
 }));
 
 const myOrder = async (userId: string, orderId: string): Promise<OrderDetail> => {
@@ -165,8 +174,7 @@ const ordersQuery = z.object({
 });
 function ordersWhere({ club, member }: TeamRequest, query: z.infer<typeof ordersQuery>): Prisma.OrderWhereInput {
   const contains = { contains: query.search, mode: 'insensitive' as const };
-  // Part of an address would let someone who may not see emails spell one out.
-  const email = can(member, 'PLAYERS') ? contains : { equals: query.search, mode: 'insensitive' as const };
+  const email = emailSearch(member, query.search ?? '');
   const between = { gte: query.from ? atClubMinute(club, query.from, 0) : undefined, lt: query.to ? atClubMinute(club, query.to, 1440) : undefined };
   return {
     businessId: club.id, status: query.status,
@@ -241,9 +249,11 @@ moneyTeamRouter.get('/stripe', money, stripeCheckLimit, asyncRoute<TeamRequest>(
   res.json(await stripeStatus(req.club));
 }));
 // Stripe's page asks the club for identity and bank details. Courtly only
-// hands over a single-use link and never sees the answers.
+// hands over a single-use link and never sees the answers. The account is where
+// the club's money goes, so only its owner starts, continues or restarts it.
+const stripeOwner = requireOwner('Only the club’s owner can connect Stripe.');
 const connectLimit = personRateLimit({ name: 'stripe-connect', windowMs: 60 * 60_000, limit: 20, message: { error: 'Too many tries. Please wait an hour, or continue on Stripe’s own page.' } });
-moneyTeamRouter.post('/stripe/connect', money, connectLimit, requireConnect, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+moneyTeamRouter.post('/stripe/connect', money, stripeOwner, connectLimit, requireConnect, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
   const input = z.object({ startOver: z.boolean().optional(), email: z.string().trim().toLowerCase().max(254).email('Enter an email address').optional() }).strict().parse(req.body);
   try {
     res.status(201).json(await startConnectOnboarding({ ...input, provider: paymentRuntime.connect!, club: req.club, actor: req.auth.user, appOrigin: config.publicAppOrigin }));

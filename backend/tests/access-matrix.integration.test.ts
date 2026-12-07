@@ -54,7 +54,8 @@ const manage: Record<string, Audience> = {
   'POST /players/:userId/credits': ['PLAYERS'], 'PATCH /credit-lots/:id': ['PLAYERS'], 'GET /sellable': ['PLAYERS'], 'POST /players/:userId/sales': ['PLAYERS'],
   'GET /orders': ['MONEY'], 'GET /orders.csv': ['MONEY'], 'POST /orders/:id/refund': ['MONEY'],
   'GET /coach-pay': ['MONEY'], 'GET /coach-pay/:memberId': ['MONEY'], 'POST /coach-pay/:memberId/payouts': ['MONEY'], 'POST /payouts/:id/reverse': ['MONEY'],
-  'GET /stripe': ['MONEY'], 'POST /stripe/connect': ['MONEY'], 'POST /stripe/switch': ['MONEY'],
+  // Connecting is the owner's alone: no permission opens it, which payment-connect tests.
+  'GET /stripe': ['MONEY'], 'POST /stripe/connect': [], 'POST /stripe/switch': ['MONEY'],
 };
 /** No sign-in, or something else in its place: a secret, a signature, a link. */
 const open = [
@@ -163,7 +164,7 @@ describe('a club that is not live', () => {
   it('is not there for players, and its team still sees its page', async () => {
     const player = await signIn(sample.player); const coach = await signIn(sample.coach);
     const publicRoutes = routes.filter(route => route.includes('/api/public/clubs/:slug'));
-    const playerRoutes = ['POST /api/clubs/:slug/quote', 'POST /api/clubs/:slug/bookings', 'POST /api/clubs/:slug/orders'];
+    const playerRoutes = ['POST /api/clubs/:slug/quote', 'POST /api/clubs/:slug/bookings', 'POST /api/clubs/:slug/orders', 'POST /api/clubs/:slug/passes/:passId/start'];
     for (const status of ['DRAFT', 'PENDING', 'SUSPENDED'] as const) {
       await prisma.business.update({ where: { id: sample.club.id }, data: { status } });
       const seen = await answers(player, [...publicRoutes, ...playerRoutes]);

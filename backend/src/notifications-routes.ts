@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { NotificationItem, Page } from './contract.js';
 import { prisma } from './db.js';
 import { asyncRoute } from './http.js';
+import { openHref } from './notify.js';
 import { emptyPage, pageFrom, pageOf, pageQuery } from './paging.js';
 
 export const notificationsRouter = Router();
@@ -13,10 +14,10 @@ notificationsRouter.get('/', asyncRoute(async (req, res) => {
   const from = await pageFrom(cursor, id => prisma.notification.findFirst({ where: { ...where, id }, select: { id: true } }));
   if (!from) { res.json(emptyPage); return; }
   const rows = await prisma.notification.findMany({
-    where, include: { business: { select: { name: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...from,
+    where, include: { business: { select: { name: true, status: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1, ...from,
   });
   res.json(pageOf(rows, take, row => ({
-    id: row.id, type: row.type as NotificationItem['type'], title: row.title, body: row.body, href: row.href,
+    id: row.id, type: row.type as NotificationItem['type'], title: row.title, body: row.body, href: openHref(row.href, row.business?.status),
     clubName: row.business?.name ?? null, readAt: row.readAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString(),
   })) satisfies Page<NotificationItem>);
 }));

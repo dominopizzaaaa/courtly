@@ -27,7 +27,7 @@ export function MoveBooking({ placeId }: { placeId: string }) {
   if (!booking.data || !club.data) return <Loading />;
   const coached = booking.data.kind === 'COACHING';
   return <>{back}
-    <PageHeader title={coached ? 'Ask to move' : 'Move booking'} description={<>Now: {[moment(booking.data.startAt, booking.data.club.timezone), tableText(booking.data.tables), booking.data.coachName].filter(Boolean).join(', ')}. {coached ? 'This time stays yours until the coach says yes to the new one.' : 'Pick another time for the same length.'}</>} />
+    <PageHeader title={coached ? 'Ask to move' : 'Move booking'} description={<>Now: {[moment(booking.data.startAt, booking.data.club.timezone), tableText(booking.data.tables), booking.data.coachName].filter(Boolean).join(', ')}. {coached ? 'This time stays yours until the coach says yes to the new one.' : booking.data.method === 'FREE' && booking.data.tables[0] ? `Pick another time for the same length. The club made this booking free, so it stays on a ${booking.data.tables[0].tierName} table.` : 'Pick another time for the same length.'}</>} />
     {!booking.data.canMove || booking.data.kind === 'CLASS' || (coached && !booking.data.coaching)
       ? <EmptyState title="This booking can’t be moved">{booking.data.kind === 'CLASS' ? 'Cancel it and book another date instead.' : 'Ask the club if you need another time.'}</EmptyState>
       : coached ? <MoveCoaching booking={booking.data} club={club.data} onChanged={booking.reload} /> : <MoveTable booking={booking.data} club={club.data} onChanged={booking.reload} />}
@@ -41,9 +41,12 @@ function MoveTable({ booking, club, onChanged }: { booking: MyBooking; club: Clu
   const choices = { ...readTableChoices(params, club, today), outletId: booking.outlet.id, minutes };
   if (!params.get('date')) { const date = dateKey(booking.startAt, club.timezone); if (date >= today) choices.date = date; }
   // Start from the same kind of table. "Any" is then something they asked for.
-  if (!params.has('tier')) choices.tierId = club.outlets.flatMap(outlet => outlet.floors).flatMap(floor => floor.tables).find(table => table.id === booking.tables[0]?.id)?.tierId ?? null;
+  const ownTierId = club.outlets.flatMap(outlet => outlet.floors).flatMap(floor => floor.tables).find(table => table.id === booking.tables[0]?.id)?.tierId ?? null;
+  // A booking the club made free stays on its kind of table: the API offers and accepts nothing else.
+  const fixedKind = booking.method === 'FREE' && ownTierId !== null;
+  if (!params.has('tier') || fixedKind) choices.tierId = ownTierId;
   const change = (changes: Parameters<typeof set>[0]) => set('tier' in changes && !changes.tier ? { ...changes, tier: 'any' } : changes);
-  return <TableChooser moving={booking.placeId} keepTableId={booking.tables[0]?.id} club={club} today={today} choices={choices} onChange={change}>{choice => choice
+  return <TableChooser moving={booking.placeId} keepTableId={booking.tables[0]?.id} fixedKind={fixedKind} club={club} today={today} choices={choices} onChange={change}>{choice => choice
     ? <MoveTableConfirm key={`${choice.startAt}:${choice.table?.id ?? choices.tierId}`} booking={booking} club={club} minutes={minutes} startAt={choice.startAt} tableId={choice.table?.id ?? null} tierId={choices.tierId} onChanged={onChanged} />
     : <p className="border-t border-line py-6 text-muted">Pick a new time to see what changes.</p>}</TableChooser>;
 }

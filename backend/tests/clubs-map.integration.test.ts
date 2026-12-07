@@ -104,6 +104,41 @@ it('keeps a table that has bookings to come, and removes it afterwards', async (
   expect(await prisma.playTable.findUniqueOrThrow({ where: { id: table.id } })).toMatchObject({ active: false, number: 8 });
 });
 
+it('does not count a hold that ran out, for removing its table or closing its outlet', async () => {
+  // Nothing has swept it yet: on the live site that can take an hour.
+  const club = await prisma.$transaction(tx => createSampleClub(tx));
+  const boss = await signIn(club.owner); const manage = `/api/clubs/${club.club.slug}/manage`;
+  const startAt = new Date(Date.now() + 86_400_000); const endAt = new Date(startAt.getTime() + 3_600_000);
+  const unpaid = (tableId: string, holdExpiresAt: Date) => prisma.booking.create({ data: {
+    businessId: club.club.id, outletId: club.outlet.id, kind: 'TABLE', startAt, endAt, tables: { create: [{ tableId, startAt, endAt }] },
+    places: { create: { userId: club.player.id, status: 'AWAITING_PAYMENT', method: 'CARD', price: 1200, holdExpiresAt } },
+  }, include: { places: true } });
+  const [ranOut, running] = [await unpaid(club.tables[0]!.id, new Date(Date.now() - 1000)), await unpaid(club.tables[1]!.id, new Date(Date.now() + 600_000))];
+  const map = toInput((await boss.get(`${manage}/outlets`)).body[0]);
+  const without = (tableId: string) => ({ ...map, floors: map.floors.map(room => ({ ...room, tables: room.tables.filter(table => table.id !== tableId) })) });
+  // Someone still paying keeps their table.
+  expect((await boss.put(`${manage}/outlets/${club.outlet.id}/map`).send(without(club.tables[1]!.id))).status).toBe(409);
+  const saved = await boss.put(`${manage}/outlets/${club.outlet.id}/map`).send(without(club.tables[0]!.id));
+  expect([saved.status, saved.body.error]).toEqual([200, undefined]);
+  // Let go of properly, as the sweep would have: ended, and the player told.
+  expect(await prisma.booking.findUniqueOrThrow({ where: { id: ranOut.id }, include: { places: true } })).toMatchObject({ status: 'CANCELLED', places: [{ status: 'CANCELLED' }] });
+  expect(await prisma.booking.findUniqueOrThrow({ where: { id: running.id } })).toMatchObject({ status: 'ACTIVE' });
+
+  await prisma.place.update({ where: { id: running.places[0]!.id }, data: { holdExpiresAt: new Date(Date.now() - 1000) } });
+  // A live club's last outlet also stays while players have credits there; these have run out.
+  await prisma.creditLot.updateMany({ where: { businessId: club.club.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+  const closed = await boss.delete(`${manage}/outlets/${club.outlet.id}`).send({});
+  expect([closed.status, closed.body.active]).toEqual([200, false]);
+  // The other way to close one.
+  const again = await prisma.$transaction(tx => createSampleClub(tx));
+  await prisma.booking.create({ data: {
+    businessId: again.club.id, outletId: again.outlet.id, kind: 'TABLE', startAt, endAt, tables: { create: [{ tableId: again.tables[0]!.id, startAt, endAt }] },
+    places: { create: { userId: again.player.id, status: 'AWAITING_PAYMENT', method: 'CARD', price: 1200, holdExpiresAt: new Date(Date.now() - 1000) } },
+  } });
+  await prisma.creditLot.updateMany({ where: { businessId: again.club.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+  expect((await (await signIn(again.owner)).patch(`/api/clubs/${again.club.slug}/manage/outlets/${again.outlet.id}`).send({ active: false })).body.active).toBe(false);
+});
+
 it('removes a room while old bookings still name its tables', async () => {
   const map = await current();
   map.floors = map.floors.filter(floor => floor.name !== 'Upstairs');

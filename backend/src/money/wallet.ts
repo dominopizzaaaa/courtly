@@ -4,6 +4,7 @@ import type { CreditHistoryItem, CreditUse, Page, PassSummary, TimeWindow, Walle
 import { clubImageUrl } from '../images.js';
 import { emptyPage, pageFrom, pageOf } from '../paging.js';
 import { tableName } from './format.js';
+import { heldPasses, startTodayUntil } from './passes.js';
 
 type Tx = Prisma.TransactionClient;
 type WalletClub = Pick<Business, 'id' | 'slug' | 'name' | 'timezone' | 'status'> & { images: Array<{ id: string }> };
@@ -13,6 +14,8 @@ export const passJson = (pass: Pass): PassSummary => ({
   id: pass.id, name: pass.name, startsAt: pass.startsAt.toISOString(), endsAt: pass.endsAt.toISOString(),
   windows: pass.windows as unknown as TimeWindow[], tierIds: pass.tierIds, maxBookingsPerDay: pass.maxBookingsPerDay,
 });
+
+const startTodayJson = (endsAt: Date | null) => endsAt && { endsAt: endsAt.toISOString() };
 
 const total = (lots: Array<{ remaining: number; usableFor: CreditUse[] }>, use?: CreditUse) =>
   lots.reduce((sum, lot) => sum + (!use || !lot.usableFor.length || lot.usableFor.includes(use) ? lot.remaining : 0), 0);
@@ -25,13 +28,14 @@ export async function walletJson(tx: Tx, club: WalletClub, userId: string, now =
       where: { ...holder, remaining: { gt: 0 }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
       orderBy: [{ expiresAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
     }),
-    tx.pass.findMany({ where: { ...holder, cancelledAt: null, endsAt: { gt: now } }, orderBy: { startsAt: 'asc' } }),
+    tx.pass.findMany({ where: heldPasses(holder, now), orderBy: { startsAt: 'asc' } }),
   ]);
   return {
     club: { slug: club.slug, name: club.name, logoUrl: clubImageUrl(club.images[0]?.id ?? null), live: club.status === 'LIVE' },
     balance: total(lots), usable: { TABLE: total(lots, 'TABLE'), CLASS: total(lots, 'CLASS'), COACHING: total(lots, 'COACHING') },
     lots: lots.map(lot => ({ id: lot.id, label: lot.label, usableFor: lot.usableFor, remaining: lot.remaining, granted: lot.granted, expiresAt: lot.expiresAt?.toISOString() ?? null })),
-    passes: passes.map(passJson),
+    // Nothing can be booked at a hidden club, so starting early would only lose days.
+    passes: passes.map(pass => ({ ...passJson(pass), startToday: club.status === 'LIVE' ? startTodayJson(startTodayUntil(pass, passes, now)) : null })),
   };
 }
 

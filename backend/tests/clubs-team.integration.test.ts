@@ -3,6 +3,7 @@ import request from 'supertest';
 import type { ClubPermission } from '@prisma/client';
 import { app } from '../src/app.js';
 import { prisma } from '../src/db.js';
+import { lockTeam } from '../src/clubs/team-rules.js';
 import { createPerson, createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { signIn } from './helpers/session.js';
 
@@ -62,6 +63,30 @@ describe('access', () => {
     expect(JSON.stringify(alerts)).toContain('You are now a coach, with access to bookings and the team.');
   });
 
+  it('leaves someone who left the team as they were, until they are brought back', async () => {
+    const manager = await staff('Tess TeamOnly', ['TEAM']);
+    const former = await staff('Fay Former', ['BOOKINGS']);
+    const patch = (agent: Agent, body: object) => agent.patch(`${base}/members/${former.member.id}`).send(body);
+    expect((await owner.delete(`${base}/members/${former.member.id}`).send({})).body.active).toBe(false);
+    const told = () => prisma.notification.count({ where: { userId: former.user.id } });
+    const history = () => prisma.businessAuditEvent.count({ where: { businessId: sample.club.id, resourceId: former.member.id } });
+    const [alerts, rows] = [await told(), await history()];
+    // Nobody is being removed, so "may remove" is not the rule: nothing may be written onto them.
+    for (const body of [{ permissions: ['BOOKINGS', 'PLAYERS', 'CATALOGUE', 'MONEY', 'TEAM', 'SETTINGS'], isCoach: true }, { permissions: ['MONEY'] }, { permissions: [] }, { isCoach: true }]) {
+      const refused = await patch(manager.agent, body);
+      expect([refused.status, refused.body.error]).toEqual([409, 'Fay Former is no longer on the team. Bring them back first, then change what they do.']);
+    }
+    expect((await patch(owner, { permissions: ['MONEY'] })).status).toBe(409);
+    expect(await prisma.clubMember.findUniqueOrThrow({ where: { id: former.member.id } })).toMatchObject({ active: false, isCoach: false, permissions: ['BOOKINGS'] });
+    expect([await told(), await history()]).toEqual([alerts, rows]);
+    // Removing them again is nothing new either.
+    expect((await manager.agent.delete(`${base}/members/${former.member.id}`).send({})).status).toBe(200);
+    expect([await told(), await history()]).toEqual([alerts, rows]);
+    // Coming back is giving access, so it follows the same rule as giving it.
+    expect((await patch(manager.agent, { active: true })).status).toBe(403);
+    expect((await patch(owner, { active: true })).body).toMatchObject({ active: true, isCoach: false, permissions: ['BOOKINGS'] });
+  });
+
   it('needs the password again, except for a coach’s page', async () => {
     const helper = await staff('Quiet Helper', ['BOOKINGS']);
     const stale = await signIn(sample.owner);
@@ -97,6 +122,28 @@ it('keeps a coach who still has sessions to come', async () => {
   expect((await (await signIn(sample.coach)).get('/api/auth/me')).body.clubs).toEqual([]);
   expect((await request(app).get(`/api/public/clubs/${sample.club.slug}`)).body.coaches.map((coach: { name: string }) => coach.name)).not.toContain('Chen Coach');
   expect((await owner.patch(member).send({ active: true })).body.active).toBe(true);
+});
+
+it('lets a coach go whose only session to come is a request nobody answered in time', async () => {
+  const club = await prisma.$transaction(tx => createSampleClub(tx));
+  const boss = await signIn(club.owner);
+  const startAt = new Date(Date.now() + 2 * 86_400_000);
+  const asked = (holdExpiresAt: Date, at = startAt) => prisma.booking.create({ data: {
+    businessId: club.club.id, outletId: club.outlet.id, kind: 'COACHING', coachingTypeId: club.coachingType.id, coachMemberId: club.coachMember.id, coachUserId: club.coach.id,
+    startAt: at, endAt: new Date(at.getTime() + 3_600_000), tables: { create: [{ tableId: club.tables[0]!.id, startAt: at, endAt: new Date(at.getTime() + 3_600_000) }] },
+    places: { create: { userId: club.player.id, status: 'REQUESTED', method: 'FREE', price: 0, holdExpiresAt } },
+  }, include: { places: true } });
+  const waiting = await asked(new Date(Date.now() + 3_600_000));
+  const member = `/api/clubs/${club.club.slug}/manage/members/${club.coachMember.id}`;
+  // A request still waiting for its answer is a session to come.
+  expect((await boss.delete(member).send({})).status).toBe(409);
+  await prisma.place.update({ where: { id: waiting.places[0]!.id }, data: { holdExpiresAt: new Date(Date.now() - 1000) } });
+  // Nothing has swept it. It no longer counts anywhere else, so not here either.
+  expect((await boss.patch(member).send({ isCoach: false, permissions: ['BOOKINGS'] })).body).toMatchObject({ isCoach: false });
+  expect(await prisma.booking.findUniqueOrThrow({ where: { id: waiting.id } })).toMatchObject({ status: 'CANCELLED' });
+  expect((await boss.patch(member).send({ isCoach: true })).body).toMatchObject({ isCoach: true });
+  await asked(new Date(Date.now() - 1000), new Date(startAt.getTime() + 86_400_000));
+  expect((await boss.delete(member).send({})).body.active).toBe(false);
 });
 
 it('gives one coach their own price and pay', async () => {
@@ -163,6 +210,28 @@ describe('invitations', () => {
     expect((await accept(third.link)).status).toBe(410);
     expect((await agent.get('/api/auth/me')).body.clubs).toEqual([]);
     expect((await agent.post('/api/invites/not-a-real-token-at-all-0000000000/accept').send({})).status).toBe(404);
+  });
+
+  it('are not sent or cancelled by someone who lost the team at that moment', async () => {
+    const manager = await staff('Racing Rae', ['TEAM', 'BOOKINGS']);
+    const invited = await person('Never Asked');
+    const standing = (await invite(manager.agent, (await person('Standing Stan')).email, { permissions: ['BOOKINGS'] })).body;
+    const emails = () => prisma.outboundDelivery.count({ where: { recipientEmail: invited.email } });
+    // The owner's change holds the team; both requests have passed the door and wait for it.
+    let sending!: Promise<{ status: number; body: { error?: string } }>; let cancelling!: Promise<{ status: number }>;
+    await prisma.$transaction(async tx => {
+      await lockTeam(tx, sample.club.id);
+      sending = invite(manager.agent, invited.email, { permissions: ['BOOKINGS'] }).then(answer => answer);
+      cancelling = manager.agent.delete(`${base}/invites/${standing.id}`).send({}).then(answer => answer);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      await tx.clubMember.update({ where: { id: manager.member.id }, data: { permissions: ['BOOKINGS'] } });
+    });
+    const [sent, cancelled] = [await sending, await cancelling];
+    expect([sent.status, sent.body.error]).toEqual([403, 'Your access at this club just changed. Reload the page.']);
+    expect(cancelled.status).toBe(403);
+    expect(await prisma.clubInvite.count({ where: { businessId: sample.club.id, email: invited.email } })).toBe(0);
+    expect(await emails()).toBe(0);
+    expect(await prisma.clubInvite.findUniqueOrThrow({ where: { id: standing.id } })).toMatchObject({ revokedAt: null });
   });
 
   it('stop working when whoever sent them can no longer give that access', async () => {

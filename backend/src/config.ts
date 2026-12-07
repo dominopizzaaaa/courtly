@@ -235,8 +235,14 @@ function calendarConfiguration() {
     oauthAttemptMinutes: 10,
     requestTimeoutMs: 10_000,
     workerIntervalMs: 30_000,
+    // Read again whenever a pass of background work finds them this old.
     busyRefreshMinutes: 10,
-    busyCacheMinutes: 30,
+    // How long busy times hide a coach's times without being read again. It has
+    // to outlast the longest wait between two passes: on a quiet site those are
+    // the hourly ones, which the host may start at any minute of their hour, so
+    // nearly two hours. Shorter, and busy times showed as free for part of every
+    // hour until someone's visit woke the jobs.
+    busyCacheMinutes: 150,
   };
 }
 

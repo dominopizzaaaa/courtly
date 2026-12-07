@@ -68,17 +68,36 @@ export async function decide(db: Db, club: Business, user: Pick<User, 'id'>, tar
   }
 }
 
-/** The booking a person is moving. It does not stand in its own way. */
-export type Moving = { placeId: string; bookingId: string; tableIds: string[]; cancelHours: number | null };
+/** The booking a person is moving. It does not stand in its own way. `keepTier`
+ * is set for one the club made free: its player may take it to any free time,
+ * but only on that kind of table. Staff move it anywhere. */
+export type Moving = { placeId: string; bookingId: string; tableIds: string[]; cancelHours: number | null; keepTier: { id: string; name: string } | null };
 export async function movingPlace(db: Db, club: Business, userId: string | undefined, placeId: string | null | undefined): Promise<Moving | undefined> {
-  const place = userId && placeId ? await db.place.findFirst({ where: { id: placeId, userId, businessId: club.id, status: 'CONFIRMED' }, select: { id: true, bookingId: true, cancelHours: true, booking: { select: { tables: { select: { tableId: true } } } } } }) : null;
-  return place ? { placeId: place.id, bookingId: place.bookingId, tableIds: place.booking.tables.map(row => row.tableId), cancelHours: place.cancelHours } : undefined;
+  const place = userId && placeId ? await db.place.findFirst({
+    where: { id: placeId, userId, businessId: club.id, status: 'CONFIRMED' },
+    select: { id: true, bookingId: true, cancelHours: true, method: true, booking: { select: { kind: true, tables: { select: { tableId: true, table: { select: { tier: { select: { id: true, name: true } } } } }, orderBy: { table: { number: 'asc' } } } } } },
+  }) : null;
+  return place ? {
+    placeId: place.id, bookingId: place.bookingId, tableIds: place.booking.tables.map(row => row.tableId), cancelHours: place.cancelHours,
+    keepTier: keptTier(place.method, place.booking.kind, place.booking.tables[0]?.table.tier),
+  } : undefined;
 }
+/** The one owner of "a free booking keeps to its kind of table". */
+export const keptTier = (method: string, kind: string, tier: { id: string; name: string } | undefined) =>
+  method === 'FREE' && kind === 'TABLE' && tier ? { id: tier.id, name: tier.name } : null;
+export const freeKeepsKind = (tier: { name: string }) =>
+  new HttpError(409, `This booking was made free by the club, so it stays on a ${tier.name} table. Ask the club to move it to another kind.`, { code: 'FREE_KEEPS_KIND' });
 
 /** Someone who goes back from the payment page must not read that a stranger
  * took their table: it is held for them. */
 async function assertNotAlreadyTheirs(db: Db, club: Business, user: Pick<User, 'id'>, target: BookingTarget, now: Date) {
-  if (target.kind === 'CLASS') return;
+  if (target.kind === 'CLASS') {
+    // Someone with a place may be here to add a child, and then a full class is
+    // full. But a place of theirs still waiting for payment is theirs to pay for.
+    const held = await db.place.findFirst({ where: { bookingId: target.bookingId, businessId: club.id, userId: user.id, status: 'AWAITING_PAYMENT', holdExpiresAt: { gt: now } }, orderBy: { createdAt: 'asc' }, select: { id: true, guestName: true } });
+    if (held) throw new HttpError(409, `${held.guestName ? `A place for ${held.guestName}` : 'Your place'} is held until you pay. To pay another way, cancel it there and book again.`, { code: 'ALREADY_YOURS', placeId: held.id });
+    return;
+  }
   const startAt = new Date(target.startAt);
   const place = await db.place.findFirst({
     where: { userId: user.id, businessId: club.id, ...livePlace(now), booking: {
@@ -103,7 +122,11 @@ async function decideTarget(db: Db, club: Business, user: Pick<User, 'id'>, targ
     const times = await loadOutletTimes(db, club, target.outletId, { startAt, endAt }, options);
     if (!times) throw new HttpError(404, 'Outlet not found');
     if (!times.isOpen(startAt, minutes)) throw closedThen();
-    const free = times.freeTables({ startAt, endAt }, target.tierId);
+    const keep = moving?.keepTier;
+    if (keep && (target.tableId ? times.tables.some(candidate => candidate.id === target.tableId && candidate.tierId !== keep.id) : target.tierId !== null && target.tierId !== keep.id)) throw freeKeepsKind(keep);
+    // A kind only narrows "any free table". A table that was named is judged by
+    // itself, as a move judges it, so one of another kind is never called taken.
+    const free = times.freeTables({ startAt, endAt }, target.tableId ? null : keep?.id ?? target.tierId);
     const table = target.tableId ? free.find(candidate => candidate.id === target.tableId) : anyFreeTable(club, free, startAt, minutes, moving?.tableIds);
     if (!table) {
       if (target.tableId && !times.tables.some(candidate => candidate.id === target.tableId)) throw new HttpError(404, 'Table not found');

@@ -16,5 +16,7 @@ export function useEdits<T extends object>(saved: T) {
     edit: (next: Partial<T>) => setEdits(current => changedFrom(saved, { ...current, ...next })),
     /** After saving `sent`. What was typed in the meantime stays. */
     stored: (sent: Partial<T>) => setEdits(current => changedFrom(sent as T, current)),
+    /** Back to what is saved. */
+    reset: () => setEdits({}),
   };
 }
