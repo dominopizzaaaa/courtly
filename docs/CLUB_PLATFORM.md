@@ -109,7 +109,7 @@ tennis. Do not bring them back without an owner decision.
   only part of the money goes back. Credits already spent stay spent, and an
   existing booking stays until someone cancels it. Cancelling then returns
   nothing for credits whose purchase was refunded in full, because that money has
-  already gone back. If Stripe refuses the refund, the buyer gets everything back, including credits that came back after an earlier refund. Money from a booking cancelled in time while the refund was on its way becomes credits, as cancelling would have made it, and the player and staff are told. Credits that expired meanwhile get 30 more days. Money that arrived after its place had ended, or an order already refunded in full, gets nothing back this way. A partial refund made in the Stripe Dashboard
+  already gone back. If Stripe refuses the refund, the buyer gets everything back, including credits that came back after an earlier refund. Money from a booking cancelled in time while the refund was on its way becomes credits, as cancelling would have made it, and the player and staff are told. The difference of a move to a cheaper time made meanwhile becomes credits the same way. Credits that expired meanwhile get 30 more days. Money that arrived after its place had ended, or an order already refunded in full, gets nothing back this way. A partial refund made in the Stripe Dashboard
   only changes the money.
 - A payment that arrives when nothing can be delivered is refunded in full by
   itself.
