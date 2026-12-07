@@ -22,7 +22,7 @@ export function fakeStripe() {
       byKey.set(input.idempotencyKey, id);
       if (!intents.has(id)) intents.set(id, {
         id, state: 'REQUIRES_CONFIRMATION', providerStatus: 'requires_payment_method', amount: input.amount,
-        currency: input.currency, clientSecret: `${id}_secret`, latestChargeId: null, failureCode: null,
+        currency: input.currency, clientSecret: `${id}_secret`, latestChargeId: null, failureCode: null, paidAt: null,
       });
       return { ...intents.get(id)! };
     }),
@@ -43,7 +43,8 @@ export function fakeStripe() {
     retrieveRefund: vi.fn(async id => ({ ...[...refunds.values()].find(refund => refund.id === id)! })),
     retrieveBalanceTransaction: vi.fn(),
   };
-  const pay = (id: string) => Object.assign(intents.get(id)!, { state: 'SUCCEEDED', providerStatus: 'succeeded', latestChargeId: `ch_${id}` });
+  /** `paidAt` is the time Stripe says the money was taken; null is a Stripe that does not say. */
+  const pay = (id: string, paidAt: Date | null = new Date()) => Object.assign(intents.get(id)!, { state: 'SUCCEEDED', providerStatus: 'succeeded', latestChargeId: `ch_${id}`, paidAt });
   return { provider, intents, refunds, pay };
 }
 export type FakeStripe = ReturnType<typeof fakeStripe>;

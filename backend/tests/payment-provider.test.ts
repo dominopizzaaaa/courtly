@@ -26,6 +26,23 @@ describe('payment provider boundary', () => {
 });
 
 describe('Stripe payment provider', () => {
+  it('reads when the money was taken from the charge itself, and says nothing when Stripe does not', async () => {
+    const answer = (extra: object) => new Response(JSON.stringify({ id: 'pi_123', amount: 5_000, currency: 'sgd', client_secret: 'pi_123_secret', ...extra }), { status: 200 });
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(answer({ status: 'succeeded', latest_charge: { id: 'ch_9', created: 1_800_000_000 } }))
+      .mockResolvedValueOnce(answer({ status: 'succeeded', latest_charge: 'ch_9' }))
+      .mockResolvedValueOnce(answer({ status: 'succeeded', latest_charge: { id: 'ch_9', created: 'yesterday' } }))
+      // An attempt that failed has a charge too, and that is not a payment.
+      .mockResolvedValueOnce(answer({ status: 'requires_payment_method', latest_charge: { id: 'ch_9', created: 1_800_000_000 } }));
+    const provider = new StripePaymentProvider({ enabled: true, secretKey: 'sk_test_x' });
+    const read = () => provider.retrievePaymentIntent('pi_123', { providerAccountReference: 'acct_club' });
+    expect(await read()).toMatchObject({ state: 'SUCCEEDED', latestChargeId: 'ch_9', paidAt: new Date(1_800_000_000_000) });
+    expect(String(fetchMock.mock.calls[0]![0])).toBe('https://api.stripe.com/v1/payment_intents/pi_123?expand[]=latest_charge');
+    expect(await read()).toMatchObject({ state: 'SUCCEEDED', latestChargeId: 'ch_9', paidAt: null });
+    expect(await read()).toMatchObject({ latestChargeId: 'ch_9', paidAt: null });
+    expect(await read()).toMatchObject({ state: 'REQUIRES_CONFIRMATION', latestChargeId: 'ch_9', paidAt: null });
+  });
+
   it('creates an account-scoped intent with idempotency and integer minor units', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
       id: 'pi_123', status: 'requires_action', amount: 5_000, currency: 'sgd',
@@ -42,7 +59,7 @@ describe('Stripe payment provider', () => {
     expect(result).toEqual({
       id: 'pi_123', state: 'REQUIRES_CONFIRMATION', providerStatus: 'requires_action',
       amount: 5_000, currency: 'SGD', clientSecret: 'pi_123_secret_sensitive',
-      latestChargeId: null, failureCode: null,
+      latestChargeId: null, failureCode: null, paidAt: null,
     });
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(String(url)).toBe('https://api.stripe.com/v1/payment_intents');

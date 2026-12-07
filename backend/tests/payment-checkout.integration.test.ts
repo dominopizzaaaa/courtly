@@ -224,12 +224,13 @@ describe('money that arrives when nothing can be delivered', () => {
 });
 
 describe('reading Stripe payment events', () => {
-  const event = (type: string, dataObject: Record<string, unknown>): StripeWebhookEvent => ({ id: 'evt', type, account: 'acct', createdAt: new Date(), livemode: false, dataObject, payloadHash: 'a'.repeat(64), raw: {} });
+  const madeAt = new Date(1_800_000_000_000);
+  const event = (type: string, dataObject: Record<string, unknown>): StripeWebhookEvent => ({ id: 'evt', type, account: 'acct', createdAt: madeAt, livemode: false, dataObject, payloadHash: 'a'.repeat(64), raw: {} });
   it('keeps only what fulfilment needs and refuses malformed ones', () => {
     expect(providerIntentFromWebhook(event('payment_intent.succeeded', { id: 'pi_1', status: 'succeeded', amount: 1200, currency: 'sgd', latest_charge: 'ch_1' })))
-      .toEqual({ id: 'pi_1', state: 'SUCCEEDED', providerStatus: 'succeeded', amount: 1200, currency: 'SGD', clientSecret: null, latestChargeId: 'ch_1', failureCode: null });
+      .toEqual({ id: 'pi_1', state: 'SUCCEEDED', providerStatus: 'succeeded', amount: 1200, currency: 'SGD', clientSecret: null, latestChargeId: 'ch_1', failureCode: null, paidAt: madeAt });
     expect(providerIntentFromWebhook(event('payment_intent.payment_failed', { id: 'pi_1', status: 'requires_payment_method', amount: 1200, currency: 'sgd', last_payment_error: { code: 'card_declined', message: 'private' } })))
-      .toMatchObject({ state: 'FAILED', failureCode: 'card_declined' });
+      .toMatchObject({ state: 'FAILED', failureCode: 'card_declined', paidAt: null });
     expect(providerIntentFromWebhook(event('charge.updated', { id: 'ch_1' }))).toBeNull();
     expect(() => providerIntentFromWebhook(event('payment_intent.succeeded', { id: 'pi_1', status: 'succeeded', amount: '1200', currency: 'sgd' }))).toThrowError(expect.objectContaining({ status: 400 }));
   });

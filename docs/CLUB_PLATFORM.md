@@ -119,13 +119,24 @@ tennis. Do not bring them back without an owner decision.
   it today instead (owner decision, 2026-12-07): it keeps its length, so it ends
   that much sooner, and the choice cannot be undone. The refund notice says so.
   Only the next one in line can be started, never past a booking it already pays
-  for, and only at a club that is live.
+  for, and only at a club that is live. When more of the same pass wait behind
+  it, its holder also chooses (owner decision, 2026-12-07) whether those come
+  forward too: each then starts when the one before it ends and keeps its length,
+  so they run back to back; otherwise they stay on their dates and there is a gap.
+  Staying is what happens unless they pick the other. One that comes forward is
+  never moved past a booking it already pays for either: then nothing moves, and
+  the message names that pass and booking.
 - An open purchase does not keep an old price (owner decision, 2026-12-07). When
   the club changes the price of a package or pass, what it gives (credits, how
   long and for what they work; a pass's length, tables, times and daily limit), or
   takes it off sale, an unpaid order for it can no longer be paid: the buyer is
   told the price changed and starts again at the new one. Money that still arrives
-  for it is refunded in full by itself. A new name or description changes nothing.
+  for it is refunded in full by itself, with one exception (owner decision,
+  2026-12-07): a payment Stripe took before the club's change, by Stripe's own
+  payment time, is honoured on the terms it was sold, however late the news
+  reaches Courtly and also when the page has closed the order meanwhile. Nobody
+  can start or confirm a payment at the old deal after the change. Without a time
+  from Stripe the money goes back. A new name or description changes nothing.
   A card booking keeps the price its 15-minute hold was made at.
 - A refund takes back all the credits still unused, or ends the pass, even when
   only part of the money goes back. Credits already spent stay spent, and an

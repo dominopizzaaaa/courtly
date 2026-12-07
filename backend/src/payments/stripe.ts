@@ -66,7 +66,10 @@ function paymentIntent(record: StripeRecord): ProviderPaymentIntent {
   const status = stringField(record, 'status');
   const lastError = record.last_payment_error && typeof record.last_payment_error === 'object'
     ? record.last_payment_error as StripeRecord : {};
-  const latestCharge = record.latest_charge;
+  // Retrieval asks for the charge itself, which carries the time it was made.
+  const expanded = record.latest_charge && typeof record.latest_charge === 'object' ? record.latest_charge as StripeRecord : null;
+  const latestCharge = expanded ? expanded.id : record.latest_charge;
+  const chargedAt = expanded?.created;
   return {
     id: stringField(record, 'id'),
     state: stripeIntentState(status),
@@ -76,6 +79,7 @@ function paymentIntent(record: StripeRecord): ProviderPaymentIntent {
     clientSecret: stringField(record, 'client_secret', false),
     latestChargeId: typeof latestCharge === 'string' && latestCharge ? latestCharge : null,
     failureCode: typeof lastError.code === 'string' && lastError.code ? lastError.code : null,
+    paidAt: status === 'succeeded' && typeof chargedAt === 'number' && Number.isSafeInteger(chargedAt) && chargedAt > 0 ? new Date(chargedAt * 1000) : null,
   };
 }
 
@@ -209,7 +213,7 @@ export class StripePaymentProvider implements PaymentProvider, ConnectProvider {
   }
 
   async retrievePaymentIntent(id: string, context: ProviderRequestContext) {
-    return paymentIntent(await this.request(`/payment_intents/${encodeURIComponent(id)}`, context));
+    return paymentIntent(await this.request(`/payment_intents/${encodeURIComponent(id)}?expand[]=latest_charge`, context));
   }
 
   async cancelPaymentIntent(id: string, context: ProviderRequestContext) {

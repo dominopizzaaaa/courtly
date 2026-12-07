@@ -3,9 +3,10 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { can, requirePermission, type TeamRequest } from '../access.js';
 import { recordAudit } from '../audit.js';
-import type { ManageClassType, ManageCoachingType, ManagePackage, ManagePassPlan, ManageTier } from '../contract.js';
+import type { ManageClassType, ManageCoachingType, ManagePackage, ManagePassPlan, ManageTier, OrderItem } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
+import { dealOnSale, endedDeal } from '../money/orders.js';
 import { changesTo, wasInput } from './changes.js';
 import { cents, color, dollars, endsAfterStart, endsAfterStartMessage, halfHours, id, listed, name, plural, text, timeWindow } from './input.js';
 import {
@@ -39,6 +40,9 @@ type Catalogue<Input extends Record<string, unknown>, Item extends Listed> = {
   /** Throws when what it needs was archived too. */
   assertRestorable?: (tx: Tx, businessId: string, current: Saved) => Promise<void>;
   nextOrder: (tx: Tx, businessId: string) => Promise<number>;
+  /** What players buy this as. An edit or archiving that ends the deal it was on
+   * sale at is recorded with its time, so money Stripe took before is honoured. */
+  sells?: (id: string) => OrderItem;
 };
 
 export const catalogueRouter = Router({ mergeParams: true });
@@ -81,6 +85,7 @@ function register<Input extends Record<string, unknown>, Item extends Listed>(ki
     const itemId = String(req.params.id);
     await prisma.$transaction(async tx => {
       const before = await current(tx, req.club.id, itemId);
+      const deal = kind.sells ? await dealOnSale(tx, req.club.id, kind.sells(itemId)) : null;
       const changes = changesTo(`This ${kind.noun}`, before, input, was, [kind.together]);
       // Saving a form as it was is not news for the history.
       if (Object.keys(changes).length) {
@@ -92,6 +97,7 @@ function register<Input extends Record<string, unknown>, Item extends Listed>(ki
         await kind.setActive(tx, itemId, true);
         await audit(tx, req, 'restored', before, `Brought back the ${kind.noun} ${before.name}`);
       }
+      if (kind.sells) await endedDeal(tx, req.club.id, kind.sells(itemId), deal);
     });
     res.json(await one(req.club.id, itemId));
   }));
@@ -101,7 +107,9 @@ function register<Input extends Record<string, unknown>, Item extends Listed>(ki
       const before = await current(tx, req.club.id, itemId);
       if (!before.active) return;
       await kind.assertUnused?.(tx, req.club.id, before);
+      const deal = kind.sells ? await dealOnSale(tx, req.club.id, kind.sells(itemId)) : null;
       await kind.setActive(tx, itemId, false);
+      if (kind.sells) await endedDeal(tx, req.club.id, kind.sells(itemId), deal);
       await audit(tx, req, 'archived', before, `Archived the ${kind.noun} ${before.name}`);
     });
     res.json(await one(req.club.id, itemId));
@@ -211,7 +219,7 @@ const packageFields = z.object({
   name: name('this package'), description: text(2000), category: text(60), price: cents, credits: cents.refine(value => value > 0, 'Enter how many credits people get'), validityDays: validity.nullable(), usableFor,
 }).strict();
 register({
-  path: 'packages', noun: 'package', together: ['price', 'credits', 'validityDays', 'usableFor'],
+  path: 'packages', noun: 'package', sells: packageId => ({ kind: 'PACKAGE', packageId }), together: ['price', 'credits', 'validityDays', 'usableFor'],
   input: packageFields, patch: packageFields.partial(),
   list: async (db, where): Promise<ManagePackage[]> => (await db.package.findMany({ where, orderBy: listOrder, include: { _count: { select: { orders: { where: { status: { in: ['PAID', 'REFUNDED'] } } } } } } }))
     .map(pack => ({ ...packageJson(pack), active: pack.active, soldCount: pack._count.orders })),
@@ -231,7 +239,7 @@ const passFields = z.object({
   tierIds: z.array(id).min(1, 'Choose which tables this membership covers').max(50).transform(ids => [...new Set(ids)]),
 }).strict();
 register({
-  path: 'pass-plans', noun: 'membership', together: ['price', 'durationDays', 'maxBookingsPerDay', 'windows', 'tierIds'],
+  path: 'pass-plans', noun: 'membership', sells: passPlanId => ({ kind: 'PASS', passPlanId }), together: ['price', 'durationDays', 'maxBookingsPerDay', 'windows', 'tierIds'],
   input: passFields, patch: passFields.partial(),
   list: async (db, where): Promise<ManagePassPlan[]> => (await db.passPlan.findMany({ where, orderBy: listOrder, include: { ...passPlanInclude, _count: { select: { passes: true } } } }))
     .map(plan => ({ ...passPlanJson(plan), active: plan.active, soldCount: plan._count.passes })),

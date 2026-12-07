@@ -4,7 +4,7 @@ import type { CreditHistoryItem, CreditUse, Page, PassSummary, TimeWindow, Walle
 import { clubImageUrl } from '../images.js';
 import { emptyPage, pageFrom, pageOf } from '../paging.js';
 import { tableName } from './format.js';
-import { heldPasses, startTodayUntil } from './passes.js';
+import { broughtForward, heldPasses, laterPasses, startTodayUntil } from './passes.js';
 
 type Tx = Prisma.TransactionClient;
 type WalletClub = Pick<Business, 'id' | 'slug' | 'name' | 'timezone' | 'status'> & { images: Array<{ id: string }> };
@@ -15,7 +15,13 @@ export const passJson = (pass: Pass): PassSummary => ({
   windows: pass.windows as unknown as TimeWindow[], tierIds: pass.tierIds, maxBookingsPerDay: pass.maxBookingsPerDay,
 });
 
-const startTodayJson = (endsAt: Date | null) => endsAt && { endsAt: endsAt.toISOString() };
+/** What starting it today gives, and what there is to choose about the ones behind it. */
+function startTodayJson(pass: Pass, held: Pass[], now: Date): PassSummary['startToday'] {
+  const endsAt = startTodayUntil(pass, held, now);
+  if (!endsAt) return null;
+  const later = laterPasses(pass, held);
+  return { endsAt: endsAt.toISOString(), later: later.length ? { count: later.length, nextStartsAt: later[0]!.startsAt.toISOString(), broughtEndsAt: broughtForward(later, endsAt).at(-1)!.endsAt.toISOString() } : null };
+}
 
 const total = (lots: Array<{ remaining: number; usableFor: CreditUse[] }>, use?: CreditUse) =>
   lots.reduce((sum, lot) => sum + (!use || !lot.usableFor.length || lot.usableFor.includes(use) ? lot.remaining : 0), 0);
@@ -35,7 +41,7 @@ export async function walletJson(tx: Tx, club: WalletClub, userId: string, now =
     balance: total(lots), usable: { TABLE: total(lots, 'TABLE'), CLASS: total(lots, 'CLASS'), COACHING: total(lots, 'COACHING') },
     lots: lots.map(lot => ({ id: lot.id, label: lot.label, usableFor: lot.usableFor, remaining: lot.remaining, granted: lot.granted, expiresAt: lot.expiresAt?.toISOString() ?? null })),
     // Nothing can be booked at a hidden club, so starting early would only lose days.
-    passes: passes.map(pass => ({ ...passJson(pass), startToday: club.status === 'LIVE' ? startTodayJson(startTodayUntil(pass, passes, now)) : null })),
+    passes: passes.map(pass => ({ ...passJson(pass), startToday: club.status === 'LIVE' ? startTodayJson(pass, passes, now) : null })),
   };
 }
 

@@ -84,6 +84,24 @@ export function startTodayUntil(pass: Pick<Pass, 'id' | 'planId' | 'startsAt' | 
   return new Date(now.getTime() + (pass.endsAt.getTime() - pass.startsAt.getTime()));
 }
 
+/** The memberships of the same plan waiting behind this one, soonest first. */
+export const laterPasses = <Held extends Pick<Pass, 'id' | 'planId' | 'startsAt'>>(pass: Pick<Pass, 'id' | 'planId' | 'startsAt'>, held: Held[]) =>
+  held.filter(other => other.id !== pass.id && other.planId === pass.planId && other.startsAt > pass.startsAt).sort((one, other) => one.startsAt.getTime() - other.startsAt.getTime());
+
+/**
+ * Starting one early leaves a gap before the next of the same plan. Its holder
+ * may bring those forward too: each then starts when the one before it ends and
+ * keeps its length, so they run back to back from `from`. Only by their choice.
+ */
+export function broughtForward<Held extends Pick<Pass, 'startsAt' | 'endsAt'>>(later: Held[], from: Date) {
+  let startsAt = from;
+  return later.map(pass => {
+    const moved = { pass, startsAt, endsAt: new Date(startsAt.getTime() + (pass.endsAt.getTime() - pass.startsAt.getTime())) };
+    startsAt = moved.endsAt;
+    return moved;
+  });
+}
+
 /** What to tell someone whose membership just ended early while the next one
  * of that plan waits: when it starts, and that they may start it today. */
 export async function waitingPassWords(tx: Tx, club: ClubClock, holder: { businessId: string; userId: string }, planId: string, now = new Date()) {
@@ -92,8 +110,9 @@ export async function waitingPassWords(tx: Tx, club: ClubClock, holder: { busine
   return next ? ` Your next ${next.name} starts on ${clubWhen(club, next.startsAt)}. You can start it today instead, under Credits and memberships.` : '';
 }
 
-/** Its holder starts a membership today. Asking twice starts it once. */
-export function startPassToday(club: Business, userId: string, passId: string) {
+/** Its holder starts a membership today, and with `bringLater` the ones of that
+ * plan waiting behind it follow back to back. Asking twice starts it once. */
+export function startPassToday(club: Business, userId: string, passId: string, bringLater = false) {
   return retryingTransaction(async tx => {
     const holder = { businessId: club.id, userId };
     await lockWallet(tx, club.id, userId);
@@ -102,17 +121,27 @@ export function startPassToday(club: Business, userId: string, passId: string) {
     if (!pass) throw new HttpError(404, 'Membership not found');
     // A second click, or another tab: it has started, which is what was asked.
     if (pass.startsAt <= now) return;
-    const endsAt = startTodayUntil(pass, await tx.pass.findMany({ where: heldPasses(holder, now) }), now);
+    const held = await tx.pass.findMany({ where: heldPasses(holder, now) });
+    const endsAt = startTodayUntil(pass, held, now);
     if (!endsAt) throw new HttpError(409, 'Your earlier membership of this kind is still running, so this one starts when it ends.');
     // A booking it already pays for must stay inside it.
     const later = await tx.place.count({ where: { passId: pass.id, status: { not: 'CANCELLED' }, booking: { endAt: { gt: endsAt } } } });
     if (later) {
       throw new HttpError(409, `You have booked with this membership after ${clubWhen(club, endsAt)}, when it would end. Cancel or move ${later === 1 ? 'that booking' : 'those bookings'} first, or leave the membership as it is.`);
     }
-    await tx.pass.update({ where: { id: pass.id }, data: { startsAt: now, endsAt, endWarnedAt: null } });
+    const following = bringLater ? broughtForward(laterPasses(pass, held), endsAt) : [];
+    // The same for each one that moves up: it ends sooner too.
+    for (const next of following) {
+      const outside = await tx.place.findMany({ where: { passId: next.pass.id, status: { not: 'CANCELLED' }, booking: { endAt: { gt: next.endsAt } } }, select: { booking: { select: { startAt: true } } }, orderBy: { booking: { startAt: 'asc' } } });
+      if (outside.length) {
+        throw new HttpError(409, `Your ${next.pass.name} that starts on ${clubWhen(club, next.pass.startsAt)} already pays for ${outside.length === 1 ? 'a booking' : `${outside.length} bookings, the first`} on ${clubWhen(club, outside[0]!.booking.startAt)}. Brought forward it would end on ${clubWhen(club, next.endsAt)}, before that. Cancel or move ${outside.length === 1 ? 'that booking' : 'those bookings'} first, or start only this one today.`);
+      }
+    }
+    for (const moved of [{ pass, startsAt: now, endsAt }, ...following]) await tx.pass.update({ where: { id: moved.pass.id }, data: { startsAt: moved.startsAt, endsAt: moved.endsAt, endWarnedAt: null } });
+    const last = following.at(-1);
     await notify(tx, [userId], {
       type: 'PASS_ADDED', businessId: club.id, title: `${pass.name} started today`,
-      body: `You started your membership at ${club.name} early. It now runs until ${clubWhen(club, endsAt)} instead of ${clubWhen(club, pass.endsAt)}. It doesn’t renew by itself.`,
+      body: `You started your membership at ${club.name} early. It now runs until ${clubWhen(club, endsAt)} instead of ${clubWhen(club, pass.endsAt)}.${last ? ` Your next ${following.length === 1 ? 'one follows' : `${following.length} follow`} it back to back, until ${clubWhen(club, last.endsAt)} instead of ${clubWhen(club, last.pass.endsAt)}.` : ''} It doesn’t renew by itself.`,
       href: '/wallet', email: null,
     });
   });
