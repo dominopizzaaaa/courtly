@@ -12,7 +12,7 @@ import { moment } from '@/lib/booking/words';
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { atClubMinute, credits, dateKey, money, shortDate } from '@/lib/utils';
-import { minuteOn, minutesLong, personName, tablesOf } from './shared';
+import { minuteOn, minutesLong, personName } from './shared';
 import { TablePicker } from './table-picker';
 import { WhenFields } from './when-fields';
 import { nobody, whoInput, WhoFields, withoutPass } from './who-fields';
@@ -67,7 +67,7 @@ export function MoveForm({ booking, options, onDone, onFailed, onBack }: Props) 
   }}>
     <h3 className="text-lg font-semibold">Move or change</h3>
     <WhenFields date={date} minute={minute} minutes={minutes} onDate={setDate} onMinute={setMinute} onMinutes={ends ? setMinutes : undefined} />
-    <TablePicker tables={tablesOf(options, booking.outletId)} value={tableIds} taken={taken} onChange={setTableIds} />
+    <TablePicker options={options} outletId={booking.outletId} value={tableIds} taken={taken} onChange={setTableIds} />
     {coached && may(role, 'BOOKINGS') && <Field label="Coach" optional={booking.kind === 'CLASS'}><select value={memberId} onChange={event => setMemberId(event.target.value)}>
       {booking.kind === 'CLASS' && <option value="">No coach yet</option>}
       {booking.coach && !options.coaches.some(coach => coach.memberId === booking.coach!.memberId) && <option value={booking.coach.memberId}>{booking.coach.name}</option>}

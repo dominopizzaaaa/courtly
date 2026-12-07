@@ -15,8 +15,11 @@ export function BookTable({ club, today }: { club: ClubSite; today: string }) {
     return <BookingBar empty="Pick a time to go on."
       title={choice && moment(choice.startAt, club.timezone)}
       detail={choice && <>{[duration(choices.minutes), choice.tableName ?? 'Any free table', choice.price !== null && money(choice.price, club.currency)].filter(Boolean).join(' · ')}
-        {/* On a phone the tables are below the times, out of sight. */}
-        {!choice.table && choice.canPick && <button type="button" className="tap-around block min-h-7 font-semibold text-ink underline underline-offset-4" onClick={() => document.getElementById(TABLE_STEP)?.scrollIntoView({ behavior: 'smooth' })}>Choose a table</button>}</>}
+        <button type="button" className="tap-around block min-h-7 font-semibold text-ink underline underline-offset-4" onClick={() => {
+          const step = document.getElementById(TABLE_STEP);
+          step?.focus({ preventScroll: true });
+          step?.scrollIntoView();
+        }}>{choice.table ? 'Change table' : 'Choose a table'}</button></>}
       href={choice && confirmHref(club.slug, { kind: 'TABLE', outletId: choices.outletId, startAt: choice.startAt, minutes: choices.minutes, tableId: choice.table?.id ?? null, tierId: choices.tierId }, choices.date)} />;
   }}</TableChooser>;
 }

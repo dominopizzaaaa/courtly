@@ -15,7 +15,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function Page({ params }: Props) {
   const club = await loadClubSite((await params).slug);
   return <>
-    <PageHeader title="Book a table" description="Pick a time, then pick your table." />
+    <PageHeader title="Book a table" description="Pick a time, then choose your table on the map or by number." />
     <Bookable club={club} offered={clubOffers(club).tables} use="TABLE"><BookTable club={club} today={dateKey(new Date(), club.timezone)} /></Bookable>
   </>;
 }

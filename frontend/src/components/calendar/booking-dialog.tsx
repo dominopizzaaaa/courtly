@@ -12,7 +12,7 @@ import type { BookingOptions, CalendarBooking, CalendarRange, StaffBookingInput,
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { atClubMinute, credits, dateKey, duration, money, shortDate, time } from '@/lib/utils';
-import { tablesOf, type NewBooking } from './shared';
+import { type NewBooking } from './shared';
 import { TablePicker } from './table-picker';
 import { useKeepTyped } from './use-keep-typed';
 import { usePreview } from './use-preview';
@@ -118,7 +118,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
         {desk && (kind === 'CLASS' || kind === 'COACHING') && <Field label="Coach" optional={kind === 'CLASS'}><select value={memberId} onChange={event => setMemberId(event.target.value)}>
           <option value="">{kind === 'CLASS' ? 'No coach yet' : 'Choose a coach'}</option>{options.coaches.map(coach => <option key={coach.memberId} value={coach.memberId}>{coach.name}</option>)}</select></Field>}
         <WhenFields date={date} minute={minute} minutes={length} onDate={setDate} onMinute={setMinute} onMinutes={kind === 'TABLE' || kind === 'BLOCK' ? setMinutes : undefined} />
-        <TablePicker tables={tablesOf(options, outletId)} value={tableIds} taken={taken} onChange={setTableIds} hint={kind === 'COACHING' ? 'Leave it empty for any free table.' : undefined} />
+        <TablePicker key={outletId} options={options} outletId={outletId} value={tableIds} taken={taken} onChange={setTableIds} hint={kind === 'COACHING' ? 'Leave it empty for any free table.' : undefined} />
         {(kind === 'TABLE' || kind === 'COACHING') && <WhoFields slug={role.slug} desk={desk} membership={kind === 'TABLE'} value={payer} onChange={setWho} each={weekly} />}
         {kind === 'BLOCK' && <Field label="Reason" hint="Only your team sees this." optional><input value={title} maxLength={120} placeholder="Repairs, private event…" onChange={event => setTitle(event.target.value)} /></Field>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><CheckRow label="Repeat every week" checked={weekly} onChange={event => setWeekly(event.target.checked)} />

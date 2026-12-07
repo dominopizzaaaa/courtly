@@ -67,24 +67,18 @@ test('table: choose signed out, sign in without losing it, book for a child, the
   await times(page).first().waitFor();
   await page.getByText('10:00 am', { exact: true }).click();
 
-  // The map and the list are two ways to the same choice.
+  // The map and the list are two ways to the same choice, both shown on every screen.
   const pick = page.getByRole('group', { name: 'Table', exact: true });
   await expect(pick.getByRole('radio', { name: /Any free table/u })).toBeChecked();
   const onMap = page.getByRole('button', { name: /^Normal Table 3,/u });
   const inList = pick.getByRole('radio', { name: /^Normal Table 3\b/u });
   await onMap.focus(); await page.keyboard.press('Enter');
   await expect(onMap).toHaveAttribute('aria-pressed', 'true');
-  if (isPhone(page)) {
-    await expect(inList).toBeHidden();
-    await page.getByText('List', { exact: true }).click();
-    await expect(onMap).toBeHidden();
-  }
   await expect(inList).toBeChecked();
   await pick.getByRole('radio', { name: /^Normal Table 4\b/u }).check({ force: true });
   if (isPhone(page)) {
     await page.reload();
-    await expect(pick.getByRole('radio', { name: /^Normal Table 4\b/u })).toBeChecked(); // the choice and the view are both kept
-    await page.getByText('Map', { exact: true }).click();
+    await expect(pick.getByRole('radio', { name: /^Normal Table 4\b/u })).toBeChecked(); // the choice is kept
   }
   await expect(page.getByRole('button', { name: /^Normal Table 4,/u })).toHaveAttribute('aria-pressed', 'true');
   await expectGoodPage(page, 'choose a table');

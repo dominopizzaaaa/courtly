@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.14.0** · Last updated 2026-12-07
+**Version 5.15.0** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -410,6 +410,13 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.15.0 — 2026-12-07
+
+Players booking a table see the club's map and the numbered list together on
+every screen, phones included, and can press a table on either. Staff booking and
+moving forms show the outlet's map too, where tables can be pressed as well as
+chosen by number.
 
 ### 5.14.0 — 2026-12-07
 
