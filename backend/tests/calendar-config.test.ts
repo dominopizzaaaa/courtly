@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import request from 'supertest';
 
 /** Configuration is read once from the environment, so each case loads the
@@ -33,6 +34,17 @@ afterEach(() => {
 });
 
 describe('Google Calendar configuration', () => {
+  it('trusts busy times for longer than the schedule can leave them unrefreshed', async () => {
+    const { googleCalendar } = await loadConfig();
+    // Nothing refreshes between passes, and on a quiet site the only passes are
+    // the hourly ones, each of which the host may start at any minute of its hour.
+    const crons = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')).crons.map((cron: { schedule: string }) => cron.schedule);
+    expect(crons).toEqual(Array.from({ length: 24 }, (_, hour) => `0 ${hour} * * *`));
+    const longestGapMinutes = 2 * 60;
+    expect(googleCalendar.busyCacheMinutes).toBeGreaterThanOrEqual(longestGapMinutes + googleCalendar.busyRefreshMinutes);
+    // With visitors it is still read again every few minutes.
+    expect(googleCalendar.busyRefreshMinutes).toBeLessThanOrEqual(15);
+  });
   it('enables the capability only for a complete OAuth client and valid active 32-byte key', async () => {
     const config = await loadConfig();
     expect(config.googleCalendar.enabled).toBe(true);
