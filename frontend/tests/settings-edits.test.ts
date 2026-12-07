@@ -50,3 +50,14 @@ it('goes on from what the API stored, so a second save in one visit is not taken
   expect(afterSave(opened, sent, undefined)).toEqual({ coachTitle: 'Coach', coachBio: sent.coachBio });
   expect(afterSave(opened, sent, { ok: true })).toEqual({ coachTitle: 'Coach', coachBio: sent.coachBio });
 });
+
+it('says, in the page’s words, what someone else saved in a part of the settings', async () => {
+  const { savedSince } = await import('../src/components/setup/settings/use-section');
+  const hours = (count: number | null) => `${count} hours`;
+  const say = { tableCancelHours: ['Tables', hours], classCancelHours: ['Classes', hours], payCoachForLateCancel: ['Pay the coach', (yes: boolean) => (yes ? 'Yes' : 'No')] } as const;
+  const opened = { tableCancelHours: 72 as number | null, classCancelHours: 24 as number | null, payCoachForLateCancel: true };
+  // Someone else made tables 48 while this person was typing 24 into the same box.
+  expect(savedSince(opened, { ...opened, tableCancelHours: 48 }, say)).toEqual([{ label: 'Tables', text: '48 hours' }]);
+  expect(savedSince(opened, { ...opened, tableCancelHours: 48, payCoachForLateCancel: false }, say)).toEqual([{ label: 'Tables', text: '48 hours' }, { label: 'Pay the coach', text: 'No' }]);
+  expect(savedSince(opened, opened, say)).toEqual([]);
+});

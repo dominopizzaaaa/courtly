@@ -14,17 +14,22 @@ import { ImagePicker } from '../image-picker';
 import { uploadImage } from '../shrink-image';
 import { useSave } from '../use-save';
 import { SectionForm } from './section-form';
-import { useEdits } from './use-edits';
+import { asTyped } from '../use-item-form';
+import { useSection } from './use-section';
 
 export type SettingsProps = { settings: ClubSettings; update: (input: UpdateClubSettingsInput) => Promise<ClubSettings> };
 const brandColors = [['#1f6f5c', 'Green'], ['#1d4f91', 'Blue'], ['#7a3b8f', 'Purple'], ['#b3261e', 'Red'], ['#c2570c', 'Orange'], ['#22303c', 'Navy']] as const;
+const colourName = (hex: string) => brandColors.find(([value]) => value === hex)?.[1] ?? hex;
 
 export function ClubPageForm({ settings, update }: SettingsProps) {
   const { name, tagline, description, brandColor, publicEmail, publicPhone, whatsapp, websiteUrl } = settings;
   const saved = { name, tagline, description, brandColor, publicEmail, publicPhone, whatsapp: whatsapp && `+${whatsapp}`, websiteUrl };
-  const { value, changed, dirty, edit, stored } = useEdits(saved);
+  const { value, changed, dirty, edit, stored, sending, changedMeanwhile } = useSection(saved, {
+    name: ['Club name', asTyped], tagline: ['One short line', asTyped], description: ['About your club', asTyped], brandColor: ['Your colour', colourName],
+    publicEmail: ['Email', asTyped], publicPhone: ['Phone', asTyped], whatsapp: ['WhatsApp number', asTyped], websiteUrl: ['Website', asTyped],
+  });
   const field = (key: keyof typeof value) => ({ value: value[key], onChange: (event: { target: { value: string } }) => edit({ [key]: event.target.value }) });
-  return <SectionForm id="club-page" title="Club page" description="What players see on your page." dirty={dirty} onSave={async () => { await update(changed); stored(changed); }}>
+  return <SectionForm id="club-page" title="Club page" description="What players see on your page." dirty={dirty} changedMeanwhile={changedMeanwhile} onSave={async () => { await sending(() => update(changed)); stored(changed); }}>
     <Field label="Club name"><input {...field('name')} maxLength={80} required /></Field>
     <Field label="One short line" optional hint="Shown under your name"><input {...field('tagline')} maxLength={120} placeholder="Eight tables near Redhill MRT" /></Field>
     <Field label="About your club" hint="Who it is for, what you offer, anything people ask"><textarea rows={6} {...field('description')} maxLength={4000} /></Field>
