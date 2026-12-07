@@ -336,3 +336,27 @@ test('the operator’s privacy case form does not zoom an iPhone and has finger-
   expect(wrong).toEqual([]);
   await fitsScreen(page);
 });
+
+test('Back asks before it throws away what was typed in a staff booking', async ({ page }) => {
+  // On an Android phone Back is one press away, and it leaves the page with the sheet on it.
+  await signIn(page, 'owner');
+  await page.goto(`/manage/${club}`);
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('link', { name: 'Calendar', exact: true }).click();
+  await expect(page).toHaveURL(/\/calendar/);
+  await page.getByRole('button', { name: 'New booking' }).click();
+  const sheet = page.getByRole('dialog', { name: 'New booking' });
+  await sheet.getByLabel('Notes for your team').fill('Wants the table by the door');
+  await page.goBack();
+  const ask = page.getByRole('dialog', { name: 'Leave without saving?' });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: /go back|stay|cancel/i }).first().click();
+  await expect(page).toHaveURL(/\/calendar/);
+  await expect(sheet.getByLabel('Notes for your team')).toHaveValue('Wants the table by the door');
+  // An empty sheet has nothing to lose: Back just leaves.
+  await sheet.getByRole('button', { name: 'Close dialog' }).click();
+  await page.getByRole('button', { name: 'New booking' }).click();
+  await page.goBack();
+  await expect(page).not.toHaveURL(/\/calendar/);
+  await expect(ask).toBeHidden();
+});
