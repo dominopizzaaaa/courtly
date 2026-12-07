@@ -3,8 +3,8 @@
     "key": "privacy",
     "title": "Privacy Notice",
     "summary": "What Courtly knows about you, why, who sees it, and the choices you have. It includes a short version for anyone under 18.",
-    "version": "2026-12-04.3",
-    "effectiveDate": "2026-12-04",
+    "version": "2026-12-07.1",
+    "effectiveDate": "2026-12-07",
     "sections": [
       {
         "id": "scope-and-roles",
@@ -33,7 +33,7 @@
               "Your account: name, email address, phone number, a protected form of your password, the time you confirmed that you are 13 or older and agreed to our documents, and whether your email address is confirmed. We do not ask for your date of birth.",
               "Your bookings: tables, classes, and 1-1 coaching, with the club, place, time, coach, table, payment method, price, attendance, changes, and cancellations.",
               "The name and, if given, the age of another person you book for.",
-              "Your credits, packages, memberships, and purchases at each club, and their history.",
+              "Your credits, credit top-ups, memberships, and purchases at each club, and their history.",
               "Notes a club keeps about you as its player. Only people the club allows can see them, and they are part of what you can ask for in an access request.",
               "If you work with a club: your role, permissions, coach profile and photo, sessions, what the club records as owed or paid to you, and a record of important changes you made.",
               "Club details supplied by its owner, such as business name, registration number, contact details, addresses, photos, and prices.",
@@ -208,8 +208,8 @@
     "key": "terms",
     "title": "Terms of Service",
     "summary": "The agreement for using Courtly: what Courtly provides, what clubs are responsible for, and the limits on Courtly’s liability.",
-    "version": "2026-12-04.3",
-    "effectiveDate": "2026-12-04",
+    "version": "2026-12-07.1",
+    "effectiveDate": "2026-12-07",
     "sections": [
       {
         "id": "agreement",
@@ -217,7 +217,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "These Terms govern your use of Courtly. By creating an account or using the service, you agree to these Terms and the policies that form part of them: the [Acceptable Use & Safeguarding Policy](/legal/acceptable-use), the [Cancellation & Refund Policy](/legal/cancellation-refunds), and, when you buy or use credits, a package, or a membership, the [Package & Membership Terms](/legal/package-terms). The [Privacy Notice](/legal/privacy) explains how personal data is handled."
+            "text": "These Terms govern your use of Courtly. By creating an account or using the service, you agree to these Terms and the policies that form part of them: the [Acceptable Use & Safeguarding Policy](/legal/acceptable-use), the [Cancellation & Refund Policy](/legal/cancellation-refunds), and, when you buy or use credits, a credit top-up, or a membership, the [Top-up & Membership Terms](/legal/top-up-terms). The [Privacy Notice](/legal/privacy) explains how personal data is handled."
           },
           {
             "kind": "paragraph",
@@ -236,7 +236,7 @@
             "kind": "callout",
             "title": "Your booking is with the club",
             "paragraphs": [
-              "The club named in Courtly offers, sells, and delivers its table bookings, classes, 1-1 coaching, packages, and memberships. Your contract for them is with that club, not with Courtly. Courtly is not a party to that contract, does not employ or supervise coaches, does not own or run venues, and is not the agent, partner, or employer of any club, coach, or user."
+              "The club named in Courtly offers, sells, and delivers its table bookings, classes, 1-1 coaching, credit top-ups, and memberships. Your contract for them is with that club, not with Courtly. Courtly is not a party to that contract, does not employ or supervise coaches, does not own or run venues, and is not the agent, partner, or employer of any club, coach, or user."
             ]
           },
           {
@@ -288,7 +288,7 @@
               "hold every licence, registration, qualification, permission, and insurance policy your activities need, and provide proof if we reasonably ask;",
               "choose, screen, supervise, and be responsible for your coaches, staff, and volunteers, especially anyone working with children or vulnerable people, give them only the access they need, and remove it when they leave;",
               "provide safe activities, equipment, and venues, and handle injuries, incidents, and safeguarding concerns properly and promptly;",
-              "give accurate descriptions, prices, qualifications, and tax information, and honour the bookings, credits, packages, and memberships you sell;",
+              "give accurate descriptions, prices, qualifications, and tax information, and honour the bookings, credits, credit top-ups, and memberships you sell;",
               "pay your own taxes, coaches, staff, venues, refunds, chargebacks, fines, and payment-provider charges. Courtly can keep a list of what you owe your coaches, but it does not pay them and the list is not a payslip or legal advice; and",
               "handle personal data you receive through Courtly lawfully, only for the purpose it was shared, and keep your own copies of records you are required to keep."
             ]
@@ -351,12 +351,12 @@
         ]
       },
       {
-        "id": "packages",
-        "title": "Credits, packages, and memberships",
+        "id": "top-ups",
+        "title": "Credits, top-ups, and memberships",
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Credits, packages, and memberships are sold by one club and can be used only at that club, and a club may limit credits to some activities, which is shown before you buy. They are not money, not a deposit, and not a balance held by Courtly. They cannot be exchanged for cash or moved to another club or person, and they may expire. Courtly does not guarantee that a club will continue to operate or honour them. The [Package & Membership Terms](/legal/package-terms) form part of these Terms whenever you buy or use them."
+            "text": "Credits, credit top-ups, and memberships are sold by one club and can be used only at that club. They are not money, not a deposit, and not a balance held by Courtly. They cannot be exchanged for cash or moved to another club or person, and they may expire. Courtly does not guarantee that a club will continue to operate or honour them. The [Top-up & Membership Terms](/legal/top-up-terms) form part of these Terms whenever you buy or use them."
           }
         ]
       },
@@ -512,8 +512,8 @@
     "key": "acceptableUse",
     "title": "Acceptable Use & Safeguarding Policy",
     "summary": "Rules for respectful, lawful use of Courtly, and who is responsible for keeping children and vulnerable people safe.",
-    "version": "2026-12-04.3",
-    "effectiveDate": "2026-12-04",
+    "version": "2026-12-07.1",
+    "effectiveDate": "2026-12-07",
     "sections": [
       {
         "id": "scope",
@@ -638,8 +638,8 @@
     "key": "cancellationRefunds",
     "title": "Cancellation & Refund Policy",
     "summary": "What you get back when you, the club, or the coach cancels or moves a booking. Refunds are the responsibility of the club that sold it.",
-    "version": "2026-12-04.3",
-    "effectiveDate": "2026-12-04",
+    "version": "2026-12-07.1",
+    "effectiveDate": "2026-12-07",
     "sections": [
       {
         "id": "roles",
@@ -650,7 +650,7 @@
           },
           {
             "kind": "paragraph",
-            "text": "Each club sets its own limits for free cancellation. Courtly shows them before you book, applies them when you cancel online, and records the result. The club that sold the booking, package, or membership, not Courtly, is responsible for delivering it and for any refund it owes you. Courtly does not fund, guarantee, or decide refunds."
+            "text": "Each club sets its own limits for free cancellation. Courtly shows them before you book, applies them when you cancel online, and records the result. The club that sold the booking, credit top-up, or membership, not Courtly, is responsible for delivering it and for any refund it owes you. Courtly does not fund, guarantee, or decide refunds."
           },
           {
             "kind": "callout",
@@ -721,12 +721,12 @@
         ]
       },
       {
-        "id": "packages",
-        "title": "Packages and memberships",
+        "id": "top-ups",
+        "title": "Top-ups and memberships",
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Cancelling a booking returns the credits used for it. It does not cancel the package they came from. Unused packages, credits, and memberships are not refunded automatically. Ask the club that sold them. If the club makes a refund, it takes back the unused credits or the membership. See the [Package & Membership Terms](/legal/package-terms)."
+            "text": "Cancelling a booking returns the credits used for it. It does not cancel the credit top-up they came from. Unused credits and memberships are not refunded automatically. Ask the club that sold them. If the club makes a refund, it takes back the unused credits or the membership. See the [Top-up & Membership Terms](/legal/top-up-terms)."
           }
         ]
       },
@@ -757,10 +757,10 @@
   },
   "packageTerms": {
     "key": "packageTerms",
-    "title": "Package & Membership Terms",
-    "summary": "How credits, packages, and memberships at a club work: what you buy, where you can use it, and when it ends.",
-    "version": "2026-12-04.3",
-    "effectiveDate": "2026-12-04",
+    "title": "Top-up & Membership Terms",
+    "summary": "How credits, credit top-ups, and memberships at a club work: what you buy, where you can use it, and when it ends.",
+    "version": "2026-12-07.1",
+    "effectiveDate": "2026-12-07",
     "sections": [
       {
         "id": "club-record",
@@ -768,7 +768,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Every package, membership, and credit belongs to one club. That club sets the price and what is included, is the seller, and is responsible for providing what you book with it and for any refund it owes you. Courtly provides the booking technology, is not a party to the sale, and does not guarantee that the club will honour it."
+            "text": "Every credit top-up, membership, and credit belongs to one club. That club sets the price and what is included, is the seller, and is responsible for providing what you book with it and for any refund it owes you. Courtly provides the booking technology, is not a party to the sale, and does not guarantee that the club will honour it."
           }
         ]
       },
@@ -779,10 +779,9 @@
           {
             "kind": "list",
             "items": [
-              "One credit pays for S$1 of a club’s listed prices. Credits pay for tables, classes, and 1-1 coaching at that club, unless the club limits them.",
-              "A club may limit a package’s credits to some activities, for example tables only. Courtly shows this before you buy and next to your credits. Limited credits cannot be used for anything else.",
+              "One credit pays for S$1 of a club’s listed prices. Credits pay for any table, class, or 1-1 coaching booking at that club.",
               "Credits are a way to book, not money. They are not a deposit, not an e-wallet, and not a balance held by Courtly. They cannot be exchanged for cash, sold, or moved to another person or another club.",
-              "A package may give you more credits than it costs. The extra credits are a discount from the club and have no separate price.",
+              "A credit top-up may give you more credits than it costs. The extra credits are a discount from the club and have no separate price.",
               "You can use your credits to book for someone else, such as your child."
             ]
           }
@@ -794,11 +793,11 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Before you pay, Courtly shows the club, the name of the package or membership, the price, the credits and any limit on what they pay for, or the tables and times a membership covers, and how long it lasts. A purchase is complete only when payment succeeds and the credits or membership appear under Credits in your account. If the club later changes or removes the offer, what you already bought does not change."
+            "text": "Before you pay, Courtly shows the club, the name of the credit top-up or membership, the price, the credits, or the tables and times a membership covers, and how long it lasts. A purchase is complete only when payment succeeds and the credits or membership appear under Credits in your account. If the club later changes or removes the offer, what you already bought does not change."
           },
           {
             "kind": "paragraph",
-            "text": "A club may also give you credits, a package, or a membership after you pay at its counter, or as a gift. The same rules apply."
+            "text": "A club may also give you credits or a membership after you pay at its counter, or as a gift. The same rules apply."
           },
           {
             "kind": "paragraph",
@@ -826,7 +825,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Each package shows how long its credits last, or that they do not expire. You can see when your credits expire under Credits. Credits cannot be used after they expire, and they are not refunded or extended automatically. We try to email you before credits expire, but check the date yourself. You can ask the club for more time, and the club decides. Mandatory legal rights still apply."
+            "text": "Each credit top-up shows how long its credits last, or that they do not expire. You can see when your credits expire under Credits. Credits cannot be used after they expire, and they are not refunded or extended automatically. We try to email you before credits expire, but check the date yourself. You can ask the club for more time, and the club decides. Mandatory legal rights still apply."
           }
         ]
       },
@@ -861,7 +860,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Packages, credits, and memberships are not refunded automatically. Ask the club that sold them. Any refund is owed by the club, not by Courtly. When a club makes a refund, the unused credits or the membership are taken back. This does not limit a remedy required by law."
+            "text": "Credits and memberships are not refunded automatically. Ask the club that sold them. Any refund is owed by the club, not by Courtly. When a club makes a refund, the unused credits or the membership are taken back. This does not limit a remedy required by law."
           }
         ]
       },

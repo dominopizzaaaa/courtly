@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.14.0** · Last updated 2026-12-07
+**Version 5.15.0** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -61,6 +61,11 @@ Screens and code use different words for a few things.
 | Coach, staff, owner | `ClubMember` | One person's role at one club. Not the Stripe or pass kind of member |
 | Player | `ClubPlayer` | A person this club knows |
 | 1-1 | `COACHING` | |
+
+People only ever read "credit top-up". The database, the API path `/packages`, the
+policy key `packageTerms` and `PACKAGE_TERMS` on stored checkout records keep the
+old name on purpose: renaming them would rewrite payment history for nothing anyone
+sees. Old addresses (`/legal/package-terms`, `/manage/<slug>/packages`) redirect.
 
 A request waiting for a coach is an `ACTIVE` booking whose only place is
 `REQUESTED`. It already holds the table and the coach.
@@ -393,7 +398,7 @@ schema `legacy_20261204`. Nothing reads it.
 ## 6. Legal and payment gates
 
 - Policies live in `frontend/src/content/policies.json`. The version names the
-  text (`2026-12-04.3` is the third set that day) and `effectiveDate` is the day.
+  text (`2026-12-07.1` is the first set that day) and `effectiveDate` is the day.
   Their version and
   content hash are repeated in `frontend/src/lib/policies.ts`,
   `backend/src/legal-policy.ts` and `backend/src/payments/compliance.ts`; tests
@@ -410,6 +415,14 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.15.0 — 2026-12-07
+
+Policy set `2026-12-07.1`, approved by the owner: the legal text says credit top-up
+instead of package and no longer says a club may limit credits to some activities.
+The terms are at `/legal/top-up-terms` and club setup at `/manage/<slug>/top-ups`;
+the old addresses redirect. The setup checklist and the Stripe description say
+top-up too.
 
 ### 5.14.0 — 2026-12-07
 

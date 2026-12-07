@@ -107,7 +107,7 @@ describe('production transactional-email origin', () => {
   it('does not treat legal approval as commercial approval', async () => {
     const { config } = await loadProductionConfig({
       PUBLIC_APP_ORIGIN: 'https://courtly.example.com',
-      LEGAL_DOCUMENTS_APPROVED_VERSION: '2026-12-04.3',
+      LEGAL_DOCUMENTS_APPROVED_VERSION: '2026-12-07.1',
       LEGAL_DOCUMENTS_APPROVED_HASH: 'a'.repeat(64),
       PAYMENT_COMMERCIAL_APPROVED_VERSION: ' 2026-09-29 ',
     });
@@ -117,11 +117,11 @@ describe('production transactional-email origin', () => {
   it('keeps legal-document approval separate and never enables marketing', async () => {
     const { config } = await loadProductionConfig({
       PUBLIC_APP_ORIGIN: 'https://courtly.example.com',
-      LEGAL_DOCUMENTS_APPROVED_VERSION: '2026-12-04.3',
+      LEGAL_DOCUMENTS_APPROVED_VERSION: '2026-12-07.1',
       LEGAL_DOCUMENTS_APPROVED_HASH: 'A'.repeat(64),
     });
 
-    expect(config.legalDocumentsApprovedVersion).toBe('2026-12-04.3');
+    expect(config.legalDocumentsApprovedVersion).toBe('2026-12-07.1');
     expect(config.legalDocumentsApprovedHash).toBe('a'.repeat(64));
     expect(config.marketingEnabled).toBe(false);
   });
@@ -129,7 +129,7 @@ describe('production transactional-email origin', () => {
   it('opens production legal acceptance only for the exact version and policy-set hash', async () => {
     await loadProductionConfig({
       PUBLIC_APP_ORIGIN: 'https://courtly.example.com',
-      LEGAL_DOCUMENTS_APPROVED_VERSION: '2026-12-04.3',
+      LEGAL_DOCUMENTS_APPROVED_VERSION: '2026-12-07.1',
     });
     const unapproved = await import('../src/legal-policy.js');
     const unapprovedGate = await import('../src/legal-policy-gate.js');
@@ -141,7 +141,7 @@ describe('production transactional-email origin', () => {
     const approvedHash = unapproved.CURRENT_LEGAL_POLICY_SET_HASH;
     await loadProductionConfig({
       PUBLIC_APP_ORIGIN: 'https://courtly.example.com',
-      LEGAL_DOCUMENTS_APPROVED_VERSION: '2026-12-04.3',
+      LEGAL_DOCUMENTS_APPROVED_VERSION: '2026-12-07.1',
       LEGAL_DOCUMENTS_APPROVED_HASH: approvedHash,
     });
     const approved = await import('../src/legal-policy.js');

@@ -49,6 +49,13 @@ const config: NextConfig = {
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },
+  // Addresses from before credit offers were called top-ups: saved links keep working.
+  async redirects() {
+    return [
+      { source: '/legal/package-terms', destination: '/legal/top-up-terms', permanent: true },
+      { source: '/manage/:slug/packages', destination: '/manage/:slug/top-ups', permanent: true },
+    ];
+  },
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${backendUrl}/api/:path*` }];
   },
