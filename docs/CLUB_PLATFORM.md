@@ -185,7 +185,7 @@ ended, were not cancelled, and are not yet in a payout. An admin pays outside
 Courtly and records the payout. The club chooses whether a late cancellation or
 no-show still pays the coach (default: yes). That rule is applied when it
 happens and kept on the booking (`coachPayDue`), so changing the setting later
-does not rewrite the past, and staff can decide either way for one session; marking attendance afterwards does not undo that decision. Giving a late cancellation back is about the player's money and does not change the coach's pay. That includes a class or 1-1 the club cancelled, which otherwise pays
+does not rewrite the past, and staff can decide either way for one session; marking attendance afterwards does not undo that decision. A no-show taken back is owed again, also when the club changed its rule in between. Giving a late cancellation back is about the player's money and does not change the coach's pay. That includes a class or 1-1 the club cancelled, which otherwise pays
 nothing. A class that ran always pays. Coaches see their own pay only.
 
 ## 8. Cancelling and moving
