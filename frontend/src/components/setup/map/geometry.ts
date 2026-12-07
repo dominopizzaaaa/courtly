@@ -20,12 +20,18 @@ function halfSize(length: number, width: number, rotation: number) {
   const [cos, sin] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
   return { x: (length * cos + width * sin) / 2, y: (length * sin + width * cos) / 2 };
 }
+function footprint(item: MapTable | Exclude<MapDecoration, { x1: number }>) {
+  if (isTable(item)) return halfSize(TABLE.length, TABLE.width, item.rotation);
+  if (item.type === 'CHAIR') return halfSize(50, 50, item.rotation);
+  if (item.type === 'ADMIN_AREA') return { x: item.width / 2, y: item.depth / 2 };
+  return { x: 0, y: 0 };
+}
 export function boxOf(item: MapTable | MapDecoration): Box {
-  if (isTable(item)) {
-    const half = halfSize(TABLE.length, TABLE.width, item.rotation);
+  if (isTable(item) || item.type === 'CHAIR' || item.type === 'ADMIN_AREA') {
+    const half = footprint(item);
     return { left: item.x - half.x, right: item.x + half.x, top: item.y - half.y, bottom: item.y + half.y };
   }
-  if (item.type === 'WALL') return { left: Math.min(item.x1, item.x2), right: Math.max(item.x1, item.x2), top: Math.min(item.y1, item.y2), bottom: Math.max(item.y1, item.y2) };
+  if ('x1' in item) return { left: Math.min(item.x1, item.x2), right: Math.max(item.x1, item.x2), top: Math.min(item.y1, item.y2), bottom: Math.max(item.y1, item.y2) };
   // Doors and labels sit on their point, often right on a wall.
   return { left: item.x, right: item.x, top: item.y, bottom: item.y };
 }
@@ -35,17 +41,23 @@ export function boxAround(items: Array<MapTable | MapDecoration>): Box {
 }
 
 export function shifted<Item extends MapTable | MapDecoration>(item: Item, dx: number, dy: number): Item {
-  if (!isTable(item) && item.type === 'WALL') return { ...item, x1: item.x1 + dx, y1: item.y1 + dy, x2: item.x2 + dx, y2: item.y2 + dy };
+  if (!isTable(item) && 'x1' in item) return { ...item, x1: item.x1 + dx, y1: item.y1 + dy, x2: item.x2 + dx, y2: item.y2 + dy };
   const placed = item as Extract<Item, { x: number; y: number }>;
   return { ...placed, x: placed.x + dx, y: placed.y + dy };
 }
 /** Put one item back inside the room, whole. */
 export function inside<Item extends MapTable | MapDecoration>(item: Item, room: Pick<FloorMap, 'width' | 'height'>): Item {
-  if (!isTable(item) && item.type === 'WALL') {
+  if ('x1' in item) {
     return { ...item, x1: clamp(Math.round(item.x1), 0, room.width), x2: clamp(Math.round(item.x2), 0, room.width), y1: clamp(Math.round(item.y1), 0, room.height), y2: clamp(Math.round(item.y2), 0, room.height) };
   }
-  const placed = item as Extract<Item, { x: number; y: number }>;
-  const half = isTable(item) ? halfSize(TABLE.length, TABLE.width, item.rotation) : { x: 0, y: 0 };
+  const point = item as Extract<Item, { x: number; y: number }>;
+  // A centred area needs a whole-centimetre position even when the room is odd-sized.
+  const placed = 'type' in point && point.type === 'ADMIN_AREA' ? {
+    ...point,
+    width: clamp(Math.round(point.width), 50, room.width - room.width % 2),
+    depth: clamp(Math.round(point.depth), 50, room.height - room.height % 2),
+  } : point;
+  const half = footprint(placed);
   return { ...placed, x: Math.round(clamp(placed.x, Math.ceil(half.x), Math.floor(room.width - half.x))), y: Math.round(clamp(placed.y, Math.ceil(half.y), Math.floor(room.height - half.y))) };
 }
 /** As much of a move as keeps everything in the room, so a group keeps its shape. */

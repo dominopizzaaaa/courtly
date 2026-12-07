@@ -67,6 +67,13 @@ test('a new owner sets up a club and submits it', async ({ page }) => {
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByLabel('Number', { exact: true })).toHaveValue('1');
 
+  const tools = page.getByRole('toolbar', { name: 'Map tools' });
+  for (const feature of ['Divider', 'Chair', 'Admin area']) {
+    await tools.getByRole('button', { name: feature, exact: true }).click();
+  }
+  await page.getByLabel('Area width').fill('3');
+  await page.getByLabel('Area width').press('Enter');
+
   // Leaving asks first; saving then lets go.
   await page.getByRole('button', { name: 'Close the map editor' }).click();
   await expect(page.getByRole('heading', { name: 'Leave without saving?' })).toBeVisible();
@@ -79,25 +86,17 @@ test('a new owner sets up a club and submits it', async ({ page }) => {
   await page.getByRole('button', { name: 'Close the map editor' }).click();
   await expect(page.getByRole('button', { name: 'Edit map' })).toBeVisible();
   await expect(page.getByText('6 tables').first()).toBeVisible();
+  for (const feature of ['Divider', 'Chair', 'Admin area']) {
+    await expect(page.getByRole('img', { name: feature, exact: true })).toBeVisible();
+  }
 
-  // A price change later, and a package limited to tables.
+  // Change the price before offering a package.
   await page.getByRole('button', { name: 'Edit Normal' }).click();
   await page.getByLabel('Price per hour').fill('14');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(/\$14 an hour/)).toBeVisible();
   const slug = /\/manage\/([^/]+)/.exec(page.url())![1];
-  await page.goto(`/manage/${slug}/packages`);
-  await page.getByRole('button', { name: 'Add your first package' }).click();
-  await page.getByLabel('Name').fill('10 + 2 hours');
-  await page.getByLabel('Price', { exact: true }).fill('140');
-  await page.getByLabel('Credits they get').fill('168');
-  await expect(page.getByText(/\$140 gives 168 credits = 12 hours on Normal\./)).toBeVisible();
-  await page.getByText('Only some things').click();
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('For tables only')).toBeVisible();
-  await fitsAndReads(page);
-
-  // Last, the page itself and who is selling.
+  // Finish the club page and business details, then follow the package step.
   await page.goto(`/manage/${slug}/settings`);
   await page.getByLabel('About your club').fill('Six friendly tables in the middle of Toa Payoh.');
   await page.getByLabel('WhatsApp number').fill('8123 4567');
@@ -109,6 +108,20 @@ test('a new owner sets up a club and submits it', async ({ page }) => {
   await page.getByText('No', { exact: true }).click();
   await page.getByRole('button', { name: 'Save business details' }).click();
   await expect(page.getByText('Everything needed is ready.')).toBeVisible();
+  const packageStep = page.getByRole('link', { name: /Add your credit packages/ });
+  await expect(packageStep).toContainText('Next step');
+  await packageStep.click();
+  await page.getByRole('button', { name: 'Add your first package' }).click();
+  await page.getByLabel('Name').fill('10 + 2 hours');
+  await page.getByLabel('Price', { exact: true }).fill('140');
+  await page.getByLabel('Credits they get').fill('168');
+  await expect(page.getByText(/\$140 gives 168 credits = 12 hours on Normal\./)).toBeVisible();
+  await page.getByText('Only some things').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('For tables only')).toBeVisible();
+  await fitsAndReads(page);
+  await page.goto(`/manage/${slug}/settings`);
+  await expect(packageStep).toHaveAccessibleName(/Done: Add your credit packages/);
   await page.getByRole('button', { name: 'Submit for approval' }).click();
   await expect(page.getByRole('heading', { name: 'Courtly is checking your club' })).toBeVisible();
   await expect(page.getByText('Waiting for Courtly to approve your club')).toBeVisible();

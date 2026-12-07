@@ -109,6 +109,8 @@ tennis. Do not bring them back without an owner decision.
   weekday/time windows for one fixed period, with an optional limit on bookings
   per day. One membership holds one table at a time. Its
   owner may use it to book for someone else. No auto-renewal.
+- Credit packages have their own optional setup step once the required club
+  details are complete.
 - Every package has its own validity in days, or none. Admins can extend a
   player's credits. Players are emailed before credits expire.
 - Buying the same pass again before it ends starts the new one when the old one
@@ -155,8 +157,9 @@ tennis. Do not bring them back without an owner decision.
 ## 4. Tables
 
 - A club has one or more **outlets** (addresses), each with one or more
-  **floors** (rooms). Each floor is a canvas holding tables plus walls, doors
-  and labels. Table numbers are unique within an outlet.
+  **floors** (rooms). Each floor is a canvas holding tables plus walls, doors,
+  labels, table tennis dividers, chairs and marked admin areas. These features
+  appear on the player and staff maps. Table numbers are unique within an outlet.
 - A **tier** (Normal, Premium, Private, …) has one hourly price and optional
   peak prices for chosen weekdays and hours. Price is worked out per half hour
   by `pricing.ts`, the only place that does so.

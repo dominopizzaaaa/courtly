@@ -3,6 +3,7 @@
 import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from 'react';
 import type { FloorMap as FloorMapData, MapDecoration, MapTable } from '@/lib/contract';
 import { cn } from '@/lib/utils';
+import { decorationName } from './decoration-name';
 import { readableInk, visibleEdge } from '@/lib/brand';
 
 /** Real size in centimetres. */
@@ -66,7 +67,25 @@ export function FloorMap({ floor, look, onTable, onTablePointerDown, children, u
 }
 
 function Decoration({ decoration }: { decoration: MapDecoration }) {
-  if (decoration.type === 'WALL') return <line x1={decoration.x1} y1={decoration.y1} x2={decoration.x2} y2={decoration.y2} stroke="var(--ink)" strokeWidth="14" strokeLinecap="round" />;
+  if (decoration.type === 'DIVIDER') {
+    const dx = decoration.x2 - decoration.x1;
+    const dy = decoration.y2 - decoration.y1;
+    const length = Math.hypot(dx, dy);
+    const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    return <g role="img" aria-label={decorationName(decoration)} transform={`translate(${decoration.x1} ${decoration.y1}) rotate(${angle})`}>
+      <rect x="-7" y="-7" width={length + 14} height="14" rx="7" fill="var(--muted)" />
+      <line x2={length} stroke="var(--surface)" strokeWidth="4" strokeDasharray="12 8" />
+    </g>;
+  }
+  if (decoration.type === 'CHAIR') return <g role="img" aria-label={decorationName(decoration)} transform={`translate(${decoration.x} ${decoration.y}) rotate(${decoration.rotation})`}>
+    <rect x="-22" y="-22" width="44" height="44" rx="7" fill="var(--surface)" stroke="var(--muted)" strokeWidth="5" />
+    <path d="M-20 -16H20" fill="none" stroke="var(--ink)" strokeWidth="8" strokeLinecap="round" />
+  </g>;
+  if (decoration.type === 'ADMIN_AREA') return <g role="img" aria-label={decorationName(decoration)} transform={`translate(${decoration.x} ${decoration.y})`}>
+    <rect x={-decoration.width / 2} y={-decoration.depth / 2} width={decoration.width} height={decoration.depth} rx="8" fill="var(--surface)" stroke="var(--muted)" strokeWidth="4" strokeDasharray="10 7" />
+    <text textAnchor="middle" dominantBaseline="central" fontSize={Math.min(32, decoration.width / 6, decoration.depth / 2)} fontWeight="600" fill="var(--ink)">Admin area</text>
+  </g>;
+  if ('x1' in decoration) return <line x1={decoration.x1} y1={decoration.y1} x2={decoration.x2} y2={decoration.y2} stroke="var(--ink)" strokeWidth="14" strokeLinecap="round" />;
   if (decoration.type === 'DOOR') return <g transform={`translate(${decoration.x} ${decoration.y}) rotate(${decoration.rotation})`}>
     <line x1={-decoration.width / 2} x2={decoration.width / 2} stroke="var(--surface)" strokeWidth="18" /><path d={`M${-decoration.width / 2} 0V${-decoration.width}A${decoration.width} ${decoration.width} 0 0 1 ${decoration.width / 2} 0`} fill="none" stroke="var(--muted)" strokeWidth="5" />
   </g>;

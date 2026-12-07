@@ -9,7 +9,7 @@ export type Room = FloorMap;
 export type MapItem = MapTable | MapDecoration;
 export type EditorState = {
   rooms: Room[]; roomId: string;
-  /** Tables, walls, doors and labels of the open room. */
+  /** Tables and map features of the open room. */
   selected: string[];
   past: Room[][]; future: Room[][];
   /** Repeats of one small change, such as arrow presses, are one undo step. */
@@ -30,7 +30,7 @@ export type EditorAction =
   | { type: 'resizeRoom'; width: number; height: number }
   | { type: 'select'; ids: string[]; add?: boolean } | { type: 'toggle'; id: string } | { type: 'selectAll' }
   | { type: 'layOut'; count: number; tierId: string }
-  | { type: 'addTable'; tierId: string } | { type: 'addWall' } | { type: 'addDoor' } | { type: 'addLabel'; text: string }
+  | { type: 'addTable'; tierId: string } | { type: 'addWall'; divider?: boolean } | { type: 'addChair' } | { type: 'addAdminArea' } | { type: 'addDoor' } | { type: 'addLabel'; text: string }
   | { type: 'dragStart' } | { type: 'dragEnd' } | { type: 'dragCancel' }
   | { type: 'dragMove'; dx: number; dy: number; leadId: string; reach: number; snap: boolean }
   | { type: 'dragTurn'; id: string; rotation: number }
@@ -42,6 +42,7 @@ export type EditorAction =
   | { type: 'setTier'; ids: string[]; tierId: string }
   | { type: 'place'; id: string; x?: number; y?: number; rotation?: number }
   | { type: 'setLabel'; id: string; text: string }
+  | { type: 'setAdminSize'; id: string; width: number; depth: number }
   | { type: 'setDoorWidth'; id: string; width: number }
   | { type: 'moveToRoom'; id: string; roomId: string }
   | { type: 'numberInOrder'; from: number }
@@ -99,19 +100,18 @@ const withItems = (state: EditorState, ids: string[], change: <Item extends MapI
   return inRoom(state, room => ({ ...room, tables: room.tables.map(apply<MapTable>(room)), decorations: room.decorations.map(apply<MapDecoration>(room)) }), rooms);
 };
 function turned<Item extends MapItem>(item: Item, by: number): Item {
-  if (!isTable(item) && item.type === 'LABEL') return item;
-  if (!isTable(item) && item.type === 'WALL') {
+  if ('x1' in item) {
     const [x, y, angle] = [(item.x1 + item.x2) / 2, (item.y1 + item.y2) / 2, (by * Math.PI) / 180];
     const spin = (px: number, py: number) => [x + (px - x) * Math.cos(angle) - (py - y) * Math.sin(angle), y + (px - x) * Math.sin(angle) + (py - y) * Math.cos(angle)] as const;
     const [[x1, y1], [x2, y2]] = [spin(item.x1, item.y1), spin(item.x2, item.y2)];
     return { ...item, x1, y1, x2, y2 };
   }
-  return { ...item, rotation: normalTurn((item as MapTable).rotation + by) };
+  return 'rotation' in item ? { ...item, rotation: normalTurn(item.rotation + by) } : item;
 }
 /** Near the middle, stepping aside when something is already exactly there. */
 function freeSpot(room: Room) {
   const spot = { x: Math.round(room.width / 2), y: Math.round(room.height / 2) };
-  const middle = (item: MapItem) => (!isTable(item) && item.type === 'WALL' ? { x: (item.x1 + item.x2) / 2, y: (item.y1 + item.y2) / 2 } : item);
+  const middle = (item: MapItem) => ('x1' in item ? { x: (item.x1 + item.x2) / 2, y: (item.y1 + item.y2) / 2 } : item);
   const taken = () => itemsOf(room).map(middle).some(item => Math.abs(item.x - spot.x) < 40 && Math.abs(item.y - spot.y) < 40);
   for (let step = 0; step < 30 && taken(); step += 1) { spot.x += 60; spot.y += 60; if (spot.x > room.width - 100 || spot.y > room.height - 100) { spot.x = 200 + step * 30; spot.y = 200; } }
   return spot;
@@ -169,15 +169,24 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
       const table: MapTable = { id, number: freeNumbers(state.rooms, 1)[0]!, tierId: action.tierId, ...freeSpot(room), rotation: room.tables.at(-1)?.rotation ?? 90 };
       return commit(state, inRoom(state, current => ({ ...current, tables: [...current.tables, inside(table, current)] })), { selected: [id], nextId: state.nextId + 1 });
     }
-    case 'addWall': case 'addDoor': case 'addLabel': {
+    case 'addWall': case 'addDoor': case 'addLabel': case 'addChair': case 'addAdminArea': {
       // Drawings keep this id on the server too, so it must not be reused.
       let nextId = state.nextId;
       const taken = new Set(state.rooms.flatMap(candidate => candidate.decorations.map(item => item.id)));
       while (taken.has(`draw-${nextId}`)) nextId += 1;
       const id = `draw-${nextId}`; const spot = freeSpot(room);
-      const drawing: MapDecoration = action.type === 'addWall' ? { id, type: 'WALL', x1: spot.x - 200, y1: spot.y, x2: spot.x + 200, y2: spot.y }
-        : action.type === 'addDoor' ? { id, type: 'DOOR', x: Math.round(room.width / 2), y: room.height, width: 100, rotation: 0 }
-          : { id, type: 'LABEL', ...spot, text: action.text };
+      let drawing: MapDecoration;
+      switch (action.type) {
+        case 'addWall': {
+          const half = action.divider ? 70 : 200;
+          drawing = { id, type: action.divider ? 'DIVIDER' : 'WALL', x1: spot.x - half, y1: spot.y, x2: spot.x + half, y2: spot.y };
+          break;
+        }
+        case 'addDoor': drawing = { id, type: 'DOOR', x: Math.round(room.width / 2), y: room.height, width: 100, rotation: 0 }; break;
+        case 'addLabel': drawing = { id, type: 'LABEL', ...spot, text: action.text }; break;
+        case 'addChair': drawing = { id, type: 'CHAIR', ...spot, rotation: 0 }; break;
+        case 'addAdminArea': drawing = { id, type: 'ADMIN_AREA', ...spot, width: 240, depth: 160 }; break;
+      }
       return commit(state, inRoom(state, current => ({ ...current, decorations: [...current.decorations, inside(drawing, current)] })), { selected: [id], nextId: nextId + 1 });
     }
 
@@ -192,7 +201,7 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
       return { ...state, rooms: withItems(state, state.selected, item => shifted(item, dx, dy), state.drag), guides: snapped.guides.filter(guide => (guide.axis === 'x' ? dx === snapped.dx : dy === snapped.dy)) };
     }
     case 'dragTurn': return state.drag ? { ...state, rooms: withItems(state, [action.id], item => ('rotation' in item ? { ...item, rotation: normalTurn(action.rotation) } : item), state.drag) } : state;
-    case 'dragWallEnd': return state.drag ? { ...state, rooms: withItems(state, [action.id], item => (!isTable(item) && item.type === 'WALL'
+    case 'dragWallEnd': return state.drag ? { ...state, rooms: withItems(state, [action.id], item => ('x1' in item
       ? { ...item, ...(action.end === 1 ? { x1: action.x, y1: action.y } : { x2: action.x, y2: action.y }) } : item), state.drag) } : state;
     case 'dragEnd': {
       if (!state.drag) return state;
@@ -250,6 +259,7 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
       ...item, ...('x' in item ? { x: action.x ?? item.x, y: action.y ?? item.y } : {}), ...('rotation' in item ? { rotation: normalTurn(action.rotation ?? item.rotation) } : {}),
     })));
     case 'setLabel': return commit(state, withItems(state, [action.id], item => (!isTable(item) && item.type === 'LABEL' ? { ...item, text: action.text.slice(0, 40) } : item)), {}, `label:${action.id}`);
+    case 'setAdminSize': return commit(state, withItems(state, [action.id], item => (!isTable(item) && item.type === 'ADMIN_AREA' ? { ...item, width: action.width, depth: action.depth } : item)));
     case 'setDoorWidth': return commit(state, withItems(state, [action.id], item => (!isTable(item) && item.type === 'DOOR' ? { ...item, width: Math.min(Math.max(Math.round(action.width), 50), 1000) } : item)));
     case 'moveToRoom': {
       const table = allTables(state.rooms).find(candidate => candidate.id === action.id);

@@ -99,7 +99,8 @@ function checklist(club: SettingsRow): ClubSettings['checklist'] {
     { key: 'TABLES', ...atEvery('Set table prices and place your tables on the map', outletHas.TABLES) },
     { key: 'PROFILE', label: club.description && !contact ? 'Add a WhatsApp number, phone or email players can reach you on' : 'Describe your club and say how to contact it', required: true, done: Boolean(club.description) && contact },
     { key: 'BUSINESS_DETAILS', label: 'Fill in your business details', required: true, done: !merchantMissingFields(club).length },
-    { key: 'SELLING', label: 'Add credit packages, memberships, classes or coaching', required: false, done: Object.values(selling).some(count => count > 0) },
+    { key: 'PACKAGES', label: 'Add your credit packages', required: false, done: selling.packages > 0 },
+    { key: 'SELLING', label: 'Add memberships, classes or coaching', required: false, done: selling.passPlans + selling.classTypes + selling.coachingTypes > 0 },
     // The club's own part only. Whether players may pay now also needs it live.
     { key: 'PAYMENTS', label: 'Take card and PayNow payments online', required: false, done: acceptsOnlinePayments(club.paymentAccount, club.currency) },
   ];

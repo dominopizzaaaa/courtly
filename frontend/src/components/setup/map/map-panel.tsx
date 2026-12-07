@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type Dispatch } from 'react';
 import { Copy, RotateCw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { decorationName } from '@/components/map/decoration-name';
 import { Field } from '@/components/ui/form';
 import type { ManageTier, MapDecoration, MapTable } from '@/lib/contract';
 import { cn, money } from '@/lib/utils';
@@ -11,7 +12,6 @@ import { openRoom, selectedItems, type EditorAction, type EditorState } from './
 import { isTable, ROOM_LIMITS } from './geometry';
 
 const metres = (centimetres: number) => Math.round(centimetres) / 100;
-const drawingName = (item: MapDecoration) => (item.type === 'WALL' ? 'Wall' : item.type === 'DOOR' ? 'Door' : `“${item.text || 'Empty label'}”`);
 
 /** Everything the canvas does, as a plain list. It is also where exact numbers go. */
 export function MapPanel({ state, dispatch, tiers }: { state: EditorState; dispatch: Dispatch<EditorAction>; tiers: ManageTier[] }) {
@@ -39,11 +39,11 @@ export function MapPanel({ state, dispatch, tiers }: { state: EditorState; dispa
         </li>;
       })}</ul>
     </section>
-    {room.decorations.length > 0 && <section aria-labelledby="map-drawings"><h2 id="map-drawings" className="font-semibold">Walls, doors and labels</h2>
+    {room.decorations.length > 0 && <section aria-labelledby="map-drawings"><h2 id="map-drawings" className="font-semibold">Map features</h2>
       <ul className="mt-2 space-y-1">{room.decorations.map(item => {
         const open = picked.length === 1 && picked[0]!.id === item.id;
         return <li key={item.id} data-open={open || undefined} className={cn('rounded-xl', open && 'border border-line bg-canvas')}>
-          <button type="button" aria-pressed={state.selected.includes(item.id)} onClick={() => dispatch({ type: 'select', ids: open ? [] : [item.id] })} className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm font-medium hover:bg-sunken">{drawingName(item)}</button>
+          <button type="button" aria-pressed={state.selected.includes(item.id)} onClick={() => dispatch({ type: 'select', ids: open ? [] : [item.id] })} className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm font-medium hover:bg-sunken">{decorationName(item)}</button>
           {open && <DrawingFields item={item} dispatch={dispatch} />}
         </li>;
       })}</ul>
@@ -97,8 +97,16 @@ function DrawingFields({ item, dispatch }: { item: MapDecoration; dispatch: Disp
   return <div className="space-y-3 px-3 pb-3 pt-1">
     {item.type === 'LABEL' && <Field label="Words"><input value={item.text} maxLength={40} onChange={event => dispatch({ type: 'setLabel', id: item.id, text: event.target.value })} /></Field>}
     {item.type === 'DOOR' && <Field label="Width" hint="Metres"><CommitNumber value={metres(item.width)} step={0.1} min={0.5} max={10} onCommit={value => dispatch({ type: 'setDoorWidth', id: item.id, width: value * 100 })} /></Field>}
-    {item.type === 'WALL' && <p className="text-sm text-muted">Drag either end to stretch it, or use the arrow keys on the map to move it.</p>}
-    <Actions dispatch={dispatch} turn={item.type !== 'LABEL'} noun={drawingName(item)} />
+    {item.type === 'ADMIN_AREA' && <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-3">
+      <Field label="Area width" hint="Metres"><CommitNumber value={metres(item.width)} step={0.1} min={0.5} onCommit={value => dispatch({ type: 'setAdminSize', id: item.id, width: value * 100, depth: item.depth })} /></Field>
+      <Field label="Area depth" hint="Metres"><CommitNumber value={metres(item.depth)} step={0.1} min={0.5} onCommit={value => dispatch({ type: 'setAdminSize', id: item.id, width: item.width, depth: value * 100 })} /></Field>
+    </div>}
+    {(item.type === 'CHAIR' || item.type === 'ADMIN_AREA') && <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-3">
+      <Field label="From the left" hint="Metres"><CommitNumber value={metres(item.x)} step={0.1} min={0} onCommit={value => dispatch({ type: 'place', id: item.id, x: value * 100 })} /></Field>
+      <Field label="From the top" hint="Metres"><CommitNumber value={metres(item.y)} step={0.1} min={0} onCommit={value => dispatch({ type: 'place', id: item.id, y: value * 100 })} /></Field>
+    </div>}
+    {'x1' in item && <p className="text-sm text-muted">Drag either end to stretch it, or use the arrow keys on the map to move it.</p>}
+    <Actions dispatch={dispatch} turn={item.type !== 'LABEL' && item.type !== 'ADMIN_AREA'} noun={decorationName(item)} />
   </div>;
 }
 

@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.9.1** · Last updated 2026-12-07
+**Version 5.10.0** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -410,6 +410,11 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.10.0 — 2026-12-07
+
+Club maps can show table tennis dividers, chairs and admin areas. Credit
+packages have a separate optional step in the club setup checklist.
 
 ### 5.9.1 — 2026-12-07
 

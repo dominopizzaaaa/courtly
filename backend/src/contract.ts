@@ -138,8 +138,10 @@ export type FloorMap = {
 };
 export type MapTable = { id: string; number: number; tierId: string; x: number; y: number; rotation: number };
 export type MapDecoration =
-  | { id: string; type: 'WALL'; x1: number; y1: number; x2: number; y2: number }
+  | { id: string; type: 'WALL' | 'DIVIDER'; x1: number; y1: number; x2: number; y2: number }
   | { id: string; type: 'DOOR'; x: number; y: number; width: number; rotation: number }
+  | { id: string; type: 'CHAIR'; x: number; y: number; rotation: number }
+  | { id: string; type: 'ADMIN_AREA'; x: number; y: number; width: number; depth: number }
   | { id: string; type: 'LABEL'; x: number; y: number; text: string };
 export type Tier = {
   id: string; name: string; description: string; color: string; hourlyPrice: number;
@@ -372,7 +374,7 @@ export type ClubSettings = {
   };
   images: ClubImage[];
   /** What is still missing before the club can be submitted. */
-  checklist: Array<{ key: 'OUTLET' | 'HOURS' | 'TABLES' | 'PROFILE' | 'BUSINESS_DETAILS' | 'PAYMENTS' | 'SELLING'; label: string; done: boolean; required: boolean }>;
+  checklist: Array<{ key: 'OUTLET' | 'HOURS' | 'TABLES' | 'PROFILE' | 'BUSINESS_DETAILS' | 'PAYMENTS' | 'PACKAGES' | 'SELLING'; label: string; done: boolean; required: boolean }>;
 };
 type ClubSettingsFields = Partial<Omit<ClubSettings, 'slug' | 'status' | 'statusNote' | 'images' | 'checklist' | 'rules' | 'business'>>
   & { slug?: string; rules?: Partial<BookingRules>; business?: Partial<ClubSettings['business']> };

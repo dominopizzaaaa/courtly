@@ -13,20 +13,26 @@ export const MAX_TABLES = 200;
 const coordinate = z.number().int().min(0).max(20_000);
 const rotation = z.number().int().min(0).max(359);
 const decoration = z.discriminatedUnion('type', [
-  z.object({ id, type: z.literal('WALL'), x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate }).strict(),
+  z.object({ id, type: z.enum(['WALL', 'DIVIDER']), x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate }).strict(),
   z.object({ id, type: z.literal('DOOR'), x: coordinate, y: coordinate, width: z.number().int().min(50).max(1000), rotation }).strict(),
+  z.object({ id, type: z.literal('CHAIR'), x: coordinate, y: coordinate, rotation }).strict(),
+  z.object({ id, type: z.literal('ADMIN_AREA'), x: coordinate, y: coordinate, width: coordinate.min(50), depth: coordinate.min(50) }).strict(),
   z.object({ id, type: z.literal('LABEL'), x: coordinate, y: coordinate, text: text(40).refine(Boolean, 'A label needs some words') }).strict(),
 ]);
 const size = z.number().int().min(300, 'A room is at least 3 metres each way').max(20_000, 'A room is at most 200 metres each way');
 const floor = z.object({
-  id: id.optional(), name: name('each room', 60), width: size, height: size, decorations: z.array(decoration).max(200, 'That is too many walls, doors and labels for one room'),
+  id: id.optional(), name: name('each room', 60), width: size, height: size, decorations: z.array(decoration).max(200, 'A room can have up to 200 map features'),
   tables: z.array(z.object({
     id: id.optional(), number: z.number().int().min(1, 'Table numbers start at 1').max(999, 'Table numbers go up to 999'), tierId: id, x: coordinate, y: coordinate, rotation,
   }).strict()).max(MAX_TABLES),
 }).strict();
 
 const duplicates = <T>(values: T[]) => [...new Set(values.filter((value, index) => values.indexOf(value) !== index))];
-const points = (item: MapDecoration) => item.type === 'WALL' ? [[item.x1, item.y1], [item.x2, item.y2]] : [[item.x, item.y]];
+function points(item: MapDecoration): Array<[number, number]> {
+  if ('x1' in item) return [[item.x1, item.y1], [item.x2, item.y2]];
+  if (item.type === 'ADMIN_AREA') return [[item.x - item.width / 2, item.y - item.depth / 2], [item.x + item.width / 2, item.y + item.depth / 2]];
+  return [[item.x, item.y]];
+}
 
 /** A page opened before maps had a version sends none, and is told to reload. */
 export const saveMapInput = z.object({ version: z.string().max(64).default(''), floors: z.array(floor).min(1, 'Keep at least one room').max(20, 'An outlet can have up to 20 rooms') }).strict()
@@ -38,11 +44,11 @@ export const saveMapInput = z.object({ version: z.string().max(64).default(''), 
     if (repeated.length) problem(`Two tables have the number ${listed(repeated)}. Give each table its own number.`);
     if (duplicates(tables.flatMap(table => table.id ?? [])).length || duplicates(floors.flatMap(room => room.id ?? [])).length) problem('The map lists the same table or room twice. Reload the page and try again.');
     for (const room of floors) {
-      const outside = (x: number, y: number) => x > room.width || y > room.height;
+      const outside = (x: number, y: number) => x < 0 || y < 0 || x > room.width || y > room.height;
       const table = room.tables.find(candidate => outside(candidate.x, candidate.y));
       if (table) problem(`Table ${table.number} is outside ${room.name}. Move it back in or make the room bigger.`);
-      if (room.decorations.some(item => points(item).some(([x, y]) => outside(x!, y!)))) problem(`A wall, door or label is outside ${room.name}. Move it back in or make the room bigger.`);
-      if (duplicates(room.decorations.map(item => item.id)).length) problem('The map lists the same wall, door or label twice. Reload the page and try again.');
+      if (room.decorations.some(item => points(item).some(([x, y]) => outside(x, y)))) problem(`A map feature is outside ${room.name}. Move it back in or make the room bigger.`);
+      if (duplicates(room.decorations.map(item => item.id)).length) problem('The map lists the same map feature twice. Reload the page and try again.');
     }
   });
 

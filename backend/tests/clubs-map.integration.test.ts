@@ -44,6 +44,26 @@ it('swaps two table numbers, moves, retiers and adds in one request', async () =
   expect((await owner.get(`${base()}/audit`)).body.items).toHaveLength(items.length);
 });
 
+it('saves dividers, chairs and admin areas and rejects an area outside the room', async () => {
+  const map = await current();
+  const room = map.floors[0]!;
+  const features = [
+    { id: 'divider', type: 'DIVIDER', x1: 100, y1: 100, x2: 240, y2: 100 },
+    { id: 'chair', type: 'CHAIR', x: 300, y: 100, rotation: 90 },
+    { id: 'admin-area', type: 'ADMIN_AREA', x: 500, y: 240, width: 240, depth: 160 },
+  ] as const;
+  room.decorations.push(...features);
+  const saved = await save(map);
+  expect(saved.status).toBe(200);
+  const stored = await outlet();
+  expect(stored.floors[0]!.decorations).toEqual(room.decorations);
+  const invalid = toInput(stored);
+  const area = invalid.floors[0]!.decorations.find(item => item.type === 'ADMIN_AREA')!;
+  area.x = 0;
+  expect((await save(invalid)).status).toBe(400);
+  expect(await outlet()).toEqual(stored);
+});
+
 describe('a map someone else saved in the meantime', () => {
   const changes: Array<[string, (map: SaveMapInput) => void]> = [
     ['added a table', map => { map.floors[0]!.tables.push({ number: 60, tierId: sample.tiers.normal.id, x: 1000, y: 100, rotation: 0 }); }],

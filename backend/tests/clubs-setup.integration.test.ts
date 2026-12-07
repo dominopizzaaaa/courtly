@@ -77,7 +77,7 @@ describe('a new club', () => {
       business: { legalName: 'Toa Payoh TT', supportEmail: 'Help@Example.com', supportAddress: '1 Lorong 1', gstRegistrationStatus: 'NOT_REGISTERED' },
     });
     expect(updated.body).toMatchObject({ whatsapp: '6581234567', websiteUrl: 'https://www.example.com/', business: { supportEmail: 'help@example.com', pricesIncludeGst: false } });
-    expect(keys(updated.body, false)).toEqual(['SELLING', 'PAYMENTS']);
+    expect(keys(updated.body, false)).toEqual(['PACKAGES', 'SELLING', 'PAYMENTS']);
 
     // The checklist says which outlet is not ready, and what is left of the page.
     const left = async () => ((await owner.get(`${base}/settings`)).body as ClubSettings).checklist.filter(item => item.required && !item.done).map(item => item.label);

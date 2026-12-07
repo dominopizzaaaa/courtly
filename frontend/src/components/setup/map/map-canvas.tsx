@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type KeyboardEvent, type PointerEvent } from 'react';
+import { decorationName } from '@/components/map/decoration-name';
 import { FloorMap } from '@/components/map/floor-map';
 import type { ManageTier, MapDecoration, MapTable } from '@/lib/contract';
 import { itemsOf, openRoom, type EditorAction, type EditorState } from './editor-state';
@@ -121,7 +122,7 @@ export function MapCanvas({ state, dispatch, tiers, zoom, onZoom, several }: {
       const wall = room.decorations.find(item => item.id === current.id);
       const end = { x: Math.round(point.x / 10) * 10, y: Math.round(point.y / 10) * 10 };
       // Walls are nearly always straight, so a slight slope is pulled flat.
-      if (wall?.type === 'WALL' && !event.altKey) {
+      if (wall && 'x1' in wall && !event.altKey) {
         const fixed = current.end === 1 ? { x: wall.x2, y: wall.y2 } : { x: wall.x1, y: wall.y1 };
         if (Math.abs(end.x - fixed.x) < SNAP * 1.5 / scale) end.x = fixed.x;
         if (Math.abs(end.y - fixed.y) < SNAP * 1.5 / scale) end.y = fixed.y;
@@ -191,7 +192,7 @@ function Handles({ item, scale, room, onBegin }: { item: MapTable | MapDecoratio
   const dot = (key: string, { x, y }: Point, title: string, next: Begin) => <g key={key} data-handle={key} className="cursor-grab" onPointerDown={event => { if (event.button === 0) onBegin(event, next); }}>
     <title>{title}</title><circle cx={x} cy={y} r={20 / scale} fill="transparent" /><circle cx={x} cy={y} r={8 / scale} fill="#fff" stroke="var(--ink)" strokeWidth={2.5 / scale} />
   </g>;
-  if (!isTable(item) && item.type === 'WALL') return <>{([1, 2] as const).map(end => dot(`end${end}`, end === 1 ? { x: item.x1, y: item.y1 } : { x: item.x2, y: item.y2 }, 'Drag to stretch this wall', { kind: 'wallEnd', id: item.id, end }))}</>;
+  if ('x1' in item) return <>{([1, 2] as const).map(end => dot(`end${end}`, end === 1 ? { x: item.x1, y: item.y1 } : { x: item.x2, y: item.y2 }, 'Drag to stretch', { kind: 'wallEnd', id: item.id, end }))}</>;
   if (!('rotation' in item)) return null;
   const reach = (isTable(item) ? TABLE.width / 2 : 40) + 30 / scale;
   const spot = (offset: number) => { const angle = ((item.rotation + offset - 90) * Math.PI) / 180; return { x: item.x + Math.cos(angle) * reach, y: item.y + Math.sin(angle) * reach }; };
@@ -207,12 +208,16 @@ function Handles({ item, scale, room, onBegin }: { item: MapTable | MapDecoratio
 function DrawingTarget({ item, scale, selected, onPress, onToggle }: { item: MapDecoration; scale: number; selected: boolean; onPress: (event: PointerEvent) => void; onToggle: () => void }) {
   const wide = Math.max(30, 26 / scale);
   const line = { stroke: 'var(--brand)', strokeWidth: 2 / scale, strokeDasharray: `${5 / scale} ${4 / scale}`, fill: 'none', opacity: selected ? 1 : 0, pointerEvents: 'none' as const };
-  const label = item.type === 'WALL' ? 'Wall' : item.type === 'DOOR' ? 'Door' : `Label: ${item.text || 'empty'}`;
+  const label = decorationName(item);
   let target;
-  if (item.type === 'WALL') target = <><line x1={item.x1} y1={item.y1} x2={item.x2} y2={item.y2} stroke="transparent" strokeWidth={wide} strokeLinecap="round" /><line x1={item.x1} y1={item.y1} x2={item.x2} y2={item.y2} {...line} stroke="#fff" /></>;
+  if ('x1' in item) target = <><line x1={item.x1} y1={item.y1} x2={item.x2} y2={item.y2} stroke="transparent" strokeWidth={wide} strokeLinecap="round" /><line x1={item.x1} y1={item.y1} x2={item.x2} y2={item.y2} {...line} stroke="#fff" /></>;
   else {
-    const size = item.type === 'DOOR' ? { x: -item.width / 2 - 10, y: -item.width - 10, width: item.width + 20, height: item.width + 30 } : (() => { const span = Math.max(item.text.length * 25, 60) + 20; return { x: -span / 2, y: -wide, width: span, height: wide * 2 }; })();
-    target = <g transform={`translate(${item.x} ${item.y}) rotate(${item.type === 'DOOR' ? item.rotation : 0})`}><rect {...size} fill="transparent" /><rect {...size} rx="10" {...line} className="group-focus-visible:opacity-100" /></g>;
+    const size = item.type === 'DOOR' ? { x: -item.width / 2 - 10, y: -item.width - 10, width: item.width + 20, height: item.width + 30 } : (() => {
+      const width = item.type === 'LABEL' ? Math.max(item.text.length * 25, 60) + 20 : item.type === 'ADMIN_AREA' ? item.width : 50;
+      const height = item.type === 'ADMIN_AREA' ? item.depth : item.type === 'CHAIR' ? 50 : wide * 2;
+      return { x: -Math.max(width, wide) / 2, y: -Math.max(height, wide) / 2, width: Math.max(width, wide), height: Math.max(height, wide) };
+    })();
+    target = <g transform={`translate(${item.x} ${item.y}) rotate(${'rotation' in item ? item.rotation : 0})`}><rect {...size} fill="transparent" /><rect {...size} rx="10" {...line} className="group-focus-visible:opacity-100" /></g>;
   }
   return <g data-drawing={item.id} role="button" aria-label={label} aria-pressed={selected} tabIndex={0} className="group cursor-move outline-none" onPointerDown={onPress} onClick={onToggle}
     onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onToggle(); } }}>{target}</g>;
