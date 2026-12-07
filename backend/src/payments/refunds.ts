@@ -5,6 +5,7 @@ import { recordAudit } from '../audit.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockOrder } from '../locks.js';
+import { creditsHeldByPlace } from '../money/credits.js';
 import { formatCredits, formatMoney } from '../money/format.js';
 import { giveBack, lockBooking, placeIn } from '../bookings/ending.js';
 import { claimStaffWrite, DUPLICATE_PAYMENT, giveBackOrder, moneyHeldForPlace, ownRefunds, settleRefunds, takeBackOrder } from '../money/orders.js';
@@ -170,10 +171,26 @@ async function creditsForKeptMoney(tx: Tx, refund: RefundWithParts) {
   const { bookingId } = await tx.place.findUniqueOrThrow({ where: { id: order.placeId }, select: { bookingId: true } });
   const booking = await lockBooking(tx, bookingId);
   const place = placeIn(booking, order.placeId);
+  if (place.status === 'CONFIRMED') { await creditsForCheaperMove(tx, refund, booking, place); return 0; }
   if (place.status !== 'CANCELLED' || place.lateCancel) return 0;
   if (!order.paidAt || !place.cancelledAt || order.paidAt > place.cancelledAt) return 0;
   const kept = Math.min(refund.amount, await moneyHeldForPlace(tx, place.id));
   return kept > 0 ? giveBack(tx, booking, place, null, new Date(), kept) : 0;
+}
+
+/** A move to a cheaper time while this refund was on its way could return only
+ * the money that was staying. Now all of it stays, and the booking costs less
+ * than was paid for it, so the difference becomes credits as the move would
+ * have made it. The refund itself still failed, and the club is told so. */
+async function creditsForCheaperMove(tx: Tx, refund: RefundWithParts, booking: Awaited<ReturnType<typeof lockBooking>>, place: ReturnType<typeof placeIn>) {
+  const spare = Math.min(refund.amount, await creditsHeldByPlace(tx, place.id) + await moneyHeldForPlace(tx, place.id) - place.price);
+  if (spare <= 0) return;
+  const credited = await giveBack(tx, booking, place, null, new Date(), spare);
+  if (credited) await notify(tx, [refund.order.userId!], {
+    type: 'PAYMENT_REFUNDED', businessId: refund.businessId, title: `${formatCredits(credited)} added`,
+    body: `A refund of ${formatMoney(refund.amount, refund.order.currency)} for ${refund.order.description} did not go through. Your booking had moved to a cheaper time meanwhile, so ${refund.order.business.name} gave you the difference as ${formatCredits(credited)}.`,
+    href: `/orders/${refund.orderId}`, email: { key: `refund-kept:${refund.id}`, actionLabel: 'See the payment', essential: true },
+  });
 }
 
 async function recordProviderFailure(refundId: string, error: PaymentProviderError, watched: boolean) {

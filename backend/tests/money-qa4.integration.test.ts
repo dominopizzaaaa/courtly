@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CheckoutReview, OrderDetail } from '../src/contract.js';
+import type { CheckoutReview, MyBooking, OrderDetail } from '../src/contract.js';
 import { prisma } from '../src/db.js';
 import { PaymentProviderError } from '../src/payments/provider.js';
 import { sweepStripePayments } from '../src/payments/sweep.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
-import { balanceOf, newPerson, retryKey } from './helpers/bookings.js';
+import { reviewedCancellation, reviewedMove } from './helpers/booking-review.js';
+import { balanceOf, clubHour, newPerson, noticesTo, retryKey, tableTarget } from './helpers/bookings.js';
 import { acceptance, acceptCards, deliver, succeededEvent, useFakeStripe, type FakeStripe } from './helpers/payments.js';
 import { signIn } from './helpers/session.js';
 
@@ -133,5 +134,54 @@ describe('a refund Stripe never answered', () => {
     } finally {
       await prisma.businessPaymentAccount.update({ where: { businessId: sample.club.id }, data: { deauthorizedAt: null, chargesEnabled: true, payoutsEnabled: true, onboardingState: 'ACTIVE' } });
     }
+  });
+});
+
+describe('a card booking moved to a cheaper time while its refund was on its way', () => {
+  /** A Private table paid by card, with a refund of `amount` that Stripe has taken and not finished. */
+  async function refunding(hour: number, amount: number) {
+    const user = await newPerson('Careful Mover'); const agent = await signIn(user);
+    const held = await ok<MyBooking>(agent.post(`/api/clubs/${sample.club.slug}/bookings`).send({ target: tableTarget(sample, clubHour(sample, 9, hour).at, 7), method: 'CARD', expectedPrice: 1600, idempotencyKey: retryKey() }));
+    const intent = await opened(agent, held.orderId!);
+    await ok(deliver('payment_intent.succeeded', account, succeededEvent(stripe.pay(intent.stripeId), intent.id)));
+    vi.mocked(stripe.provider.createRefund).mockImplementationOnce(async input => ({ id: `re_${randomUUID()}`, paymentIntentId: input.paymentIntentId, amount: input.amount, state: 'PENDING', providerStatus: 'pending', currency: 'SGD', failureCode: null }));
+    await ok(refund(held.orderId!, amount));
+    await ok(agent.post(`/api/me/bookings/${held.placeId}/move`).send(await reviewedMove(agent, held.placeId, { startAt: clubHour(sample, 9, hour).at, tableId: sample.tables[0]!.id, expectedPrice: 1200 })));
+    const row = await prisma.paymentRefund.findFirstOrThrow({ where: { orderId: held.orderId! } });
+    const answer = (status: string) => ok(deliver(status === 'failed' ? 'refund.failed' : 'refund.updated', account, { id: row.providerRefundId, payment_intent: intent.stripeId, status, amount, currency: 'sgd', metadata: { courtlyPaymentRefundId: row.id } }));
+    const cancel = async () => ok(agent.post(`/api/me/bookings/${held.placeId}/cancel`).send(await reviewedCancellation(agent, held.placeId)));
+    return { user, answer, cancel };
+  }
+
+  it('gets the difference as credits when Stripe refuses the refund, and no more than was paid', async () => {
+    const { user, answer, cancel } = await refunding(10, 1600);
+    // All the money was on its way back, so the move had nothing to return.
+    expect(await balanceOf(sample, user.id)).toBe(0);
+    await answer('failed');
+    expect(await balanceOf(sample, user.id)).toBe(400);
+    expect((await noticesTo(user.id)).at(-1)).toMatchObject({ title: '4 credits added', body: expect.stringContaining('moved to a cheaper time') });
+    // Stripe repeating itself adds nothing.
+    await answer('failed');
+    expect(await balanceOf(sample, user.id)).toBe(400);
+    await cancel();
+    expect(await balanceOf(sample, user.id)).toBe(1600);
+  });
+
+  it('gets only what the move could not return when part of the money was staying', async () => {
+    // S$2 was staying, so the move returned 2 credits at once; S$14 was on its way.
+    const { user, answer, cancel } = await refunding(12, 1400);
+    expect(await balanceOf(sample, user.id)).toBe(200);
+    await answer('failed');
+    expect(await balanceOf(sample, user.id)).toBe(400);
+    await cancel();
+    expect(await balanceOf(sample, user.id)).toBe(1600);
+  });
+
+  it('gets nothing more when the refund goes through', async () => {
+    const { user, answer, cancel } = await refunding(14, 1600);
+    await answer('succeeded');
+    expect(await balanceOf(sample, user.id)).toBe(0);
+    await cancel();
+    expect(await balanceOf(sample, user.id)).toBe(0);
   });
 });
