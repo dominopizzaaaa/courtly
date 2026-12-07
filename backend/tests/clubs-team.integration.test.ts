@@ -3,6 +3,7 @@ import request from 'supertest';
 import type { ClubPermission } from '@prisma/client';
 import { app } from '../src/app.js';
 import { prisma } from '../src/db.js';
+import { lockTeam } from '../src/clubs/team-rules.js';
 import { createPerson, createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { signIn } from './helpers/session.js';
 
@@ -209,6 +210,28 @@ describe('invitations', () => {
     expect((await accept(third.link)).status).toBe(410);
     expect((await agent.get('/api/auth/me')).body.clubs).toEqual([]);
     expect((await agent.post('/api/invites/not-a-real-token-at-all-0000000000/accept').send({})).status).toBe(404);
+  });
+
+  it('are not sent or cancelled by someone who lost the team at that moment', async () => {
+    const manager = await staff('Racing Rae', ['TEAM', 'BOOKINGS']);
+    const invited = await person('Never Asked');
+    const standing = (await invite(manager.agent, (await person('Standing Stan')).email, { permissions: ['BOOKINGS'] })).body;
+    const emails = () => prisma.outboundDelivery.count({ where: { recipientEmail: invited.email } });
+    // The owner's change holds the team; both requests have passed the door and wait for it.
+    let sending!: Promise<{ status: number; body: { error?: string } }>; let cancelling!: Promise<{ status: number }>;
+    await prisma.$transaction(async tx => {
+      await lockTeam(tx, sample.club.id);
+      sending = invite(manager.agent, invited.email, { permissions: ['BOOKINGS'] }).then(answer => answer);
+      cancelling = manager.agent.delete(`${base}/invites/${standing.id}`).send({}).then(answer => answer);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      await tx.clubMember.update({ where: { id: manager.member.id }, data: { permissions: ['BOOKINGS'] } });
+    });
+    const [sent, cancelled] = [await sending, await cancelling];
+    expect([sent.status, sent.body.error]).toEqual([403, 'Your access at this club just changed. Reload the page.']);
+    expect(cancelled.status).toBe(403);
+    expect(await prisma.clubInvite.count({ where: { businessId: sample.club.id, email: invited.email } })).toBe(0);
+    expect(await emails()).toBe(0);
+    expect(await prisma.clubInvite.findUniqueOrThrow({ where: { id: standing.id } })).toMatchObject({ revokedAt: null });
   });
 
   it('stop working when whoever sent them can no longer give that access', async () => {

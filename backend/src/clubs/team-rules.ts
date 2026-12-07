@@ -40,6 +40,15 @@ export const roleWords = ({ isCoach, permissions }: Access) => {
   return isCoach ? `a coach${access ? `, with ${access}` : ''}` : access ? `staff, with ${access}` : 'no role';
 };
 
+/** Whoever is changing the team, as they are now. Call it under lockTeam(): the
+ * request was let in before the lock, and their own access may have changed
+ * while it waited. */
+export async function teamManager(tx: Prisma.TransactionClient, memberId: string) {
+  const me = await tx.clubMember.findUniqueOrThrow({ where: { id: memberId } });
+  if (!can(me, 'TEAM')) throw new HttpError(403, 'Your access at this club just changed. Reload the page.');
+  return me;
+}
+
 /** One change to a club's people at a time. */
 export const lockTeam = (tx: Prisma.TransactionClient, businessId: string) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`courtly:team:${businessId}`}, 0))`;

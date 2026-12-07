@@ -10,7 +10,7 @@ import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from '../h
 import { emailClubInvitation, invitationCreateLimit, invitationPersonLimit } from '../invitation-mail.js';
 import { clubInvitationUrl, invitationTokenDigest, newClubInvitationToken } from '../invitation-token.js';
 import { notify, teamWith } from '../notify.js';
-import { assertMayChangeAccess, assertSomeRole, lockTeam, mayInvite, permissionList, roleWords } from './team-rules.js';
+import { assertMayChangeAccess, assertSomeRole, lockTeam, mayInvite, permissionList, roleWords, teamManager } from './team-rules.js';
 
 const LIFETIME_MS = 14 * 24 * 60 * 60_000;
 const inviteInput = z.object({
@@ -58,7 +58,7 @@ teamInvitesRouter.post('/invites', requirePermission('TEAM'), requireRecentAuth,
   const { id, token, tokenKeyId } = newClubInvitationToken();
   const { invite, emailed } = await prisma.$transaction(async tx => {
     await lockTeam(tx, businessId);
-    const me = await tx.clubMember.findUniqueOrThrow({ where: { id: req.member.id } });
+    const me = await teamManager(tx, req.member.id);
     assertMayChangeAccess(me, none, input);
     const person = await tx.user.findUnique({ where: { email: input.email }, include: { clubMemberships: { where: { businessId, active: true } } } });
     if (person?.clubMemberships.length) throw new HttpError(409, `${person.name} is already on the team. Change what they can do from the list.`);
@@ -91,7 +91,7 @@ teamInvitesRouter.delete('/invites/:id', requirePermission('TEAM'), requireRecen
     await lockTeam(tx, businessId);
     const invite = await tx.clubInvite.findFirst({ where: { id: String(req.params.id), businessId, ...open } });
     if (!invite) throw new HttpError(404, 'That invitation was already used or cancelled');
-    assertMayChangeAccess(req.member, invite, { isCoach: false, permissions: [] });
+    assertMayChangeAccess(await teamManager(tx, req.member.id), invite, { isCoach: false, permissions: [] });
     await tx.clubInvite.update({ where: { id: invite.id }, data: { revokedAt: new Date() } });
     await recordAudit(tx, req.auth.user, { businessId, action: 'team.invite-cancelled', resourceType: 'invite', resourceId: invite.id, summary: `Cancelled the invitation for ${invite.email}` });
   });

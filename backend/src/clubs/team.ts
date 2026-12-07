@@ -15,7 +15,7 @@ import { changesTo, wasInput } from './changes.js';
 import { cancelInvitesBeyond } from './invites.js';
 import { cents, id, plural, text } from './input.js';
 import { byOrder } from './json.js';
-import { assertMayChangeAccess, assertSomeRole, lockTeam, permissionList, roleWords } from './team-rules.js';
+import { assertMayChangeAccess, assertSomeRole, lockTeam, permissionList, roleWords, teamManager } from './team-rules.js';
 
 type Tx = Prisma.TransactionClient;
 const memberInclude = { user: { select: { name: true, email: true } }, coachRates: { orderBy: { id: 'asc' } } } satisfies Prisma.ClubMemberInclude;
@@ -69,8 +69,7 @@ async function updateMember(req: TeamRequest, memberId: string, input: z.infer<t
   await prisma.$transaction(async tx => {
     await lockTeam(tx, businessId);
     // Read again under the lock: the actor's own access may just have changed.
-    const me = await tx.clubMember.findUniqueOrThrow({ where: { id: req.member.id } });
-    if (!can(me, 'TEAM')) throw new HttpError(403, 'Your access at this club just changed. Reload the page.');
+    const me = await teamManager(tx, req.member.id);
     const member = await tx.clubMember.findFirst({ where: { id: memberId, businessId }, include: memberInclude });
     if (!member) throw new HttpError(404, 'That person is not on this club’s team');
     const after = { isCoach: input.isCoach ?? member.isCoach, permissions: input.permissions ?? member.permissions, active: input.active ?? member.active };
