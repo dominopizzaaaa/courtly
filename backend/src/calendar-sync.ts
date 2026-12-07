@@ -612,8 +612,14 @@ async function failJob(job: ClaimedJob, error: unknown) {
 export async function processCalendarSyncJobs(until = Infinity) {
   if (!config.googleCalendar.enabled) return 0;
   const jobs = await claimSyncJobs();
-  for (const job of jobs) {
-    if (Date.now() >= until) break;
+  for (const [index, job] of jobs.entries()) {
+    if (Date.now() >= until) {
+      // Out of time. Nothing of these reached Google, so give them back: left
+      // leased, a cancelled session would stay in someone's calendar until the
+      // pass after next.
+      await prisma.calendarSyncJob.updateMany({ where: { id: { in: jobs.slice(index).map(left => left.id) }, leaseToken: job.leaseToken }, data: { leasedUntil: null, leaseToken: null } });
+      break;
+    }
     try {
       await synchronizeBooking(job);
       await finishJob(job);
@@ -726,8 +732,15 @@ async function failBusyRefresh(connection: ClaimedConnection, error: unknown) {
 export async function refreshDueCalendarBusyIntervals(until = Infinity) {
   if (!config.googleCalendar.enabled) return 0;
   const connections = await claimBusyConnections();
-  for (const connection of connections) {
-    if (Date.now() >= until) break;
+  for (const [index, connection] of connections.entries()) {
+    if (Date.now() >= until) {
+      // The same for busy times nobody got to read.
+      await prisma.calendarConnection.updateMany({
+        where: { id: { in: connections.slice(index).map(left => left.id) }, busyRefreshLeaseToken: connection.busyRefreshLeaseToken },
+        data: { busyRefreshLeaseUntil: null, busyRefreshLeaseToken: null },
+      });
+      break;
+    }
     try { await refreshBusyConnection(connection); }
     catch (error) { await failBusyRefresh(connection, error); }
   }
@@ -1031,7 +1044,8 @@ export async function disconnectCalendarInTransaction(tx: DbTransaction, userId:
   return updated;
 }
 
-/** Whatever is claimed but not reached by `until` waits for its lease to end. */
+/** Copies and busy times claimed but not reached by `until` are given back for the
+ * next run. Clean-up work (orphans, disconnects, revocations) waits for its lease. */
 export async function runCalendarWorkerOnce(until = Infinity) {
   for (const step of [processCalendarSyncJobs, processOrphanCalendarProjections, processCalendarDisconnects, processCalendarRevocations, refreshDueCalendarBusyIntervals]) {
     if (Date.now() < until) await step(until);
