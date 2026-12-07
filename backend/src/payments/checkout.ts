@@ -210,7 +210,7 @@ export async function closeCheckoutAttempt(provider: PaymentProvider, intentId: 
     if (disconnected && accountUnreachable(error)) {
       remote = {
         id: intent.providerReference, state: 'CANCELLED' as const, providerStatus: 'unreachable', amount: intent.amount,
-        currency: intent.currency, clientSecret: null, latestChargeId: null, failureCode: 'ACCOUNT_DISCONNECTED',
+        currency: intent.currency, clientSecret: null, latestChargeId: null, failureCode: 'ACCOUNT_DISCONNECTED', paidAt: null,
       };
     } else if (error instanceof PaymentProviderError && error.providerCode === 'payment_intent_unexpected_state') {
       remote = await provider.retrievePaymentIntent(intent.providerReference, context);
@@ -222,8 +222,9 @@ export async function closeCheckoutAttempt(provider: PaymentProvider, intentId: 
 
 /**
  * A purchase whose deal changed can never be paid: the order is closed, then its
- * open attempt at Stripe. Money that arrives anyway finds a closed order and is
- * refunded by applySuccess(). Does nothing when the deal still stands.
+ * open attempt at Stripe. Money that arrives anyway finds a closed order, and
+ * applySuccess() refunds it unless Stripe took it before the club's change.
+ * Does nothing when the deal still stands.
  */
 export async function closeChangedSale(provider: PaymentProvider, orderId: string) {
   const closed = await retryingTransaction(async tx => {

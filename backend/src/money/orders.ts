@@ -100,23 +100,58 @@ export const orderItem = (order: Pick<Order, 'packageId' | 'passPlanId'>): Order
   order.packageId ? { kind: 'PACKAGE', packageId: order.packageId } : order.passPlanId ? { kind: 'PASS', passPlanId: order.passPlanId } : null;
 
 /**
+ * The deal: the price and what the money buys. This is the one list of what
+ * counts as it. A new name, description, category or place in the list does not.
+ */
+export type Deal = { price: number; terms: unknown[] };
+const dealOf = (price: number, terms: OrderSnapshot): Deal => ({ price, terms: terms.kind === 'PACKAGE' ? [terms.credits, terms.validityDays, [...terms.usableFor].sort()]
+  : terms.kind === 'PASS' ? [terms.durationDays, terms.maxBookingsPerDay, terms.windows, [...terms.tierIds].sort()] : [] });
+const sameDeal = (one: Deal, other: Deal) => one.price === other.price && isDeepStrictEqual(one.terms, other.terms);
+const itemRef = (item: OrderItem) => (item.kind === 'PACKAGE' ? { packageId: item.packageId } : { passPlanId: item.passPlanId });
+
+/** The deal a package or membership is on sale at now, or null when it is not on sale. */
+export async function dealOnSale(tx: Tx | PrismaClient, businessId: string, item: OrderItem): Promise<Deal | null> {
+  try { const now = await saleTerms(tx, businessId, item); return dealOf(now.price, now.snapshot); }
+  catch (error) { if (error instanceof HttpError && error.status === 404) return null; throw error; }
+}
+
+/**
+ * Whoever edits or archives a package or membership reads dealOnSale() first and
+ * calls this last, in the same transaction. When the deal it was on sale at is
+ * over, that deal and this moment are kept, so a payment Stripe took before now
+ * can still be honoured: see dealStoodAt().
+ */
+export async function endedDeal(tx: Tx, businessId: string, item: OrderItem, before: Deal | null) {
+  if (!before) return;
+  const now = await dealOnSale(tx, businessId, item);
+  if (now && sameDeal(now, before)) return;
+  await tx.dealChange.create({ data: { businessId, ...itemRef(item), before: before as unknown as Prisma.InputJsonValue, at: new Date() } });
+}
+
+/**
+ * Whether the club was still selling this order's deal at `at`: the first change
+ * recorded at or after that moment ended exactly this deal. A change nobody
+ * recorded (from before Courtly kept them) answers false, which means a refund.
+ */
+export async function dealStoodAt(tx: Tx | PrismaClient, order: Pick<Order, 'businessId' | 'amount' | 'snapshot' | 'packageId' | 'passPlanId'>, at: Date) {
+  const item = orderItem(order);
+  if (!item) return false;
+  const ended = await tx.dealChange.findFirst({ where: { businessId: order.businessId, ...itemRef(item), at: { gte: at } }, orderBy: [{ at: 'asc' }, { id: 'asc' }] });
+  return Boolean(ended) && sameDeal(ended!.before as unknown as Deal, dealOf(order.amount, orderSnapshot(order)));
+}
+
+/**
  * An open purchase does not keep an old deal. When the club has since changed
- * what the buyer was shown as the deal (the price, the credits and how long and
- * for what they work, or a membership's length, tables, times and daily limit),
- * or has taken the item off sale, the unpaid order can no longer be paid and
- * money that still arrives for it goes back. A new name, description or place
- * in the list is not part of the deal. Hold lockOrder() when acting on the answer.
+ * the deal or taken the item off sale, the unpaid order can no longer be paid.
+ * Money that still arrives for it goes back, unless Stripe took it while the
+ * deal still stood. Hold lockOrder() when acting on the answer.
  */
 export async function saleChange(tx: Tx | PrismaClient, order: Pick<Order, 'businessId' | 'method' | 'amount' | 'snapshot' | 'packageId' | 'passPlanId'>): Promise<OrderDetail['saleChange']> {
   const item = orderItem(order);
   if (!item || order.method !== 'CARD') return null;
-  const sold = orderSnapshot(order);
-  let now: Awaited<ReturnType<typeof saleTerms>>;
-  try { now = await saleTerms(tx, order.businessId, item); }
-  catch (error) { if (error instanceof HttpError && error.status === 404) return 'NO_LONGER_ON_SALE'; throw error; }
-  const deal = (terms: OrderSnapshot) => terms.kind === 'PACKAGE' ? [terms.credits, terms.validityDays, [...terms.usableFor].sort()]
-    : terms.kind === 'PASS' ? [terms.durationDays, terms.maxBookingsPerDay, terms.windows, [...terms.tierIds].sort()] : [];
-  return now.price === order.amount && isDeepStrictEqual(deal(now.snapshot), deal(sold)) ? null : 'PRICE_CHANGED';
+  const now = await dealOnSale(tx, order.businessId, item);
+  if (!now) return 'NO_LONGER_ON_SALE';
+  return sameDeal(now, dealOf(order.amount, orderSnapshot(order))) ? null : 'PRICE_CHANGED';
 }
 export const saleChangeWords = (change: NonNullable<OrderDetail['saleChange']>, kind: Order['kind']) => change === 'PRICE_CHANGED'
   ? 'The price changed. Refresh to see the new price.'

@@ -30,6 +30,9 @@ export type ProviderPaymentIntent = {
   clientSecret: string | null;
   latestChargeId: string | null;
   failureCode: string | null;
+  /** When Stripe says the money was taken: its own clock, never ours and never
+   * when the news reached us. Null when Stripe did not say. */
+  paidAt: Date | null;
 };
 
 export type CreateRefundInput = ProviderRequestContext & {

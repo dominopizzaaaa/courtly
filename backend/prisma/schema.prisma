@@ -619,6 +619,7 @@ model Business {
   places                Place[]
   packages              Package[]
   passPlans             PassPlan[]
+  dealChanges           DealChange[]
   passes                Pass[]
   creditLots            CreditLot[]
   creditEntries         CreditEntry[]
@@ -1114,23 +1115,24 @@ model Place {
 
 /// A credit package on sale. Edits never change what was already bought.
 model Package {
-  id           String      @id @default(cuid())
+  id           String       @id @default(cuid())
   businessId   String
-  business     Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business     Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
   name         String
-  description  String      @default("")
+  description  String       @default("")
   /// Heading it is listed under, such as "Table rental".
-  category     String      @default("")
+  category     String       @default("")
   price        Int
   /// Credit cents granted.
   credits      Int
   /// Null never expires.
   validityDays Int?
   /// Empty works for everything.
-  usableFor    CreditUse[] @default([])
-  active       Boolean     @default(true)
-  sortOrder    Int         @default(0)
+  usableFor    CreditUse[]  @default([])
+  active       Boolean      @default(true)
+  sortOrder    Int          @default(0)
   orders       Order[]
+  dealChanges  DealChange[]
 
   @@unique([id, businessId])
   @@index([businessId, active, sortOrder])
@@ -1154,9 +1156,29 @@ model PassPlan {
   tiers             PassPlanTier[]
   passes            Pass[]
   orders            Order[]
+  dealChanges       DealChange[]
 
   @@unique([id, businessId])
   @@index([businessId, active, sortOrder])
+}
+
+/// A deal a package or membership was sold on, and the moment the club ended it
+/// by changing it or taking it off sale. A payment Stripe took before that
+/// moment is still honoured. Written only by endedDeal() in money/orders.ts.
+model DealChange {
+  id         String    @id @default(cuid())
+  businessId String
+  business   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  packageId  String?
+  package    Package?  @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  passPlanId String?
+  passPlan   PassPlan? @relation(fields: [passPlanId], references: [id], onDelete: Cascade)
+  /// The price and terms on sale until `at`: Deal in money/orders.ts.
+  before     Json
+  at         DateTime  @default(now())
+
+  @@index([packageId, at])
+  @@index([passPlanId, at])
 }
 
 model PassPlanTier {

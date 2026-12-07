@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clubWhen } from '../src/club-time.js';
 import type { CalendarBooking, CheckoutReview, MyBooking, OrderDetail, PlayerDetail, Quote, TableSlots, Wallet } from '../src/contract.js';
 import { prisma } from '../src/db.js';
 import { grantCredits } from '../src/money/credits.js';
+import { PaymentProviderError } from '../src/payments/provider.js';
+import { sweepStripePayments } from '../src/payments/sweep.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { reviewedMove } from './helpers/booking-review.js';
 import { balanceOf, clubHour, newPerson, noticesTo, retryKey, tableTarget } from './helpers/bookings.js';
@@ -272,6 +274,159 @@ describe('an open purchase', () => {
       await arrives(intent);
       expect(await prisma.place.findUniqueOrThrow({ where: { id: booked.placeId } })).toMatchObject({ status: 'CONFIRMED', price: 1200, userId: user.id });
     } finally { await prisma.tableTier.update({ where: { id: sample.tiers.normal.id }, data: { hourlyPrice: 1200 } }); }
+  });
+
+  /** Owner decision, 2026-12-07: money Stripe took before the club's change is
+   * honoured on the terms it was sold, however late the news reaches Courtly. */
+  describe('paid at Stripe before the club changed the deal', () => {
+    const second = (date = new Date()) => new Date(Math.floor(date.getTime() / 1000) * 1000);
+    /** The club changes it the way clubs do: in setup. */
+    const edit = (path: string, id: string, body: object) => ok(owner.patch(manage(`/${path}/${id}`)).send(body));
+    const archive = (path: string, id: string) => ok(owner.delete(manage(`/${path}/${id}`)));
+    /** Stripe's news of a payment it took at `paidAt`, reaching Courtly now. */
+    const news = (intent: { id: string; stripeId: string }, paidAt: Date, eventId = `evt_${randomUUID()}`) =>
+      ok(deliver('payment_intent.succeeded', account, succeededEvent(stripe.pay(intent.stripeId, paidAt), intent.id), { id: eventId, created: paidAt.getTime() / 1000 }));
+    const changes = (packageId: string) => prisma.dealChange.findMany({ where: { packageId }, orderBy: { at: 'asc' } });
+    const titles = async (userId: string) => (await noticesTo(userId)).map(notice => notice.title);
+    async function open() {
+      const item = await pack();
+      const { user, agent, order } = await buyer({ kind: 'PACKAGE', packageId: item.id });
+      return { item, user, agent, order, intent: await opened(agent, order.id) };
+    }
+
+    it('is delivered once on the terms it was sold, also when the news comes twice', async () => {
+      const { item, user, agent, order, intent } = await open();
+      const paidAt = second();
+      await edit('packages', item.id, { price: 13000, credits: 20000 });
+      // Nobody can start or confirm a payment at the old deal any more.
+      expect(await review(agent, order.id)).toMatchObject(PRICE_CHANGED);
+      const eventId = `evt_${randomUUID()}`;
+      await news(intent, paidAt, eventId);
+      await news(intent, paidAt, eventId);
+      await news(intent, paidAt);
+      await sweepStripePayments(stripe.provider);
+      expect(await orderNow(order.id)).toMatchObject({ status: 'PAID', amount: 12000, refundedAmount: 0, refunds: [], paymentIntents: [{ id: intent.id, status: 'SUCCEEDED' }] });
+      // What they were sold: 144 credits for S$120, not the new 200 for S$130.
+      expect(await balanceOf(sample, user.id)).toBe(14400);
+      expect(await prisma.creditLot.count({ where: { orderId: order.id } })).toBe(1);
+      expect(stripe.provider.createRefund).not.toHaveBeenCalled();
+      expect(await titles(user.id)).not.toContain('Your S$120 is being refunded');
+    });
+
+    it('goes back in full when Stripe took it after the change', async () => {
+      const { item, user, order, intent } = await open();
+      await edit('packages', item.id, { price: 13000 });
+      await news(intent, new Date(second().getTime() + 2000));
+      const after = await orderNow(order.id);
+      expect(after).toMatchObject({ status: 'REFUNDED', refundedAmount: 12000 });
+      expect(after.refunds).toMatchObject([{ amount: 12000, status: 'SUCCEEDED', reason: expect.stringContaining('the club changed its price before the payment arrived') }]);
+      expect(await balanceOf(sample, user.id)).toBe(0);
+      expect(await prisma.creditLot.count({ where: { orderId: order.id } })).toBe(0);
+    });
+
+    it('counts a payment at the very moment of the change as before it, and one a moment later as after', async () => {
+      for (const [later, status] of [[0, 'PAID'], [1000, 'REFUNDED']] as const) {
+        const { item, order, intent } = await open();
+        await edit('packages', item.id, { validityDays: 90 });
+        const [change] = await changes(item.id);
+        const at = second(new Date(Date.now() - 60_000));
+        await prisma.dealChange.update({ where: { id: change!.id }, data: { at } });
+        await news(intent, new Date(at.getTime() + later));
+        expect(await orderNow(order.id)).toMatchObject({ status });
+        stripe = useFakeStripe();
+      }
+    });
+
+    it('is delivered when the club took it off sale afterwards, a membership too', async () => {
+      const { item, user, order, intent } = await open();
+      const paidAt = second();
+      await archive('packages', item.id);
+      await news(intent, paidAt);
+      expect(await orderNow(order.id)).toMatchObject({ status: 'PAID', refunds: [] });
+      expect(await balanceOf(sample, user.id)).toBe(14400);
+
+      const plan = await prisma.passPlan.create({ data: { businessId: sample.club.id, name: 'Evening month', price: 9000, durationDays: 30, tiers: { create: [{ tierId: sample.tiers.normal.id }] } } });
+      const member = await buyer({ kind: 'PASS', passPlanId: plan.id });
+      const attempt = await opened(member.agent, member.order.id);
+      const paid = second();
+      await edit('pass-plans', plan.id, { durationDays: 20, tierIds: [sample.tiers.normal.id, sample.tiers.premium.id] });
+      await news(attempt, paid);
+      expect(await orderNow(member.order.id)).toMatchObject({ status: 'PAID', refunds: [] });
+      const pass = await prisma.pass.findFirstOrThrow({ where: { orderId: member.order.id } });
+      expect(pass.endsAt.getTime() - pass.startsAt.getTime()).toBe(30 * DAY);
+      expect(pass.tierIds).toEqual([sample.tiers.normal.id]);
+    });
+
+    it('is still delivered, once, after the page closed the order without reaching Stripe', async () => {
+      const { item, user, agent, order, intent } = await open();
+      const paidAt = second();
+      stripe.pay(intent.stripeId, paidAt);
+      await edit('packages', item.id, { price: 13000 });
+      // The page notices the change while Stripe cannot be asked about the payment.
+      vi.mocked(stripe.provider.cancelPaymentIntent).mockRejectedValueOnce(new PaymentProviderError('PROVIDER_UNAVAILABLE', { status: 503, transient: true }));
+      expect(await pay(agent, order.id, intent.seen)).toMatchObject(PRICE_CHANGED);
+      expect(await orderNow(order.id)).toMatchObject({ status: 'CANCELLED', refunds: [], paymentIntents: [{ status: 'REQUIRES_CONFIRMATION' }] });
+      expect(await balanceOf(sample, user.id)).toBe(0);
+
+      const eventId = `evt_${randomUUID()}`;
+      await Promise.all([news(intent, paidAt, eventId), news(intent, paidAt), sweepStripePayments(stripe.provider)]);
+      await news(intent, paidAt, eventId);
+      await sweepStripePayments(stripe.provider);
+      expect(await orderNow(order.id)).toMatchObject({ status: 'PAID', refundedAmount: 0, refunds: [], paymentIntents: [{ status: 'SUCCEEDED' }] });
+      expect(await balanceOf(sample, user.id)).toBe(14400);
+      expect(await prisma.creditLot.count({ where: { orderId: order.id } })).toBe(1);
+      expect(stripe.provider.createRefund).not.toHaveBeenCalled();
+    });
+
+    it('is delivered at once when closing the order finds the payment at Stripe', async () => {
+      const { item, user, agent, order, intent } = await open();
+      stripe.pay(intent.stripeId, second());
+      await edit('packages', item.id, { price: 13000 });
+      await ok(agent.post(`/api/me/orders/${order.id}/checkout/refresh`).send({}));
+      expect(await orderNow(order.id)).toMatchObject({ status: 'PAID', refunds: [] });
+      expect(await balanceOf(sample, user.id)).toBe(14400);
+    });
+
+    it('goes back as before when Stripe does not say when it was paid', async () => {
+      const { item, user, agent, order, intent } = await open();
+      stripe.pay(intent.stripeId, null);
+      await edit('packages', item.id, { price: 13000 });
+      await ok(agent.post(`/api/me/orders/${order.id}/checkout/refresh`).send({}));
+      expect(await orderNow(order.id)).toMatchObject({ status: 'REFUNDED', refundedAmount: 12000 });
+      expect(await balanceOf(sample, user.id)).toBe(0);
+    });
+
+    it('follows the deal that was on sale at that moment when the club changes it more than once', async () => {
+      for (const [paidAfterFirst, status] of [[false, 'PAID'], [true, 'REFUNDED']] as const) {
+        const { item, order, intent } = await open();
+        await edit('packages', item.id, { price: 13000 });
+        await edit('packages', item.id, { price: 14000 });
+        const [first, last] = await changes(item.id);
+        const t = second(new Date(Date.now() - 600_000));
+        await prisma.dealChange.update({ where: { id: first!.id }, data: { at: t } });
+        await prisma.dealChange.update({ where: { id: last!.id }, data: { at: new Date(t.getTime() + 120_000) } });
+        // Paid a minute before the first change, or a minute after it: then the
+        // deal on sale was already another one, whatever came later.
+        await news(intent, new Date(t.getTime() + (paidAfterFirst ? 60_000 : -60_000)));
+        expect(await orderNow(order.id)).toMatchObject({ status });
+        stripe = useFakeStripe();
+      }
+    });
+
+    it('keeps the moment a deal ended only when the deal really ended', async () => {
+      const item = await pack();
+      await edit('packages', item.id, { name: 'Ten hours, renamed', description: 'Words only.', category: 'Tables' });
+      expect(await changes(item.id)).toEqual([]);
+      await edit('packages', item.id, { price: 13000 });
+      await archive('packages', item.id);
+      // Not on sale, so no deal ends: neither by an edit nor by bringing it back.
+      await edit('packages', item.id, { credits: 15000 });
+      await edit('packages', item.id, { active: true });
+      expect((await changes(item.id)).map(change => change.before)).toEqual([
+        { price: 12000, terms: [14400, 180, []] }, { price: 13000, terms: [14400, 180, []] },
+      ]);
+      expect((await changes(item.id)).every(change => change.businessId === sample.club.id)).toBe(true);
+    });
   });
 });
 

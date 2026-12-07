@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockOrder } from '../locks.js';
-import { DUPLICATE_PAYMENT, deliverOrder, saleChange } from '../money/orders.js';
+import { DUPLICATE_PAYMENT, dealStoodAt, deliverOrder, saleChange } from '../money/orders.js';
 import { formatMoney } from '../money/format.js';
 import { notify, teamWith } from '../notify.js';
 import type { PaymentProvider, ProviderPaymentIntent } from './provider.js';
@@ -33,6 +33,9 @@ export function providerIntentFromWebhook(event: StripeWebhookEvent): ProviderPa
     id: object.id, state, providerStatus: object.status, amount: object.amount, currency: object.currency.toUpperCase(), clientSecret: null,
     latestChargeId: typeof object.latest_charge === 'string' ? object.latest_charge : null,
     failureCode: typeof lastError.code === 'string' ? lastError.code : null,
+    // The event carries the charge only by its id. Stripe makes this event at
+    // the moment the payment succeeds and signs that time, however late it is delivered.
+    paidAt: state === 'SUCCEEDED' ? event.createdAt : null,
   };
 }
 
@@ -63,15 +66,21 @@ async function applySuccess(tx: Tx, intentId: string, provider: ProviderPaymentI
     && await tx.order.count({ where: { placeId: order.placeId, status: { in: ['PENDING', 'PAID'] } } }) > 0);
   // An open purchase never keeps an old deal: money for a package or membership
   // the club has since changed or stopped selling goes back, also when nobody
-  // had closed the order yet.
-  const changed = alreadyPaid || order.status !== 'PENDING' ? null : await saleChange(tx, order);
+  // had closed the order yet. Except money Stripe took while that deal still
+  // stood and only the news was late: that is honoured on the terms it was sold,
+  // also when the page has closed the order in the meantime. Stripe's own
+  // payment time decides, and without one the money goes back.
+  const changed = alreadyPaid || !['PENDING', 'CANCELLED'].includes(order.status) ? null : await saleChange(tx, order);
+  const honoured = changed !== null && provider.paidAt !== null && await dealStoodAt(tx, order, provider.paidAt);
+  const closed = order.status === 'CANCELLED' && !honoured;
   const refundReason = alreadyPaid ? 'another payment already covers it'
     : intent.business.status !== 'LIVE' ? 'the club is no longer taking bookings'
-      : changed === 'PRICE_CHANGED' ? 'the club changed its price before the payment arrived'
-        : changed === 'NO_LONGER_ON_SALE' ? 'the club stopped selling it before the payment arrived'
-          : order.status === 'CANCELLED' || await deliverOrder(tx, order, eventAt) === 'GONE'
-            ? order.kind === 'PLACE' ? 'the place was released before the payment arrived' : 'the purchase was closed before the payment arrived'
-            : null;
+      : closed ? order.kind === 'PLACE' ? 'the place was released before the payment arrived' : 'the purchase was closed before the payment arrived'
+        : changed === 'PRICE_CHANGED' && !honoured ? 'the club changed its price before the payment arrived'
+          : changed === 'NO_LONGER_ON_SALE' && !honoured ? 'the club stopped selling it before the payment arrived'
+            : await deliverOrder(tx, order, eventAt) === 'GONE'
+              ? order.kind === 'PLACE' ? 'the place was released before the payment arrived' : 'the purchase was closed before the payment arrived'
+              : null;
   const paid = await tx.paymentIntent.update({ where: { id: intent.id }, data: {
     status: 'SUCCEEDED', confirmedAt: eventAt, failedAt: null, failureCode: alreadyPaid ? DUPLICATE_PAYMENT : null,
     lastProviderEventAt: eventAt, providerChargeReference: provider.latestChargeId,
