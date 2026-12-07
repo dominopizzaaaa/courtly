@@ -62,6 +62,30 @@ describe('access', () => {
     expect(JSON.stringify(alerts)).toContain('You are now a coach, with access to bookings and the team.');
   });
 
+  it('leaves someone who left the team as they were, until they are brought back', async () => {
+    const manager = await staff('Tess TeamOnly', ['TEAM']);
+    const former = await staff('Fay Former', ['BOOKINGS']);
+    const patch = (agent: Agent, body: object) => agent.patch(`${base}/members/${former.member.id}`).send(body);
+    expect((await owner.delete(`${base}/members/${former.member.id}`).send({})).body.active).toBe(false);
+    const told = () => prisma.notification.count({ where: { userId: former.user.id } });
+    const history = () => prisma.businessAuditEvent.count({ where: { businessId: sample.club.id, resourceId: former.member.id } });
+    const [alerts, rows] = [await told(), await history()];
+    // Nobody is being removed, so "may remove" is not the rule: nothing may be written onto them.
+    for (const body of [{ permissions: ['BOOKINGS', 'PLAYERS', 'CATALOGUE', 'MONEY', 'TEAM', 'SETTINGS'], isCoach: true }, { permissions: ['MONEY'] }, { permissions: [] }, { isCoach: true }]) {
+      const refused = await patch(manager.agent, body);
+      expect([refused.status, refused.body.error]).toEqual([409, 'Fay Former is no longer on the team. Bring them back first, then change what they do.']);
+    }
+    expect((await patch(owner, { permissions: ['MONEY'] })).status).toBe(409);
+    expect(await prisma.clubMember.findUniqueOrThrow({ where: { id: former.member.id } })).toMatchObject({ active: false, isCoach: false, permissions: ['BOOKINGS'] });
+    expect([await told(), await history()]).toEqual([alerts, rows]);
+    // Removing them again is nothing new either.
+    expect((await manager.agent.delete(`${base}/members/${former.member.id}`).send({})).status).toBe(200);
+    expect([await told(), await history()]).toEqual([alerts, rows]);
+    // Coming back is giving access, so it follows the same rule as giving it.
+    expect((await patch(manager.agent, { active: true })).status).toBe(403);
+    expect((await patch(owner, { active: true })).body).toMatchObject({ active: true, isCoach: false, permissions: ['BOOKINGS'] });
+  });
+
   it('needs the password again, except for a coach’s page', async () => {
     const helper = await staff('Quiet Helper', ['BOOKINGS']);
     const stale = await signIn(sample.owner);

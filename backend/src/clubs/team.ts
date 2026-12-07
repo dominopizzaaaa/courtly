@@ -69,6 +69,10 @@ async function updateMember(req: TeamRequest, memberId: string, input: z.infer<t
     const after = { isCoach: input.isCoach ?? member.isCoach, permissions: input.permissions ?? member.permissions, active: input.active ?? member.active };
     const accessChanged = after.isCoach !== member.isCoach || after.active !== member.active || permissionList(after.permissions).join() !== permissionList(member.permissions).join();
 
+    // Someone who left has no access to edit. Without this, "may remove" below
+    // would be the only rule for writing onto them, and the owner would bring
+    // back whatever was written. Coming back is the one change, checked in full.
+    if (!member.active && !after.active && accessChanged) throw new HttpError(409, `${member.user.name} is no longer on the team. Bring them back first, then change what they do.`);
     if (member.isOwner) {
       if (me.id !== member.id) throw new HttpError(403, 'Only the owner can change their own details.');
       if (input.permissions || input.active === false) throw new HttpError(409, 'The owner always has full access and can’t be removed.');
