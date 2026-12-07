@@ -141,6 +141,7 @@ export type MapDecoration =
   | { id: string; type: 'WALL' | 'DIVIDER'; x1: number; y1: number; x2: number; y2: number }
   | { id: string; type: 'DOOR'; x: number; y: number; width: number; rotation: number }
   | { id: string; type: 'CHAIR'; x: number; y: number; rotation: number }
+  | { id: string; type: 'FRIDGE'; x: number; y: number; rotation: number }
   | { id: string; type: 'ADMIN_AREA'; x: number; y: number; width: number; depth: number }
   | { id: string; type: 'LABEL'; x: number; y: number; text: string };
 export type Tier = {

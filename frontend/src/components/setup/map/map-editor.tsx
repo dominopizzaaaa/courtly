@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Armchair, Copy, DoorOpen, Fence, PanelsTopLeft, Grid2x2Plus, Minus, Plus, Redo2, RotateCw, SquareDashedMousePointer, Trash2, Type, Undo2, X } from 'lucide-react';
+import { Armchair, Copy, DoorOpen, Fence, Grid2x2Plus, Minus, PanelsTopLeft, Plus, Redo2, Refrigerator, RotateCw, SquareDashedMousePointer, Trash2, Type, Undo2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DialogPanel } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/form';
@@ -69,7 +69,8 @@ export default function MapEditor({ outlet, tiers, slug, onSaved, onClose }: {
         <Tool icon={Minus} label="Wall" onClick={() => dispatch({ type: 'addWall' })} />
         <Tool icon={DoorOpen} label="Door" onClick={() => dispatch({ type: 'addDoor' })} />
         <Tool icon={Fence} label="Divider" onClick={() => dispatch({ type: 'addWall', divider: true })} />
-        <Tool icon={Armchair} label="Chair" onClick={() => dispatch({ type: 'addChair' })} />
+        <Tool icon={Armchair} label="Chair" onClick={() => dispatch({ type: 'addFurniture', furniture: 'CHAIR' })} />
+        <Tool icon={Refrigerator} label="Fridge" onClick={() => dispatch({ type: 'addFurniture', furniture: 'FRIDGE' })} />
         <Tool icon={PanelsTopLeft} label="Admin area" onClick={() => dispatch({ type: 'addAdminArea' })} />
         <Tool icon={Type} label="Label" onClick={() => dispatch({ type: 'addLabel', text: 'Front desk' })} />
         <Divider />

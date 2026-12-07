@@ -3,6 +3,7 @@
 import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from 'react';
 import type { FloorMap as FloorMapData, MapDecoration, MapTable } from '@/lib/contract';
 import { cn } from '@/lib/utils';
+import { furniture } from './furniture';
 import { decorationName } from './decoration-name';
 import { readableInk, visibleEdge } from '@/lib/brand';
 
@@ -78,9 +79,17 @@ function Decoration({ decoration }: { decoration: MapDecoration }) {
     </g>;
   }
   if (decoration.type === 'CHAIR') return <g role="img" aria-label={decorationName(decoration)} transform={`translate(${decoration.x} ${decoration.y}) rotate(${decoration.rotation})`}>
-    <rect x="-22" y="-22" width="44" height="44" rx="7" fill="var(--surface)" stroke="var(--muted)" strokeWidth="5" />
-    <path d="M-20 -16H20" fill="none" stroke="var(--ink)" strokeWidth="8" strokeLinecap="round" />
+    <path d="M-18 12V22M18 12V22" stroke="var(--ink)" strokeWidth="5" strokeLinecap="round" />
+    <rect x="-19" y="-9" width="38" height="29" rx="6" fill="var(--surface)" stroke="var(--ink)" strokeWidth="4" />
+    <path d="M-21 -6V-13Q-21 -23 0 -23Q21 -23 21 -13V-6Q0 -13 -21 -6Z" fill="var(--muted)" stroke="var(--ink)" strokeWidth="3" />
   </g>;
+  if (decoration.type === 'FRIDGE') {
+    const { width, depth } = furniture.FRIDGE;
+    return <g role="img" aria-label={decorationName(decoration)} transform={`translate(${decoration.x} ${decoration.y}) rotate(${decoration.rotation})`}>
+      <rect x={-width / 2 + 2} y={-depth / 2 + 2} width={width - 4} height={depth - 4} rx="8" fill="var(--surface)" stroke="var(--ink)" strokeWidth="4" />
+      <path d="M-33 -10H33M20 -27V-19M20 0V15" fill="none" stroke="var(--ink)" strokeWidth="4" strokeLinecap="round" />
+    </g>;
+  }
   if (decoration.type === 'ADMIN_AREA') return <g role="img" aria-label={decorationName(decoration)} transform={`translate(${decoration.x} ${decoration.y})`}>
     <rect x={-decoration.width / 2} y={-decoration.depth / 2} width={decoration.width} height={decoration.depth} rx="8" fill="var(--surface)" stroke="var(--muted)" strokeWidth="4" strokeDasharray="10 7" />
     <text textAnchor="middle" dominantBaseline="central" fontSize={Math.min(32, decoration.width / 6, decoration.depth / 2)} fontWeight="600" fill="var(--ink)">Admin area</text>

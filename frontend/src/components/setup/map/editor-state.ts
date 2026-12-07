@@ -1,5 +1,5 @@
 import type { FloorMap, MapDecoration, MapTable, SaveMapInput } from '@/lib/contract';
-import { boundedShift, boxAround, boxOf, inside, isTable, layOutGrid, normalTurn, ROOM_LIMITS, shifted, snapShift, type Guide } from './geometry';
+import { adminResize, boundedShift, boxAround, boxOf, inside, isTable, layOutGrid, normalTurn, ROOM_LIMITS, shifted, snapShift, type Guide } from './geometry';
 
 /**
  * The map editor's state and every change to it. Pure: the canvas, the list and
@@ -30,10 +30,11 @@ export type EditorAction =
   | { type: 'resizeRoom'; width: number; height: number }
   | { type: 'select'; ids: string[]; add?: boolean } | { type: 'toggle'; id: string } | { type: 'selectAll' }
   | { type: 'layOut'; count: number; tierId: string }
-  | { type: 'addTable'; tierId: string } | { type: 'addWall'; divider?: boolean } | { type: 'addChair' } | { type: 'addAdminArea' } | { type: 'addDoor' } | { type: 'addLabel'; text: string }
+  | { type: 'addTable'; tierId: string } | { type: 'addWall'; divider?: boolean } | { type: 'addFurniture'; furniture: 'CHAIR' | 'FRIDGE' } | { type: 'addAdminArea' } | { type: 'addDoor' } | { type: 'addLabel'; text: string }
   | { type: 'dragStart' } | { type: 'dragEnd' } | { type: 'dragCancel' }
   | { type: 'dragMove'; dx: number; dy: number; leadId: string; reach: number; snap: boolean }
   | { type: 'dragTurn'; id: string; rotation: number }
+  | { type: 'dragAdminResize'; id: string; dx: number; dy: number }
   | { type: 'dragWallEnd'; id: string; end: 1 | 2; x: number; y: number }
   | { type: 'nudge'; dx: number; dy: number }
   | { type: 'turn'; by: number }
@@ -169,7 +170,7 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
       const table: MapTable = { id, number: freeNumbers(state.rooms, 1)[0]!, tierId: action.tierId, ...freeSpot(room), rotation: room.tables.at(-1)?.rotation ?? 90 };
       return commit(state, inRoom(state, current => ({ ...current, tables: [...current.tables, inside(table, current)] })), { selected: [id], nextId: state.nextId + 1 });
     }
-    case 'addWall': case 'addDoor': case 'addLabel': case 'addChair': case 'addAdminArea': {
+    case 'addWall': case 'addDoor': case 'addLabel': case 'addFurniture': case 'addAdminArea': {
       // Drawings keep this id on the server too, so it must not be reused.
       let nextId = state.nextId;
       const taken = new Set(state.rooms.flatMap(candidate => candidate.decorations.map(item => item.id)));
@@ -184,7 +185,7 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
         }
         case 'addDoor': drawing = { id, type: 'DOOR', x: Math.round(room.width / 2), y: room.height, width: 100, rotation: 0 }; break;
         case 'addLabel': drawing = { id, type: 'LABEL', ...spot, text: action.text }; break;
-        case 'addChair': drawing = { id, type: 'CHAIR', ...spot, rotation: 0 }; break;
+        case 'addFurniture': drawing = { id, type: action.furniture, ...spot, rotation: 0 }; break;
         case 'addAdminArea': drawing = { id, type: 'ADMIN_AREA', ...spot, width: 240, depth: 160 }; break;
       }
       return commit(state, inRoom(state, current => ({ ...current, decorations: [...current.decorations, inside(drawing, current)] })), { selected: [id], nextId: nextId + 1 });
@@ -203,6 +204,8 @@ export function reduce(state: EditorState, action: EditorAction): EditorState {
     case 'dragTurn': return state.drag ? { ...state, rooms: withItems(state, [action.id], item => ('rotation' in item ? { ...item, rotation: normalTurn(action.rotation) } : item), state.drag) } : state;
     case 'dragWallEnd': return state.drag ? { ...state, rooms: withItems(state, [action.id], item => ('x1' in item
       ? { ...item, ...(action.end === 1 ? { x1: action.x, y1: action.y } : { x2: action.x, y2: action.y }) } : item), state.drag) } : state;
+    case 'dragAdminResize': return state.drag ? { ...state, rooms: withItems(state, [action.id], item =>
+      ('type' in item && item.type === 'ADMIN_AREA' ? { ...item, ...adminResize(item, room, action.dx, action.dy) } : item), state.drag) } : state;
     case 'dragEnd': {
       if (!state.drag) return state;
       const before = state.drag; const same = JSON.stringify(before) === JSON.stringify(state.rooms);

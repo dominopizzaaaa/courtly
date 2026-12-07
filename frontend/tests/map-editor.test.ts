@@ -96,6 +96,25 @@ describe('numbers and prices', () => {
 });
 
 describe('editing', () => {
+  it('resizes an admin area from its lower-right corner, with one undo step', () => {
+    const area = { id: 'office', type: 'ADMIN_AREA', x: 300, y: 250, width: 241, depth: 161 } as const;
+    const start = initialState([room({ width: 500, height: 500, decorations: [area] })]);
+    const drag = run(start, { type: 'dragStart' }, { type: 'dragAdminResize', id: area.id, dx: 900, dy: -900 });
+    expect(find(drag, area.id)).toMatchObject({ x: 339, y: 195, width: 319, depth: 51 });
+    expect(boxOf(openRoom(drag).decorations[0]!)).toEqual({ left: 179.5, right: 498.5, top: 169.5, bottom: 220.5 });
+    expect(run(drag, { type: 'dragCancel' }).rooms).toBe(start.rooms);
+    const moved = run(drag, { type: 'dragAdminResize', id: area.id, dx: 40, dy: 20 }, { type: 'dragEnd' });
+    expect(find(moved, area.id)).toMatchObject({ width: 281, depth: 181 });
+    expect(run(moved, { type: 'undo' }).rooms).toBe(start.rooms);
+  });
+
+  it('places and rotates a fridge within the room', () => {
+    const added = run(initialState([room()]), { type: 'addFurniture', furniture: 'FRIDGE' });
+    const id = added.selected[0]!;
+    const moved = run(added, { type: 'place', id, x: 0, y: 0, rotation: 90 });
+    expect(openRoom(moved).decorations[0]).toMatchObject({ type: 'FRIDGE', x: 37, y: 35, rotation: 90 });
+  });
+
   it('duplicates with new numbers and selects the copies', () => {
     const state = run(three(), { type: 'select', ids: ['a', 'b'] }, { type: 'duplicate' });
     const copies = openRoom(state).tables.filter(item => state.selected.includes(item.id));

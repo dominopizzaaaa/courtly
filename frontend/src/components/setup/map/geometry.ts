@@ -1,9 +1,11 @@
+import { furniture } from '@/components/map/furniture';
 import type { FloorMap, MapDecoration, MapTable } from '@/lib/contract';
 
 /** Sizes and snapping for the map editor. Everything is whole centimetres. */
 export const TABLE = { length: 274, width: 152.5 };
 /** Positions settle on a light grid, so tables line up without effort. */
 export const GRID = 10;
+export const ADMIN_AREA_MIN = 50;
 export const ROOM_LIMITS = { min: 300, max: 20_000 };
 
 export type Box = { left: number; right: number; top: number; bottom: number };
@@ -22,18 +24,17 @@ function halfSize(length: number, width: number, rotation: number) {
 }
 function footprint(item: MapTable | Exclude<MapDecoration, { x1: number }>) {
   if (isTable(item)) return halfSize(TABLE.length, TABLE.width, item.rotation);
-  if (item.type === 'CHAIR') return halfSize(50, 50, item.rotation);
+  if (item.type === 'CHAIR' || item.type === 'FRIDGE') {
+    const { width, depth } = furniture[item.type];
+    return halfSize(width, depth, item.rotation);
+  }
   if (item.type === 'ADMIN_AREA') return { x: item.width / 2, y: item.depth / 2 };
   return { x: 0, y: 0 };
 }
 export function boxOf(item: MapTable | MapDecoration): Box {
-  if (isTable(item) || item.type === 'CHAIR' || item.type === 'ADMIN_AREA') {
-    const half = footprint(item);
-    return { left: item.x - half.x, right: item.x + half.x, top: item.y - half.y, bottom: item.y + half.y };
-  }
   if ('x1' in item) return { left: Math.min(item.x1, item.x2), right: Math.max(item.x1, item.x2), top: Math.min(item.y1, item.y2), bottom: Math.max(item.y1, item.y2) };
-  // Doors and labels sit on their point, often right on a wall.
-  return { left: item.x, right: item.x, top: item.y, bottom: item.y };
+  const half = footprint(item);
+  return { left: item.x - half.x, right: item.x + half.x, top: item.y - half.y, bottom: item.y + half.y };
 }
 export function boxAround(items: Array<MapTable | MapDecoration>): Box {
   const boxes = items.map(boxOf);
@@ -54,11 +55,21 @@ export function inside<Item extends MapTable | MapDecoration>(item: Item, room: 
   // A centred area needs a whole-centimetre position even when the room is odd-sized.
   const placed = 'type' in point && point.type === 'ADMIN_AREA' ? {
     ...point,
-    width: clamp(Math.round(point.width), 50, room.width - room.width % 2),
-    depth: clamp(Math.round(point.depth), 50, room.height - room.height % 2),
+    width: clamp(Math.round(point.width), ADMIN_AREA_MIN, room.width - room.width % 2),
+    depth: clamp(Math.round(point.depth), ADMIN_AREA_MIN, room.height - room.height % 2),
   } : point;
   const half = footprint(placed);
   return { ...placed, x: Math.round(clamp(placed.x, Math.ceil(half.x), Math.floor(room.width - half.x))), y: Math.round(clamp(placed.y, Math.ceil(half.y), Math.floor(room.height - half.y))) };
+}
+/** Move the lower-right corner and keep the opposite corner fixed. Two centimetres
+ * at the edge keep the centre at a whole centimetre, even for an odd-sized area. */
+export function adminResize(area: Extract<MapDecoration, { type: 'ADMIN_AREA' }>, room: Pick<FloorMap, 'width' | 'height'>, dx: number, dy: number) {
+  const box = boxOf(area);
+  const shift = (delta: number, size: number, space: number) =>
+    2 * clamp(Math.round(delta / 2), Math.ceil((ADMIN_AREA_MIN - size) / 2), Math.floor(space / 2));
+  const across = shift(dx, area.width, room.width - box.right);
+  const down = shift(dy, area.depth, room.height - box.bottom);
+  return { x: area.x + across / 2, y: area.y + down / 2, width: area.width + across, depth: area.depth + down };
 }
 /** As much of a move as keeps everything in the room, so a group keeps its shape. */
 export function boundedShift(items: Array<MapTable | MapDecoration>, room: Pick<FloorMap, 'width' | 'height'>, dx: number, dy: number) {

@@ -68,11 +68,24 @@ test('a new owner sets up a club and submits it', async ({ page }) => {
   await expect(page.getByLabel('Number', { exact: true })).toHaveValue('1');
 
   const tools = page.getByRole('toolbar', { name: 'Map tools' });
-  for (const feature of ['Divider', 'Chair', 'Admin area']) {
+  for (const feature of ['Divider', 'Chair', 'Fridge', 'Admin area']) {
     await tools.getByRole('button', { name: feature, exact: true }).click();
   }
-  await page.getByLabel('Area width').fill('3');
-  await page.getByLabel('Area width').press('Enter');
+  const length = page.getByLabel('Area length');
+  const breadth = page.getByLabel('Area breadth');
+  const handle = (await page.locator('[data-handle="admin-resize"] circle').last().boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2 + 16, handle.y + handle.height / 2 + 18, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await length.inputValue())).toBeGreaterThan(2.4);
+  await expect.poll(async () => Number(await breadth.inputValue())).toBeGreaterThan(1.6);
+  await length.fill('3');
+  await length.press('Enter');
+  await breadth.fill('2');
+  await breadth.press('Enter');
+  await expect(length).toHaveValue('3');
+  await expect(breadth).toHaveValue('2');
 
   // Leaving asks first; saving then lets go.
   await page.getByRole('button', { name: 'Close the map editor' }).click();
@@ -86,9 +99,12 @@ test('a new owner sets up a club and submits it', async ({ page }) => {
   await page.getByRole('button', { name: 'Close the map editor' }).click();
   await expect(page.getByRole('button', { name: 'Edit map' })).toBeVisible();
   await expect(page.getByText('6 tables').first()).toBeVisible();
-  for (const feature of ['Divider', 'Chair', 'Admin area']) {
+  for (const feature of ['Divider', 'Chair', 'Fridge', 'Admin area']) {
     await expect(page.getByRole('img', { name: feature, exact: true })).toBeVisible();
   }
+
+  await expect(page.getByRole('img', { name: 'Admin area', exact: true }).locator('rect')).toHaveAttribute('width', '300');
+  await expect(page.getByRole('img', { name: 'Admin area', exact: true }).locator('rect')).toHaveAttribute('height', '200');
 
   // Change the price before offering a package.
   await page.getByRole('button', { name: 'Edit Normal' }).click();

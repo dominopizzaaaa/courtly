@@ -16,6 +16,7 @@ const decoration = z.discriminatedUnion('type', [
   z.object({ id, type: z.enum(['WALL', 'DIVIDER']), x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate }).strict(),
   z.object({ id, type: z.literal('DOOR'), x: coordinate, y: coordinate, width: z.number().int().min(50).max(1000), rotation }).strict(),
   z.object({ id, type: z.literal('CHAIR'), x: coordinate, y: coordinate, rotation }).strict(),
+  z.object({ id, type: z.literal('FRIDGE'), x: coordinate, y: coordinate, rotation }).strict(),
   z.object({ id, type: z.literal('ADMIN_AREA'), x: coordinate, y: coordinate, width: coordinate.min(50), depth: coordinate.min(50) }).strict(),
   z.object({ id, type: z.literal('LABEL'), x: coordinate, y: coordinate, text: text(40).refine(Boolean, 'A label needs some words') }).strict(),
 ]);

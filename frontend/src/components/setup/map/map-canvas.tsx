@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type KeyboardEvent, type PointerEvent } from 'react';
 import { decorationName } from '@/components/map/decoration-name';
+import { furniture } from '@/components/map/furniture';
 import { FloorMap } from '@/components/map/floor-map';
 import type { ManageTier, MapDecoration, MapTable } from '@/lib/contract';
 import { itemsOf, openRoom, type EditorAction, type EditorState } from './editor-state';
@@ -12,6 +13,7 @@ type Begin =
   | { kind: 'move'; leadId: string }
   /** `offset` is how far the handle sits from the item's own "up". */
   | { kind: 'turn'; id: string; centre: Point; offset: number }
+  | { kind: 'adminResize'; id: string }
   | { kind: 'wallEnd'; id: string; end: 1 | 2 } | { kind: 'box'; add: boolean } | { kind: 'tap' };
 type Gesture = Begin & { pointerId: number; startX: number; startY: number; start: Point; moved: boolean };
 
@@ -128,6 +130,8 @@ export function MapCanvas({ state, dispatch, tiers, zoom, onZoom, several }: {
         if (Math.abs(end.y - fixed.y) < SNAP * 1.5 / scale) end.y = fixed.y;
       }
       dispatch({ type: 'dragWallEnd', id: current.id, end: current.end, ...end });
+    } else if (current.kind === 'adminResize') {
+      dispatch({ type: 'dragAdminResize', id: current.id, dx: point.x - current.start.x, dy: point.y - current.start.y });
     } else if (current.kind === 'box') setBox({ from: current.start, to: point });
   }
   function finish(event: PointerEvent, cancelled = false) {
@@ -142,7 +146,7 @@ export function MapCanvas({ state, dispatch, tiers, zoom, onZoom, several }: {
       const caught = !current.moved || cancelled ? [] : itemsOf(room).filter(item => { const own = boxOf(item); return own.right >= area.left && own.left <= area.right && own.bottom >= area.top && own.top <= area.bottom; });
       if (!current.add || caught.length) dispatch({ type: 'select', ids: caught.map(item => item.id), add: current.add });
     } else if (current.kind === 'tap') { if (!cancelled && !current.moved && !several) dispatch({ type: 'select', ids: [] }); }
-    else dispatch({ type: 'dragEnd' });
+    else dispatch({ type: cancelled && current.kind === 'adminResize' ? 'dragCancel' : 'dragEnd' });
   }
 
   function keys(event: KeyboardEvent) {
@@ -187,12 +191,13 @@ export function MapCanvas({ state, dispatch, tiers, zoom, onZoom, several }: {
   </div>;
 }
 
-/** Stretch a wall, or turn a table or a door. Only for a single selected item. */
+/** Resize or turn a single selected item. */
 function Handles({ item, scale, room, onBegin }: { item: MapTable | MapDecoration; scale: number; room: { width: number; height: number }; onBegin: (event: PointerEvent, next: Begin) => void }) {
-  const dot = (key: string, { x, y }: Point, title: string, next: Begin) => <g key={key} data-handle={key} className="cursor-grab" onPointerDown={event => { if (event.button === 0) onBegin(event, next); }}>
-    <title>{title}</title><circle cx={x} cy={y} r={20 / scale} fill="transparent" /><circle cx={x} cy={y} r={8 / scale} fill="#fff" stroke="var(--ink)" strokeWidth={2.5 / scale} />
+  const dot = (key: string, { x, y }: Point, title: string, next: Begin) => <g key={key} data-handle={key} className={next.kind === 'adminResize' ? 'cursor-nwse-resize' : 'cursor-grab'} onPointerDown={event => { if (event.button === 0) onBegin(event, next); }}>
+    <title>{title}</title><circle cx={x} cy={y} r={22 / scale} fill="transparent" /><circle cx={x} cy={y} r={8 / scale} fill="#fff" stroke="var(--ink)" strokeWidth={2.5 / scale} />
   </g>;
   if ('x1' in item) return <>{([1, 2] as const).map(end => dot(`end${end}`, end === 1 ? { x: item.x1, y: item.y1 } : { x: item.x2, y: item.y2 }, 'Drag to stretch', { kind: 'wallEnd', id: item.id, end }))}</>;
+  if ('type' in item && item.type === 'ADMIN_AREA') return dot('admin-resize', { x: item.x + item.width / 2, y: item.y + item.depth / 2 }, 'Drag to resize the admin area', { kind: 'adminResize', id: item.id });
   if (!('rotation' in item)) return null;
   const reach = (isTable(item) ? TABLE.width / 2 : 40) + 30 / scale;
   const spot = (offset: number) => { const angle = ((item.rotation + offset - 90) * Math.PI) / 180; return { x: item.x + Math.cos(angle) * reach, y: item.y + Math.sin(angle) * reach }; };
@@ -213,9 +218,11 @@ function DrawingTarget({ item, scale, selected, onPress, onToggle }: { item: Map
   if ('x1' in item) target = <><line x1={item.x1} y1={item.y1} x2={item.x2} y2={item.y2} stroke="transparent" strokeWidth={wide} strokeLinecap="round" /><line x1={item.x1} y1={item.y1} x2={item.x2} y2={item.y2} {...line} stroke="#fff" /></>;
   else {
     const size = item.type === 'DOOR' ? { x: -item.width / 2 - 10, y: -item.width - 10, width: item.width + 20, height: item.width + 30 } : (() => {
-      const width = item.type === 'LABEL' ? Math.max(item.text.length * 25, 60) + 20 : item.type === 'ADMIN_AREA' ? item.width : 50;
-      const height = item.type === 'ADMIN_AREA' ? item.depth : item.type === 'CHAIR' ? 50 : wide * 2;
-      return { x: -Math.max(width, wide) / 2, y: -Math.max(height, wide) / 2, width: Math.max(width, wide), height: Math.max(height, wide) };
+      const footprint = item.type === 'LABEL' ? { width: Math.max(item.text.length * 25, 60) + 20, depth: wide * 2 }
+        : item.type === 'ADMIN_AREA' ? item : furniture[item.type];
+      const width = Math.max(footprint.width, wide);
+      const height = Math.max(footprint.depth, wide);
+      return { x: -width / 2, y: -height / 2, width, height };
     })();
     target = <g transform={`translate(${item.x} ${item.y}) rotate(${'rotation' in item ? item.rotation : 0})`}><rect {...size} fill="transparent" /><rect {...size} rx="10" {...line} className="group-focus-visible:opacity-100" /></g>;
   }

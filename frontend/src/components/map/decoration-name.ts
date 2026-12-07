@@ -6,6 +6,7 @@ export function decorationName(item: MapDecoration) {
     case 'DIVIDER': return 'Divider';
     case 'DOOR': return 'Door';
     case 'CHAIR': return 'Chair';
+    case 'FRIDGE': return 'Fridge';
     case 'ADMIN_AREA': return 'Admin area';
     case 'LABEL': return item.text ? `Label: ${item.text}` : 'Empty label';
   }

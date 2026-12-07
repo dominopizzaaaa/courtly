@@ -158,8 +158,10 @@ tennis. Do not bring them back without an owner decision.
 
 - A club has one or more **outlets** (addresses), each with one or more
   **floors** (rooms). Each floor is a canvas holding tables plus walls, doors,
-  labels, table tennis dividers, chairs and marked admin areas. These features
-  appear on the player and staff maps. Table numbers are unique within an outlet.
+  labels, table tennis dividers, chairs, fridges and marked admin areas. These
+  features appear on the player and staff maps. Staff can resize an admin area
+  by dragging its corner or entering its length and breadth. Table numbers
+  are unique within an outlet.
 - A **tier** (Normal, Premium, Private, …) has one hourly price and optional
   peak prices for chosen weekdays and hours. Price is worked out per half hour
   by `pricing.ts`, the only place that does so.

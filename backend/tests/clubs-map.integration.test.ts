@@ -44,12 +44,13 @@ it('swaps two table numbers, moves, retiers and adds in one request', async () =
   expect((await owner.get(`${base()}/audit`)).body.items).toHaveLength(items.length);
 });
 
-it('saves dividers, chairs and admin areas and rejects an area outside the room', async () => {
+it('saves dividers, chairs, fridges and admin areas and rejects an area outside the room', async () => {
   const map = await current();
   const room = map.floors[0]!;
   const features = [
     { id: 'divider', type: 'DIVIDER', x1: 100, y1: 100, x2: 240, y2: 100 },
     { id: 'chair', type: 'CHAIR', x: 300, y: 100, rotation: 90 },
+    { id: 'fridge', type: 'FRIDGE', x: 400, y: 120, rotation: 90 },
     { id: 'admin-area', type: 'ADMIN_AREA', x: 500, y: 240, width: 240, depth: 160 },
   ] as const;
   room.decorations.push(...features);
