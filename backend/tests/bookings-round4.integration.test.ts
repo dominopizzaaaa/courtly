@@ -195,3 +195,19 @@ describe('a time nobody could mean', () => {
     expect(await prisma.booking.count({ where: { businessId: sample.club.id, kind: 'BLOCK', startAt: { gt: new Date('2100-01-01') } } })).toBe(0);
   });
 });
+
+describe('saving a booking with nothing changed', () => {
+  it('does not send a player who is confirming a cancellation back to review it', async () => {
+    const booking = await booked(player, { target: tableTarget(sample, clubHour(sample, day, 10).at), expectedPrice: 1200 });
+    const row = await prisma.place.findUniqueOrThrow({ where: { id: booking.placeId } });
+    await coach.patch(manage(`/bookings/${row.bookingId}`)).send({}).expect(200);
+    await owner.patch(manage(`/bookings/${row.bookingId}`)).send({ notes: '', notesWere: '' }).expect(200);
+    await player.post(`/api/me/bookings/${booking.placeId}/cancel`).send({ revision: booking.revision, expectedCreditsBack: 1200, expectedLateCancel: false }).expect(200)
+      .expect(({ body }) => expect(body).toMatchObject({ status: 'CANCELLED', creditsReturned: 1200 }));
+    // A real change still does.
+    const other = await booked(player, { target: tableTarget(sample, clubHour(sample, day, 12).at), expectedPrice: 1200 });
+    const otherRow = await prisma.place.findUniqueOrThrow({ where: { id: other.placeId } });
+    await owner.patch(manage(`/bookings/${otherRow.bookingId}`)).send({ notes: 'Left-handed', notesWere: '' }).expect(200);
+    expect((await prisma.booking.findUniqueOrThrow({ where: { id: otherRow.bookingId } })).notes).toBe('Left-handed');
+  });
+});

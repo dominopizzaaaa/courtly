@@ -446,7 +446,10 @@ export async function updateBooking(actor: Actor, bookingId: string, { notesWere
         summary: `${input.coachPayDue ? 'Will pay' : 'Will not pay'} ${booking.coachMember!.user.name} for ${bookingName(booking)}, ${bookingWhen(booking)}`,
       });
     }
-    await tx.booking.update({ where: { id: bookingId }, data: input });
+    // Saving what is already there must not look like a change: a player who is
+    // confirming a cancellation or a move would be sent back to review it.
+    const data = { ...(input.notes !== undefined && input.notes !== booking.notes ? { notes: input.notes } : {}), ...(input.coachPayDue !== undefined && input.coachPayDue !== booking.coachPayDue ? { coachPayDue: input.coachPayDue } : {}) };
+    if (Object.keys(data).length) await tx.booking.update({ where: { id: bookingId }, data });
   });
   return bookingId;
 }
