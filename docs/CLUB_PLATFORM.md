@@ -28,7 +28,10 @@ tennis. Do not bring them back without an owner decision.
   A coach keeps playing and booking with the same login.
 - A club is `DRAFT` until its owner submits it, `PENDING` until the Courtly
   operator approves it, then `LIVE`. Approving checks the submission list again. Only `LIVE` clubs are public or can take
-  bookings and money from players. `SUSPENDED` hides it again. Creating a club
+  bookings and money from players. `SUSPENDED` hides it again: people still get
+  reminders and other messages about what they already hold there, but no message
+  links to the hidden page (it opens their own booking, or their credits and
+  memberships). Creating a club
   needs a confirmed email, where Courtly can send one. Booking and buying do not.
 - To be submitted, a club needs an address, opening hours and tables at every
   outlet, a description with one way to contact it, and its business details.
