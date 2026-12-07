@@ -35,8 +35,9 @@ DialogPanel.displayName = 'DialogPanel';
  * moving it, hiding the field being typed in and the buttons below. While the
  * keyboard is open the sheet hangs from the top of what is still visible instead,
  * no taller than that, with the field in the middle of it. Zooming is left alone.
- * Rendered inside the sheet, so it finds the sheet without a ref through Radix. */
-function AboveKeyboard() {
+ * Rendered inside the sheet, so it finds the sheet without a ref through Radix.
+ * A panel that fills the screen (the map editor) renders it too, with `gap={0}`. */
+export function AboveKeyboard({ gap = 8 }: { gap?: number }) {
   const marker = React.useRef<HTMLSpanElement>(null);
   React.useEffect(() => {
     const panel = marker.current?.parentElement;
@@ -47,9 +48,9 @@ function AboveKeyboard() {
     const place = (event?: Event) => {
       const keyboard = phone.matches && Math.abs(view.scale - 1) < 0.01 && window.innerHeight - view.height > 150;
       if (!keyboard) { reset(); return; }
-      panel.style.top = `${Math.round(view.offsetTop) + 8}px`;
+      panel.style.top = `${Math.round(view.offsetTop) + gap}px`;
       panel.style.bottom = 'auto';
-      panel.style.maxHeight = `${Math.floor(view.height) - 16}px`;
+      panel.style.maxHeight = `${Math.floor(view.height) - 2 * gap}px`;
       const field = document.activeElement;
       if (event?.type !== 'scroll' && field instanceof HTMLElement && panel.contains(field)) field.scrollIntoView({ block: 'center' });
     };
@@ -65,7 +66,7 @@ function AboveKeyboard() {
       panel.removeEventListener('focusin', soon); panel.removeEventListener('focusout', soon);
       reset();
     };
-  }, []);
+  }, [gap]);
   return <span ref={marker} hidden />;
 }
 

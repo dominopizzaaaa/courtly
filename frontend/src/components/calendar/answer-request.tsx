@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useClubRole } from '@/components/shell/manage-shell';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/form';
 import { Notice } from '@/components/ui/surface';
 import { apiPost, errorMessage } from '@/lib/api';
+import { giveFocusBack, placeToReturnTo } from '@/lib/focus-return';
 import type { CalendarBooking, ManagePlace } from '@/lib/contract';
 import { shortDate, time } from '@/lib/utils';
 import { personName } from './shared';
@@ -23,11 +24,19 @@ export function AnswerRequest({ slug, booking, place, timezone, onDone }: { slug
   const [busy, setBusy] = useState<'accept' | 'decline' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const moving = place.moveToStartAt;
+  // An answered request leaves the page, and the button that was pressed with it.
+  // The keyboard and a screen reader then go on from what was around it, not from the top.
+  const answeredFrom = useRef<HTMLElement[] | null>(null);
+  useEffect(() => () => {
+    const from = answeredFrom.current;
+    if (from) setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) giveFocusBack(from); });
+  }, []);
   async function answer(choice: 'accept' | 'decline') {
     setBusy(choice); setFailure(null);
     try {
       const updated = await apiPost<CalendarBooking>(`/clubs/${slug}/manage/places/${place.id}/${choice}`, choice === 'decline' ? { reason } : {});
       toast.success(choice === 'accept' ? (moving ? 'Moved' : place.method === 'CARD' ? 'Accepted. They have been asked to pay.' : 'Accepted') : moving ? 'Declined. It stays at the old time.' : 'Declined');
+      answeredFrom.current = placeToReturnTo();
       onDone(updated);
     } catch (cause) { setFailure(errorMessage(cause)); } finally { setBusy(null); }
   }
