@@ -96,7 +96,7 @@ test('a buyer checks, accepts and pays, and every other outcome is explained', a
   await signIn(page, 'player');
   const order: OrderDetail = {
     id: 'ord_1', kind: 'PLACE', status: 'PENDING', method: 'CARD', description: 'Normal Table 4', amount: 1200, refundedAmount: 0, refundPending: 0, currency: 'SGD',
-    club: { slug: CLUB, name: 'Bukit Merah Table Tennis', live: true }, paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: 'place_1', place: { kind: 'TABLE', status: 'AWAITING_PAYMENT', cancelledBy: null, lateCancel: false, creditsReturned: 0 }, payBefore: new Date(Date.now() + 25 * 60_000).toISOString(),
+    club: { slug: CLUB, name: 'Bukit Merah Table Tennis', live: true }, paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: 'place_1', place: { kind: 'TABLE', status: 'AWAITING_PAYMENT', cancelledBy: null, lateCancel: false, creditsReturned: 0 }, payBefore: new Date(Date.now() + 25 * 60_000).toISOString(), item: null, saleChange: null,
   };
   const review: CheckoutReview = {
     reviewHash: 'a'.repeat(64), amount: 1200, currency: 'SGD', termsVersion: '2026-12-04', packageTermsVersion: null,
@@ -167,7 +167,7 @@ test('a tab that pays what another tab has paid already shows that it is booked'
     window.Stripe.version = 'dahlia';` }));
   const order: OrderDetail = {
     id: 'ord_2', kind: 'PLACE', status: 'PENDING', method: 'CARD', description: 'Normal Table 4', amount: 1200, refundedAmount: 0, refundPending: 0, currency: 'SGD', club: { slug: CLUB, name: 'Bukit Merah Table Tennis', live: true },
-    paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: 'place_2', payBefore: new Date(Date.now() + 10 * 60_000).toISOString(), place: { kind: 'TABLE', status: 'AWAITING_PAYMENT', cancelledBy: null, lateCancel: false, creditsReturned: 0 },
+    paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: 'place_2', payBefore: new Date(Date.now() + 10 * 60_000).toISOString(), place: { kind: 'TABLE', status: 'AWAITING_PAYMENT', cancelledBy: null, lateCancel: false, creditsReturned: 0 }, item: null, saleChange: null,
   };
   let paid = false;
   await page.route('**/api/me/orders/ord_2', route => route.fulfill({ json: order }));
@@ -228,4 +228,54 @@ test('a signed-out visitor signs in first and the wallet says when there is noth
   await page.route('**/api/me/wallets', route => route.fulfill({ json: [] satisfies Wallet[] }));
   await page.goto('/wallet');
   await expect(page.getByText('No credits yet')).toBeVisible();
+});
+
+// Owner decisions of 2026-12-07. The API's answers are supplied here.
+test('an open purchase whose price changed says so and offers the new price', async ({ page }) => {
+  await signIn(page, 'player');
+  const old: OrderDetail = {
+    id: 'ord_old', kind: 'PACKAGE', status: 'PENDING', method: 'CARD', description: '10 hours', amount: 12000, refundedAmount: 0, refundPending: 0, currency: 'SGD',
+    club: { slug: CLUB, name: 'Bukit Merah Table Tennis', live: true }, paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: null, place: null, payBefore: null,
+    item: { kind: 'PACKAGE', packageId: 'pack_1' }, saleChange: 'PRICE_CHANGED',
+  };
+  const asked: unknown[] = [];
+  await page.route('**/api/me/orders/ord_old', route => route.fulfill({ json: old }));
+  await page.route('**/api/me/orders/ord_old/checkout', route => route.fulfill({ status: 409, json: { error: 'The price changed. Refresh to see the new price.', code: 'PRICE_CHANGED' } }));
+  await page.route('**/api/me/orders/ord_new', route => route.fulfill({ json: { ...old, id: 'ord_new', amount: 13000, saleChange: null } }));
+  await page.route('**/api/me/orders/ord_new/checkout', route => route.fulfill({ status: 409, json: { error: 'Not needed here.' } }));
+  await page.route(`**/api/clubs/${CLUB}/orders`, route => { asked.push(route.request().postDataJSON()); return route.fulfill({ status: 201, json: { ...old, id: 'ord_new', amount: 13000, saleChange: null } }); });
+
+  await page.goto('/orders/ord_old');
+  await expect(page.getByText('The price changed', { exact: true })).toBeVisible();
+  await expect(page.getByText('You haven’t been charged.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue to payment' })).toHaveCount(0);
+  await expectReadable(page);
+  await page.getByRole('button', { name: 'See the new price' }).click();
+  await expect(page).toHaveURL(/\/orders\/ord_new$/u);
+  expect(asked).toEqual([{ item: { kind: 'PACKAGE', packageId: 'pack_1' } }]);
+});
+
+test('a membership bought ahead can be started today after a confirm step', async ({ page }) => {
+  await signIn(page, 'player');
+  const day = 86_400_000;
+  const at = (days: number) => new Date(Date.now() + days * day).toISOString();
+  const wallet = (started: boolean): Wallet => ({
+    club: { slug: CLUB, name: 'Bukit Merah Table Tennis', logoUrl: null, live: true }, balance: 0, usable: { TABLE: 0, CLASS: 0, COACHING: 0 }, lots: [],
+    passes: [{ id: 'pass_next', name: 'Off-peak month', startsAt: at(started ? 0 : 20), endsAt: at(started ? 30 : 50), windows: [], tierIds: [], maxBookingsPerDay: null, startToday: started ? null : { endsAt: at(30) } }],
+  });
+  let started = false;
+  await page.route('**/api/me/wallets', route => route.fulfill({ json: [wallet(started)] }));
+  await page.route(`**/api/clubs/${CLUB}/passes/pass_next/start`, route => { started = true; return route.fulfill({ json: wallet(true) }); });
+
+  await page.goto('/wallet');
+  await expect(page.getByText(/^Starts /u)).toBeVisible();
+  await page.getByRole('button', { name: /Start it today/u }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Start Off-peak month today?' })).toBeVisible();
+  await expect(dialog).toContainText('It lasts just as long');
+  await expectReadable(page);
+  await dialog.getByRole('button', { name: 'Start it today' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(/^Until /u)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Start it today/u })).toHaveCount(0);
 });

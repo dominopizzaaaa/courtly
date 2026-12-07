@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockOrder } from '../locks.js';
-import { DUPLICATE_PAYMENT, deliverOrder } from '../money/orders.js';
+import { DUPLICATE_PAYMENT, deliverOrder, saleChange } from '../money/orders.js';
 import { formatMoney } from '../money/format.js';
 import { notify, teamWith } from '../notify.js';
 import type { PaymentProvider, ProviderPaymentIntent } from './provider.js';
@@ -61,11 +61,17 @@ async function applySuccess(tx: Tx, intentId: string, provider: ProviderPaymentI
   const { order } = intent;
   const alreadyPaid = order.status === 'PAID' || order.status === 'REFUNDED' || (order.status === 'CANCELLED' && order.placeId !== null
     && await tx.order.count({ where: { placeId: order.placeId, status: { in: ['PENDING', 'PAID'] } } }) > 0);
+  // An open purchase never keeps an old deal: money for a package or membership
+  // the club has since changed or stopped selling goes back, also when nobody
+  // had closed the order yet.
+  const changed = alreadyPaid || order.status !== 'PENDING' ? null : await saleChange(tx, order);
   const refundReason = alreadyPaid ? 'another payment already covers it'
     : intent.business.status !== 'LIVE' ? 'the club is no longer taking bookings'
-      : order.status === 'CANCELLED' || await deliverOrder(tx, order, eventAt) === 'GONE'
-        ? order.kind === 'PLACE' ? 'the place was released before the payment arrived' : 'the purchase was closed before the payment arrived'
-        : null;
+      : changed === 'PRICE_CHANGED' ? 'the club changed its price before the payment arrived'
+        : changed === 'NO_LONGER_ON_SALE' ? 'the club stopped selling it before the payment arrived'
+          : order.status === 'CANCELLED' || await deliverOrder(tx, order, eventAt) === 'GONE'
+            ? order.kind === 'PLACE' ? 'the place was released before the payment arrived' : 'the purchase was closed before the payment arrived'
+            : null;
   const paid = await tx.paymentIntent.update({ where: { id: intent.id }, data: {
     status: 'SUCCEEDED', confirmedAt: eventAt, failedAt: null, failureCode: alreadyPaid ? DUPLICATE_PAYMENT : null,
     lastProviderEventAt: eventAt, providerChargeReference: provider.latestChargeId,

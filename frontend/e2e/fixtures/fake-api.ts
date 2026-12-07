@@ -179,6 +179,6 @@ export class FakeApi {
     return this.replace({ ...booking, startAt: input.startAt, endAt: new Date(Date.parse(input.startAt) + Date.parse(booking.endAt) - Date.parse(booking.startAt)).toISOString(), price: input.expectedPrice, creditsBackNow: input.expectedPrice, tables: [{ id: table.id, number: table.number, tierName: club.tiers.find(tier => tier.id === table.tierId)!.name }] });
   }
   private order(): OrderDetail {
-    return { id: 'order-9', kind: 'PACKAGE', status: 'PENDING', method: 'CARD', description: '100 credits', amount: 9500, refundedAmount: 0, refundPending: 0, currency: 'SGD', club: { slug: club.slug, name: club.name, live: true }, paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: null, payBefore: null, place: null };
+    return { id: 'order-9', kind: 'PACKAGE', status: 'PENDING', method: 'CARD', description: '100 credits', amount: 9500, refundedAmount: 0, refundPending: 0, currency: 'SGD', club: { slug: club.slug, name: club.name, live: true }, paidAt: null, createdAt: new Date().toISOString(), receiptId: null, placeId: null, payBefore: null, place: null, item: { kind: 'PACKAGE', packageId: 'pack-1' }, saleChange: null };
   }
 }

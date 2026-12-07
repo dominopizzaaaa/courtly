@@ -1,0 +1,345 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { clubWhen } from '../src/club-time.js';
+import type { CalendarBooking, CheckoutReview, MyBooking, OrderDetail, PlayerDetail, Quote, TableSlots, Wallet } from '../src/contract.js';
+import { prisma } from '../src/db.js';
+import { grantCredits } from '../src/money/credits.js';
+import { createSampleClub, type SampleClub } from '../src/sample-club.js';
+import { reviewedMove } from './helpers/booking-review.js';
+import { balanceOf, clubHour, newPerson, noticesTo, retryKey, tableTarget } from './helpers/bookings.js';
+import { acceptance, acceptCards, deliver, succeededEvent, useFakeStripe, type FakeStripe } from './helpers/payments.js';
+import { signIn } from './helpers/session.js';
+
+/** Three decisions the owner made on 2026-12-07: a membership bought ahead may be
+ * started early, an open purchase does not keep an old price, and a booking the
+ * club made free keeps to its kind of table when its player moves it. */
+type Agent = Awaited<ReturnType<typeof signIn>>;
+let sample: SampleClub; let other: SampleClub; let owner: Agent; let stripe: FakeStripe; let account: string;
+beforeAll(async () => {
+  sample = await prisma.$transaction(tx => createSampleClub(tx));
+  other = await prisma.$transaction(tx => createSampleClub(tx));
+  account = (await acceptCards(sample)).providerAccountId;
+  owner = await signIn(sample.owner);
+});
+beforeEach(() => { stripe = useFakeStripe(); });
+afterAll(() => prisma.$disconnect());
+
+async function ok<T>(request: PromiseLike<{ status: number; body: unknown }>) {
+  const response = await request;
+  if (response.status >= 300) throw new Error(`${response.status} ${JSON.stringify(response.body)}`);
+  return response.body as T;
+}
+const DAY = 86_400_000;
+const manage = (path: string) => `/api/clubs/${sample.club.slug}/manage${path}`;
+async function member(name: string) {
+  const user = await newPerson(name);
+  await prisma.clubPlayer.create({ data: { businessId: sample.club.id, userId: user.id } });
+  return { user, agent: await signIn(user) };
+}
+
+describe('a membership bought ahead', () => {
+  const sell = (userId: string) => ok<PlayerDetail>(owner.post(manage(`/players/${userId}/sales`)).send({ idempotencyKey: randomUUID(), item: { kind: 'PASS', passPlanId: sample.passPlan.id }, amount: 15000, note: 'Cash' }));
+  const wallet = (agent: Agent) => ok<Wallet>(agent.get(`/api/clubs/${sample.club.slug}/wallet`));
+  const start = (agent: Agent, passId: string, slug = sample.club.slug) => agent.post(`/api/clubs/${slug}/passes/${passId}/start`).send({});
+  const refundFirst = async (userId: string) => {
+    const first = await prisma.pass.findFirstOrThrow({ where: { userId, businessId: sample.club.id }, orderBy: { startsAt: 'asc' } });
+    await ok(owner.post(manage(`/orders/${first.orderId}/refund`)).send({ idempotencyKey: randomUUID(), amount: 15000, reason: 'Changed their mind' }));
+  };
+  /** Two of the same membership, the second waiting for the first to end. */
+  async function twice(name: string) {
+    const holder = await member(name);
+    await sell(holder.user.id); await sell(holder.user.id);
+    const [first, second] = (await wallet(holder.agent)).passes;
+    return { ...holder, first: first!, second: second! };
+  }
+
+  it('waits for the one before it, and can be started today once that one is refunded', async () => {
+    const { user, agent, first, second } = await twice('Early Starter');
+    expect(second.startsAt).toBe(first.endsAt);
+    // While the first one runs there is nothing to choose.
+    expect([first.startToday, second.startToday]).toEqual([null, null]);
+    expect(await start(agent, second.id)).toMatchObject({ status: 409, body: { error: 'Your earlier membership of this kind is still running, so this one starts when it ends.' } });
+
+    await refundFirst(user.id);
+    const refunded = (await noticesTo(user.id)).find(notice => notice.type === 'PAYMENT_REFUNDED')!;
+    expect(refunded.body).toContain(`Your next Off-peak membership starts on ${clubWhen(sample.club, new Date(second.startsAt))}. You can start it today instead, under Credits and memberships.`);
+    // Nothing moved by itself: leaving it is the default.
+    const [waiting, ...rest] = (await wallet(agent)).passes;
+    expect(rest).toEqual([]);
+    expect(waiting).toMatchObject({ id: second.id, startsAt: second.startsAt, endsAt: second.endsAt });
+    expect(Math.abs(Date.parse(waiting!.startToday!.endsAt) - (Date.now() + 30 * DAY))).toBeLessThan(60_000);
+
+    const before = Date.now();
+    const [started] = (await ok<Wallet>(start(agent, second.id))).passes;
+    expect(Date.parse(started!.startsAt)).toBeGreaterThanOrEqual(before - 1000);
+    expect(Date.parse(started!.startsAt)).toBeLessThanOrEqual(Date.now());
+    // The same length, so it ends earlier by as much as it started earlier.
+    expect(Date.parse(started!.endsAt) - Date.parse(started!.startsAt)).toBe(30 * DAY);
+    expect(started!.startToday).toBeNull();
+    // The dates in the message are the club's, not the server's.
+    const told = (await noticesTo(user.id)).filter(notice => notice.title === 'Off-peak membership started today');
+    expect(told).toHaveLength(1);
+    expect(told[0]!.body).toBe(`You started your membership at ${sample.club.name} early. It now runs until ${clubWhen(sample.club, new Date(started!.endsAt))} instead of ${clubWhen(sample.club, new Date(second.endsAt))}. It doesn’t renew by itself.`);
+
+    // A second click changes nothing and says nothing.
+    expect((await ok<Wallet>(start(agent, second.id))).passes[0]).toMatchObject({ startsAt: started!.startsAt, endsAt: started!.endsAt });
+    expect((await noticesTo(user.id)).filter(notice => notice.title === 'Off-peak membership started today')).toHaveLength(1);
+  });
+
+  it('starts once when the button is pressed twice at the same moment', async () => {
+    const { user, agent, second } = await twice('Double Clicker');
+    await refundFirst(user.id);
+    const answers = await Promise.all([start(agent, second.id), start(agent, second.id), start(agent, second.id)]);
+    expect(answers.map(answer => answer.status)).toEqual([200, 200, 200]);
+    const pass = await prisma.pass.findUniqueOrThrow({ where: { id: second.id } });
+    expect(pass.endsAt.getTime() - pass.startsAt.getTime()).toBe(30 * DAY);
+    expect((await noticesTo(user.id)).filter(notice => notice.title === 'Off-peak membership started today')).toHaveLength(1);
+  });
+
+  it('is nobody else’s to start, and not through another club', async () => {
+    const { user, second } = await twice('Pass Holder');
+    await refundFirst(user.id);
+    const stranger = await member('Pass Stranger');
+    expect(await start(stranger.agent, second.id)).toMatchObject({ status: 404, body: { error: 'Membership not found' } });
+    expect(await start(owner, second.id)).toMatchObject({ status: 404 });
+    const holder = await signIn(user);
+    expect((await start(holder, second.id, other.club.slug)).status).toBe(404);
+    expect((await start(holder, 'nothing')).status).toBe(404);
+    expect(await prisma.pass.findUniqueOrThrow({ where: { id: second.id } })).toMatchObject({ startsAt: new Date(second.startsAt) });
+  });
+
+  it('only the next one in line can start, and never past a booking it already pays for', async () => {
+    const holder = await member('Third Buyer');
+    await sell(holder.user.id); await sell(holder.user.id); await sell(holder.user.id);
+    await refundFirst(holder.user.id);
+    const [next, last] = (await wallet(holder.agent)).passes;
+    expect([Boolean(next!.startToday), last!.startToday]).toEqual([true, null]);
+    expect((await start(holder.agent, last!.id)).status).toBe(409);
+
+    // A booking near the end of the waiting membership would fall outside it.
+    const startAt = new Date(Date.parse(next!.endsAt) - 2 * DAY);
+    const booking = await prisma.booking.create({ data: {
+      businessId: sample.club.id, outletId: sample.outlet.id, kind: 'TABLE', startAt, endAt: new Date(startAt.getTime() + 3_600_000),
+      tables: { create: [{ tableId: sample.tables[3]!.id, startAt, endAt: new Date(startAt.getTime() + 3_600_000) }] },
+    } });
+    await prisma.place.create({ data: { businessId: sample.club.id, bookingId: booking.id, userId: holder.user.id, status: 'CONFIRMED', method: 'PASS', passId: next!.id, price: 0 } });
+    const refused = await start(holder.agent, next!.id);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toContain('You have booked with this membership after');
+    expect(refused.body.error).toContain('Cancel or move that booking first, or leave the membership as it is.');
+    expect(await prisma.pass.findUniqueOrThrow({ where: { id: next!.id } })).toMatchObject({ startsAt: new Date(next!.startsAt) });
+    await prisma.place.updateMany({ where: { bookingId: booking.id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: 'CLUB' } });
+    await prisma.booking.update({ where: { id: booking.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
+    await ok(start(holder.agent, next!.id));
+  });
+});
+
+describe('an open purchase', () => {
+  /** A package of this test's own, so changing it disturbs nothing else. */
+  const pack = () => prisma.package.create({ data: { businessId: sample.club.id, name: `Ten hours ${randomUUID().slice(0, 8)}`, price: 12000, credits: 14400, validityDays: 180 } });
+  async function buyer(item: object) {
+    const user = await newPerson('Careful Buyer');
+    const agent = await signIn(user);
+    const order = await ok<OrderDetail>(agent.post(`/api/clubs/${sample.club.slug}/orders`).send({ item }));
+    return { user, agent, order };
+  }
+  const review = (agent: Agent, orderId: string) => agent.get(`/api/me/orders/${orderId}/checkout`);
+  const pay = async (agent: Agent, orderId: string, seen?: CheckoutReview) =>
+    agent.post(`/api/me/orders/${orderId}/checkout`).send({ acceptance: acceptance(seen ?? await ok<CheckoutReview>(review(agent, orderId))), idempotencyKey: retryKey() });
+  /** A checkout the buyer has opened and not paid yet. */
+  async function opened(agent: Agent, orderId: string) {
+    const seen = await ok<CheckoutReview>(review(agent, orderId));
+    const session = await ok<{ intentId: string }>(pay(agent, orderId, seen));
+    const { id, providerReference } = await prisma.paymentIntent.findUniqueOrThrow({ where: { id: session.intentId } });
+    return { id, stripeId: providerReference!, seen };
+  }
+  const arrives = (intent: { id: string; stripeId: string }) => ok(deliver('payment_intent.succeeded', account, succeededEvent(stripe.pay(intent.stripeId), intent.id)));
+  const orderNow = (id: string) => prisma.order.findUniqueOrThrow({ where: { id }, include: { refunds: true, paymentIntents: true } });
+  const mine = (agent: Agent, orderId: string) => ok<OrderDetail>(agent.get(`/api/me/orders/${orderId}`));
+  const PRICE_CHANGED = { status: 409, body: { code: 'PRICE_CHANGED', error: 'The price changed. Refresh to see the new price.' } };
+
+  it('is paid as usual while the club changes nothing that is part of the deal', async () => {
+    const item = await pack();
+    const { user, agent, order } = await buyer({ kind: 'PACKAGE', packageId: item.id });
+    expect(order).toMatchObject({ item: { kind: 'PACKAGE', packageId: item.id }, saleChange: null });
+    const intent = await opened(agent, order.id);
+    // A new name, description or place in the list is not a new deal.
+    await prisma.package.update({ where: { id: item.id }, data: { name: 'Ten hours, renamed', description: 'Now with a description.', category: 'Tables', sortOrder: 9 } });
+    expect((await mine(agent, order.id)).saleChange).toBeNull();
+    expect((await review(agent, order.id)).status).toBe(200);
+    await arrives(intent);
+    expect(await orderNow(order.id)).toMatchObject({ status: 'PAID', refunds: [] });
+    expect(await balanceOf(sample, user.id)).toBe(14400);
+  });
+
+  it('cannot be paid at the old price, and its open payment is closed at Stripe', async () => {
+    const item = await pack();
+    const { user, agent, order } = await buyer({ kind: 'PACKAGE', packageId: item.id });
+    const intent = await opened(agent, order.id);
+    await prisma.package.update({ where: { id: item.id }, data: { price: 13000 } });
+    // The page says so before anyone tries to pay.
+    expect(await mine(agent, order.id)).toMatchObject({ status: 'PENDING', saleChange: 'PRICE_CHANGED', item: { kind: 'PACKAGE', packageId: item.id } });
+    expect(await review(agent, order.id)).toMatchObject(PRICE_CHANGED);
+    expect(await pay(agent, order.id, intent.seen)).toMatchObject(PRICE_CHANGED);
+    expect(stripe.intents.get(intent.stripeId)).toMatchObject({ state: 'CANCELLED' });
+    expect(await orderNow(order.id)).toMatchObject({ status: 'CANCELLED', refunds: [], paymentIntents: [{ id: intent.id, status: 'CANCELLED' }] });
+    expect(stripe.provider.createRefund).not.toHaveBeenCalled();
+    expect(await balanceOf(sample, user.id)).toBe(0);
+    // Closed, and it still says why and what to ask for again.
+    expect(await mine(agent, order.id)).toMatchObject({ status: 'CANCELLED', saleChange: 'PRICE_CHANGED', item: { kind: 'PACKAGE', packageId: item.id } });
+    // Starting again gives a new order at today's price.
+    const again = await ok<OrderDetail>(agent.post(`/api/clubs/${sample.club.slug}/orders`).send({ item: { kind: 'PACKAGE', packageId: item.id } }));
+    expect(again).toMatchObject({ status: 'PENDING', amount: 13000, saleChange: null });
+    expect(again.id).not.toBe(order.id);
+  });
+
+  it('is closed the same way when what the money buys changed, or before any payment was opened', async () => {
+    for (const data of [{ credits: 13000 }, { validityDays: 90 }, { usableFor: ['TABLE' as const] }]) {
+      const item = await pack();
+      const { agent, order } = await buyer({ kind: 'PACKAGE', packageId: item.id });
+      const seen = await ok<CheckoutReview>(review(agent, order.id));
+      await prisma.package.update({ where: { id: item.id }, data });
+      expect(await pay(agent, order.id, seen)).toMatchObject(PRICE_CHANGED);
+      expect(await orderNow(order.id)).toMatchObject({ status: 'CANCELLED', paymentIntents: [] });
+    }
+    const plan = await prisma.passPlan.create({ data: { businessId: sample.club.id, name: 'Morning month', price: 9000, durationDays: 30, tiers: { create: [{ tierId: sample.tiers.normal.id }] } } });
+    for (const data of [{ durationDays: 20 }, { maxBookingsPerDay: 1 }, { windows: [{ weekdays: [1], startMinute: 480, endMinute: 720 }] }, { tiers: { create: [{ tierId: sample.tiers.premium.id }] } }]) {
+      const { agent, order } = await buyer({ kind: 'PASS', passPlanId: plan.id });
+      expect((await review(agent, order.id)).status).toBe(200);
+      await prisma.passPlan.update({ where: { id: plan.id }, data });
+      expect(await review(agent, order.id)).toMatchObject(PRICE_CHANGED);
+    }
+  });
+
+  it('cannot be paid once the club takes it off sale', async () => {
+    const item = await pack();
+    const { user, agent, order } = await buyer({ kind: 'PACKAGE', packageId: item.id });
+    const intent = await opened(agent, order.id);
+    await prisma.package.update({ where: { id: item.id }, data: { active: false } });
+    expect(await mine(agent, order.id)).toMatchObject({ saleChange: 'NO_LONGER_ON_SALE' });
+    const refused = await pay(agent, order.id, intent.seen);
+    expect(refused).toMatchObject({ status: 409, body: { code: 'NO_LONGER_ON_SALE', error: 'This package is no longer on sale. See what the club sells now.' } });
+    expect(stripe.intents.get(intent.stripeId)).toMatchObject({ state: 'CANCELLED' });
+    expect(await orderNow(order.id)).toMatchObject({ status: 'CANCELLED' });
+    expect(await balanceOf(sample, user.id)).toBe(0);
+  });
+
+  it('is closed by the open page’s own check, so its form stops working', async () => {
+    const item = await pack();
+    const { agent, order } = await buyer({ kind: 'PACKAGE', packageId: item.id });
+    const intent = await opened(agent, order.id);
+    await prisma.package.update({ where: { id: item.id }, data: { price: 9900 } });
+    expect(await ok<OrderDetail>(agent.post(`/api/me/orders/${order.id}/checkout/refresh`).send({}))).toMatchObject({ status: 'CANCELLED', saleChange: 'PRICE_CHANGED' });
+    expect(stripe.intents.get(intent.stripeId)).toMatchObject({ state: 'CANCELLED' });
+  });
+
+  it('gets all its money back when a payment still arrives after the change, and nothing is delivered', async () => {
+    for (const [data, reason] of [[{ price: 13000 }, 'the club changed its price before the payment arrived'], [{ active: false }, 'the club stopped selling it before the payment arrived']] as const) {
+      const item = await pack();
+      const { user, agent, order } = await buyer({ kind: 'PACKAGE', packageId: item.id });
+      // The form was already open, so the browser pays Stripe without asking Courtly again.
+      const intent = await opened(agent, order.id);
+      await prisma.package.update({ where: { id: item.id }, data });
+      await arrives(intent);
+      const after = await orderNow(order.id);
+      expect(after).toMatchObject({ status: 'REFUNDED', amount: 12000, refundedAmount: 12000 });
+      expect(after.refunds).toMatchObject([{ amount: 12000, status: 'SUCCEEDED', reason: expect.stringContaining(reason) }]);
+      expect(stripe.provider.createRefund).toHaveBeenCalledTimes(1);
+      expect(await balanceOf(sample, user.id)).toBe(0);
+      expect(await prisma.creditLot.count({ where: { orderId: order.id } })).toBe(0);
+      expect((await noticesTo(user.id)).map(notice => notice.title)).toContain('Your S$120 is being refunded');
+      stripe = useFakeStripe();
+    }
+    // The same when the page had already closed it: the money was taken at Stripe first.
+    const item = await pack();
+    const { user, agent, order } = await buyer({ kind: 'PACKAGE', packageId: item.id });
+    const intent = await opened(agent, order.id);
+    stripe.pay(intent.stripeId);
+    await prisma.package.update({ where: { id: item.id }, data: { price: 13000 } });
+    expect((await pay(agent, order.id, intent.seen)).status).toBe(409);
+    expect(await orderNow(order.id)).toMatchObject({ status: 'REFUNDED', refundedAmount: 12000 });
+    expect(await balanceOf(sample, user.id)).toBe(0);
+  });
+
+  it('leaves a card booking alone: its hold keeps the price it was made at', async () => {
+    const { user, agent } = await member('Card Booker');
+    const at = clubHour(sample, 9, 15).at;
+    const booked = await ok<MyBooking>(agent.post(`/api/clubs/${sample.club.slug}/bookings`).send({ target: tableTarget(sample, at, 1), method: 'CARD', expectedPrice: 1200, idempotencyKey: retryKey() }));
+    await prisma.tableTier.update({ where: { id: sample.tiers.normal.id }, data: { hourlyPrice: 1500 } });
+    try {
+      expect(await mine(agent, booked.orderId!)).toMatchObject({ kind: 'PLACE', amount: 1200, item: null, saleChange: null });
+      const intent = await opened(agent, booked.orderId!);
+      await arrives(intent);
+      expect(await prisma.place.findUniqueOrThrow({ where: { id: booked.placeId } })).toMatchObject({ status: 'CONFIRMED', price: 1200, userId: user.id });
+    } finally { await prisma.tableTier.update({ where: { id: sample.tiers.normal.id }, data: { hourlyPrice: 1200 } }); }
+  });
+});
+
+describe('a booking staff made for a player', () => {
+  const book = async (userId: string, startAt: string, tableIndex: number, extra: object) => (await ok<{ bookings: CalendarBooking[] }>(owner.post(manage('/bookings')).send({
+    kind: 'TABLE', outletId: sample.outlet.id, startAt, minutes: 60, tableIds: [sample.tables[tableIndex]!.id], weeks: 1, notes: '', for: { userId }, ...extra,
+  }))).bookings[0]!;
+  const quote = (agent: Agent, moving: string, target: object) => agent.post(`/api/clubs/${sample.club.slug}/quote`).send({ moving, target });
+  const move = async (agent: Agent, placeId: string, input: object) => agent.post(`/api/me/bookings/${placeId}/move`).send(await reviewedMove(agent, placeId, input));
+  const KEEPS = { status: 409, body: { code: 'FREE_KEEPS_KIND', error: 'This booking was made free by the club, so it stays on a Normal table. Ask the club to move it to another kind.' } };
+  const normal = () => sample.tables.slice(0, 4).map(table => table.id);
+
+  it('free: moves to any free time on its own kind of table, and to no other kind', async () => {
+    const { user, agent } = await member('Free Guest');
+    const date = clubHour(sample, 12, 10);
+    const booking = await book(user.id, date.at, 0, { method: 'FREE' });
+    const placeId = booking.places[0]!.id;
+    const peak = clubHour(sample, 12, 19).at;
+
+    // The lists offer only what the move will accept, so the map and the list agree.
+    const slots = (moving?: string) => ok<TableSlots>(agent.get(`/api/public/clubs/${sample.club.slug}/outlets/${sample.outlet.id}/table-slots`).query({ date: date.date, minutes: 60, ...(moving ? { moving } : {}) }));
+    const at = (list: TableSlots) => list.slots.find(slot => slot.startAt === peak)!.freeTableIds;
+    expect(at(await slots())).toHaveLength(8);
+    expect(at(await slots(placeId))).toEqual(normal());
+    // Asking for another kind in the address changes nothing.
+    expect(at(await ok<TableSlots>(agent.get(`/api/public/clubs/${sample.club.slug}/outlets/${sample.outlet.id}/table-slots`).query({ date: date.date, minutes: 60, moving: placeId, tierId: sample.tiers.private.id })))).toEqual(normal());
+
+    // The Private table, also at the busiest time, is refused by the quote and by the move.
+    expect(await quote(agent, placeId, tableTarget(sample, peak, 7))).toMatchObject(KEEPS);
+    expect(await quote(agent, placeId, { ...tableTarget(sample, peak, null), tierId: sample.tiers.premium.id })).toMatchObject(KEEPS);
+    expect(await move(agent, placeId, { startAt: peak, tableId: sample.tables[7]!.id, expectedPrice: 0 })).toMatchObject(KEEPS);
+    expect(await move(agent, placeId, { startAt: date.at, tableId: sample.tables[4]!.id, expectedPrice: 1400 })).toMatchObject(KEEPS);
+    expect(await prisma.booking.findUniqueOrThrow({ where: { id: booking.id }, include: { tables: true } })).toMatchObject({ startAt: new Date(date.at), tables: [{ tableId: sample.tables[0]!.id }] });
+
+    // "Any free table" means one of its own kind, and it stays free.
+    const any = await ok<Quote>(quote(agent, placeId, tableTarget(sample, peak, null)));
+    expect(any.table).toMatchObject({ tierId: sample.tiers.normal.id });
+    const before = await balanceOf(sample, user.id);
+    const moved = await ok<MyBooking>(move(agent, placeId, { startAt: peak, tableId: sample.tables[2]!.id, expectedPrice: any.price }));
+    expect(moved).toMatchObject({ startAt: peak, method: 'FREE', price: 0, tables: [{ number: 3, tierName: 'Normal' }] });
+    expect(await balanceOf(sample, user.id)).toBe(before);
+
+    // Staff may still move it to any kind, and then that is the kind it keeps.
+    await ok(owner.post(manage(`/bookings/${booking.id}/move`)).send({ startAt: peak, tableIds: [sample.tables[7]!.id], series: false }));
+    expect(await move(agent, placeId, { startAt: clubHour(sample, 12, 20).at, tableId: sample.tables[1]!.id, expectedPrice: 0 })).toMatchObject({ status: 409, body: { code: 'FREE_KEEPS_KIND', error: expect.stringContaining('stays on a Private table') } });
+    expect(await ok<MyBooking>(move(agent, placeId, { startAt: clubHour(sample, 12, 20).at, tableId: null, expectedPrice: 0 }))).toMatchObject({ price: 0, tables: [{ number: 8, tierName: 'Private' }] });
+  });
+
+  it('paid by credits or at the counter: another kind is still theirs to choose', async () => {
+    const { user, agent } = await member('Paying Guest');
+    await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: user.id }, { amount: 5000, source: 'ADMIN', label: 'Test', usableFor: [], expiresAt: null }));
+    const at = clubHour(sample, 13, 10).at;
+    const booking = await book(user.id, at, 0, { method: 'CREDITS' });
+    const moved = await ok<MyBooking>(move(agent, booking.places[0]!.id, { startAt: at, tableId: sample.tables[7]!.id, expectedPrice: 1600 }));
+    expect(moved).toMatchObject({ price: 1600, tables: [{ tierName: 'Private' }] });
+    expect(await balanceOf(sample, user.id)).toBe(5000 - 1600);
+  });
+
+  it('sold at a special counter price: moving it takes the difference up to the list price', async () => {
+    const { user, agent } = await member('Counter Guest');
+    await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: user.id }, { amount: 5000, source: 'ADMIN', label: 'Test', usableFor: [], expiresAt: null }));
+    const booking = await book(user.id, clubHour(sample, 14, 10).at, 0, { method: 'COUNTER', price: 500 });
+    const placeId = booking.places[0]!.id;
+    const later = clubHour(sample, 14, 11).at;
+    // Paying the 5 they already paid again is refused: the list price is 12.
+    expect(await move(agent, placeId, { startAt: later, tableId: sample.tables[0]!.id, expectedPrice: 500 })).toMatchObject({ status: 409, body: { code: 'QUOTE_CHANGED' } });
+    const moved = await ok<MyBooking>(move(agent, placeId, { startAt: later, tableId: sample.tables[0]!.id, expectedPrice: 1200 }));
+    expect(moved).toMatchObject({ startAt: later, method: 'COUNTER', price: 1200 });
+    expect(await balanceOf(sample, user.id)).toBe(5000 - 700);
+  });
+});

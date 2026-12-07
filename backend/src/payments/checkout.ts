@@ -5,6 +5,7 @@ import { HttpError } from '../http.js';
 import { assertLegalAcceptanceEnabled } from '../legal-policy-gate.js';
 import { lockOrder } from '../locks.js';
 import { formatMoney } from '../money/format.js';
+import { saleChange, saleChangeWords } from '../money/orders.js';
 import {
   acceptedCheckoutData, assertBusinessDetailsReady, assertCheckoutAcceptance, assertCurrentMerchant, assertPaymentCommercialApprovalEnabled,
   checkoutAcceptanceEvidence, type AcceptedReview, type CheckoutAcceptance,
@@ -39,6 +40,12 @@ export class SupersededCheckoutError extends HttpError {
   constructor(readonly intentId: string) { super(409, 'An earlier payment is still open. Please try again.'); }
 }
 
+/** The club changed the deal or stopped selling it after this purchase was
+ * opened. Whoever can reach Stripe closes it there: see closeChangedSale(). */
+export class SaleChangedError extends HttpError {
+  constructor(readonly orderId: string, change: 'PRICE_CHANGED' | 'NO_LONGER_ON_SALE', kind: 'PACKAGE' | 'PASS' | 'PLACE') { super(409, saleChangeWords(change, kind), { code: change }); }
+}
+
 async function payableOrder(db: Prisma.TransactionClient, userId: string, orderId: string, now = new Date()): Promise<CheckoutOrder> {
   const order = await db.order.findFirst({ where: { id: orderId, userId, method: 'CARD' }, include: checkoutOrderInclude });
   if (!order) throw new HttpError(404, 'Order not found');
@@ -49,6 +56,10 @@ async function payableOrder(db: Prisma.TransactionClient, userId: string, orderI
     throw new HttpError(409, order.kind === 'PLACE' ? 'The time to pay ran out, so this place was released. Please book again. If you had already paid, all of it is returned automatically.' : 'This purchase was closed. Please start again from the club’s pricing page.');
   }
   if (order.business.status !== 'LIVE') throw new HttpError(409, 'This club isn’t taking payments right now.', { code: 'CLUB_NOT_LIVE' });
+  // A place keeps the price its hold was made at; a package or membership is
+  // only sold on the club's terms of this moment.
+  const change = await saleChange(db, order);
+  if (change) throw new SaleChangedError(order.id, change, order.kind);
   if (order.amount < SMALLEST_CARD_PAYMENT) {
     throw new HttpError(409, `Card payments start at ${formatMoney(SMALLEST_CARD_PAYMENT, order.currency)}. Please use credits instead.`, { code: 'ONLINE_PAYMENT_UNAVAILABLE' });
   }
@@ -209,6 +220,28 @@ export async function closeCheckoutAttempt(provider: PaymentProvider, intentId: 
   await applyProviderPaymentIntent(intent.id, remote, new Date(), provider);
 }
 
+/**
+ * A purchase whose deal changed can never be paid: the order is closed, then its
+ * open attempt at Stripe. Money that arrives anyway finds a closed order and is
+ * refunded by applySuccess(). Does nothing when the deal still stands.
+ */
+export async function closeChangedSale(provider: PaymentProvider, orderId: string) {
+  const closed = await retryingTransaction(async tx => {
+    await lockOrder(tx, orderId);
+    const order = await tx.order.findUnique({ where: { id: orderId } });
+    if (!order || order.status !== 'PENDING' || !await saleChange(tx, order)) return false;
+    await tx.order.update({ where: { id: order.id }, data: { status: 'CANCELLED' } });
+    return true;
+  });
+  if (!closed || !provider.enabled) return closed;
+  for (const { id } of await prisma.paymentIntent.findMany({ where: { orderId, status: { in: OPEN_STATUSES } }, select: { id: true } })) {
+    // The sweep closes what could not be closed now: its order is no longer pending.
+    try { await closeCheckoutAttempt(provider, id); }
+    catch (error) { console.error(`Could not close card checkout ${id}`, error instanceof Error ? error.message : 'unknown error'); }
+  }
+  return closed;
+}
+
 /** Prepare and open a checkout, replacing an attempt that no longer matches. */
 export async function startCheckout(provider: PaymentProvider, input: CheckoutInput) {
   for (let tries = 0; ; tries += 1) {
@@ -220,6 +253,7 @@ export async function startCheckout(provider: PaymentProvider, input: CheckoutIn
       if (result.intent.status === 'CANCELLED' && preparation.replay && tries < 2) continue;
       return { ...result, preparation };
     } catch (error) {
+      if (error instanceof SaleChangedError) await closeChangedSale(provider, error.orderId);
       if (!(error instanceof SupersededCheckoutError) || tries >= 2) throw error;
       await closeCheckoutAttempt(provider, error.intentId);
     }
@@ -229,6 +263,9 @@ export async function startCheckout(provider: PaymentProvider, input: CheckoutIn
 /** Ask Stripe how the open attempt is doing, for a page that came back before
  * the webhook did. Does nothing when there is no open attempt. */
 export async function refreshCheckout(provider: PaymentProvider, userId: string, orderId: string) {
+  // The page asks this while it is open, so an open form stops working soon
+  // after the club changes the deal. A payment that got in first is applied below.
+  await closeChangedSale(provider, orderId);
   const open = await prisma.paymentIntent.findFirst({ where: { orderId, userId, status: { in: OPEN_STATUSES }, providerReference: { not: null } } });
   if (!open || !provider.enabled) return;
   await applyProviderPaymentIntent(open.id, await provider.retrievePaymentIntent(open.providerReference!, open), new Date(), provider);

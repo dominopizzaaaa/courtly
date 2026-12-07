@@ -19,6 +19,7 @@ import { personRateLimit } from '../rate-limit.js';
 import { coachPayDetail, coachPaySummary, recordPayout, reversePayout } from './coach-pay.js';
 import { manageOrderJson, orderInclude, orderJson, ordersCsv, type OrderRow } from './order-json.js';
 import { moneyTaken, openOrder, recordCounterSale, sellable } from './orders.js';
+import { startPassToday } from './passes.js';
 import { addPlayer, adjustCredits, listPlayers, playerDetail, setLotExpiry, setPlayerNotes } from './players.js';
 import { creditHistory, walletClubSelect, walletJson, walletsFor } from './wallet.js';
 
@@ -55,6 +56,14 @@ moneyAccountRouter.get('/me/wallets', asyncRoute(async (req, res) => { res.json(
 moneyAccountRouter.get('/clubs/:slug/wallet', asyncRoute(async (req, res) => { res.json(await walletJson(prisma, await walletClub(req), myId(req))); }));
 moneyAccountRouter.get('/clubs/:slug/wallet/history', asyncRoute(async (req, res) => {
   res.json(await creditHistory(prisma, await walletClub(req), myId(req), pageQuery.parse(req.query)));
+}));
+
+// A membership bought ahead, started today by its holder. Only at a club that
+// is open for bookings: at a hidden one it would only use up days.
+moneyAccountRouter.post('/clubs/:slug/passes/:passId/start', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
+  z.object({}).strict().parse(req.body ?? {});
+  await startPassToday(req.club, myId(req), req.params.passId!);
+  res.json(await walletJson(prisma, await walletClub(req), myId(req)));
 }));
 
 const myOrder = async (userId: string, orderId: string): Promise<OrderDetail> => {

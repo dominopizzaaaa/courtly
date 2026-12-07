@@ -4,7 +4,7 @@ import type { Business, Order, Place, Prisma, PrismaClient, User } from '@prisma
 import { recordAudit } from '../audit.js';
 import { confirmPaidPlace } from '../bookings/places.js';
 import { clubWhen } from '../club-time.js';
-import type { CounterSaleInput, CreditUse, OrderItem, Sellable, TimeWindow } from '../contract.js';
+import type { CounterSaleInput, CreditUse, OrderDetail, OrderItem, Sellable, TimeWindow } from '../contract.js';
 import { retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockWallet } from '../locks.js';
@@ -79,7 +79,7 @@ export async function moneyHeldForPlace(tx: Tx, placeId: string) {
 
 /* ---- Buying a package or a membership ------------------------------------ */
 
-async function saleTerms(tx: Tx, businessId: string, item: OrderItem) {
+async function saleTerms(tx: Tx | PrismaClient, businessId: string, item: OrderItem) {
   if (item.kind === 'PACKAGE') {
     const pack = await tx.package.findFirst({ where: { id: item.packageId, businessId, active: true } });
     if (!pack) throw new HttpError(404, 'This package is no longer on sale.');
@@ -94,6 +94,33 @@ async function saleTerms(tx: Tx, businessId: string, item: OrderItem) {
   };
   return { kind: item.kind, passPlanId: plan.id, description: plan.name, price: plan.price, snapshot };
 }
+
+/** What buying the same again asks for. Null for a place. */
+export const orderItem = (order: Pick<Order, 'packageId' | 'passPlanId'>): OrderItem | null =>
+  order.packageId ? { kind: 'PACKAGE', packageId: order.packageId } : order.passPlanId ? { kind: 'PASS', passPlanId: order.passPlanId } : null;
+
+/**
+ * An open purchase does not keep an old deal. When the club has since changed
+ * what the buyer was shown as the deal (the price, the credits and how long and
+ * for what they work, or a membership's length, tables, times and daily limit),
+ * or has taken the item off sale, the unpaid order can no longer be paid and
+ * money that still arrives for it goes back. A new name, description or place
+ * in the list is not part of the deal. Hold lockOrder() when acting on the answer.
+ */
+export async function saleChange(tx: Tx | PrismaClient, order: Pick<Order, 'businessId' | 'method' | 'amount' | 'snapshot' | 'packageId' | 'passPlanId'>): Promise<OrderDetail['saleChange']> {
+  const item = orderItem(order);
+  if (!item || order.method !== 'CARD') return null;
+  const sold = orderSnapshot(order);
+  let now: Awaited<ReturnType<typeof saleTerms>>;
+  try { now = await saleTerms(tx, order.businessId, item); }
+  catch (error) { if (error instanceof HttpError && error.status === 404) return 'NO_LONGER_ON_SALE'; throw error; }
+  const deal = (terms: OrderSnapshot) => terms.kind === 'PACKAGE' ? [terms.credits, terms.validityDays, [...terms.usableFor].sort()]
+    : terms.kind === 'PASS' ? [terms.durationDays, terms.maxBookingsPerDay, terms.windows, [...terms.tierIds].sort()] : [];
+  return now.price === order.amount && isDeepStrictEqual(deal(now.snapshot), deal(sold)) ? null : 'PRICE_CHANGED';
+}
+export const saleChangeWords = (change: NonNullable<OrderDetail['saleChange']>, kind: Order['kind']) => change === 'PRICE_CHANGED'
+  ? 'The price changed. Refresh to see the new price.'
+  : `This ${kind === 'PASS' ? 'membership' : 'package'} is no longer on sale. See what the club sells now.`;
 
 export async function sellable(tx: Tx, businessId: string): Promise<Sellable> {
   const onSale = { where: { businessId, active: true }, orderBy: [{ sortOrder: 'asc' as const }, { name: 'asc' as const }] };

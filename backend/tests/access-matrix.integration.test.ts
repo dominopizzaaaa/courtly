@@ -164,7 +164,7 @@ describe('a club that is not live', () => {
   it('is not there for players, and its team still sees its page', async () => {
     const player = await signIn(sample.player); const coach = await signIn(sample.coach);
     const publicRoutes = routes.filter(route => route.includes('/api/public/clubs/:slug'));
-    const playerRoutes = ['POST /api/clubs/:slug/quote', 'POST /api/clubs/:slug/bookings', 'POST /api/clubs/:slug/orders'];
+    const playerRoutes = ['POST /api/clubs/:slug/quote', 'POST /api/clubs/:slug/bookings', 'POST /api/clubs/:slug/orders', 'POST /api/clubs/:slug/passes/:passId/start'];
     for (const status of ['DRAFT', 'PENDING', 'SUSPENDED'] as const) {
       await prisma.business.update({ where: { id: sample.club.id }, data: { status } });
       const seen = await answers(player, [...publicRoutes, ...playerRoutes]);
