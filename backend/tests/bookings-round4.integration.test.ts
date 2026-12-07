@@ -172,3 +172,26 @@ describe('the last place in a class', () => {
     expect((await quote(player, target).expect(409)).body.code).toBe('SLOT_TAKEN');
   });
 });
+
+describe('a time nobody could mean', () => {
+  it('is refused as not valid on every booking route, and never becomes a server error', async () => {
+    const booking = await booked(player, { target: tableTarget(sample, clubHour(sample, day, 10).at), expectedPrice: 1200 });
+    const row = await prisma.place.findUniqueOrThrow({ where: { id: booking.placeId } });
+    const block = { kind: 'BLOCK', outletId: sample.outlet.id, minutes: 60, tableIds: [sample.tables[7]!.id], title: '', weeks: 1, notes: '' };
+    // The last day of year 9999: one more day, or one more week, is past what a date can hold.
+    for (const startAt of ['9999-12-31T10:00:00.000Z', '9999-12-30T10:00:00.000Z', '2200-01-01T00:00:00.000Z', '1999-12-31T23:30:00.000Z']) {
+      const answers = [
+        await quote(player, tableTarget(sample, startAt)),
+        await book(player, { target: tableTarget(sample, startAt), expectedPrice: 1200 }),
+        await book(player, { target: { kind: 'COACHING', coachingTypeId: sample.coachingType.id, memberId: sample.coachMember.id, outletId: sample.outlet.id, startAt }, expectedPrice: 8000 }),
+        await player.post(`/api/me/bookings/${booking.placeId}/move`).send({ revision: booking.revision, startAt, expectedPrice: 1200 }),
+        await owner.post(manage('/bookings')).send({ ...block, startAt, weeks: 52 }),
+        await owner.post(manage('/bookings/preview')).send({ ...block, startAt, minutes: 31 * 24 * 60 }),
+        await owner.post(manage(`/bookings/${row.bookingId}/move`)).send({ startAt, tableIds: [sample.tables[0]!.id], series: false }),
+      ];
+      expect(answers.map(answer => [answer.status, answer.body.error])).toEqual(answers.map(() => [400, 'Please choose a valid time.']));
+    }
+    expect((await prisma.booking.findUniqueOrThrow({ where: { id: row.bookingId } })).startAt.toISOString()).toBe(booking.startAt);
+    expect(await prisma.booking.count({ where: { businessId: sample.club.id, kind: 'BLOCK', startAt: { gt: new Date('2100-01-01') } } })).toBe(0);
+  });
+});
