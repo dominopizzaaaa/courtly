@@ -242,3 +242,91 @@ test('the desk’s player page calls a table by its kind and number', async ({ p
   await page.getByRole('link', { name: /Pat Player/u }).click();
   await expect(page.getByText(/, Normal Table 4$/u)).toBeVisible();
 });
+
+/** Safari shrinks the visual viewport for its keyboard; this stand-in lets a test open and close one. */
+const keyboardStandIn = (page: Page) => page.addInitScript(() => {
+  const view = new EventTarget() as EventTarget & Record<string, number>;
+  Object.assign(view, { width: innerWidth, height: innerHeight, offsetTop: 0, offsetLeft: 0, pageTop: 0, pageLeft: 0, scale: 1 });
+  Object.defineProperty(window, 'visualViewport', { get: () => view });
+  (window as unknown as { keyboard: (open: boolean) => void }).keyboard = open => { view.height = open ? innerHeight - 330 : innerHeight; view.dispatchEvent(new Event('resize')); };
+});
+
+test('the bottom menu gets out of the way while someone types, and comes back', async ({ page }) => {
+  // iPhone Safari keeps a bar fixed to the bottom above its keyboard, on top of the form.
+  await signIn(page, 'player');
+  await page.goto('/account');
+  const menu = page.getByRole('navigation', { name: 'Main' }).last();
+  await expect(menu).toBeVisible();
+  await page.getByLabel('Phone').focus();
+  await expect(menu).toBeHidden();
+  // A tick box opens no keyboard.
+  await page.getByRole('checkbox').first().focus();
+  await expect(menu).toBeVisible();
+});
+
+test('the map editor keeps a table’s number above an iPhone keyboard', async ({ page }) => {
+  await keyboardStandIn(page);
+  await signIn(page, 'owner');
+  await page.goto(`/manage/${club}/tables`);
+  await page.getByRole('button', { name: 'Edit map' }).click();
+  const editor = page.getByRole('dialog', { name: /^Map of/ });
+  await editor.getByRole('complementary').getByText('Table 2', { exact: true }).click();
+  const number = editor.getByLabel('Number', { exact: true });
+  await number.focus();
+  await page.evaluate(() => (window as unknown as { keyboard: (open: boolean) => void }).keyboard(true));
+  const visible = await page.evaluate(() => innerHeight - 330);
+  await expect.poll(async () => { const box = (await number.boundingBox())!; return box.y >= 0 && box.y + box.height <= visible; }, { message: 'the box being typed in is above the keyboard' }).toBe(true);
+  await page.evaluate(() => (window as unknown as { keyboard: (open: boolean) => void }).keyboard(false));
+  await expect.poll(async () => { const box = (await editor.boundingBox())!; return Math.round(box.y + box.height); }).toBe(await page.evaluate(() => innerHeight));
+});
+
+test('answering a request leaves the keyboard beside the next one, not at the top of the page', async ({ page }) => {
+  await signIn(page, 'owner');
+  let answered = false;
+  const request = (id: string, days: number): CalendarBooking => {
+    const base = walkIn('table'); const at = Date.now() + days * 86_400_000;
+    return { ...base, id, kind: 'COACHING', title: '1-1 coaching', startAt: new Date(at).toISOString(), endAt: new Date(at + 3_600_000).toISOString(), coach: { memberId: 'coach', name: 'Chen Coach' },
+      places: [{ ...base.places[0]!, id: `${id}-place`, name: 'Pat Player', status: 'REQUESTED', method: 'CREDITS', holdExpiresAt: new Date(Date.now() + 86_400_000).toISOString() }] };
+  };
+  await page.route(`**/api/clubs/${club}/manage/today`, async route => {
+    const today: ClubToday = await (await route.fetch()).json();
+    today.requests = answered ? [request('second', 4)] : [request('first', 3), request('second', 4)];
+    await route.fulfill({ json: today });
+  });
+  await page.route(`**/api/clubs/${club}/manage/places/first-place/accept`, async route => { answered = true; await route.fulfill({ json: request('first', 3) }); });
+  await page.goto(`/manage/${club}`);
+  await page.getByRole('button', { name: 'Accept' }).first().click();
+  await expect(page.getByRole('button', { name: 'Accept' })).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('main')) && Boolean(document.activeElement?.querySelector('button')))).toBe(true);
+});
+
+test('the operator’s privacy case form does not zoom an iPhone and has finger-sized, named controls', async ({ page }) => {
+  const at = new Date().toISOString();
+  await page.route('**/api/admin/session', route => route.fulfill({ json: { configured: true, authMode: 'named', authenticated: true, operator: { id: 'ops', name: 'An Operator', email: 'ops@example.com' }, sensitiveAccess: true } }));
+  await page.route('**/api/admin/overview', route => route.fulfill({ json: { clubs: { DRAFT: 0, PENDING: 0, LIVE: 1, SUSPENDED: 0 }, people: 3, bookingsThisWeek: 0, paidOrdersThisMonth: 0 } }));
+  await page.route('**/api/admin/clubs?*', route => route.fulfill({ json: [] }));
+  await page.route('**/api/admin/privacy-requests?*', route => route.fulfill({ json: { nextCursor: null, requests: [{ id: 'case', type: 'ACCESS', status: 'RECEIVED', details: 'My bookings since November', correctionFields: null,
+    submittedAt: at, acknowledgementDueAt: at, responseDueAt: at, overdue: false, acknowledgedAt: null, identityVerifiedAt: null, delayNoticeAt: null, delayReason: null, estimatedResponseAt: null, decision: null,
+    decisionReason: null, completedAt: null, cancelledAt: null, updatedAt: at, legalHold: false, legalHoldReason: null, subject: { name: 'Pat Player', email: 'player@sample.test', emailVerifiedAt: at } }] } }));
+  await page.route('**/api/admin/privacy-requests/case/events?*', route => route.fulfill({ json: { events: [], nextCursor: null } }));
+  await page.goto('/admin');
+  await page.getByText('Privacy requests', { exact: true }).click();
+  await page.getByText('Timing and legal hold').click();
+  await expect(page.getByLabel('Delay reason')).toBeVisible();
+  const wrong = await page.locator('main, [id=operator-content]').first().evaluate(root => {
+    const out: string[] = [];
+    for (const field of root.querySelectorAll<HTMLElement>('select, textarea, input:not([type=checkbox], [type=radio])')) {
+      const name = field.getAttribute('aria-label') || (field as HTMLInputElement).labels?.[0]?.innerText || '';
+      if (!name.trim()) out.push(`no name: ${field.getAttribute('name')}`);
+      if (parseFloat(getComputedStyle(field).fontSize) < 16) out.push(`${name}: text under 16px`);
+      if (field.getBoundingClientRect().height < 43.5) out.push(`${name}: under 44px tall`);
+    }
+    for (const control of root.querySelectorAll<HTMLElement>('button, summary, label:has(input[type=checkbox])')) {
+      const box = control.getBoundingClientRect();
+      if (box.width > 0 && box.height < 43.5) out.push(`${control.getAttribute('aria-label') || control.innerText.trim().slice(0, 30)}: ${Math.round(box.height)}px tall`);
+    }
+    return out;
+  });
+  expect(wrong).toEqual([]);
+  await fitsScreen(page);
+});
