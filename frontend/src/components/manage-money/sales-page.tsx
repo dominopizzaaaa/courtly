@@ -42,8 +42,8 @@ export function SalesPage() {
     <PageHeader title="Sales" description="Everything paid online or recorded at the counter. Credits spent on bookings are not sales; the sale was the package." actions={<Button variant="outline" busy={downloading} onClick={() => void download()}><Download size={18} aria-hidden />Download list</Button>} />
     <div className="mb-5 space-y-4">
       <Segmented label="Show" value={status} onChange={setStatus} options={[{ value: 'PAID', label: 'Paid' }, { value: 'REFUNDED', label: 'Refunded' }, { value: 'PENDING', label: 'Waiting' }, { value: 'ALL', label: 'All' }]} />
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-[1fr_11rem_11rem]">
-        <Field label="Search by player, item or receipt number" className="col-span-2 sm:col-span-1"><input type="search" autoComplete="off" value={typed} onChange={event => setTyped(event.target.value)} /></Field>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-4 sm:grid-cols-[1fr_11rem_11rem]">
+        <Field label="Search by player, item or receipt number" className="col-span-full sm:col-span-1"><input type="search" autoComplete="off" value={typed} onChange={event => setTyped(event.target.value)} /></Field>
         <Field label="From"><input type="date" max={to || undefined} value={from} onChange={event => setFrom(event.target.value)} /></Field>
         <Field label="To"><input type="date" min={from || undefined} value={to} onChange={event => setTo(event.target.value)} /></Field>
       </div>
@@ -63,7 +63,7 @@ export function SalesPage() {
 function Row({ order, playerHref, onRefund }: { order: ManageOrder; playerHref: string | null; onRefund: () => void }) {
   const state = orderState(order);
   return <li className="grid gap-x-4 gap-y-2 py-4 sm:grid-cols-[1.5fr_1fr_auto] sm:items-center">
-    <div className="min-w-0"><p className="font-semibold">{order.description}</p><p className="text-sm">{playerHref ? <Link href={playerHref} className="underline underline-offset-4">{order.playerName}</Link> : order.playerName}</p></div>
+    <div className="min-w-0"><p className="font-semibold">{order.description}</p><p className="text-sm">{playerHref ? <Link href={playerHref} className="tap-around underline underline-offset-4">{order.playerName}</Link> : order.playerName}</p></div>
     <div className="text-sm text-muted"><p>{longDate(order.paidAt ?? order.createdAt)}, {order.method === 'CARD' ? 'online' : `at the counter${order.recordedBy ? `, by ${order.recordedBy}` : ''}`}</p>{order.note && <p className="wrap-anywhere">{order.note}</p>}</div>
     <div className="flex flex-wrap items-center gap-3 sm:justify-end">
       <div className="text-right"><p className="font-semibold">{money(order.amount, order.currency)}</p>{order.refundedAmount > 0 && order.status !== 'REFUNDED' && <p className="text-sm text-muted">{money(order.refundedAmount, order.currency)} refunded</p>}</div>

@@ -55,7 +55,7 @@ export function CoachPayDetailPage({ memberId }: { memberId: string }) {
       if (!coachPayDue) toast.success(`${row.title} won’t be paid`, { action: { label: 'Undo', onClick: () => void setDue(row, true) } }); } catch (cause) { toast.error(errorMessage(cause)); } finally { setBusy(null); }
   }
   return <>
-    <PageHeader title={data.name} description={<Link href={`/manage/${role.slug}/coach-pay`} className="font-semibold underline underline-offset-4">All coaches</Link>} />
+    <PageHeader title={data.name} description={<Link href={`/manage/${role.slug}/coach-pay`} className="tap font-semibold underline underline-offset-4">All coaches</Link>} />
     <div className="grid items-start gap-5 lg:grid-cols-[1.4fr_1fr]">
       <div className="space-y-5"><Card>
         <div className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-sm text-muted">Owed now</p><p className="text-3xl font-semibold tracking-tight">{money(data.owed)}</p></div>

@@ -68,7 +68,7 @@ function Detail({ booking, fresh, onChange }: { booking: MyBooking; fresh: boole
 
     <Card className="mt-6 p-0"><dl className="divide-y divide-line [&>div]:grid [&>div]:gap-x-6 [&>div]:px-5 [&>div]:py-4 sm:[&>div]:grid-cols-[8rem_1fr] [&_dt]:text-muted">
       <div><dt>When</dt><dd className="font-semibold">{shortDate(booking.startAt, zone)}, {timeRange(booking.startAt, booking.endAt, zone)}<span className="block font-normal text-muted">{sessionLength(booking.startAt, booking.endAt)}</span></dd></div>
-      <div><dt>Where</dt><dd>{booking.club.live ? <Link href={`/c/${booking.club.slug}`} className="font-semibold underline underline-offset-4">{booking.club.name}</Link> : <span className="font-semibold">{booking.club.name}</span>}<span className="block">{booking.outlet.name}</span>{booking.outlet.address && <span className="block text-muted">{booking.outlet.address}</span>}</dd></div>
+      <div><dt>Where</dt><dd>{booking.club.live ? <Link href={`/c/${booking.club.slug}`} className="tap-around font-semibold underline underline-offset-4">{booking.club.name}</Link> : <span className="font-semibold">{booking.club.name}</span>}<span className="block">{booking.outlet.name}</span>{booking.outlet.address && <span className="block text-muted">{booking.outlet.address}</span>}</dd></div>
       {booking.kind !== 'TABLE' && booking.tables.length > 0 && <div><dt>Table</dt><dd>{tableText(booking.tables)}</dd></div>}
       {booking.coachName && <div><dt>Coach</dt><dd>{booking.coachName}</dd></div>}
       {booking.guestName && <div><dt>For</dt><dd>{booking.guestName}</dd></div>}

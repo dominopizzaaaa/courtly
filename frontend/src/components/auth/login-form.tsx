@@ -45,7 +45,7 @@ export function LoginForm() {
       {error && <Notice tone="danger">{error}</Notice>}
       <Button type="submit" size="lg" className="w-full" busy={busy}>Sign in</Button>
     </form>
-    <div className="mt-6 space-y-2 text-sm"><p><Link href={signInHref(next, '/forgot-password')} className={textLink}>Forgot your password?</Link></p>
+    <div className="mt-6 space-y-2 text-sm"><p><Link href={signInHref(next, '/forgot-password')} className={`${textLink} tap`}>Forgot your password?</Link></p>
       <p className="text-muted">New to Courtly? <Link href={signInHref(next, '/signup')} className={`${textLink} text-ink`}>Create an account</Link></p></div>
   </AuthShell>;
 }

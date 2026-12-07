@@ -76,7 +76,7 @@ function Pay({ order, failed, reload, onChange, onPaid }: {
     } finally { setBusy(false); }
   }
 
-  const back = order.club.live ? <Link href={`/c/${order.club.slug}`} className="font-semibold underline underline-offset-4">Back to {order.club.name}</Link> : order.club.name;
+  const back = order.club.live ? <Link href={`/c/${order.club.slug}`} className="tap font-semibold underline underline-offset-4">Back to {order.club.name}</Link> : order.club.name;
   if (over || review.error) return <>
     <PageHeader title={order.description} description={back} />
     <Notice tone="warning" title={over ? 'The time to pay ran out' : 'This can’t be paid here right now'}>{over
@@ -167,7 +167,7 @@ function Settled({ order, next }: { order: OrderDetail; next: string | null }) {
       : cancelled ? 'This booking was cancelled' : order.kind === 'PLACE' ? 'You’re booked' : 'Thank you, it’s yours';
   return <div ref={heading} tabIndex={-1} className="outline-none">
     <PageHeader title={title}
-      description={order.club.live ? <Link href={`/c/${order.club.slug}`} className="font-semibold underline underline-offset-4">{order.club.name}</Link> : order.club.name} />
+      description={order.club.live ? <Link href={`/c/${order.club.slug}`} className="tap font-semibold underline underline-offset-4">{order.club.name}</Link> : order.club.name} />
     <Card className="max-w-xl">
       <div className="flex items-start justify-between gap-4"><h2 className="min-w-0 text-lg font-semibold wrap-anywhere">{order.description}</h2><span className="shrink-0"><Badge tone={state.tone}>{state.label}</Badge></span></div>
       <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">

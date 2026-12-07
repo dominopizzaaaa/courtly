@@ -84,7 +84,7 @@ function Calendar({ options }: { options: BookingOptions }) {
         ? <WeekView options={options} dates={dates} today={today} bookings={bookings} onOpen={id => go({ booking: id })} onDay={day => go({ date: day, view: null })} onCreate={mayCreate ? create : undefined} />
         : <DayGrid key={`${outletId}:${date}`} options={options} outletId={outletId} date={date} bookings={bookings} closures={data.closures} onOpen={id => go({ booking: id })} onCreate={mayCreate ? (tableId, minute) => create(date, minute, [tableId]) : undefined} />}
         <ul aria-label="Colours" className="mt-3 flex flex-wrap gap-4 text-sm text-muted">{lookKey.map(({ label, look }) => <li key={label} className="flex items-center gap-1.5"><span aria-hidden className={cn('size-4 rounded border-2', look)} />{label}</li>)}</ul></div></>}
-      {data.cancelled.length > 0 && <details className="mt-6 max-w-xl"><summary className="cursor-pointer py-2.5 font-semibold">Cancelled ({data.cancelled.length})</summary>
+      {data.cancelled.length > 0 && <details className="mt-6 max-w-xl"><summary className="cursor-pointer py-2.5 font-semibold pointer-coarse:py-3">Cancelled ({data.cancelled.length})</summary>
         <p className="mb-2 text-sm text-muted">Their tables are free again. Open one to give credits back after a late cancellation.</p>
         <Agenda options={options} dates={dates.filter(day => data.cancelled.some(booking => isOnDate(booking, day, timezone)))} bookings={data.cancelled} onOpen={id => go({ booking: id })} /></details>}
     </>}

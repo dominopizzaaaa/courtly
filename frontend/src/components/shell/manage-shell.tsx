@@ -81,14 +81,14 @@ function Shell({ slug, children }: { slug: string; children: ReactNode }) {
       <p className="px-3 text-xs font-semibold text-muted">{group.label}</p>
       <ul className="mt-1.5 space-y-0.5">{group.items.map(({ path, label, icon: Icon }) => {
         const active = isOpen(path);
-        return <li key={path}><Link href={base + path} aria-current={active ? 'page' : undefined} className={cn('flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium', active ? 'bg-brand text-brand-ink' : 'hover:bg-sunken')}><Icon size={18} aria-hidden />{label}</Link></li>;
+        return <li key={path}><Link href={base + path} aria-current={active ? 'page' : undefined} className={cn('flex min-h-10 items-center gap-3 rounded-lg px-3 pointer-coarse:min-h-11 text-sm font-medium', active ? 'bg-brand text-brand-ink' : 'hover:bg-sunken')}><Icon size={18} aria-hidden />{label}</Link></li>;
       })}</ul>
     </div>)}
     <div className="border-t border-line pt-4"><ul className="space-y-0.5 text-sm">
-      <li><Link href={`/c/${slug}`} className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-muted hover:bg-sunken"><ExternalLink size={18} aria-hidden />See club page</Link></li>
-      <li><Link href="/notifications" className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-muted hover:bg-sunken"><Bell size={18} aria-hidden />Notifications{me.unreadNotifications > 0 && <Badge tone="danger">{me.unreadNotifications} new</Badge>}</Link></li>
-      {others.map(club => <li key={club.slug}><Link href={`/manage/${club.slug}`} className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-muted hover:bg-sunken"><BadgeCheck size={18} aria-hidden />{club.name}</Link></li>)}
-      <li><Link href="/bookings" className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-muted hover:bg-sunken"><Users size={18} aria-hidden />My own bookings</Link></li>
+      <li><Link href={`/c/${slug}`} className="flex min-h-10 items-center gap-3 rounded-lg px-3 pointer-coarse:min-h-11 text-muted hover:bg-sunken"><ExternalLink size={18} aria-hidden />See club page</Link></li>
+      <li><Link href="/notifications" className="flex min-h-10 items-center gap-3 rounded-lg px-3 pointer-coarse:min-h-11 text-muted hover:bg-sunken"><Bell size={18} aria-hidden />Notifications{me.unreadNotifications > 0 && <Badge tone="danger">{me.unreadNotifications} new</Badge>}</Link></li>
+      {others.map(club => <li key={club.slug}><Link href={`/manage/${club.slug}`} className="flex min-h-10 items-center gap-3 rounded-lg px-3 pointer-coarse:min-h-11 text-muted hover:bg-sunken"><BadgeCheck size={18} aria-hidden />{club.name}</Link></li>)}
+      <li><Link href="/bookings" className="flex min-h-10 items-center gap-3 rounded-lg px-3 pointer-coarse:min-h-11 text-muted hover:bg-sunken"><Users size={18} aria-hidden />My own bookings</Link></li>
     </ul></div>
   </nav>;
   return <RoleContext.Provider value={role}>{/* An open menu covers the page and switches it off, so close it first. */}<SkipLink to="club-page-content" onClick={() => setOpen(false)} /><div className="lg:grid lg:min-h-dvh lg:grid-cols-[17rem_1fr]">

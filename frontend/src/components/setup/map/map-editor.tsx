@@ -84,8 +84,8 @@ export default function MapEditor({ outlet, tiers, slug, onSaved, onClose }: {
       </div>
       <div role="group" aria-label="Rooms" className="flex items-center gap-1 overflow-x-auto border-t border-line px-2 py-1.5 sm:px-3">
         {state.rooms.map(candidate => <button key={candidate.id} type="button" aria-pressed={candidate.id === room.id} onClick={() => dispatch({ type: 'openRoom', roomId: candidate.id })}
-          className={cn('min-h-9 shrink-0 rounded-lg px-3 text-sm font-medium', candidate.id === room.id ? 'bg-brand-soft text-ink' : 'text-muted hover:bg-sunken')}>{candidate.name || 'Unnamed room'}</button>)}
-        {state.rooms.length < 20 && <button type="button" onClick={() => dispatch({ type: 'addRoom' })} className="flex min-h-9 shrink-0 items-center gap-1 rounded-lg px-3 text-sm font-medium text-muted hover:bg-sunken"><Plus size={15} aria-hidden />Add a room</button>}
+          className={cn('min-h-9 shrink-0 rounded-lg px-3 text-sm font-medium pointer-coarse:min-h-11', candidate.id === room.id ? 'bg-brand-soft text-ink' : 'text-muted hover:bg-sunken')}>{candidate.name || 'Unnamed room'}</button>)}
+        {state.rooms.length < 20 && <button type="button" onClick={() => dispatch({ type: 'addRoom' })} className="flex min-h-9 shrink-0 items-center gap-1 rounded-lg px-3 pointer-coarse:min-h-11 text-sm font-medium text-muted hover:bg-sunken"><Plus size={15} aria-hidden />Add a room</button>}
       </div>
       {save.error && <Notice tone="danger" className="mx-3 mb-2">{save.error}</Notice>}
     </div>
@@ -109,7 +109,7 @@ export default function MapEditor({ outlet, tiers, slug, onSaved, onClose }: {
   </DialogPanel></DialogPrimitive.Portal></DialogPrimitive.Root>;
 }
 
-const toolStyle = 'inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium hover:bg-sunken disabled:opacity-40 disabled:hover:bg-transparent';
+const toolStyle = 'inline-flex min-h-10 shrink-0 justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium hover:bg-sunken disabled:opacity-40 disabled:hover:bg-transparent';
 const Divider = () => <span aria-hidden className="mx-1 h-6 w-px shrink-0 bg-line" />;
 function Tool({ icon: Icon, label, onClick, disabled, pressed }: { icon: typeof Copy; label: string; onClick: () => void; disabled?: boolean; pressed?: boolean }) {
   return <button type="button" onClick={onClick} disabled={disabled} aria-pressed={pressed} className={cn(toolStyle, pressed && 'bg-brand text-brand-ink hover:bg-brand')}><Icon size={17} aria-hidden />{label}</button>;

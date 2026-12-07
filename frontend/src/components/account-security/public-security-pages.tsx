@@ -66,7 +66,7 @@ export function ForgotPasswordPage() {
       <Field label="Email" error={error}><input type="email" autoComplete="email" maxLength={254} value={email} onChange={event => { setEmail(event.target.value); setError(null); }} /></Field>
       <Button type="submit" size="lg" className="w-full" busy={busy}>Send link</Button>
     </form>
-    <p className="mt-6 text-sm"><Link href={signInHref(next)} className={textLink}>Back to sign in</Link></p>
+    <p className="mt-6 text-sm"><Link href={signInHref(next)} className={`${textLink} tap`}>Back to sign in</Link></p>
   </AuthShell>;
 }
 
@@ -145,7 +145,7 @@ export function MfaChallengePage() {
       : <form className="space-y-5" onSubmit={event => void submit(event)} noValidate>
         <SecondStep methods={challenge.methods} method={method} code={code} error={error} disabled={busy} onMethod={value => { setMethod(value); setCode(''); setError(null); }} onCode={value => { setCode(value); setError(null); }} />
         <Button type="submit" size="lg" className="w-full" busy={busy}>Sign in</Button>
-        <div className="space-y-2 text-sm"><p><Link href={signInHref(next)} onClick={() => clearMfaLoginChallenge()} className={textLink}>Use another account</Link></p>
+        <div className="space-y-2 text-sm"><p><Link href={signInHref(next)} onClick={() => clearMfaLoginChallenge()} className={`${textLink} tap`}>Use another account</Link></p>
           <p className="text-muted">No phone and no recovery codes left? Write to <a className={textLink} href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a> from the email address you sign in with. Never send us your password.</p></div>
       </form>}
   </AuthShell>;

@@ -13,7 +13,7 @@ const buttonVariants = cva('inline-flex items-center justify-center gap-2 rounde
       ghost: 'text-muted hover:bg-sunken hover:text-ink',
       destructive: 'bg-danger-soft text-danger hover:bg-[color-mix(in_oklab,var(--color-danger-soft)_92%,black)]',
     },
-    size: { default: 'min-h-11 px-4 py-2', sm: 'min-h-9 px-3 py-1.5 text-[.8125rem]', lg: 'min-h-12 px-6 text-base', icon: 'h-11 w-11' },
+    size: { default: 'min-h-11 px-4 py-2', sm: 'min-h-9 px-3 py-1.5 text-[.8125rem] pointer-coarse:min-h-11', lg: 'min-h-12 px-6 text-base', icon: 'h-11 w-11 shrink-0' },
   },
   defaultVariants: { variant: 'default', size: 'default' },
 });

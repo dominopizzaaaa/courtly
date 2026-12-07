@@ -65,7 +65,7 @@ function Details({ booking, options, onDone, onChanged, setMode, reload }: { rel
       {desk && booking.kind === 'CLASS' && !booking.cancelled && active.length < (booking.capacity ?? 0) && <Button size="sm" variant="outline" onClick={() => setMode({ form: 'add' })}><Plus size={16} aria-hidden />Add someone</Button>}</div>
       {!active.length && !gone.length && <p className="mt-2 text-sm text-muted">Nobody has booked yet.</p>}
       <ul className="mt-2 divide-y divide-line">{active.map(place => <Person key={place.id} place={place} booking={booking} options={options} started={started} desk={desk} onChanged={onChanged} onCancel={() => setMode({ form: 'cancelPlace', place })} />)}</ul>
-      {gone.length > 0 && <details className="mt-3" open={booking.cancelled}><summary className="text-sm font-medium text-muted">Cancelled ({gone.length})</summary>
+      {gone.length > 0 && <details className="mt-3" open={booking.cancelled}><summary className="py-1 text-sm font-medium text-muted pointer-coarse:py-3">Cancelled ({gone.length})</summary>
         <ul className="mt-1 divide-y divide-line">{gone.map(place => <Gone key={place.id} place={place} desk={desk} slug={role.slug} onChanged={onChanged} />)}</ul></details>}
     </section>}
     <Notes booking={booking} slug={role.slug} onChanged={onChanged} reload={reload} />
@@ -83,9 +83,9 @@ function Person({ place, booking, options, started, desk, onChanged, onCancel }:
     catch (cause) { toast.error(errorMessage(cause)); }
   };
   return <li className="space-y-2 py-3">
-    <div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="font-medium">{place.userId && may(role, 'PLAYERS') ? <Link href={`/manage/${role.slug}/players/${place.userId}`} className="underline underline-offset-4">{personName(place)}</Link> : personName(place)}{place.guestAge !== null && <span className="font-normal text-muted">, age {place.guestAge}</span>}</p>
+    <div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="font-medium">{place.userId && may(role, 'PLAYERS') ? <Link href={`/manage/${role.slug}/players/${place.userId}`} className="tap-around underline underline-offset-4">{personName(place)}</Link> : personName(place)}{place.guestAge !== null && <span className="font-normal text-muted">, age {place.guestAge}</span>}</p>
       <p className="text-sm text-muted">{paidText(place, options.currency)}</p></div><Badge tone={status.tone}>{status.label}</Badge></div>
-    <div className="flex flex-wrap items-center gap-x-5">{place.phone && <a href={`tel:${place.phone.replace(/[^+\d]/gu, '')}`} className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium underline underline-offset-2"><Phone size={15} aria-hidden />{place.phone}</a>}
+    <div className="flex flex-wrap items-center gap-x-5">{place.phone && <a href={`tel:${place.phone.replace(/[^+\d]/gu, '')}`} className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium underline pointer-coarse:min-h-11 underline-offset-2"><Phone size={15} aria-hidden />{place.phone}</a>}
       {desk && (booking.kind === 'CLASS' || booking.kind === 'TABLE' || booking.kind === 'COACHING') && place.status !== 'REQUESTED' && <Button size="sm" variant="ghost" className="-ml-3" onClick={onCancel}>{booking.kind === 'CLASS' ? 'Take out of the class' : 'The player wants to cancel'}</Button>}</div>
     {started && place.status === 'CONFIRMED' && <Segmented<Attendance> label={`Did ${personName(place)} come?`} value={place.attendance} onChange={value => void mark(value)}
       options={[{ value: 'PRESENT', label: 'Came' }, { value: 'ABSENT', label: 'Didn’t come' }, ...(place.attendance === 'UNMARKED' ? [{ value: 'UNMARKED' as const, label: 'Not marked' }] : [])]} />}

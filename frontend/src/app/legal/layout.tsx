@@ -20,7 +20,7 @@ export default function LegalLayout({ children }: { children: ReactNode }) {
     <main id="legal-content">{children}</main>
     <footer className="border-t border-line">
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <nav aria-label="Legal documents" className="flex flex-wrap gap-x-5 gap-y-2">{POLICY_DOCUMENTS.map(document => <Link key={document.key} href={document.path} className="inline-flex min-h-10 items-center text-sm font-medium underline-offset-4 hover:underline">{document.shortTitle}</Link>)}</nav>
+        <nav aria-label="Legal documents" className="flex flex-wrap gap-x-5 gap-y-2">{POLICY_DOCUMENTS.map(document => <Link key={document.key} href={document.path} className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">{document.shortTitle}</Link>)}</nav>
         <p className="mt-5 text-sm text-muted">Questions about these policies? Email <a className="font-semibold underline underline-offset-2" href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a>.</p>
       </div>
     </footer>
