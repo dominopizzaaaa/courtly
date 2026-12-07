@@ -26,7 +26,7 @@ export function ClubHeader({ club, links, whatsapp }: {
         const href = base + link.path;
         const active = link.path ? pathname.startsWith(href) : pathname === base;
         return <li key={link.path}><Link href={href} aria-current={active ? 'page' : undefined}
-          className={cn('flex min-h-12 items-center border-b-4 px-2 text-[.9375rem] font-semibold outline-offset-[-4px] focus-visible:outline-current sm:px-3', active ? 'border-current' : 'border-transparent hover:border-current/40')}>
+          className={cn('flex min-h-12 min-w-11 items-center justify-center border-b-4 px-2 text-[.9375rem] font-semibold outline-offset-[-4px] focus-visible:outline-current sm:px-3', active ? 'border-current' : 'border-transparent hover:border-current/40')}>
           <span className="sm:hidden">{link.short}</span><span className="hidden sm:inline">{link.label}</span></Link></li>;
       })}</ul></nav>
     </div>

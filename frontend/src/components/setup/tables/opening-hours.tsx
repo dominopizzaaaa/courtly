@@ -45,7 +45,8 @@ export function HoursDialog({ outletName, hours, reload, onSave, onClose }: { ou
         <div className="space-y-2">{!day.length && <p className="py-2.5 text-sm text-muted">Closed</p>}
           {day.map((hour, at) => {
             const change = (next: Partial<OpeningHour>) => setDay(weekday, day.map((other, position) => (position === at ? { ...other, ...next } : other)));
-            return <div key={at} className="flex items-center gap-2">
+            // The row wraps before a menu gets too narrow to show its time, as it would with enlarged text.
+            return <div key={at} className="flex flex-wrap items-center gap-2 [&>select]:w-0 [&>select]:min-w-26 [&>select]:flex-1">
               <TimeSelect aria-label={`${name} opens`} value={hour.startMinute} to={1410} onChange={startMinute => change({ startMinute, ...(hour.endMinute <= startMinute ? { endMinute: startMinute + 30 } : {}) })} /><span className="text-sm text-muted">to</span>
               <TimeSelect aria-label={`${name} closes`} value={hour.endMinute} from={hour.startMinute + 30} onChange={endMinute => change({ endMinute })} />
               {day.length > 1 ? <Button size="icon" variant="ghost" aria-label={`Remove ${name} ${timeLabel(hour.startMinute)}`} onClick={() => setDay(weekday, day.filter((_, position) => position !== at))}><Trash2 size={16} aria-hidden /></Button>

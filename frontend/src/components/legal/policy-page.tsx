@@ -39,7 +39,7 @@ export function PolicyPage({ title, description, version, status, sections, chil
           <h2 className="text-sm font-semibold">On this page</h2>
           <ol className="mt-3 space-y-1">
             {sections.map((section, index) => <li key={section.id}>
-              <a href={`#${section.id}`} className="flex min-h-10 items-start gap-2 rounded-lg px-2 py-2 text-sm leading-5 text-muted hover:bg-surface hover:text-ink">
+              <a href={`#${section.id}`} className="flex min-h-11 items-start gap-2 rounded-lg px-2 py-3 text-sm leading-5 text-muted hover:bg-surface hover:text-ink">
                 <span aria-hidden="true" className="w-4 shrink-0">{index + 1}.</span>{section.label}
               </a>
             </li>)}

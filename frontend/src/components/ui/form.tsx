@@ -50,4 +50,4 @@ export function Segmented<T extends string | number>({ label, value, options, on
   </div></fieldset>;
 }
 export const CheckRow = ({ label, hint, ...props }: Omit<ComponentProps<'input'>, 'type'> & { label: ReactNode; hint?: ReactNode }) =>
-  <label className="flex items-start gap-3 font-medium"><input type="checkbox" className="mt-0.5" {...props} /><span>{label}{hint && <span className="block font-normal text-muted">{hint}</span>}</span></label>;
+  <label className="flex items-start gap-3 font-medium pointer-coarse:min-h-11 pointer-coarse:py-2.5"><input type="checkbox" className="mt-0.5" {...props} /><span>{label}{hint && <span className="block font-normal text-muted">{hint}</span>}</span></label>;

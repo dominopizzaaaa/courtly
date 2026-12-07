@@ -19,7 +19,7 @@ export function ReceiptPage({ orderId }: { orderId: string }) {
   const { data } = receipt;
   const { timezone } = data.club;
   return <>
-    <div className="print:hidden"><PageHeader title="Receipt" description={<Link href={`/orders/${orderId}`} className="font-semibold underline underline-offset-4">Back to the purchase</Link>}
+    <div className="print:hidden"><PageHeader title="Receipt" description={<Link href={`/orders/${orderId}`} className="tap font-semibold underline underline-offset-4">Back to the purchase</Link>}
       actions={<Button variant="outline" onClick={() => window.print()}><Printer size={18} aria-hidden />Print or save</Button>} /></div>
     <Card className="mx-auto max-w-2xl p-6 sm:p-10 print:border-0 print:p-0">
       <p className="text-sm text-muted">Payment receipt, not a tax invoice</p>

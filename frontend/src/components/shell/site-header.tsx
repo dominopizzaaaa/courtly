@@ -30,11 +30,11 @@ export function SiteHeader() {
     <SkipLink to="content" />
     <header className={cn('sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur', scrollsAway)}>
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:px-6">
-        <Link href="/" aria-label="Courtly home" className="mr-auto shrink-0"><CourtlyLogo /></Link>
+        <Link href="/" aria-label="Courtly home" className="mr-auto flex min-h-11 shrink-0 items-center"><CourtlyLogo /></Link>
         <nav aria-label="Main" className={cn('min-w-0 items-center gap-1', me ? 'hidden md:flex' : 'flex')}>
           {links.map(link => <Link key={link.href} href={link.href} aria-current={isActive(pathname, link.href) ? 'page' : undefined}
-            className={cn('shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium hover:bg-sunken', isActive(pathname, link.href) ? 'bg-sunken text-ink' : 'text-muted')}>{link.label}</Link>)}
-          {me?.clubs.map(club => <Link key={club.slug} href={`/manage/${club.slug}`} title={club.name} className="min-w-12 max-w-56 truncate rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold">{club.name}</Link>)}
+            className={cn('inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-lg px-3 text-sm font-medium hover:bg-sunken pointer-coarse:min-h-11', isActive(pathname, link.href) ? 'bg-sunken text-ink' : 'text-muted')}>{link.label}</Link>)}
+          {me?.clubs.map(club => <Link key={club.slug} href={`/manage/${club.slug}`} title={club.name} className="min-w-12 max-w-56 truncate rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold pointer-coarse:py-3">{club.name}</Link>)}
         </nav>
         {me ? <Link href="/notifications" aria-label={me.unreadNotifications ? `Notifications, ${me.unreadNotifications} unread` : 'Notifications'} className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl text-muted hover:bg-sunken">
           <Bell size={20} aria-hidden />{me.unreadNotifications > 0 && <span aria-hidden className="absolute right-1.5 top-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-danger px-1 text-[.6875rem] font-bold text-white">{Math.min(me.unreadNotifications, 99)}</span>}

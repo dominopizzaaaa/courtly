@@ -53,7 +53,7 @@ export function ClubReview({ mayDecide, onChanged, onSignedOut }: { mayDecide: b
             ['Set up', `${club.counts.outlets} ${club.counts.outlets === 1 ? 'outlet' : 'outlets'}, ${club.counts.tables} ${club.counts.tables === 1 ? 'table' : 'tables'}`], ['Use', `${club.counts.players} players, ${club.counts.bookings} bookings`],
             [club.submittedAt ? 'Submitted' : 'Created', shortDate(club.submittedAt ?? club.createdAt)],
           ].map(([label, text]) => <div key={label} className="min-w-0"><dt className="text-muted">{label}</dt><dd className="wrap-anywhere font-medium">{text}</dd></div>)}</dl>
-          <details className="mt-4 text-sm" open={club.status === 'PENDING'}><summary className="font-semibold">What its page says</summary><div className="mt-2 space-y-2 wrap-anywhere">
+          <details className="mt-4 text-sm" open={club.status === 'PENDING'}><summary className="py-1 font-semibold pointer-coarse:py-3">What its page says</summary><div className="mt-2 space-y-2 wrap-anywhere">
             {club.page.tagline && <p className="font-medium">{club.page.tagline}</p>}<p className="whitespace-pre-line">{club.page.description || 'No description'}</p>
             <ul>{[...club.page.addresses, ...club.page.contact].map(line => <li key={line}>{line}</li>)}</ul>
             {club.page.pictures.length > 0 && <ul className="flex flex-wrap gap-2">{club.page.pictures.map(picture => <li key={picture.url}><a href={picture.url} target="_blank" rel="noreferrer"><img src={picture.url} alt={picture.alt || 'Picture from the club'} loading="lazy" className="h-24 rounded-xl border border-line" /></a></li>)}</ul>}

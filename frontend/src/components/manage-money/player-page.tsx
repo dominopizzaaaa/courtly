@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/form';
 import { Badge, Card, LoadError, Loading, PageHeader } from '@/components/ui/surface';
 import { apiPatch, errorMessage } from '@/lib/api';
+import { tableText } from '@/lib/booking/words';
 import type { PlayerDetail, Wallet } from '@/lib/contract';
 import { longDate, orderState } from '@/lib/money-text';
 import { may } from '@/lib/session';
@@ -39,15 +40,15 @@ export function PlayerPage({ userId }: { userId: string }) {
       </div>
       <div className="space-y-5">
         <Card><h2 className="font-semibold">Coming up</h2>{data.upcoming.length ? <ul className="divide-y divide-line">{data.upcoming.map(booking => <li key={booking.id} className="py-3 text-sm">
-          <p className="font-semibold">{may(role, 'BOOKINGS') ? <Link href={`/manage/${slug}/calendar?date=${dateKey(booking.startAt)}&outlet=${booking.outletId}&booking=${booking.id}`} className="underline underline-offset-4">{booking.title}</Link> : booking.title}{booking.places[0]?.guestName && ` for ${booking.places[0].guestName}`}</p>
-          <p className="text-muted">{shortDate(booking.startAt)}, {timeRange(booking.startAt, booking.endAt, 'Asia/Singapore')}{booking.tables.length > 0 && `, table ${booking.tables.map(table => table.number).join(', ')}`}</p></li>)}</ul> : <p className="mt-2 text-sm text-muted">No bookings ahead.</p>}</Card>
+          <p className="font-semibold">{may(role, 'BOOKINGS') ? <Link href={`/manage/${slug}/calendar?date=${dateKey(booking.startAt)}&outlet=${booking.outletId}&booking=${booking.id}`} className="tap-around underline underline-offset-4">{booking.title}</Link> : booking.title}{booking.places[0]?.guestName && ` for ${booking.places[0].guestName}`}</p>
+          <p className="text-muted">{shortDate(booking.startAt)}, {timeRange(booking.startAt, booking.endAt, 'Asia/Singapore')}{booking.tables.length > 0 && `, ${tableText(booking.tables)}`}</p></li>)}</ul> : <p className="mt-2 text-sm text-muted">No bookings ahead.</p>}</Card>
         <Card><h2 className="font-semibold">Purchases</h2>{data.orders.length ? <ul className="divide-y divide-line">{data.orders.map(order => { const state = orderState(order); return <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
           <span><span className="block font-semibold">{order.description}</span><span className="block text-muted">{longDate(order.paidAt ?? order.createdAt)}, {order.method === 'CARD' ? 'online' : 'at the counter'}</span></span>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="font-semibold">{money(order.amount, order.currency)}</span><Badge tone={state.tone}>{state.label}</Badge></span></li>; })}</ul> : <p className="mt-2 text-sm text-muted">Nothing bought yet.</p>}</Card>
         <Card><h2 className="font-semibold">Credit history</h2>{data.history.length ? <HistoryList items={data.history} /> : <p className="mt-2 text-sm text-muted">No credits yet.</p>}</Card>
       </div>
     </div>
-    <p className="mt-8 text-sm"><Link href={`/manage/${slug}/players`} className="font-semibold underline underline-offset-4">All players</Link></p>
+    <p className="mt-8 text-sm"><Link href={`/manage/${slug}/players`} className="tap font-semibold underline underline-offset-4">All players</Link></p>
     <SaleDialog slug={slug} player={data} open={dialog === 'SALE'} onClose={close} onChange={changed} />
     <CreditsDialog slug={slug} player={data} open={dialog === 'CREDITS'} onClose={close} onChange={changed} />
     <ExpiryDialog slug={slug} lot={lot} onClose={() => setLot(null)} onChange={changed} />

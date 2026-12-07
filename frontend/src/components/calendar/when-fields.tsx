@@ -9,8 +9,9 @@ import { halfHours, lengths } from './shared';
 export function WhenFields({ date, minute, minutes, longest = 24 * 60, onDate, onMinute, onMinutes, fixedLength }: {
   date: string; minute: number; minutes: number; longest?: number; onDate: (date: string) => void; onMinute: (minute: number) => void; onMinutes?: (minutes: number) => void; fixedLength?: string;
 }) {
-  return <div className="grid grid-cols-2 gap-3">
-    <Field label="Date" className="col-span-2"><DateInput required value={date} onChange={onDate} /></Field>
+  // Two columns while both fit, measured in text sizes: enlarged text stacks them instead of hiding the chosen time.
+  return <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-3">
+    <Field label="Date" className="col-span-full"><DateInput required value={date} onChange={onDate} /></Field>
     <Field label="Start"><select value={minute} onChange={event => onMinute(Number(event.target.value))}>{halfHours.map(value => <option key={value} value={value}>{clockTime(value)}</option>)}</select></Field>
     {onMinutes ? <Field label="Length"><select value={minutes} onChange={event => onMinutes(Number(event.target.value))}>
       {[...new Set([...lengths(longest), minutes])].sort((a, b) => a - b).map(value => <option key={value} value={value}>{duration(value)}</option>)}</select></Field>
