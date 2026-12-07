@@ -69,6 +69,9 @@ export function PaymentsPage() {
   const fresh = status.state === 'NOT_CONNECTED' || status.state === 'DEAUTHORIZED';
   const unfinished = status.state === 'PENDING' || (status.state === 'ACTIVE' && status.requirementsDue.length > 0);
   const askEmail = () => { setEmail(me?.user.email ?? ''); setDialog('EMAIL'); };
+  // The account is where the club's money goes, so only its owner connects it.
+  const connects = role.isOwner;
+  const toConnect = fresh || unfinished || status.canStartOver;
   return <>{header}
     {status.testMode && <Notice tone="warning" className="mb-5">Practice mode. Payments here use pretend cards and no real money moves.</Notice>}
     {notice && <p role="status" className="mb-5 text-sm">{notice}</p>}
@@ -79,13 +82,14 @@ export function PaymentsPage() {
       {!fresh && <Missing title="Stripe still needs" items={status.requirementsDue} />}
       <Missing title="Your club details still need" items={status.missingBusinessDetails} />
       <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-        {fresh && <Button onClick={askEmail}>Connect with Stripe</Button>}
-        {unfinished && <Button busy={busy === 'CONNECT'} disabled={busy !== null} onClick={() => void carryOn()}>Continue on Stripe</Button>}
-        {status.missingBusinessDetails.length > 0 && (may(role, 'SETTINGS') ? <Button asChild variant={fresh || unfinished ? 'outline' : 'default'}><Link href={`/manage/${role.slug}/settings`}>Add business details</Link></Button>
+        {connects && fresh && <Button onClick={askEmail}>Connect with Stripe</Button>}
+        {connects && unfinished && <Button busy={busy === 'CONNECT'} disabled={busy !== null} onClick={() => void carryOn()}>Continue on Stripe</Button>}
+        {!connects && toConnect && <p className="self-center text-sm text-muted">Only the club’s owner can connect Stripe.</p>}
+        {status.missingBusinessDetails.length > 0 && (may(role, 'SETTINGS') ? <Button asChild variant={connects && (fresh || unfinished) ? 'outline' : 'default'}><Link href={`/manage/${role.slug}/settings`}>Add business details</Link></Button>
           : <p className="self-center text-sm text-muted">Ask the owner to add these under Club page and rules.</p>)}
         {status.switchedOff && <Button busy={busy === 'ON'} disabled={busy !== null} onClick={async () => { setBusy('ON'); setError(null); try { await turn(true); } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(null); } }}>Turn on</Button>}
         {!fresh && !status.acceptingPayments && <Button variant="outline" busy={busy === 'CHECK'} disabled={busy !== null} onClick={() => void check()}>Check again</Button>}
-        {status.canStartOver && <Button variant="outline" disabled={busy !== null} onClick={askEmail}>Start over with another email</Button>}
+        {connects && status.canStartOver && <Button variant="outline" disabled={busy !== null} onClick={askEmail}>Start over with another email</Button>}
         {status.state !== 'NOT_CONNECTED' && !status.canStartOver && <Button asChild variant="outline"><a href="https://dashboard.stripe.com" target="_blank" rel="noopener noreferrer">Open Stripe Dashboard<ExternalLink size={16} aria-hidden /><span className="sr-only"> (opens in a new tab)</span></a></Button>}
         {!fresh && !status.switchedOff && status.state === 'ACTIVE' && <Button variant="ghost" onClick={() => setDialog('OFF')}>Turn off</Button>}
       </div>

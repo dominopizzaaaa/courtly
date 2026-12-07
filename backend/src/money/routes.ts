@@ -1,7 +1,7 @@
 import { Router, type Request, type RequestHandler } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { can, requireLiveClub, requirePermission, type ClubRequest, type TeamRequest } from '../access.js';
+import { can, requireLiveClub, requireOwner, requirePermission, type ClubRequest, type TeamRequest } from '../access.js';
 import { date, id } from '../bookings/input.js';
 import { atClubMinute, clubDate } from '../club-time.js';
 import { config } from '../config.js';
@@ -241,9 +241,11 @@ moneyTeamRouter.get('/stripe', money, stripeCheckLimit, asyncRoute<TeamRequest>(
   res.json(await stripeStatus(req.club));
 }));
 // Stripe's page asks the club for identity and bank details. Courtly only
-// hands over a single-use link and never sees the answers.
+// hands over a single-use link and never sees the answers. The account is where
+// the club's money goes, so only its owner starts, continues or restarts it.
+const stripeOwner = requireOwner('Only the club’s owner can connect Stripe.');
 const connectLimit = personRateLimit({ name: 'stripe-connect', windowMs: 60 * 60_000, limit: 20, message: { error: 'Too many tries. Please wait an hour, or continue on Stripe’s own page.' } });
-moneyTeamRouter.post('/stripe/connect', money, connectLimit, requireConnect, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+moneyTeamRouter.post('/stripe/connect', money, stripeOwner, connectLimit, requireConnect, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
   const input = z.object({ startOver: z.boolean().optional(), email: z.string().trim().toLowerCase().max(254).email('Enter an email address').optional() }).strict().parse(req.body);
   try {
     res.status(201).json(await startConnectOnboarding({ ...input, provider: paymentRuntime.connect!, club: req.club, actor: req.auth.user, appOrigin: config.publicAppOrigin }));

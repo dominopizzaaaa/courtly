@@ -39,6 +39,9 @@ tennis. Do not bring them back without an owner decision.
   shows who that person is.
 - The club's history is for whoever runs the page. Its parts about bookings,
   players, money and the team also need that permission.
+- Only the owner connects the club's Stripe account: starting, continuing and
+  starting it over. Others with the money permission see how it stands, can ask
+  Stripe again, and refund.
 - Only the owner gives or takes access to the team, and nobody changes the
   owner's access. Others can only give access they have. The owner can also be a
   coach. Someone with sessions ahead cannot stop coaching until those are given

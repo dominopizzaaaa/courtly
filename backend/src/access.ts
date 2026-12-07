@@ -42,6 +42,11 @@ export const requireTeam: RequestHandler = asyncRoute<TeamRequest>(async (req, _
   next();
 });
 
+/** Mount after requireTeam. For what only the club's owner decides, whatever
+ * access others were given. `message` says what that is. */
+export const requireOwner = (message: string): RequestHandler => (req, _res, next) =>
+  next((req as unknown as TeamRequest).member.isOwner ? undefined : new HttpError(403, message));
+
 /** Mount after requireTeam. Any one of the permissions is enough. */
 export const requirePermission = (...permissions: ClubPermission[]): RequestHandler => (req, _res, next) => {
   const { member } = req as unknown as TeamRequest;

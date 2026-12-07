@@ -54,7 +54,8 @@ const manage: Record<string, Audience> = {
   'POST /players/:userId/credits': ['PLAYERS'], 'PATCH /credit-lots/:id': ['PLAYERS'], 'GET /sellable': ['PLAYERS'], 'POST /players/:userId/sales': ['PLAYERS'],
   'GET /orders': ['MONEY'], 'GET /orders.csv': ['MONEY'], 'POST /orders/:id/refund': ['MONEY'],
   'GET /coach-pay': ['MONEY'], 'GET /coach-pay/:memberId': ['MONEY'], 'POST /coach-pay/:memberId/payouts': ['MONEY'], 'POST /payouts/:id/reverse': ['MONEY'],
-  'GET /stripe': ['MONEY'], 'POST /stripe/connect': ['MONEY'], 'POST /stripe/switch': ['MONEY'],
+  // Connecting is the owner's alone: no permission opens it, which payment-connect tests.
+  'GET /stripe': ['MONEY'], 'POST /stripe/connect': [], 'POST /stripe/switch': ['MONEY'],
 };
 /** No sign-in, or something else in its place: a secret, a signature, a link. */
 const open = [
