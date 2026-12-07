@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.5.2** · Last updated 2026-12-07
+**Version 5.6.0** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -160,6 +160,12 @@ frontend/               Next.js App Router, Tailwind
   `code` from the contract when the browser must react.
 - Money movement, refunds, payouts, team access and Stripe need
   `requireRecentAuth`. The browser asks for the password by itself.
+- Only the club's owner connects Stripe (`requireOwner` in `access.ts`); MONEY
+  still reads the status, switches payments and refunds.
+- A Stripe success is always applied, whatever was recorded before it. A refund
+  that fails with nobody watching tells the club. A refund still pending when the
+  club's Stripe account is disconnected or replaced is closed as `OUTCOME_UNKNOWN`
+  without asking Stripe: it gives nothing back and still counts as standing.
 - `notify()` and `recordAudit()` belong in the same transaction as the change.
   The audit row's `resourceType` decides who may read it (`historyFor()`).
 - Every route is listed with its audience in `tests/access-matrix.integration.test.ts`,
@@ -361,6 +367,16 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.6.0 — 2026-12-07
+
+Fourth QA round, money. Only the owner connects the club's Stripe account (owner
+decision, 2026-12-07). A payment success is never dropped; simultaneous Dashboard
+refund events are both recorded; a refund refused after its sender stopped waiting
+tells the club; a refund on its way when the club disconnects or replaces Stripe is
+closed as unknown instead of staying pending, never returning both money and
+credits; a cheaper move during a refund that fails returns its difference, also
+after a late cancellation.
 
 ### 5.5.2 — 2026-12-07
 
