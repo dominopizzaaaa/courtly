@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.9.0** · Last updated 2026-12-07
+**Version 5.9.1** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -226,6 +226,13 @@ frontend/               Next.js App Router, Tailwind
   code (`lib/qr-code.ts`): draw it in the browser, never through a service, because
   it holds a secret.
 - Every shell starts with `SkipLink`, and its target has `tabIndex={-1}`.
+- On a touch screen every control is 44px under the finger: `Button size="sm"` and
+  `CheckRow` grow by themselves; a link standing alone takes `tap`, a link inside a
+  row of text `tap-around` (`globals.css`). Tables on a map are the exception,
+  because the list beside it does the same job.
+- Two small boxes side by side use an `auto-fit` grid measured in rem
+  (`calendar/when-fields.tsx`), so enlarged text stacks them instead of hiding
+  their values.
 - A form for something the whole team can edit uses `useItemForm`
   (`setup/use-item-form.ts`), never the live list behind it.
 - What a player has chosen lives in the address, so it survives signing in.
@@ -279,6 +286,8 @@ frontend/               Next.js App Router, Tailwind
   import it; `tsconfig.build.json` keeps them out.
 - Strange type errors from `frontend/.next` after changing branches are old
   generated files. Delete that folder.
+- A production build over plain http shows unstyled in WebKit (it upgrades to
+  https): strip the `Content-Security-Policy` header in the test, or use `next dev`.
 - `validation-words.ts` holds the default sentences for refused input. Zod counts an
   emoji as one character, so password minimums use `value.length`.
 - `overrides` in `backend/package.json` patch packages inside Prisma 6. Remove them
@@ -401,6 +410,13 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.9.1 — 2026-12-07
+
+Fourth QA round, phones. Small buttons, tick boxes, menu and footer links and links
+standing alone are 44px on touch screens; with enlarged text the time menus of
+staff bookings and opening hours, the club search and the order page stay
+readable; the staff player page names tables by kind.
 
 ### 5.9.0 — 2026-12-07
 
