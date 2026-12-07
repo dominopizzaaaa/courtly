@@ -1,7 +1,7 @@
 import { Router, type Request, type RequestHandler } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { can, requireLiveClub, requireOwner, requirePermission, type ClubRequest, type TeamRequest } from '../access.js';
+import { can, emailSearch, requireLiveClub, requireOwner, requirePermission, type ClubRequest, type TeamRequest } from '../access.js';
 import { date, id } from '../bookings/input.js';
 import { atClubMinute, clubDate } from '../club-time.js';
 import { config } from '../config.js';
@@ -165,8 +165,7 @@ const ordersQuery = z.object({
 });
 function ordersWhere({ club, member }: TeamRequest, query: z.infer<typeof ordersQuery>): Prisma.OrderWhereInput {
   const contains = { contains: query.search, mode: 'insensitive' as const };
-  // Part of an address would let someone who may not see emails spell one out.
-  const email = can(member, 'PLAYERS') ? contains : { equals: query.search, mode: 'insensitive' as const };
+  const email = emailSearch(member, query.search ?? '');
   const between = { gte: query.from ? atClubMinute(club, query.from, 0) : undefined, lt: query.to ? atClubMinute(club, query.to, 1440) : undefined };
   return {
     businessId: club.id, status: query.status,

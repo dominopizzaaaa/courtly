@@ -136,7 +136,14 @@ test('changes are not lost by leaving, or by an older window', async ({ page, co
   await call('put', `${base}/outlets/${outlet.id}/map`, { version: outlet.mapVersion, floors: [{ ...outlet.floors[0], tables: [{ number: 1, tierId: tier.id, x: 500, y: 500, rotation: 90 }] }] });
 
   // On a phone the menu covers the page, so the keyboard must not get behind it.
-  const follow = async (name: string) => { if (await page.getByRole('button', { name: 'Menu' }).isVisible()) await page.getByRole('button', { name: 'Menu' }).click(); await page.getByRole('link', { name, exact: true }).click(); };
+  // Wait until the page shows either the menu button or the link itself: asking
+  // "is the button there?" before the page has drawn it skipped opening the menu.
+  const follow = async (name: string) => {
+    const menu = page.getByRole('button', { name: 'Menu' }); const link = page.getByRole('link', { name, exact: true });
+    await menu.or(link).first().waitFor();
+    if (await menu.isVisible()) await menu.click();
+    await link.click();
+  };
   const asked = page.getByRole('heading', { name: 'Leave without saving?' });
   await page.goto(`/manage/${slug}`);
   if (await page.getByRole('button', { name: 'Menu' }).isVisible()) {
