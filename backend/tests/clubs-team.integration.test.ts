@@ -123,6 +123,28 @@ it('keeps a coach who still has sessions to come', async () => {
   expect((await owner.patch(member).send({ active: true })).body.active).toBe(true);
 });
 
+it('lets a coach go whose only session to come is a request nobody answered in time', async () => {
+  const club = await prisma.$transaction(tx => createSampleClub(tx));
+  const boss = await signIn(club.owner);
+  const startAt = new Date(Date.now() + 2 * 86_400_000);
+  const asked = (holdExpiresAt: Date, at = startAt) => prisma.booking.create({ data: {
+    businessId: club.club.id, outletId: club.outlet.id, kind: 'COACHING', coachingTypeId: club.coachingType.id, coachMemberId: club.coachMember.id, coachUserId: club.coach.id,
+    startAt: at, endAt: new Date(at.getTime() + 3_600_000), tables: { create: [{ tableId: club.tables[0]!.id, startAt: at, endAt: new Date(at.getTime() + 3_600_000) }] },
+    places: { create: { userId: club.player.id, status: 'REQUESTED', method: 'FREE', price: 0, holdExpiresAt } },
+  }, include: { places: true } });
+  const waiting = await asked(new Date(Date.now() + 3_600_000));
+  const member = `/api/clubs/${club.club.slug}/manage/members/${club.coachMember.id}`;
+  // A request still waiting for its answer is a session to come.
+  expect((await boss.delete(member).send({})).status).toBe(409);
+  await prisma.place.update({ where: { id: waiting.places[0]!.id }, data: { holdExpiresAt: new Date(Date.now() - 1000) } });
+  // Nothing has swept it. It no longer counts anywhere else, so not here either.
+  expect((await boss.patch(member).send({ isCoach: false, permissions: ['BOOKINGS'] })).body).toMatchObject({ isCoach: false });
+  expect(await prisma.booking.findUniqueOrThrow({ where: { id: waiting.id } })).toMatchObject({ status: 'CANCELLED' });
+  expect((await boss.patch(member).send({ isCoach: true })).body).toMatchObject({ isCoach: true });
+  await asked(new Date(Date.now() - 1000), new Date(startAt.getTime() + 86_400_000));
+  expect((await boss.delete(member).send({})).body.active).toBe(false);
+});
+
 it('gives one coach their own price and pay', async () => {
   const url = `${base}/members/${sample.coachMember.id}/rates`;
   const rate = { classTypeId: null, coachingTypeId: sample.coachingType.id, coachPay: 6000, price: 9500 };

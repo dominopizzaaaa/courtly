@@ -6,6 +6,7 @@ import { recordAudit } from '../audit.js';
 import type { ClubMember as ClubMemberJson, CoachRate, MyCoachPage, MyCoachPageInput } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError, requireRecentAuth } from '../http.js';
+import { releaseExpiredHolds } from '../bookings/ending.js';
 import { clubImageUrl } from '../images.js';
 import { lockCoaches } from '../locks.js';
 import { notify } from '../notify.js';
@@ -59,6 +60,12 @@ const recentAuthForAccess: RequestHandler = (req, res, next) => {
 
 async function updateMember(req: TeamRequest, memberId: string, input: z.infer<typeof updateInput>, was?: Record<string, unknown>) {
   const businessId = req.club.id; const actor = req.auth.user;
+  if (input.isCoach === false || input.active === false) {
+    // A request nobody answered in time is no session to come, though it stays
+    // in the calendar until it is let go of. That takes locks, so it goes first.
+    const coach = await prisma.clubMember.findFirst({ where: { id: memberId, businessId, isCoach: true }, select: { userId: true } });
+    if (coach) await releaseExpiredHolds({ coachUserId: coach.userId });
+  }
   await prisma.$transaction(async tx => {
     await lockTeam(tx, businessId);
     // Read again under the lock: the actor's own access may just have changed.

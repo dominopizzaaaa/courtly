@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requirePermission, type TeamRequest } from '../access.js';
 import { recordAudit } from '../audit.js';
 import { during, holdsItsTime } from '../bookings/availability.js';
+import { releaseExpiredHolds } from '../bookings/ending.js';
 import type { ManageOutlet } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
@@ -44,6 +45,13 @@ async function lockedOutlet(tx: Prisma.TransactionClient, businessId: string, id
   if (!outlet) throw new HttpError(404, 'Outlet not found');
   return outlet;
 }
+/** A hold that ran out stops counting at once, but stays a booking until it is
+ * let go of, which the sweep may not do for an hour. Do it before anything that
+ * refuses "bookings to come". It takes the outlet lock itself, so call it
+ * before the transaction. Only for this club's own outlet. */
+async function letGoOfExpiredHolds(businessId: string, outletId: string) {
+  if (await prisma.outlet.count({ where: { id: outletId, businessId } })) await releaseExpiredHolds({ outletId });
+}
 /** Closing an outlet for good must not strand people who already booked. */
 async function assertNoFutureBookings(tx: Prisma.TransactionClient, outlet: { id: string; name: string }) {
   const count = await tx.booking.count({ where: { outletId: outlet.id, status: 'ACTIVE', endAt: { gt: new Date() } } });
@@ -74,6 +82,7 @@ outletsRouter.post('/outlets', requirePermission('CATALOGUE'), asyncRoute<TeamRe
 outletsRouter.patch('/outlets/:id', requirePermission('CATALOGUE'), asyncRoute<TeamRequest>(async (req, res) => {
   const { was, ...input } = outletInput.partial().extend({ was: wasInput }).parse(req.body);
   const businessId = req.club.id; const id = String(req.params.id);
+  if (input.active === false) await letGoOfExpiredHolds(businessId, id);
   await prisma.$transaction(async tx => {
     const outlet = await lockedOutlet(tx, businessId, id);
     const { name, address, directions, mapsUrl, openingHours: hoursNow } = outletJson(outlet);
@@ -96,6 +105,7 @@ outletsRouter.patch('/outlets/:id', requirePermission('CATALOGUE'), asyncRoute<T
 /** Past bookings still name the outlet, so it is closed rather than deleted. */
 outletsRouter.delete('/outlets/:id', requirePermission('CATALOGUE'), asyncRoute<TeamRequest>(async (req, res) => {
   const businessId = req.club.id; const id = String(req.params.id);
+  await letGoOfExpiredHolds(businessId, id);
   await prisma.$transaction(async tx => {
     const outlet = await lockedOutlet(tx, businessId, id);
     if (!outlet.active) return;
@@ -137,6 +147,8 @@ outletsRouter.delete('/closures/:id', requirePermission('CATALOGUE'), asyncRoute
 outletsRouter.put('/outlets/:id/map', requirePermission('CATALOGUE'), asyncRoute<TeamRequest>(async (req, res) => {
   const input = saveMapInput.parse(req.body);
   const businessId = req.club.id; const id = String(req.params.id);
+  // Removing a table is refused while it has bookings to come.
+  await letGoOfExpiredHolds(businessId, id);
   await prisma.$transaction(async tx => {
     // Prices are archived holding the club, after checking no table uses them.
     // Holding it too, before the outlet, makes the two take turns: a map never
