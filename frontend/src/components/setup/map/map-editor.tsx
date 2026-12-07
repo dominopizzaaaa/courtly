@@ -4,7 +4,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Copy, DoorOpen, Grid2x2Plus, Minus, Plus, Redo2, RotateCw, SquareDashedMousePointer, Trash2, Type, Undo2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { DialogPanel } from '@/components/ui/dialog';
+import { AboveKeyboard, DialogPanel } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/form';
 import { Notice } from '@/components/ui/surface';
 import { apiPut } from '@/lib/api';
@@ -106,6 +106,8 @@ export default function MapEditor({ outlet, tiers, slug, onSaved, onClose }: {
 
     <AddTables open={adding} onClose={() => setAdding(false)} tiers={tiers} space={MAX_TABLES - tableCount} onAdd={(count, tierId) => { dispatch(count === 1 ? { type: 'addTable', tierId } : { type: 'layOut', count, tierId }); setAdding(false); }} />
     <ConfirmDialog open={leaving} onClose={() => setLeaving(false)} title="Leave without saving?" confirmLabel="Leave without saving" save={save} onConfirm={leave}>The changes you made to this map will be lost. Go back and press “Save map” to keep them.</ConfirmDialog>
+    {/* The table's number and place are typed in the lower half, where an iPhone's keyboard opens. */}
+    <AboveKeyboard gap={0} />
   </DialogPanel></DialogPrimitive.Portal></DialogPrimitive.Root>;
 }
 
