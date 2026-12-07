@@ -313,7 +313,7 @@ describe('an open purchase', () => {
     await prisma.package.update({ where: { id: item.id }, data: { active: false } });
     expect(await mine(agent, order.id)).toMatchObject({ saleChange: 'NO_LONGER_ON_SALE' });
     const refused = await pay(agent, order.id, intent.seen);
-    expect(refused).toMatchObject({ status: 409, body: { code: 'NO_LONGER_ON_SALE', error: 'This package is no longer on sale. See what the club sells now.' } });
+    expect(refused).toMatchObject({ status: 409, body: { code: 'NO_LONGER_ON_SALE', error: 'This top-up is no longer on sale. See what the club sells now.' } });
     expect(stripe.intents.get(intent.stripeId)).toMatchObject({ state: 'CANCELLED' });
     expect(await orderNow(order.id)).toMatchObject({ status: 'CANCELLED' });
     expect(await balanceOf(sample, user.id)).toBe(0);

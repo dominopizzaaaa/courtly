@@ -254,7 +254,7 @@ export class StripePaymentProvider implements PaymentProvider, ConnectProvider {
         currency: input.currency.toLowerCase(),
         responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' },
         profile: {
-          product_description: 'Table tennis tables, classes, coaching and credit packages',
+          product_description: 'Table tennis tables, classes, coaching and credit top-ups',
           ...(input.businessUrl ? { business_url: input.businessUrl } : {}),
         },
       },

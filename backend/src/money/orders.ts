@@ -82,7 +82,7 @@ export async function moneyHeldForPlace(tx: Tx, placeId: string) {
 async function saleTerms(tx: Tx | PrismaClient, businessId: string, item: OrderItem) {
   if (item.kind === 'PACKAGE') {
     const pack = await tx.package.findFirst({ where: { id: item.packageId, businessId, active: true } });
-    if (!pack) throw new HttpError(404, 'This package is no longer on sale.');
+    if (!pack) throw new HttpError(404, 'This top-up is no longer on sale.');
     const snapshot: OrderSnapshot = { kind: 'PACKAGE', name: pack.name, description: pack.description, credits: pack.credits, validityDays: pack.validityDays, usableFor: pack.usableFor };
     return { kind: item.kind, packageId: pack.id, description: pack.name, price: pack.price, snapshot };
   }
@@ -155,7 +155,7 @@ export async function saleChange(tx: Tx | PrismaClient, order: Pick<Order, 'busi
 }
 export const saleChangeWords = (change: NonNullable<OrderDetail['saleChange']>, kind: Order['kind']) => change === 'PRICE_CHANGED'
   ? 'The price changed. Refresh to see the new price.'
-  : `This ${kind === 'PASS' ? 'membership' : 'package'} is no longer on sale. See what the club sells now.`;
+  : `This ${kind === 'PASS' ? 'membership' : 'top-up'} is no longer on sale. See what the club sells now.`;
 
 export async function sellable(tx: Tx, businessId: string): Promise<Sellable> {
   const onSale = { where: { businessId, active: true }, orderBy: [{ sortOrder: 'asc' as const }, { name: 'asc' as const }] };

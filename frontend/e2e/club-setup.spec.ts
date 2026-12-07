@@ -271,7 +271,7 @@ test('two people editing the same package and hours never undo each other', asyn
   await other.getByLabel('Credits they get').fill('160');
   await other.getByLabel('Description').fill('For regulars');
   await save(other);
-  const refused = other.getByRole('alert').filter({ hasText: 'This package changed while you had this open' });
+  const refused = other.getByRole('alert').filter({ hasText: 'This top-up changed while you had this open' });
   await expect(refused).toContainText('Price: S$130');
   await expect(other.getByLabel('Price', { exact: true })).toHaveValue('130');
   await expect(other.getByLabel('Credits they get')).toHaveValue('160');
