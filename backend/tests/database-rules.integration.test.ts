@@ -27,6 +27,9 @@ it('watches the rules that keep emails, calendar copies, club players, pictures 
     'ClubImage_one_logo', 'ClubImage_one_cover', 'ClubImage_one_per_coach', 'TableTier_businessId_name_key', 'Business_rules_check', 'ClubPlayer_businessId_userId_key',
   ]));
 });
+it('watches the rules whose refusal the code turns into an answer: one open privacy request of a kind, one Google Calendar a person, one person a Google account', () => {
+  expect(REQUIRED_RULES.indexes).toEqual(expect.arrayContaining(['PrivacyRequest_one_open_type_per_subject', 'CalendarConnection_userId_key', 'CalendarConnection_provider_providerAccountId_key']));
+});
 it('names every rule that is missing, so the API refuses to start', async () => {
   const undone = new Error('undone');
   const without = async (name: string, drop: (table: string) => string) => {
