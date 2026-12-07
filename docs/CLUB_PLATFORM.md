@@ -92,6 +92,8 @@ tennis. Do not bring them back without an owner decision.
 - Credits belong to one player at one club and cover any booking there. A top-up
   shows its price, credit amount and expiry. At checkout players can use their
   club balance or pay for the individual booking if online payment is available.
+  On every club page, signed-in players see their balance for that club in the
+  site header and can press it to open their wallet.
   Legacy activity-specific offers were retired. Prior payments and receipts
   keep their original records, and their credits keep their amount and expiry
   with broader use at the club. A payment taken before retirement still gives

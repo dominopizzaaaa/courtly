@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import type { CheckoutReview, OrderDetail, StripeStatus, Wallet } from '../src/lib/contract';
+import type { CheckoutReview, Me, OrderDetail, StripeStatus, Wallet } from '../src/lib/contract';
 
 // The seeded sample club. Its logins are printed by `npm run db:seed`.
 const CLUB = 'sample-club';
@@ -229,6 +229,47 @@ test('a signed-out visitor signs in first and the wallet says when there is noth
   await page.route('**/api/me/wallets', route => route.fulfill({ json: [] satisfies Wallet[] }));
   await page.goto('/wallet');
   await expect(page.getByText('No credits yet')).toBeVisible();
+});
+
+test('the club credit balance stays in the header as a player navigates', async ({ page }) => {
+  const me: Me = {
+    user: { id: 'balance-player', name: 'Pat Player', email: 'player@sample.test', phone: '', emailVerified: true },
+    clubs: [], unreadNotifications: 0,
+  };
+  let balance = 7250;
+  let signedIn = false;
+  let walletReads = 0;
+  await page.route('**/api/auth/me', route => signedIn
+    ? route.fulfill({ json: me })
+    : route.fulfill({ status: 401, json: { code: 'SIGNED_OUT', error: 'Sign in to continue.' } }));
+  await page.route(`**/api/clubs/${CLUB}/wallet`, route => {
+    walletReads++;
+    return route.fulfill({ json: {
+      club: { slug: CLUB, name: 'Bukit Merah Table Tennis', logoUrl: null, live: true },
+      balance, usable: { TABLE: balance, CLASS: balance, COACHING: balance }, lots: [], passes: [],
+    } satisfies Wallet });
+  });
+
+  const home = `/c/${CLUB}`;
+  const header = page.getByRole('banner');
+  await page.goto(home);
+  await expect(header.getByRole('link', { name: 'Sign in' })).toBeVisible();
+  expect(walletReads).toBe(0);
+
+  signedIn = true;
+  await page.reload();
+  const readout = header.getByRole('link', { name: /^72\.5 credits at Bukit Merah Table Tennis/ });
+  await expect(readout).toBeVisible();
+  await expect(readout).toHaveAttribute('href', '/wallet');
+  const clubMenu = page.getByRole('navigation', { name: 'Bukit Merah Table Tennis' });
+  await clubMenu.getByRole('link', { name: 'Pricing', exact: true }).click();
+  await expect(page).toHaveURL(`${home}/pricing`);
+  await expect(readout).toBeVisible();
+
+  balance = 0;
+  await clubMenu.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(header.getByRole('link', { name: /^0 credits at Bukit Merah Table Tennis/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 // Owner decisions of 2026-12-07. The API's answers are supplied here.

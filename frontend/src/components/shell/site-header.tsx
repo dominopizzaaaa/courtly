@@ -3,11 +3,14 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Bell, CalendarDays, Search, UserRound, Wallet } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { CourtlyLogo } from '@/components/courtly-logo';
 import { Button } from '@/components/ui/button';
 import { signInHref } from '@/lib/account-security';
+import type { Wallet as ClubWallet } from '@/lib/contract';
 import { useSession } from '@/lib/session';
-import { cn } from '@/lib/utils';
+import { useApi } from '@/lib/use-api';
+import { cn, credits } from '@/lib/utils';
 import { SkipLink } from './skip-link';
 
 const playerLinks = [
@@ -25,6 +28,7 @@ export function SiteHeader() {
   const pathname = usePathname();
   const router = useRouter();
   const { me } = useSession();
+  const clubSlug = /^\/c\/([^/]+)/u.exec(pathname)?.[1];
   const links = me ? playerLinks : playerLinks.slice(0, 1);
   return <>
     <SkipLink to="content" />
@@ -36,6 +40,7 @@ export function SiteHeader() {
             className={cn('inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-lg px-3 text-sm font-medium hover:bg-sunken pointer-coarse:min-h-11', isActive(pathname, link.href) ? 'bg-sunken text-ink' : 'text-muted')}>{link.label}</Link>)}
           {me?.clubs.map(club => <Link key={club.slug} href={`/manage/${club.slug}`} title={club.name} className="min-w-12 max-w-56 truncate rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold pointer-coarse:py-3">{club.name}</Link>)}
         </nav>
+        {me && clubSlug && <ClubCredits key={`${me.user.id}:${clubSlug}`} slug={clubSlug} pathname={pathname} />}
         {me ? <Link href="/notifications" aria-label={me.unreadNotifications ? `Notifications, ${me.unreadNotifications} unread` : 'Notifications'} className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl text-muted hover:bg-sunken">
           <Bell size={20} aria-hidden />{me.unreadNotifications > 0 && <span aria-hidden className="absolute right-1.5 top-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-danger px-1 text-[.6875rem] font-bold text-white">{Math.min(me.unreadNotifications, 99)}</span>}
         </Link>
@@ -51,4 +56,19 @@ export function SiteHeader() {
         className={cn('flex min-h-14 flex-col items-center justify-center gap-0.5 px-0.5 text-center text-xs font-medium', isActive(pathname, href) ? 'text-brand' : 'text-muted')}><Icon size={20} aria-hidden className="shrink-0" /><span className="max-w-full wrap-anywhere">{label}</span></Link></li>)}
     </ul></nav>}
   </>;
+}
+
+function ClubCredits({ slug, pathname }: { slug: string; pathname: string }) {
+  const { data, error, reload } = useApi<ClubWallet>(`/clubs/${slug}/wallet`);
+  const previousPath = useRef(pathname);
+  useEffect(() => {
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
+    void reload();
+  }, [pathname, reload]);
+
+  if (!data || error) return null;
+  return <Link href="/wallet" className="inline-flex min-h-11 min-w-0 items-center rounded-xl bg-sunken px-2 text-sm font-semibold text-ink hover:underline">
+    <span className="wrap-anywhere">{credits(data.balance)}<span className="sr-only"> at {data.club.name}. View wallet</span></span>
+  </Link>;
 }

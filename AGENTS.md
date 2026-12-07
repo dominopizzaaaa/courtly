@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.16.0** · Last updated 2026-12-07
+**Version 5.17.0** · Last updated 2026-12-07
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -422,6 +422,11 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.17.0 — 2026-12-07
+
+Signed-in players can see their credit balance for the current club in the
+header of every club page. Pressing the balance opens their wallet.
 
 ### 5.16.0 — 2026-12-07
 
