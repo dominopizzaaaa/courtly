@@ -91,7 +91,7 @@ export function prepareRefund(businessId: string, orderId: string, input: Refund
 export async function refundOrder(businessId: string, orderId: string, input: RefundOrderInput, actor: User, provider: PaymentProvider = paymentRuntime.provider) {
   const prepared = await prepareRefund(businessId, orderId, input, actor);
   if (!prepared) return;
-  try { await executePreparedRefund(prepared, provider); }
+  try { await executePreparedRefund(prepared, provider, { watched: true }); }
   catch (error) {
     if (error instanceof PaymentProviderError && error.transient) return;
     if (error instanceof KeptAsCredits) throw new HttpError(409, error.message);
@@ -176,7 +176,7 @@ async function creditsForKeptMoney(tx: Tx, refund: RefundWithParts) {
   return kept > 0 ? giveBack(tx, booking, place, null, new Date(), kept) : 0;
 }
 
-async function recordProviderFailure(refundId: string, error: PaymentProviderError) {
+async function recordProviderFailure(refundId: string, error: PaymentProviderError, watched: boolean) {
   return retryingTransaction(async tx => {
     const refund = await lockedRefund(tx, refundId);
     if (refund.status !== 'PENDING') return 0;
@@ -185,9 +185,10 @@ async function recordProviderFailure(refundId: string, error: PaymentProviderErr
     // pending, so a retry retrieves or safely repeats the same operation.
     if (error.transient) { await tx.paymentRefund.update({ where: { id: refundId }, data: { failureCode } }); return 0; }
     const credited = await closeFailedRefund(tx, refund, { status: 'FAILED', failureCode });
-    // Someone who asked for a refund sees the error. An automatic one has
-    // nobody watching, so the club is told instead.
-    if (!refund.requestedByUserId) await notifyRefundFailed(tx, refund, credited);
+    // Someone who asked for a refund and is still waiting sees the error. An
+    // automatic one, or one finished later by the sweep, has nobody watching,
+    // so the club is told instead.
+    if (!watched || !refund.requestedByUserId) await notifyRefundFailed(tx, refund, credited);
     return credited;
   });
 }
@@ -241,8 +242,9 @@ function reconcile(refundId: string, remote: ProviderRefund): Promise<{ status: 
   });
 }
 
-/** Calls Stripe only after the transaction that recorded the refund committed. */
-export async function executePreparedRefund(prepared: RefundPreparation, provider: PaymentProvider = paymentRuntime.provider): Promise<RefundStatus> {
+/** Calls Stripe only after the transaction that recorded the refund committed.
+ * `watched` means a person is waiting for the answer and will see an error. */
+export async function executePreparedRefund(prepared: RefundPreparation, provider: PaymentProvider = paymentRuntime.provider, { watched = false } = {}): Promise<RefundStatus> {
   const current = await prisma.paymentRefund.findUniqueOrThrow({ where: { id: prepared.refundId } });
   if (current.status === 'SUCCEEDED') return 'SUCCEEDED';
   let remote: ProviderRefund;
@@ -256,7 +258,7 @@ export async function executePreparedRefund(prepared: RefundPreparation, provide
         });
   } catch (error) {
     if (error instanceof PaymentProviderError) {
-      const credited = await recordProviderFailure(prepared.refundId, error);
+      const credited = await recordProviderFailure(prepared.refundId, error, watched);
       if (credited) throw new KeptAsCredits(keptAsCreditsWords(credited));
     }
     throw error;
@@ -320,9 +322,11 @@ async function adoptDashboardRefund(account: string, remote: ProviderRefund) {
   const intent = await prisma.paymentIntent.findFirst({ where: { providerAccountReference: account, providerReference: remote.paymentIntentId } });
   if (!intent) return null;
   if (!['SUCCEEDED', 'REFUNDED'].includes(intent.status)) throw new HttpError(409, 'The refunded payment has not been recorded yet');
-  return prisma.paymentRefund.upsert({
-    where: { providerRefundId: remote.id },
-    create: { businessId: intent.businessId, orderId: intent.orderId, paymentIntentId: intent.id, amount: remote.amount, providerRefundId: remote.id, reason: DASHBOARD_REFUND },
-    update: {},
+  // Stripe sends a refund's "created" and "updated" events together. Whichever
+  // arrives second finds the row instead of failing on it, so both are applied.
+  await prisma.paymentRefund.createMany({
+    data: [{ businessId: intent.businessId, orderId: intent.orderId, paymentIntentId: intent.id, amount: remote.amount, providerRefundId: remote.id, reason: DASHBOARD_REFUND }],
+    skipDuplicates: true,
   });
+  return prisma.paymentRefund.findUniqueOrThrow({ where: { providerRefundId: remote.id } });
 }

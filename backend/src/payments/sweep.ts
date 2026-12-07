@@ -60,7 +60,10 @@ export async function sweepStripePayments(
   const refunds = await prisma.paymentRefund.findMany({
     where: {
       ...scope, status: 'PENDING', updatedAt: { lt: retryBefore }, paymentIntentId: { not: null },
-      business: { paymentAccount: { deauthorizedAt: null } },
+      // A club that disconnected Stripe cannot be asked about a refund Stripe
+      // accepted, so that one waits. One Stripe never accepted is tried once
+      // more: Stripe refuses it, and the buyer gets back what it took.
+      OR: [{ business: { paymentAccount: { deauthorizedAt: null } } }, { providerRefundId: null }],
     },
     include: { paymentIntent: true }, orderBy: { updatedAt: 'asc' }, take,
   });

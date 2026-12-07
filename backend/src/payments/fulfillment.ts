@@ -54,7 +54,8 @@ async function lockedIntent(tx: Tx, intentId: string, provider: ProviderPaymentI
 async function applySuccess(tx: Tx, intentId: string, provider: ProviderPaymentIntent, eventAt: Date): Promise<RefundPreparation | null> {
   const intent = await lockedIntent(tx, intentId, provider);
   if (intent.status === 'SUCCEEDED' || intent.status === 'REFUNDED') return null;
-  if (intent.status === 'FAILED' && intent.lastProviderEventAt && eventAt < intent.lastProviderEventAt) return null;
+  // Nothing at Stripe comes after a success, so it is applied whatever was
+  // recorded before it and whatever the clocks say: the money has been taken.
   // A locally closed attempt that Stripe still reports as paid gets the same
   // treatment as an open one: deliver it if it can be delivered, or refund it.
   const { order } = intent;
