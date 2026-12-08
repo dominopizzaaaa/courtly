@@ -72,16 +72,23 @@ function Calendar({ options }: { options: BookingOptions }) {
 
   return <>
     <PageHeader title="Calendar" actions={mayCreate && <Button onClick={() => create(date)}><Plus size={18} aria-hidden />{desk ? 'New booking' : 'Book a 1-1'}</Button>} />
+    {/* On a phone the day arrows and the date fill one row and the view and filters the next, so the
+        bookings start high on the screen; `Today` then sits beside the date it brings back. */}
     <div className="mb-4 flex flex-wrap items-end gap-3">
-      <div className="flex max-w-full flex-wrap items-center gap-1"><Button variant="outline" size="icon" aria-label={view === 'week' ? 'Earlier week' : 'Earlier day'} onClick={() => step(-1)}><ChevronLeft size={18} aria-hidden /></Button>
-        <DateInput aria-label="Date" className="!w-40 max-w-full" value={date} wait={700} onChange={day => go({ date: day })} />
+      <div className="flex w-full flex-wrap items-center gap-1 sm:w-auto"><Button variant="outline" size="icon" aria-label={view === 'week' ? 'Earlier week' : 'Earlier day'} onClick={() => step(-1)}><ChevronLeft size={18} aria-hidden /></Button>
+        <DateInput aria-label="Date" className="min-w-0 flex-1 basis-32 sm:!w-40 sm:flex-none" value={date} wait={700} onChange={day => go({ date: day })} />
         <Button variant="outline" size="icon" aria-label={view === 'week' ? 'Later week' : 'Later day'} onClick={() => step(1)}><ChevronRight size={18} aria-hidden /></Button>
-        {date !== today && <Button variant="ghost" onClick={() => go({ date: null })}>Today</Button>}</div>
-      <Segmented label="View" value={view} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }]} onChange={value => go({ view: value === 'week' ? 'week' : null })} />
-      {options.outlets.length > 1 && <select aria-label="Outlet" className="!w-auto max-w-full" value={outletId} onChange={event => go({ outlet: event.target.value })}>{options.outlets.map(outlet => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select>}
-      {options.coaches.length > 0 && <select aria-label="Coach" className="!w-auto max-w-full" value={coachId} onChange={event => go({ coach: event.target.value || null })}><option value="">Every booking</option>{options.coaches.map(coach => <option key={coach.memberId} value={coach.memberId}>{coach.memberId === role.memberId ? 'My sessions' : `With ${coach.name}`}</option>)}</select>}
+        {date !== today && <Button variant="ghost" className="hidden sm:inline-flex" onClick={() => go({ date: null })}>Today</Button>}</div>
+      <div className="flex w-full flex-wrap items-end gap-3 sm:contents">
+        <Segmented label="View" value={view} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }]} onChange={value => go({ view: value === 'week' ? 'week' : null })} />
+        {options.outlets.length > 1 && <select aria-label="Outlet" className="min-w-[min(100%,10rem)] flex-1 sm:!w-auto sm:max-w-full sm:flex-none" value={outletId} onChange={event => go({ outlet: event.target.value })}>{options.outlets.map(outlet => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select>}
+        {options.coaches.length > 0 && <select aria-label="Coach" className="min-w-[min(100%,10rem)] flex-1 sm:!w-auto sm:max-w-full sm:flex-none" value={coachId} onChange={event => go({ coach: event.target.value || null })}><option value="">Every booking</option>{options.coaches.map(coach => <option key={coach.memberId} value={coach.memberId}>{coach.memberId === role.memberId ? 'My sessions' : `With ${coach.name}`}</option>)}</select>}
+      </div>
     </div>
-    <p className="mb-3 font-semibold" aria-live="polite">{view === 'week' ? `${shortDateKey(dates[0])} to ${shortDateKey(dates[6])}` : `${shortDateKey(date)} ${monthLabelForKey(date).split(' ')[1]}`}</p>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3">
+      <p className="font-semibold" aria-live="polite">{view === 'week' ? `${shortDateKey(dates[0])} to ${shortDateKey(dates[6])}` : `${shortDateKey(date)} ${monthLabelForKey(date).split(' ')[1]}`}</p>
+      {date !== today && <Button variant="ghost" size="sm" className="sm:hidden" onClick={() => go({ date: null })}>Today</Button>}
+    </div>
     {error && data && <Notice tone="warning" className="mb-3">{error} This may be out of date.</Notice>}
     {data && data.closures.length > 0 && <Notice tone="warning" title="Closed to players" className="mb-3"><ul>{data.closures.map(closure => <li key={closure.id}>{closureLabel(closure, timezone)}{closure.reason && ` · ${closure.reason}`}</li>)}</ul></Notice>}
     {!data ? (error && !loading ? <LoadError message={error} retry={() => void reload()} /> : <Loading />) : <>

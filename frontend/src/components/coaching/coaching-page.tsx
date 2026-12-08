@@ -45,10 +45,12 @@ export function CoachingPage() {
         : <p className="text-sm font-semibold text-muted">Coaching at <span className="text-ink wrap-anywhere">{role.name}</span></p>}
       {clubs.length === 1 && role.status === 'LIVE' && <Link href={`/c/${role.slug}`} className="text-sm font-semibold underline tap-around">See club page</Link>}
     </div>
-    <nav aria-label="Coaching" className="mb-6 overflow-x-auto border-b border-line">
-      <ul className="flex min-w-max gap-1">{tabs.map(item => <li key={item.key}>
+    {/* Four equal tabs that all fit a 320px phone, so none hides off the edge; with enlarged
+        text they wrap onto two rows instead of scrolling sideways. */}
+    <nav aria-label="Coaching" className="mb-6 border-b border-line">
+      <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,4.25rem),1fr))] sm:flex sm:gap-1">{tabs.map(item => <li key={item.key}>
         <Link href={href(item.key)} aria-current={item.key === tab.key ? 'page' : undefined}
-          className={cn('-mb-px inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-semibold', item.key === tab.key ? 'border-brand text-ink' : 'border-transparent text-muted hover:text-ink')}>{item.label}</Link>
+          className={cn('-mb-px flex min-h-11 items-center justify-center border-b-2 px-1.5 py-1 text-center text-sm leading-tight font-semibold sm:inline-flex sm:px-3', item.key === tab.key ? 'border-brand text-ink' : 'border-transparent text-muted hover:text-ink')}>{item.label}</Link>
       </li>)}</ul>
     </nav>
     {/* A new club starts its screens afresh. */}
