@@ -247,15 +247,11 @@ tennis. Do not bring them back without an owner decision.
 - Club setup no longer has 1-1 session types. Types created before keep working
   for the bookings and bundles that use them, and a coach without an hourly tier
   can still be booked on an active old type at its old price.
-- A tier can sell one optional bundle of prepaid hours, such as 10 hours for 900
-  credits. It must cost less than those hours at the tier's hourly price. The player
-  spends club credits up front, and each booking with any coach in that tier uses
-  its own length from the bundle (`Place.bundleMinutesUsed`). A bundle only pays a
-  booking it fully covers. Unused time does not expire and shows in the wallet.
-  Players can see the offers on the club’s 1-1 coaching page and buy with club
-  credits before choosing a coach or a time. The club page links to these offers.
-  Changes to the offer affect future sales only. Older session bundles keep working
-  until used; setting an hourly price on their tier ends their sale.
+- Clubs sell credit top-ups. Players use club credits to pay the applicable
+  hourly price for 1-1 coaching. Coaching bundle sales and setup have ended.
+  Previously purchased hours and sessions stay in the player's wallet and
+  remain usable with coaches in the original tier. The whole booking must fit
+  within one balance. Unused time does not expire.
 - The production API reports `capabilities.coachTiers` and `capabilities.hourlyCoaching` in `/api/health` so
   a release can verify coach-tier support through the website as well as
   directly. While editing a tier, staff see how many coaches are selected

@@ -359,17 +359,12 @@ test('hourly 1-1: move it and make it longer, paying the difference', async ({ p
   await expect(page.locator('dl')).toContainText('150 credits');
 });
 
-test('1-1: buy a coaching bundle, use a session, then get it back', async ({ page }) => {
-  test.skip(!usesFixtures, 'needs a club that sells a coaching bundle');
-  fake!.offersCoachingBundle = true;
+test('1-1: use a previously purchased session, then get it back', async ({ page }) => {
+  test.skip(!usesFixtures, 'needs a historical coaching bundle');
+  fake!.seedBundle(false);
   await signIn(page, `${home}/confirm?${new URLSearchParams({ kind: 'coaching', date: day, session: 'coaching-1', coach: 'coach-chen', outlet: 'outlet-bm', start: `${day}T02:00:00.000Z` })}`);
 
-  await expect(page.getByRole('region', { name: 'Coaching bundle' })).toContainText('3 sessions for 210 credits, saving 30 credits.');
-  await page.getByRole('button', { name: 'Buy bundle' }).click();
-  const purchase = page.getByRole('dialog');
-  await expect(purchase).toContainText('You’ll spend 210 credits');
-  await purchase.getByRole('button', { name: 'Buy for 210 credits' }).click();
-
+  await expect(page.getByRole('button', { name: 'Buy bundle' })).toHaveCount(0);
   await expect(page.getByRole('radio', { name: /^Use 1 session from your Tier 1 bundle/u })).toBeChecked();
   await page.getByLabel('I have checked with my coach and they agree to this booking').check();
   await page.getByRole('button', { name: 'Book with bundle' }).click();
@@ -384,41 +379,22 @@ test('1-1: buy a coaching bundle, use a session, then get it back', async ({ pag
   await expect(page.getByText('22 credits', { exact: true })).toBeVisible();
 });
 
-test('buy prepaid hours from a club without choosing a lesson time', async ({ page }) => {
-  test.skip(!usesFixtures, 'needs a club that sells prepaid hours');
-  fake!.balance = 45_000;
-  const path = `/c/${hourlyClubSlug}`;
-  await page.goto(path);
-  await page.getByRole('link', { name: 'Prepaid 1-1 hours' }).click();
-  const offers = page.getByRole('region', { name: 'Prepaid 1-1 hours' });
-  await expect(offers.getByRole('region', { name: 'Tier 1' })).toContainText('3 hours for 210 credits, saving 90 credits.');
-  await expect(offers.getByRole('link', { name: 'Sign in to buy prepaid hours' })).toBeVisible();
-  await offers.getByRole('link', { name: 'Sign in to buy prepaid hours' }).click();
-  await fillSignIn(page);
-  await page.waitForURL(url => url.pathname === `${path}/coaching`);
-  await expectGoodPage(page, 'prepaid coaching offers');
-
-  for (const balance of [240, 30]) {
-    await offers.getByRole('button', { name: 'Buy prepaid hours for Tier 1' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Buy for 210 credits' }).click();
-    await expect(offers.getByText(`Your balance here: ${balance} credits`)).toBeVisible();
-  }
-  expect(fake!.bundleRemaining).toBe(360);
-  expect(fake!.bookings).toHaveLength(0);
-  await expect(offers.getByText('You need 180 credits more to buy this bundle.')).toBeVisible();
-  await offers.getByRole('link', { name: 'View your wallet' }).click();
-  await expect(page.getByText('Tier 1 · 6 hours left')).toBeVisible();
+test('players can buy credits and see hourly coaching without bundle sales', async ({ page }) => {
+  await page.goto(home);
+  await expect(page.getByRole('link', { name: 'Prepaid 1-1 hours' })).toHaveCount(0);
+  await page.goto(`${home}/coaching`);
+  await expect(page.getByRole('heading', { name: '1-1 coaching' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Prepaid 1-1 hours' })).toHaveCount(0);
+  await page.goto(`${home}/pricing`);
+  await expect(page.getByRole('heading', { name: 'Buy credits' })).toBeVisible();
 });
 
-test('hourly 1-1: buy prepaid hours, use 90 minutes, then get them back', async ({ page }) => {
-  test.skip(!usesFixtures, 'needs a club that sells prepaid hours');
+test('hourly 1-1: use 90 previously purchased minutes, then get them back', async ({ page }) => {
+  test.skip(!usesFixtures, 'needs historical prepaid hours');
+  fake!.seedBundle(true);
   await signIn(page, `/c/${hourlyClubSlug}/confirm?${new URLSearchParams({ kind: 'coaching', date: day, minutes: '90', coach: 'coach-chen', outlet: 'outlet-bm', start: `${day}T02:00:00.000Z` })}`);
 
-  // 3 hours at S$100 an hour cost 300 credits one by one.
-  await expect(page.getByRole('region', { name: 'Coaching bundle' })).toContainText('for 210 credits, saving 90 credits.');
-  await page.getByRole('button', { name: 'Buy bundle' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Buy for 210 credits' }).click();
-
+  await expect(page.getByRole('button', { name: 'Buy bundle' })).toHaveCount(0);
   await expect(page.getByRole('radio', { name: /^Use .+ from your Tier 1 bundle/u })).toBeChecked();
   await page.getByLabel('I have checked with my coach and they agree to this booking').check();
   await page.getByRole('button', { name: 'Book with bundle' }).click();
@@ -433,10 +409,9 @@ test('hourly 1-1: buy prepaid hours, use 90 minutes, then get them back', async 
 });
 
 test('hourly 1-1 paid with prepaid hours: make it longer or shorter, and the hours pay the difference', async ({ page }) => {
-  test.skip(!usesFixtures, 'needs a club that sells prepaid hours');
+  test.skip(!usesFixtures, 'needs historical prepaid hours');
+  fake!.seedBundle(true);
   await signIn(page, `/c/${hourlyClubSlug}/confirm?${new URLSearchParams({ kind: 'coaching', date: day, minutes: '60', coach: 'coach-chen', outlet: 'outlet-bm', start: `${day}T02:00:00.000Z` })}`);
-  await page.getByRole('button', { name: 'Buy bundle' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Buy for 210 credits' }).click();
   await expect(page.getByRole('radio', { name: /^Use .+ from your Tier 1 bundle/u })).toBeChecked();
   await page.getByLabel('I have checked with my coach and they agree to this booking').check();
   await page.getByRole('button', { name: 'Book with bundle' }).click();

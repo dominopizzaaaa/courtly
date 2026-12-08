@@ -2,11 +2,11 @@ import type { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireLiveClub, type ClubRequest } from '../access.js';
-import type { BuyCoachingBundleInput, BookingTarget, CancelBookingInput, CreateBookingInput, MoveBookingInput, MyBooking } from '../contract.js';
+import type { CoachingBundleReceiptInput, BookingTarget, CancelBookingInput, CreateBookingInput, MoveBookingInput, MyBooking } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute } from '../http.js';
 import { emptyPage, pageFrom, pageOf, pageQuery } from '../paging.js';
-import { purchaseBundle } from '../money/coaching-bundles.js';
+import { replayBundlePurchase } from '../money/coaching-bundles.js';
 import { personRateLimit } from '../rate-limit.js';
 import { placeReturned, placeValue } from './ending.js';
 import { bookForPlayer, cancelMyPlace, moveMyPlace, myPlace } from './engine.js';
@@ -48,15 +48,16 @@ bookingsAccountRouter.post('/clubs/:slug/bookings', bookingLimit, requireLiveClu
   res.status(201).json(await mine(req.auth.user.id, placeId));
 }));
 
-const buyBundle = z.object({
+// Old clients can still recover a committed purchase using its original key.
+const bundleReceipt = z.object({
   tierId: id, coachingTypeId: id.optional(), expectedSessions: z.number().int().min(2).max(1000).optional(),
   expectedMinutes: z.number().int().min(30).max(60_000).multipleOf(30).optional(),
   expectedCredits: cents.min(1), idempotencyKey: z.string().min(8).max(100),
 }).strict().refine(input => input.coachingTypeId === undefined
   ? input.expectedSessions === undefined && input.expectedMinutes !== undefined
-  : input.expectedSessions !== undefined && input.expectedMinutes === undefined, 'Check the length of the coaching bundle.') satisfies z.ZodType<BuyCoachingBundleInput, unknown>;
+  : input.expectedSessions !== undefined && input.expectedMinutes === undefined, 'Check the length of the coaching bundle.') satisfies z.ZodType<CoachingBundleReceiptInput, unknown>;
 bookingsAccountRouter.post('/clubs/:slug/coaching-bundles', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
-  res.status(201).json(await purchaseBundle({ businessId: req.club.id, userId: req.auth.user.id }, buyBundle.parse(req.body)));
+  res.status(201).json(await replayBundlePurchase({ businessId: req.club.id, userId: req.auth.user.id }, bundleReceipt.parse(req.body)));
 }));
 
 bookingsAccountRouter.get('/me/bookings', asyncRoute(async (req, res) => {
