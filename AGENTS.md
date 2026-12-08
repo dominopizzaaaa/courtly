@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.23.0** · Last updated 2026-12-08
+**Version 5.24.0** · Last updated 2026-12-08
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -74,6 +74,12 @@ A request waiting for an answer is an `ACTIVE` booking whose only place is
 need the club's approval create new ones: a 1-1 is booked and moved at once once the
 player sends `agreed: true` (owner decision, 2026-12-08). Code answering old 1-1
 requests and move requests stays for those already stored.
+
+A 1-1 package is a `CoachingBundlePurchase` ("prepaid 1-1 hours" on screen). Since 5.24.0
+the player, their coach and the desk can all spend it (`method: 'BUNDLE'`), only for a
+coach of the tier it was bought for and only when it covers the whole session: never
+split with credits (`NOT_ENOUGH_HOURS`). A coach booking a table on a club's page is asked
+whether they're coaching; yes opens the 1-1 form on Coaching (`lib/booking/coach-booking.ts`).
 
 ## 1. Map
 
@@ -417,7 +423,7 @@ schema `legacy_20261204`. Nothing reads it.
 ## 6. Legal and payment gates
 
 - Policies live in `frontend/src/content/policies.json`. The version names the
-  text (`2026-12-07.1` is the first set that day) and `effectiveDate` is the day.
+  text (`2026-12-08.1` is the first set that day) and `effectiveDate` is the day.
   Their version and
   content hash are repeated in `frontend/src/lib/policies.ts`,
   `backend/src/legal-policy.ts` and `backend/src/payments/compliance.ts`; tests
@@ -434,6 +440,17 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.24.0 — 2026-12-08
+
+Coaches and the booking desk can pay a 1-1 with the player's prepaid 1-1 hours when they
+cover the whole session for that coach's tier; otherwise the player's credits pay all of
+it, and without enough credits it can't be booked. A coach booking a table at a club they
+coach at is asked whether they're coaching a player, and can book it as a 1-1 instead. A
+1-1 paid with prepaid hours can be made longer or shorter when moved, taking or giving back
+hours. Policy set `2026-12-08.1`, approved by the owner: 1-1s are booked and moved at once
+after confirming with the coach, bookings can change length, and prepaid 1-1 hours have
+their own terms.
 
 ### 5.23.0 — 2026-12-08
 
