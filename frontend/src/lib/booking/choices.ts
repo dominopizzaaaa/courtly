@@ -41,10 +41,12 @@ export function movedMinutes(params: Params, lengths: number[], current: number)
   return lengths.includes(asked) ? asked : current;
 }
 /** Whether the player may make it longer or shorter as they move it. A booking the
- * club made free, a 1-1 paid from a bundle and one of an old fixed-length session
- * type keep their length; an hourly 1-1 needs its coach's hourly price. */
-export function canResize(booking: Pick<MyBooking, 'kind' | 'method' | 'coaching'>, club: Pick<ClubSite, 'coaches'>) {
-  if (booking.method === 'FREE' || booking.method === 'BUNDLE') return false;
+ * club made free, a 1-1 paid with an old bundle session and one of an old
+ * fixed-length session type keep their length; an hourly 1-1 needs its coach's
+ * hourly price. One paid with prepaid hours by the minute takes or gives back the
+ * difference in hours (`Quote.movingBundle`). */
+export function canResize(booking: Pick<MyBooking, 'kind' | 'method' | 'coaching' | 'bundleMinutes'>, club: Pick<ClubSite, 'coaches'>) {
+  if (booking.method === 'FREE' || (booking.method === 'BUNDLE' && booking.bundleMinutes === undefined)) return false;
   if (booking.kind === 'TABLE') return true;
   if (booking.kind !== 'COACHING' || !booking.coaching || booking.coaching.coachingTypeId) return false;
   const { memberId } = booking.coaching;

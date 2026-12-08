@@ -32,7 +32,7 @@ export function MoveBooking({ placeId }: { placeId: string }) {
   const coached = mine.kind === 'COACHING';
   const resizable = canResize(mine, club.data);
   const how = mine.kind === 'TABLE' && mine.method === 'FREE' && mine.tables[0] ? `Pick another time for the same length. The club made this booking free, so it stays on a ${mine.tables[0].tierName} table.`
-    : resizable ? 'Pick another time, or make it longer or shorter.' : 'Pick another time for the same length.';
+    : resizable ? `Pick another time, or make it longer or shorter${mine.method === 'BUNDLE' ? '. Your prepaid hours pay the difference' : ''}.` : 'Pick another time for the same length.';
   return <>{back}
     <PageHeader title="Move booking" description={<>Now: {[moment(mine.startAt, mine.club.timezone), sessionLength(mine.startAt, mine.endAt), tableText(mine.tables), mine.coachName].filter(Boolean).join(', ')}. {how}{coached && ' Check the new time with your coach first.'}</>} />
     {!mine.canMove || mine.kind === 'CLASS' || (coached && !mine.coaching)
@@ -86,7 +86,7 @@ function MoveTableConfirm({ booking, club, startAt, minutes, tableId, tierId, on
   const name = quote.table ? tableText([{ ...quote.table, tierName: tier }]) : null;
   const now = booking.tables[0];
   const changed = name && now && quote.table!.id !== now.id ? `Your table changes from ${tableText([now])} to ${name}${!tableId && now.tierName === tier ? `, because ${tableText([now])} isn’t free then` : ''}.` : null;
-  return <MoveSubmit booking={booking} to={[moment(startAt, club.timezone), longer && `for ${duration(minutes)}`, name].filter(Boolean).join(', ')} note={moveDifference(booking, quote.price)} changed={changed} problem={moveProblem(booking, quote, club)}
+  return <MoveSubmit booking={booking} to={[moment(startAt, club.timezone), longer && `for ${duration(minutes)}`, name].filter(Boolean).join(', ')} note={moveDifference(booking, quote.price, quote.movingBundle)} changed={changed} problem={moveProblem(booking, quote, club)}
     body={{ revision: booking.revision, startAt, tableId: quote.table?.id ?? tableId, ...(longer && { minutes }), expectedPrice: quote.price }} onChanged={onChanged} onStale={again} />;
 }
 
@@ -109,7 +109,7 @@ function MoveCoachingConfirm({ booking, club, startAt, minutes, onChanged }: { b
   if (error) return <Notice tone="warning" className="mb-6">{error}</Notice>;
   if (!quote) return <Loading label="Checking the price…" />;
   const longer = minutes !== lengthOf(booking);
-  return <MoveSubmit booking={booking} to={[moment(startAt, club.timezone), longer && `for ${duration(minutes)}`, booking.coachName].filter(Boolean).join(', ')} note={moveDifference(booking, quote.price)} problem={moveProblem(booking, quote, club)}
+  return <MoveSubmit booking={booking} to={[moment(startAt, club.timezone), longer && `for ${duration(minutes)}`, booking.coachName].filter(Boolean).join(', ')} note={moveDifference(booking, quote.price, quote.movingBundle)} problem={moveProblem(booking, quote, club)}
     agreement="I have checked with my coach and they agree to this change"
     body={{ revision: booking.revision, startAt, ...(longer && { minutes }), expectedPrice: quote.price, agreed: true }} onChanged={onChanged} onStale={again} />;
 }
@@ -134,7 +134,7 @@ function MoveSubmit({ booking, to, note, changed = null, problem = null, agreeme
       const code = errorCode(cause);
       if (code === 'QUOTE_CHANGED') { toast.error('The price changed. Check it and try again.'); onStale(); }
       // Ask again, so the page says what the balance is now.
-      if (code === 'NOT_ENOUGH_CREDITS') onStale();
+      if (code === 'NOT_ENOUGH_CREDITS' || code === 'NOT_ENOUGH_HOURS') onStale();
       if (code === 'CHANGED_SINCE') await onChanged();
       setBusy(false);
     }

@@ -50,6 +50,8 @@ describe('choices in the address', () => {
     expect(canResize(sampleBooking({ method: 'FREE', price: 0 }), club)).toBe(false);
     expect(canResize(coaching({}), hourly)).toBe(true);
     expect(canResize(coaching({ method: 'BUNDLE', price: 0 }), hourly)).toBe(false);
+    // Prepaid hours by the minute pay the difference in length.
+    expect(canResize(coaching({ method: 'BUNDLE', price: 0, bundleMinutes: 60 }), hourly)).toBe(true);
     expect(canResize(coaching({ coaching: { coachingTypeId: 'coaching-1', memberId: 'coach-chen' } }), hourly)).toBe(false);
     expect(canResize(coaching({ coaching: { coachingTypeId: null, memberId: 'coach-lin' } }), hourly)).toBe(false);
     expect(canResize(sampleBooking({ kind: 'CLASS' }), club)).toBe(false);
@@ -145,6 +147,13 @@ describe('what a booking says', () => {
     expect(moveDifference(sampleBooking(), 600)).toBe('This costs less: 6 credits come back to your credits.');
     expect(moveDifference(sampleBooking({ kind: 'COACHING', method: 'BUNDLE', price: 0 }), 8000)).toBe('It keeps its length, so it uses no more of your bundle.');
     expect(moveProblem(sampleBooking({ kind: 'COACHING', method: 'BUNDLE', price: 0 }), quoted(8000, [{ method: 'CREDITS', balance: 0, enough: false }]), club)).toBeNull();
+    const hours = sampleBooking({ kind: 'COACHING', method: 'BUNDLE', price: 0, bundleMinutes: 60 });
+    expect(moveDifference(hours, 15_000, { extraMinutes: 30, remainingMinutes: 180, enough: true })).toBe('Uses 30 min more of your prepaid hours (2.5 hours left after this).');
+    expect(moveDifference(hours, 15_000, { extraMinutes: 60, remainingMinutes: 60, enough: true })).toBe('Uses 1 hour more of your prepaid hours (none left after this).');
+    expect(moveDifference(hours, 5000, { extraMinutes: -30, remainingMinutes: 0, enough: true })).toBe('Gives 30 min back to your prepaid hours.');
+    expect(moveDifference(hours, 10_000, { extraMinutes: 0, remainingMinutes: 0, enough: true })).toBe('It keeps its length, so it uses no more of your prepaid hours.');
+    expect(moveProblem(hours, { ...quoted(15_000, []), movingBundle: { extraMinutes: 30, remainingMinutes: 180, enough: true } }, club)).toBeNull();
+    expect(moveProblem(hours, { ...quoted(20_000, []), movingBundle: { extraMinutes: 60, remainingMinutes: 30, enough: false } }, club)).toBe('This needs 1 hour more of your prepaid hours, and you have 30 min left. Pick a shorter length, or keep it as it is.');
     expect(moveDifference(sampleBooking({ method: 'PASS', price: 0 }), 1800)).toBe('Moving costs nothing.');
     expect(moveProblem(sampleBooking({ method: 'PASS', price: 0 }), quoted(1200, [{ method: 'CREDITS', balance: 0, enough: false }]), club)).toContain('doesn’t cover that time or table');
     expect(moveProblem(sampleBooking({ method: 'PASS', price: 0 }), quoted(1200, [{ method: 'PASS', passId: 'p', name: 'Off-peak' }]), club)).toBeNull();

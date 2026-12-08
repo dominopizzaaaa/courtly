@@ -7,12 +7,12 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { CheckRow } from '@/components/ui/form';
 import { Notice } from '@/components/ui/surface';
-import { apiPost, errorMessage } from '@/lib/api';
+import { apiPost, errorCode, errorMessage } from '@/lib/api';
 import { tableText } from '@/lib/booking/words';
 import type { BookingOptions, CalendarBooking, StaffMoveInput } from '@/lib/contract';
 import { may } from '@/lib/session';
 import { duration, shortDate, timeRange } from '@/lib/utils';
-import { agreeLabel, bookingLabel, minutesLong, tablesOf, type Reschedule } from './shared';
+import { agreeLabel, bookingLabel, minutesLong, notEnoughHoursText, paidWithHours, tablesOf, type Reschedule } from './shared';
 
 /** Asks before a booking dragged on the calendar moves: before and after, who is
  * told, and for a 1-1 the tick that the player agrees. Only this date changes. */
@@ -51,7 +51,7 @@ export function MoveConfirm({ options, change, onClose, onMoved, onFailed }: {
       const updated = await apiPost<CalendarBooking>(`/clubs/${role.slug}/manage/bookings/${booking.id}/move`, body);
       toast.success(told.length ? 'Moved. Everyone has been told.' : 'Moved');
       onMoved(updated);
-    } catch (cause) { setFailure(errorMessage(cause)); onFailed(); } finally { setBusy(false); }
+    } catch (cause) { setFailure(errorCode(cause) === 'NOT_ENOUGH_HOURS' ? notEnoughHoursText('move') : errorMessage(cause)); onFailed(); } finally { setBusy(false); }
   };
 
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent>
@@ -65,7 +65,8 @@ export function MoveConfirm({ options, change, onClose, onMoved, onFailed }: {
       {booking.seriesId && <p className="text-sm">This changes this date only. The other weekly dates stay as they are.</p>}
       {told.length > 0 && <p className="text-sm">{told.join(' and ').replace(/^./u, first => first.toUpperCase())} {told.length > 1 || players.length > 1 ? 'are' : 'is'} told.</p>}
       {walkIns.length > 0 && <p className="text-sm">{walkIns.length === 1 ? `${walkIns[0].guestName || walkIns[0].name} has no account, so please tell them yourself.` : `${walkIns.length} walk-ins have no account, so please tell them yourself.`}</p>}
-      {active.some(place => place.price > 0) && <p className="text-sm text-muted">What was paid stays the same.</p>}
+      {longer && paidWithHours(booking) ? <p className="text-sm">{minutes > minutesLong(booking) ? `Takes ${duration(minutes - minutesLong(booking))} more from the player’s prepaid hours.` : `Gives ${duration(minutesLong(booking) - minutes)} back to the player’s prepaid hours.`}</p>
+        : active.some(place => place.price > 0) && <p className="text-sm text-muted">What was paid stays the same.</p>}
       {needsTick && <CheckRow label={agreeLabel(booking, desk, 'change')} checked={agreed} required onChange={event => setAgreed(event.target.checked)} />}
       {failure && <Notice tone="danger">{failure}</Notice>}
       <div className="flex flex-wrap gap-2">

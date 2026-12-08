@@ -33,7 +33,8 @@ export class FakeApi {
   bookings: MyBooking[] = [];
   balance = 23_200;
   offersCoachingBundle = false;
-  private bundleRemaining = 0;
+  /** Sessions, or minutes for prepaid hours, left in the player's coaching bundle. */
+  bundleRemaining = 0;
   private bundleHourly = false;
   private bundleKey: string | null = null;
   /** Make the next booking or quote go wrong the way a busy club does. */
@@ -42,9 +43,10 @@ export class FakeApi {
   private keys = new Map<string, MyBooking>();
   private count = 0;
 
-  /** True when the real API has no such endpoint in this checkout. */
+  /** True when the real API has no such endpoint in this checkout. The club
+   * tools (`/manage`) always come from the real API, with the signed-in role. */
   static owns(path: string) {
-    return /^\/api\/(?:public\/clubs|clubs\/|me\/(?:bookings|wallets|orders))/u.test(path);
+    return /^\/api\/(?:public\/clubs|clubs\/(?![^/]+\/manage\/)|me\/(?:bookings|wallets|orders))/u.test(path);
   }
 
   handle(method: string, url: URL, input: unknown): FakeAnswer {
@@ -167,6 +169,11 @@ export class FakeApi {
       const moved = this.bookings.find(item => item.placeId === moving);
       if (moved && lengthOf(moved) === minutes) price = moved.price;
     }
+    // Like the API: moving a 1-1 paid with prepaid hours by the minute says what a
+    // new length takes from, or gives back to, the same package.
+    const own = this.bookings.find(item => item.placeId === moving);
+    const extraMinutes = own?.method === 'BUNDLE' && own.bundleMinutes !== undefined ? minutes - own.bundleMinutes : null;
+    const movingBundle = extraMinutes === null ? undefined : { extraMinutes, remainingMinutes: this.bundleRemaining, enough: extraMinutes <= this.bundleRemaining };
     const balance = this.balance;
     const endAt = new Date(Date.parse(startAt) + minutes * 60_000).toISOString();
     const overlapping = this.bookings.find(item => item.placeId !== moving && item.status !== 'CANCELLED' && item.kind !== 'CLASS' && item.startAt < endAt && item.endAt > startAt) ?? null;
@@ -180,7 +187,7 @@ export class FakeApi {
         remaining: hourly ? 0 : this.bundleRemaining, ...(hourly && { remainingMinutes: this.bundleRemaining }) });
     }
     return ok<Quote>({
-      price, startAt, endAt, table, refusedPasses: [], overlapping,
+      price, startAt, endAt, table, refusedPasses: [], overlapping, ...(movingBundle && { movingBundle }),
       methods, needsApproval: null, freeCancelUntil: new Date(Date.parse(startAt) - cancelHours * HOUR).toISOString(),
       ...(hasBundle && !covers && (!hourly || coachingHoursBundle.minutes >= minutes) && { bundleOffer: { ...(hourly ? coachingHoursBundle : coachingBundle), balance } }),
     });
@@ -241,13 +248,16 @@ export class FakeApi {
     if (answer.status !== 200) return answer;
     const quote = answer.body as Quote;
     if (quote.price !== input.expectedPrice) return fail(409, { error: 'The price changed.', code: 'QUOTE_CHANGED' });
+    const hours = quote.movingBundle;
+    if (hours && !hours.enough) return fail(409, { error: 'Your prepaid hours don’t cover the new length.', code: 'NOT_ENOUGH_HOURS' });
+    if (hours) this.bundleRemaining -= hours.extraMinutes;
     const price = booking.method === 'BUNDLE' ? booking.price : quote.price;
     if (booking.method !== 'BUNDLE' && price - booking.price > this.balance) return fail(409, { error: 'You don’t have enough credits for this.', code: 'NOT_ENOUGH_CREDITS' });
     if (booking.method !== 'BUNDLE') this.balance += booking.price - price;
     const table = quote.table && tables.find(item => item.id === quote.table!.id)!;
     if (table) { this.busy.delete(`${booking.tables[0]?.id}@${booking.startAt}`); this.busy.add(`${table.id}@${quote.startAt}`); }
     return ok(this.replace({
-      ...booking, startAt: quote.startAt, endAt: quote.endAt, price, creditsBackNow: booking.method === 'BUNDLE' ? 0 : price,
+      ...booking, startAt: quote.startAt, endAt: quote.endAt, price, creditsBackNow: booking.method === 'BUNDLE' ? 0 : price, ...(hours && { bundleMinutes: minutes }),
       ...(table && { tables: [{ id: table.id, number: table.number, tierName: club.tiers.find(tier => tier.id === table.tierId)!.name }] }),
     }));
   }

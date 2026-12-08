@@ -12,6 +12,7 @@ import { CheckRow, Field, Segmented } from '@/components/ui/form';
 import { EmptyState, Loading, LoadError, Notice } from '@/components/ui/surface';
 import { ApiError, apiPost, errorCode, errorMessage, query, unknownWriteMessage } from '@/lib/api';
 import { chooseAgainHref, readConfirmTarget } from '@/lib/booking/choices';
+import { coachBookingHref } from '@/lib/booking/coach-booking';
 import { forgetGuest, useGuest } from '@/lib/booking/guest';
 import { cheapestTable } from '@/lib/booking/price-preview';
 import { approvalText, freeCancelText, refusedPassText, tableName } from '@/lib/booking/words';
@@ -72,6 +73,10 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
   // A 1-1 is booked at once, so the player says the coach agreed (owner decision, 2026-12-08).
   const coached = target.kind === 'COACHING';
   const [agreed, setAgreed] = useState(false);
+  // A coach of this club booking a table may be coaching a player then: that is a
+  // 1-1 with its table included, booked from Coaching (owner decision, 2026-12-08).
+  const coachHere = target.kind === 'TABLE' && Boolean(me?.clubs.some(role => role.slug === club.slug && role.isCoach));
+  const [forMe, setForMe] = useState(false);
   const [busy, setBusy] = useState(false);
   // One key per exact request: a retry after a lost answer can never book twice.
   const attempt = useRef<{ body: string; key: string } | null>(null);
@@ -180,6 +185,8 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
     </Notice></div>
       : me === undefined ? <SessionLoading /> : me === null ? <SignInFirst club={club} kind={target.kind} here={here} startAt={known.startAt} />
         : !quote ? <Loading label="Checking the price…" />
+          : coachHere && !forMe && target.kind === 'TABLE' ? <CoachingQuestion href={coachBookingHref(club.slug, { outletId: target.outletId, startAt: quote.startAt, minutes: target.minutes, tableId: quote.table?.id ?? target.tableId }, club.timezone)}
+            onForMe={() => { setForMe(true); requestAnimationFrame(() => form.current?.focus()); }} />
           : overlap ? <AlreadyThen overlap={overlap} kind={target.kind} timezone={club.timezone} again={again} onCarryOn={() => { setCarriedOn(true); requestAnimationFrame(() => form.current?.focus()); }} />
             : <form onSubmit={event => void submit(event)} noValidate className="space-y-7">
               <section aria-labelledby="who"><h2 id="who" ref={form} tabIndex={-1} className="mb-3 text-lg font-semibold tracking-tight outline-none">Who is it for</h2>
@@ -207,6 +214,18 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
               </div>
             </form>}
   </div>;
+}
+
+/** Asked before a coach pays for a table at their own club. */
+function CoachingQuestion({ href, onForMe }: { href: string; onForMe: () => void }) {
+  return <section aria-labelledby="coaching-question" className="space-y-4">
+    <h2 id="coaching-question" className="text-lg font-semibold tracking-tight">Are you coaching a player in this slot?</h2>
+    <p className="text-muted">If you are, book it as a 1-1 for your player instead. The table is included, so you don’t pay for it.</p>
+    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+      <Button asChild size="lg"><Link href={href}>Yes, book it as a 1-1</Link></Button>
+      <Button size="lg" variant="outline" onClick={onForMe}>No, it’s for me</Button>
+    </div>
+  </section>;
 }
 
 function submitLabel(quote: Quote, method: Method | null, currency: string) {

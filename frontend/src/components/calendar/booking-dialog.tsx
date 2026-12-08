@@ -7,17 +7,17 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { CheckRow, Field, Segmented } from '@/components/ui/form';
 import { Notice } from '@/components/ui/surface';
-import { apiPost, errorMessage, query } from '@/lib/api';
+import { apiPost, errorCode, errorMessage, query } from '@/lib/api';
 import type { BookingOptions, CalendarBooking, CalendarRange, StaffBookingInput, StaffBookingPreview } from '@/lib/contract';
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { atClubMinute, credits, dateKey, duration, money, shortDate, time } from '@/lib/utils';
-import { agreeLabel, type NewBooking } from './shared';
+import { agreeLabel, notEnoughHoursText, type NewBooking } from './shared';
 import { TablePicker } from './table-picker';
 import { useKeepTyped } from './use-keep-typed';
 import { usePreview } from './use-preview';
 import { WhenFields } from './when-fields';
-import { nobody, whoInput, WhoFields, withoutPass, type Who } from './who-fields';
+import { forTable, nobody, whoInput, WhoFields, withoutPass, type Who } from './who-fields';
 
 type Kind = StaffBookingInput['kind'];
 const kinds: Array<{ value: Kind; label: string }> = [{ value: 'TABLE', label: 'Table' }, { value: 'CLASS', label: 'Class' }, { value: 'COACHING', label: '1-1' }, { value: 'BLOCK', label: 'Block' }];
@@ -30,6 +30,18 @@ function Dates({ tone, title, dates, onLeaveOut }: { tone: 'danger' | 'warning';
     {onLeaveOut && <Button size="sm" variant="outline" className="mt-3 text-ink" onClick={() => onLeaveOut(dates)}>Leave {dates.length > 1 ? 'them' : 'it'} out</Button>}</Notice>;
 }
 
+/** How a 1-1 for a player is paid: their prepaid hours when they cover every date,
+ * otherwise their credits. Only yes or no, never what is left: coaches may not know. */
+function Payment({ useHours, wantsHours, prepaid, enough }: { useHours: boolean; wantsHours: boolean; prepaid: boolean | null; enough: boolean | null }) {
+  if (useHours) return <Notice tone="success">Uses their prepaid 1-1 hours for this coach.</Notice>;
+  if (wantsHours && prepaid === false) {
+    return enough === false ? <Notice tone="warning">Their prepaid hours don’t cover this whole session, and they don’t have enough credits for it either. Ask them to top up, or pick a shorter time.</Notice>
+      : <Notice>Their prepaid hours don’t cover this whole session, so it uses their credits.{enough && ' They have enough credits.'}</Notice>;
+  }
+  if (enough === null) return null;
+  return <Notice tone={enough ? 'success' : 'warning'}>{enough ? 'This player has enough credits.' : 'This player does not have enough credits for this.'}</Notice>;
+}
+
 /** Book anything for anyone. A coach without the booking desk's access gets the
  * same form with only their own 1-1 sessions in it. Mount it to open it. */
 export function BookingDialog({ options, start, onClose, onBooked }: { options: BookingOptions; start: NewBooking; onClose: () => void; onBooked: (bookings: CalendarBooking[]) => void }) {
@@ -40,10 +52,11 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
   const [outletId, setOutletId] = useState(start.outletId);
   const [date, setDate] = useState(start.date);
   const [minute, setMinute] = useState(start.minute);
-  const [minutes, setMinutes] = useState(60);
+  const [minutes, setMinutes] = useState(start.minutes ?? 60);
   const [tableIds, setTableIds] = useState(start.tableIds);
   const [classTypeId, setClassTypeId] = useState(options.classTypes[0]?.id ?? '');
-  const [coachingTypeId, setCoachingTypeId] = useState(options.coachingTypes[0]?.id ?? '');
+  // A length already picked chooses the session type that lasts that long.
+  const [coachingTypeId, setCoachingTypeId] = useState((options.coachingTypes.find(type => type.minutes === start.minutes) ?? options.coachingTypes[0])?.id ?? '');
   const [memberId, setMemberId] = useState(desk ? '' : role.memberId);
   const [who, setWho] = useState<Who>(nobody);
   const [title, setTitle] = useState('');
@@ -72,7 +85,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
   // Only dates of the series as it now stands, so another time or day starts afresh.
   const skipped = weekly ? leftOut.filter(at => atClubMinute(dateKey(at, timezone), minute, timezone).getTime() === Date.parse(at) && isWeekOf(date, dateKey(at, timezone), weeks)) : [];
   const common = { outletId, startAt: startAt.toISOString(), tableIds, weeks: weekly ? weeks : 1, notes, ...(skipped.length ? { leaveOut: skipped } : {}) };
-  const payer = kind === 'TABLE' ? who : withoutPass(who);
+  const payer = kind === 'TABLE' ? forTable(who) : withoutPass(who);
   const person = whoInput(payer);
   const input = ((): StaffBookingInput | { missing: string } => {
     if (kind !== 'COACHING' && !tableIds.length) return { missing: 'Choose at least one table.' };
@@ -85,11 +98,26 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
     const session = whoInput(withoutPass(who));
     return 'missing' in session ? session : { ...common, kind, ...(hourly ? { minutes } : { coachingTypeId }), memberId, ...session };
   })();
+  // Prepaid 1-1 hours are asked about as credits: the preview then says both
+  // whether the hours cover every date and whether the credits would do.
   const complete = 'missing' in input ? null : input;
-  const { preview, error: previewError, checking } = usePreview(role.slug, complete);
+  const { preview, error: previewError, checking, refresh } = usePreview(role.slug, complete);
+  const coachingFor = complete?.kind === 'COACHING' && 'userId' in complete.for;
+  // Remembered while only the notes change, so the choice doesn't flicker.
+  const hoursKey = coachingFor ? JSON.stringify({ ...complete, notes: '' }) : '';
+  const [known, setKnown] = useState<{ key: string; prepaid: boolean | null } | null>(null);
+  // A preview is only ever of the form as it stands now, so it belongs to this key.
+  useEffect(() => { if (preview && hoursKey) setKnown({ key: hoursKey, prepaid: preview.prepaidHours }); }, [preview, hoursKey]);
+  const prepaid = coachingFor && known?.key === hoursKey ? known.prepaid : null;
+  // A coach always uses the player's prepaid hours when they cover it, otherwise
+  // credits; the desk does too until it picks another way to pay.
+  const wantsHours = coachingFor && (!desk || !who.chosen || who.method === 'BUNDLE');
+  const useHours = wantsHours && prepaid === true;
+  const sent: StaffBookingInput | null = complete && useHours && complete.kind === 'COACHING' ? { ...complete, method: 'BUNDLE' } : complete;
+  const short = !useHours && preview?.enough === false;
   // A coach books their student only once the student agrees (owner decision, 2026-12-08).
   const needsTick = !desk && kind === 'COACHING';
-  const blocked = !complete || Boolean(preview?.clashes.length) || preview?.enough === false || Boolean(previewError) || (needsTick && !agreed);
+  const blocked = !complete || Boolean(preview?.clashes.length) || short || Boolean(previewError) || (needsTick && !agreed);
 
   // Only about what was sent: choosing something else starts afresh.
   const failure = failed && failed.input === JSON.stringify(complete) ? failed.reason : null;
@@ -99,14 +127,17 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
   const leaveOut = (dates: StaffBookingPreview['clashes']) => setLeftOut([...skipped, ...dates.map(one => one.startAt)]);
 
   async function submit() {
-    if (!complete) return;
+    if (!complete || !sent) return;
     setBusy(true); setFailed(null);
     try {
-      const { bookings } = await apiPost<{ bookings: CalendarBooking[] }>(`/clubs/${role.slug}/manage/bookings`, complete);
+      const { bookings } = await apiPost<{ bookings: CalendarBooking[] }>(`/clubs/${role.slug}/manage/bookings`, sent);
       toast.success(bookings.length > 1 ? `Booked ${bookings.length} dates` : `Booked for ${shortDate(startAt, timezone)}, ${time(startAt, timezone)}`);
       onBooked(bookings);
     } catch (cause) {
-      setFailed({ input: JSON.stringify(complete), reason: errorMessage(cause) });
+      const code = errorCode(cause);
+      // The hours or credits ran out since the preview: say so, and ask again.
+      setFailed({ input: JSON.stringify(complete), reason: code === 'NOT_ENOUGH_HOURS' ? notEnoughHoursText('booking') : errorMessage(cause) });
+      if (code === 'NOT_ENOUGH_HOURS' || code === 'NOT_ENOUGH_CREDITS') { setKnown(null); refresh(); }
       void day.reload();
     } finally { setBusy(false); }
   }
@@ -125,7 +156,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
           <option value="">{kind === 'CLASS' ? 'No coach yet' : 'Choose a coach'}</option>{(kind === 'COACHING' ? coachChoices : options.coaches).map(coach => <option key={coach.memberId} value={coach.memberId}>{coach.name}</option>)}</select></Field>}
         <WhenFields date={date} minute={minute} minutes={length} onDate={setDate} onMinute={setMinute} onMinutes={kind === 'TABLE' || kind === 'BLOCK' || hourly ? setMinutes : undefined} />
         <TablePicker key={outletId} options={options} outletId={outletId} value={tableIds} taken={taken} onChange={setTableIds} hint={kind === 'COACHING' ? 'Leave it empty for any free table.' : undefined} />
-        {(kind === 'TABLE' || kind === 'COACHING') && <WhoFields slug={role.slug} desk={desk} membership={kind === 'TABLE'} value={payer} onChange={setWho} each={weekly} />}
+        {(kind === 'TABLE' || kind === 'COACHING') && <WhoFields slug={role.slug} desk={desk} membership={kind === 'TABLE'} hours={kind === 'COACHING' && prepaid === true} value={useHours ? { ...payer, method: 'BUNDLE' } : payer} onChange={setWho} each={weekly} />}
         {needsTick && <CheckRow label={agreeLabel(null, false, 'booking')} checked={agreed} required onChange={event => setAgreed(event.target.checked)} />}
         {kind === 'BLOCK' && <Field label="Reason" hint="Only your team sees this." optional><input value={title} maxLength={120} placeholder="Repairs, private event…" onChange={event => setTitle(event.target.value)} /></Field>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><CheckRow label="Repeat every week" checked={weekly} onChange={event => setWeekly(event.target.checked)} />
@@ -139,7 +170,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
         {preview && preview.clashes.length > 0 && <Dates tone="danger" title={!weekly ? 'This time clashes' : `${count(preview.clashes, 'date clashes', 'dates clash')}, so nothing can be booked yet`} dates={preview.clashes} onLeaveOut={weekly ? leaveOut : undefined} />}
         {preview && preview.closed.length > 0 && <Dates tone="warning" title={!weekly ? 'The club is closed then. You can still book it.' : `The club is closed on ${count(preview.closed, 'date', 'dates')}. You can still book.`} dates={preview.closed} onLeaveOut={weekly ? leaveOut : undefined} />}
         {skipped.length > 0 && <Notice><div className="flex flex-wrap items-center justify-between gap-2"><span>Left out: {skipped.map(at => shortDate(at, timezone)).join('; ')}</span><Button size="sm" variant="outline" onClick={() => setLeftOut([])}>Put back</Button></div></Notice>}
-        {preview && preview.enough !== null && <Notice tone={preview.enough ? 'success' : 'warning'}>{preview.enough ? 'This player has enough credits.' : 'This player does not have enough credits for this.'}</Notice>}
+        {preview && <Payment useHours={useHours} wantsHours={wantsHours} prepaid={prepaid} enough={preview.enough} />}
       </div>
       <div className="sticky -bottom-6 -mx-6 -mb-6 flex items-center justify-between gap-3 border-t border-line bg-surface px-6 py-4">
         <p className="text-sm">{'missing' in input ? <span className="text-muted">{input.missing}</span> : checking ? <span className="text-muted">Checking…</span>
@@ -147,9 +178,9 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
           : failure ? <span className="font-medium text-danger">Something went wrong. See above.</span>
           : previewError ? <span className="font-medium text-danger">This can’t be booked. See why above.</span>
           : preview?.clashes.length ? <span className="font-medium text-danger">{weekly ? count(preview.clashes, 'date clashes', 'dates clash') : 'This time clashes'}</span>
-          : preview?.enough === false ? <span className="font-medium text-danger">Not enough credits</span>
+          : short ? <span className="font-medium text-danger">{wantsHours && prepaid === false ? 'Not enough prepaid hours or credits' : 'Not enough credits'}</span>
           : needsTick && !agreed ? <span className="text-muted">Tick that your student agrees.</span>
-          : preview && <><strong>{time(startAt, timezone)} – {time(endAt, timezone)}</strong>{preview.total > 0 && <>, {kind !== 'CLASS' && payer.method === 'CREDITS' ? credits(preview.total) : money(preview.total, currency)}{preview.each.length > 1 && ' in all'}</>}</>}</p>
+          : preview && <><strong>{time(startAt, timezone)} – {time(endAt, timezone)}</strong>{useHours ? ', from their prepaid hours' : preview.total > 0 && <>, {kind !== 'CLASS' && payer.method === 'CREDITS' ? credits(preview.total) : money(preview.total, currency)}{preview.each.length > 1 && ' in all'}</>}</>}</p>
         <Button type="submit" busy={busy} disabled={blocked || checking || Boolean(noSessions)}>{kind === 'BLOCK' ? 'Block' : 'Book'}{weekly ? ` ${count({ length: weeks - skipped.length }, 'date', 'dates')}` : ''}</Button>
       </div>
     </form>

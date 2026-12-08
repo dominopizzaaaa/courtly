@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { clashAt, draggedSpan } from '@/components/calendar/drag';
-import { agreeLabel, mayReschedule, mayResize } from '@/components/calendar/shared';
+import { agreeLabel, mayReschedule, mayResize, paidWithHours } from '@/components/calendar/shared';
 import type { CalendarBooking, ManagePlace } from '@/lib/contract';
 
 const place = (extra: Partial<ManagePlace>): ManagePlace => ({
@@ -48,10 +48,15 @@ describe('who may move a booking', () => {
     expect(mayReschedule(booking({}), { desk: true, memberId: 'x' }, Date.parse('2099-12-10T10:00:00.000Z'))).toBe(false);
     expect(mayReschedule(booking({ cancelled: true }), { desk: true, memberId: 'x' }, now)).toBe(false);
   });
-  it('keeps the length of a class and of time paid with prepaid hours', () => {
+  it('keeps the length of a class and of an old bundle session, but not of prepaid hours', () => {
     expect(mayResize(booking({}))).toBe(true);
     expect(mayResize(booking({ kind: 'CLASS' }))).toBe(false);
-    expect(mayResize(booking({ kind: 'COACHING', places: [place({ method: 'BUNDLE' })] }))).toBe(false);
+    // An hourly 1-1 paid with prepaid hours: the hours pay the difference.
+    expect(mayResize(booking({ kind: 'COACHING', places: [place({ method: 'BUNDLE', price: 0 })] }))).toBe(true);
+    expect(mayResize(booking({ kind: 'COACHING', coachingTypeId: 'coaching-1', places: [place({ method: 'BUNDLE', price: 0 })] }))).toBe(false);
+    expect(mayResize(booking({ kind: 'COACHING', coachingTypeId: 'coaching-1', places: [place({ method: 'BUNDLE', status: 'CANCELLED' })] }))).toBe(true);
+    expect(paidWithHours(booking({ kind: 'COACHING', places: [place({ method: 'BUNDLE' })] }))).toBe(true);
+    expect(paidWithHours(booking({}))).toBe(false);
   });
   it('asks whoever changes a 1-1 to tick that the player agrees', () => {
     expect(agreeLabel(booking({ places: [place({}), place({ id: 'q', guestName: 'Ann' })] }), true, 'change')).toBe('I have checked with Pat Player and Ann and they agree to this change');

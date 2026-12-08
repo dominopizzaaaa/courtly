@@ -406,6 +406,51 @@ test('hourly 1-1: buy prepaid hours, use 90 minutes, then get them back', async 
   await expect(page.getByText(/^Tier 1 · .+ left$/u)).toBeVisible();
 });
 
+test('hourly 1-1 paid with prepaid hours: make it longer or shorter, and the hours pay the difference', async ({ page }) => {
+  test.skip(!usesFixtures, 'needs a club that sells prepaid hours');
+  await signIn(page, `/c/${hourlyClubSlug}/confirm?${new URLSearchParams({ kind: 'coaching', date: day, minutes: '60', coach: 'coach-chen', outlet: 'outlet-bm', start: `${day}T02:00:00.000Z` })}`);
+  await page.getByRole('button', { name: 'Buy bundle' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Buy for 210 credits' }).click();
+  await expect(page.getByRole('radio', { name: /^Use .+ from your Tier 1 bundle/u })).toBeChecked();
+  await page.getByLabel('I have checked with my coach and they agree to this booking').check();
+  await page.getByRole('button', { name: 'Book with bundle' }).click();
+  await expect(page.getByText('1 hour from your coaching bundle', { exact: true })).toBeVisible();
+
+  // 3 hours bought, 1 used. Someone else's lesson then uses up the rest.
+  await page.getByRole('link', { name: 'Move', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Move booking' })).toBeVisible();
+  await expect(page.getByText(/make it longer or shorter\. Your prepaid hours pay the difference\./u)).toBeVisible();
+  const remaining = fake!.bundleRemaining;
+  fake!.bundleRemaining = 15;
+  await page.getByLabel('Session length').selectOption({ label: '1.5 hours' });
+  await page.getByText('11:00 am', { exact: true }).click();
+  await expect(page.getByText('This needs 30 min more of your prepaid hours, and you have 15 min left. Pick a shorter length, or keep it as it is.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Move booking' })).toBeDisabled();
+
+  fake!.bundleRemaining = remaining;
+  await page.getByLabel('Session length').selectOption({ label: '2 hours' });
+  await page.getByText('3:00 pm', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: /^New time: .*, 3:00 pm, for 2 hours, Chen Coach$/u })).toBeVisible();
+  await expect(page.getByText('Uses 1 hour more of your prepaid hours (1 hour left after this).')).toBeVisible();
+  await page.getByLabel('I have checked with my coach and they agree to this change').check();
+  await expectGoodPage(page, 'make a prepaid 1-1 longer');
+  await page.getByRole('button', { name: 'Move booking' }).click();
+  await page.waitForURL(/\/bookings\/[^/]+$/u);
+  await expect(page.locator('dl')).toContainText('3:00 pm – 5:00 pm');
+  await expect(page.getByText('2 hours from your coaching bundle', { exact: true })).toBeVisible();
+
+  // Shorter again: the time goes back.
+  await page.getByRole('link', { name: 'Move', exact: true }).click();
+  await page.getByLabel('Session length').selectOption({ label: '1 hour' });
+  await page.getByText('3:00 pm', { exact: true }).click();
+  await expect(page.getByText('Gives 1 hour back to your prepaid hours.')).toBeVisible();
+  await page.getByLabel('I have checked with my coach and they agree to this change').check();
+  await page.getByRole('button', { name: 'Move booking' }).click();
+  await page.waitForURL(/\/bookings\/[^/]+$/u);
+  await expect(page.getByText('1 hour from your coaching bundle', { exact: true })).toBeVisible();
+  expect(fake!.bundleRemaining).toBe(120);
+});
+
 test.describe('when something changes while booking', () => {
   test.skip(!usesFixtures, 'needs an API that can be told to fail');
   const address = (table?: string) => `${home}/confirm?${new URLSearchParams({ kind: 'table', date: day, outlet: 'outlet-bm', start: `${day}T02:00:00.000Z`, minutes: '60', ...(table && { table }) })}`;

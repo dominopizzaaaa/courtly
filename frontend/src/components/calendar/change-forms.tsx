@@ -6,13 +6,13 @@ import { useClubRole } from '@/components/shell/manage-shell';
 import { Button } from '@/components/ui/button';
 import { CheckRow, Field, Segmented } from '@/components/ui/form';
 import { LoadError, Loading, Notice } from '@/components/ui/surface';
-import { apiPost, errorMessage, query } from '@/lib/api';
+import { apiPost, errorCode, errorMessage, query } from '@/lib/api';
 import type { AddPlaceInput, BookingOptions, CalendarBooking, CalendarRange, CancelEffect, ManagePlace, StaffCancelPreview } from '@/lib/contract';
 import { moment } from '@/lib/booking/words';
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { atClubMinute, credits, dateKey, duration, money, shortDate } from '@/lib/utils';
-import { agreeLabel, mayResize, minuteOn, minutesLong, personName } from './shared';
+import { agreeLabel, mayResize, minuteOn, minutesLong, notEnoughHoursText, paidWithHours, personName } from './shared';
 import { TablePicker } from './table-picker';
 import { WhenFields } from './when-fields';
 import { nobody, whoInput, WhoFields, withoutPass } from './who-fields';
@@ -27,7 +27,7 @@ function useWrite({ onDone, onFailed }: Pick<Props, 'onDone' | 'onFailed'>) {
   return { busy, failure, send: async (path: string, body: unknown, success: string) => {
     setBusy(true); setFailure(null);
     try { onDone(await apiPost<CalendarBooking>(path, body)); toast.success(success); }
-    catch (cause) { setFailure(errorMessage(cause)); onFailed(); } finally { setBusy(false); }
+    catch (cause) { setFailure(errorCode(cause) === 'NOT_ENOUGH_HOURS' ? notEnoughHoursText('move') : errorMessage(cause)); onFailed(); } finally { setBusy(false); }
   } };
 }
 const Buttons = ({ busy, label, danger, disabled, onBack }: { busy: boolean; label: ReactNode; danger?: boolean; disabled?: boolean; onBack: () => void }) =>
@@ -73,14 +73,17 @@ export function MoveForm({ booking, options, onDone, onFailed, onBack }: Props) 
   }}>
     <h3 className="text-lg font-semibold">Move or change</h3>
     <WhenFields date={date} minute={minute} minutes={minutes} onDate={setDate} onMinute={setMinute} onMinutes={resizable ? setMinutes : undefined}
-      fixedLength={bundled ? `${duration(minutes)}, paid from prepaid hours, so it keeps its length` : undefined} />
+      fixedLength={bundled ? `${duration(minutes)}, paid with a bundle session, so it keeps its length` : undefined} />
     <TablePicker options={options} outletId={booking.outletId} value={tableIds} taken={taken} onChange={setTableIds} />
     {coached && may(role, 'BOOKINGS') && <Field label="Coach" optional={booking.kind === 'CLASS'}><select value={memberId} onChange={event => setMemberId(event.target.value)}>
       {booking.kind === 'CLASS' && <option value="">No coach yet</option>}
       {booking.coach && !options.coaches.some(coach => coach.memberId === booking.coach!.memberId) && <option value={booking.coach.memberId}>{booking.coach.name}</option>}
       {options.coaches.map(coach => <option key={coach.memberId} value={coach.memberId}>{coach.name}</option>)}</select></Field>}
     {booking.seriesId && <CheckRow label="Move every later date too" hint="They all shift by the same amount." checked={series} onChange={event => setSeries(event.target.checked)} />}
-    {booking.places.some(place => place.price > 0) && <p className="text-sm text-muted">Moving never changes what was paid.</p>}
+    {booking.kind === 'COACHING' && paidWithHours(booking) && resizable ? <p className="text-sm text-muted">{longer
+      ? minutes > minutesLong(booking) ? `Takes ${duration(minutes - minutesLong(booking))} more from the player’s prepaid hours.` : `Gives ${duration(minutesLong(booking) - minutes)} back to the player’s prepaid hours.`
+      : 'A new length takes the extra time from the player’s prepaid hours, or gives it back.'}</p>
+      : booking.places.some(place => place.price > 0) && <p className="text-sm text-muted">Moving never changes what was paid.</p>}
     {needsTick && <CheckRow label={agreeLabel(booking, may(role, 'BOOKINGS'), 'change')} checked={agreed} required onChange={event => setAgreed(event.target.checked)} />}
     {failure && <Notice tone="danger">{failure}</Notice>}
     <Buttons busy={busy} label={series ? 'Move all' : 'Save changes'} disabled={!tableIds.length || (!differs && !series) || (needsTick && !agreed)} onBack={onBack} />

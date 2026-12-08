@@ -41,7 +41,7 @@ export const statusText: Record<PlaceStatus, { label: string; tone: Tone }> = {
   CONFIRMED: { label: 'Confirmed', tone: 'success' }, CANCELLED: { label: 'Cancelled', tone: 'neutral' },
 };
 export const paidText = (place: ManagePlace, currency: string) => place.method === 'CREDITS' ? credits(place.price) : place.method === 'CARD' ? `${money(place.price, currency)} by card`
-  : place.method === 'COUNTER' ? `${money(place.price, currency)} at the counter` : place.method === 'PASS' ? 'Membership' : place.method === 'BUNDLE' ? '1 session from a coaching bundle' : 'Free';
+  : place.method === 'COUNTER' ? `${money(place.price, currency)} at the counter` : place.method === 'PASS' ? 'Membership' : place.method === 'BUNDLE' ? 'Prepaid 1-1 hours' : 'Free';
 
 /** Minutes after the start of that club day. A booking from the evening before
  * starts below zero and one into the next day ends above 1440. */
@@ -56,7 +56,7 @@ export const minutesLong = (booking: Pick<CalendarBooking, 'startAt' | 'endAt'>)
 export const until = (at: string, now: string, timezone: string) => dateKey(at, timezone) === dateKey(now, timezone) ? time(at, timezone) : `${time(at, timezone)}, ${shortDate(at, timezone)}`;
 
 /** What the calendar hands to the booking form. */
-export type NewBooking = { outletId: string; date: string; minute: number; tableIds: string[]; kind?: 'TABLE' | 'CLASS' | 'COACHING' | 'BLOCK' };
+export type NewBooking = { outletId: string; date: string; minute: number; tableIds: string[]; kind?: 'TABLE' | 'CLASS' | 'COACHING' | 'BLOCK'; /** The length to start from, when it was already picked. */ minutes?: number };
 
 /** A booking dragged on the calendar, before anyone confirms it. */
 export type Reschedule = { booking: CalendarBooking; startAt: string; endAt: string; tableIds: string[] };
@@ -67,10 +67,18 @@ export type Reschedule = { booking: CalendarBooking; startAt: string; endAt: str
 export const mayReschedule = (booking: CalendarBooking, viewer: { desk: boolean; memberId: string }, now = Date.now()) =>
   !booking.cancelled && !booking.detailsHidden && Date.parse(booking.startAt) > now
   && (viewer.desk || (booking.kind === 'COACHING' && booking.coach?.memberId === viewer.memberId));
-/** A class keeps the length of its kind of class, and time paid with prepaid
- * hours keeps its length too (the API refuses it). */
+/** Whether a player pays for this with prepaid 1-1 hours (or an old bundle session). */
+export const paidWithHours = (booking: Pick<CalendarBooking, 'places'>) => booking.places.some(place => place.status !== 'CANCELLED' && place.method === 'BUNDLE');
+/** A class keeps the length of its kind of class. A 1-1 paid with prepaid hours
+ * changes length by the minute (the hours pay the difference), but one of an old
+ * fixed-length session type paid with a bundle session keeps its length. */
 export const mayResize = (booking: CalendarBooking) => booking.kind !== 'CLASS'
-  && !booking.places.some(place => place.status !== 'CANCELLED' && place.method === 'BUNDLE');
+  && !(booking.coachingTypeId !== null && paidWithHours(booking));
+/** NOT_ENOUGH_HOURS, said the same way wherever staff or a coach meet it. Only yes
+ * or no: coaches may not know what is left. */
+export const notEnoughHoursText = (what: 'booking' | 'move') => what === 'booking'
+  ? 'The player’s prepaid hours don’t cover this whole session any more, so nothing was booked. Check how it is paid now, then book again.'
+  : 'The player’s prepaid hours don’t cover the new length, so nothing changed. Pick a shorter length, or keep it as it was.';
 /** The people a 1-1 is for, as a player knows them: "Pat Player and Ann". */
 export const playerNames = (booking: CalendarBooking) => {
   const names = [...new Set(people(booking).map(place => place.guestName || place.name).filter(Boolean))];
