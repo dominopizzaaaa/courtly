@@ -1,50 +1,60 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { EmailVerificationNotice } from '@/components/email-verification-notice';
-import { Button } from '@/components/ui/button';
+import { useCallback, useRef, useState } from 'react';
 import { Field } from '@/components/ui/form';
-import { Card, Notice, PageHeader } from '@/components/ui/surface';
-import { apiPost } from '@/lib/api';
+import { apiPost, errorCode, errorMessage } from '@/lib/api';
+import { forgetClubDraft } from '@/lib/club-auth';
 import type { OutletInput } from '@/lib/contract';
 import { setClubWaitsForEmail } from '@/lib/email-verification';
 import { useSession } from '@/lib/session';
-import { useSave } from './use-save';
 
-/** Two answers, then straight to the checklist. Everything else can wait. */
-export function CreateClub() {
+export type NewClub = { name: string; address: string };
+
+/**
+ * Two answers, then straight to the checklist: the club, then its first outlet.
+ * The slug is kept so that trying again after a lost connection does not make
+ * two clubs; `onSlug` lets the caller keep it beyond this page too.
+ */
+export function useCreateClub(startSlug: string | null = null, onSlug?: (slug: string, club: NewClub) => void) {
   const router = useRouter();
-  const { me, refresh } = useSession();
-  const [name, setName] = useState('');
-  const [address, setAddress] = useState('');
-  // Kept so that trying again after a lost connection does not make two clubs.
-  const [slug, setSlug] = useState<string | null>(null);
-  const save = useSave();
-  const { setError } = save;
-  const confirmed = me?.user.emailVerified;
-  const [waited, setWaited] = useState(false);
-  useEffect(() => {
-    if (confirmed === undefined) return;
-    setClubWaitsForEmail(!confirmed);
-    if (!confirmed) setWaited(true); else setError(null);
-  }, [confirmed, setError]);
-  const store = () => save.run(async () => {
-    const club = slug ?? (await apiPost<{ slug: string }>('/clubs', { name })).slug;
-    setSlug(club);
-    await apiPost(`/clubs/${club}/manage/outlets`, { name: 'Main outlet', address, directions: '', mapsUrl: '', openingHours: [] } satisfies OutletInput);
-    setClubWaitsForEmail(false);
-    await refresh();
-    router.push(`/manage/${club}/settings`);
-  });
-  return <main className="mx-auto max-w-xl px-4 py-8 sm:px-6 sm:py-12"><PageHeader title="Create your club" description="Start with a name and an address. Next you add your tables, prices and club details, then publish it for players to see." />
-    {me && !confirmed && <div className="mb-5"><EmailVerificationNotice email={me.user.email} forClub /></div>}
-    <div role="status">{waited && confirmed && <Notice tone="success" title="Your email is confirmed" className="mb-5">You can create your club now.</Notice>}</div>
-    <Card><form className="space-y-5" onSubmit={event => { event.preventDefault(); void store(); }}>
-      <Field label="Club name"><input value={name} onChange={event => setName(event.target.value)} maxLength={80} required disabled={slug !== null} autoComplete="organization" /></Field>
-      <Field label="Where do people play?" hint="You can add more addresses later"><input value={address} onChange={event => setAddress(event.target.value)} maxLength={300} required autoComplete="street-address" placeholder="1 Sample Road, Singapore 150001" /></Field>
-      {save.error && <Notice tone="danger">{slug ? `Your club was created, but its address was not saved. ${save.error}` : save.error}</Notice>}
-      <Button type="submit" size="lg" className="w-full" busy={save.busy}>{slug ? 'Try again' : 'Create club'}</Button>
-    </form></Card>
-    <p className="mt-4 text-sm text-muted">Already work at a club? Ask its owner to invite you instead.</p></main>;
+  const { refresh } = useSession();
+  const [slug, setSlug] = useState(startSlug);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<{ message: string; code: string | undefined } | null>(null);
+  const running = useRef(false);
+  /** Answers null once the club is made, or the API's code for what stopped it. */
+  const create = useCallback(async ({ name, address }: NewClub): Promise<string | undefined | null> => {
+    if (running.current) return null;
+    running.current = true; setBusy(true); setFailure(null);
+    try {
+      let club = slug;
+      if (!club) { club = (await apiPost<{ slug: string }>('/clubs', { name: name.trim() })).slug; setSlug(club); onSlug?.(club, { name, address }); }
+      await apiPost(`/clubs/${club}/manage/outlets`, { name: 'Main outlet', address: address.trim(), directions: '', mapsUrl: '', openingHours: [] } satisfies OutletInput);
+      setClubWaitsForEmail(false); forgetClubDraft();
+      await refresh();
+      router.push(`/manage/${club}/settings`);
+      return null;
+    } catch (cause) {
+      setFailure({ message: errorMessage(cause), code: errorCode(cause) });
+      running.current = false; setBusy(false);
+      return errorCode(cause);
+    }
+  }, [slug, onSlug, refresh, router]);
+  const clearFailure = useCallback(() => setFailure(null), []);
+  /** What went wrong, also when the club exists but its address does not yet. */
+  const error = failure && (slug ? `Your club was created, but its address was not saved. ${failure.message}` : failure.message);
+  return { slug, busy, error, create, clearFailure };
+}
+
+/** The club's name and where people play. The name is fixed once the club exists. */
+export function ClubFields({ value, onChange, created }: { value: NewClub; onChange: (value: NewClub) => void; created: boolean }) {
+  return <>
+    <Field label="Club name" hint={created ? 'Your club already has this name. You can change it in setup.' : undefined}>
+      <input name="clubName" value={value.name} onChange={event => onChange({ ...value, name: event.target.value })} maxLength={80} required disabled={created} autoComplete="organization" />
+    </Field>
+    <Field label="Where do people play?" hint="The address players come to. You can add more places later.">
+      <input name="clubAddress" value={value.address} onChange={event => onChange({ ...value, address: event.target.value })} maxLength={300} required autoComplete="street-address" placeholder="1 Sample Road, Singapore 150001" />
+    </Field>
+  </>;
 }

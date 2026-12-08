@@ -30,8 +30,8 @@ export async function VisitorHome() {
         <dl className="mt-6 grid gap-x-10 gap-y-7 md:grid-cols-3">{ways.map(way => <div key={way.title} className="border-t-4 border-brand pt-4"><dt className="text-xl font-semibold tracking-tight">{way.title}</dt><dd className="mt-2 leading-relaxed text-muted">{way.text}</dd></div>)}</dl>
         <p className="mt-8 max-w-2xl leading-relaxed">You always see the price and the last moment to cancel for free before you book.</p></section>
       <section className="mt-14 grid gap-8 rounded-3xl bg-brand px-6 py-10 text-brand-ink sm:mt-20 sm:px-12 sm:py-14 lg:grid-cols-2 lg:gap-16">
-        <div><h2 className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">Run a table tennis club?</h2><p className="mt-4 max-w-md text-lg leading-relaxed">Give it a booking page in its own colour. Set it up yourself, then we check it before it goes public.</p>
-          <Button asChild size="lg" variant="outline" className="mt-7 border-transparent"><Link href="/create-club">Create your club</Link></Button></div>
+        <div><h2 className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">Run a table tennis club?</h2><p className="mt-4 max-w-md text-lg leading-relaxed">Give it a booking page in its own colour. Set it up yourself and publish it when it’s ready. Courtly takes no fee.</p>
+          <Button asChild size="lg" variant="outline" className="mt-7 border-transparent"><Link href="/for-clubs">Courtly for clubs<ArrowRight size={18} aria-hidden /></Link></Button></div>
         <ul className="divide-y divide-brand-ink/20 self-center">{forClubs.map(item => <li key={item} className="py-3.5 leading-relaxed">{item}</li>)}</ul>
       </section>
     </div>

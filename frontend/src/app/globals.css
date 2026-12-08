@@ -85,3 +85,5 @@
 }
 /* The toast library's own green and amber text is too pale to read on its tint. */
 [data-sonner-toaster][data-sonner-theme] { --success-text: #1d6b45 !important; --warning-text: #855300 !important; --error-text: #a8321f !important; }
+/* Club surfaces: deep ink panels with light text. The usual dark focus ring would vanish there. */
+@utility on-ink { color: var(--surface); & :focus-visible { outline-color: var(--surface); } }

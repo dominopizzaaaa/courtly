@@ -41,6 +41,7 @@ Pages in `frontend/src/app` are thin and only place a component.
 | Club page and public club list | `clubs/site.ts`, `settings.ts` | `club/`, `home/` | 1 | `clubs-setup` |
 | Coaches, staff, invitations, roles | `access.ts`, `clubs/team*.ts`, `invites.ts`, `coach-requests.ts` | `setup/team/`, `club/ask-to-coach.tsx` | 2 | `clubs-team`, `clubs-changes`, `coach-requests` |
 | Sign-up, sign-in, security | `auth.ts`, `account-security.ts` | `auth/`, `account-security/` | 2 | `register`, `account-security` |
+| Club front door, club sign-up and sign-in (`/for-clubs`) | `auth.ts`, `clubs/create.ts` | `club-auth/`, `auth/use-login.tsx`, `auth/use-signup.tsx`, `setup/create-club.tsx` | 2 | `club-auth`, `club-auth` (e2e) |
 | Approving clubs | `admin.ts`, sign-in in `admin-session.ts` | `admin/` | 2 | `admin-*` |
 | Alerts and emails | `notify.ts`, then the sender (`bookings/news.ts`, `money/`) | `account/notifications.tsx` | | `outbound-*` |
 | Repeated work | the area's `jobs.ts` | | | `*-jobs` |
@@ -115,6 +116,7 @@ frontend/               Next.js App Router, Tailwind
   src/components/ui/    Button, Dialog, Field, Card, Badge, Notice, EmptyState …
   src/components/map/   FloorMap: the one drawing of tables
   src/components/calendar/ Today, calendar, tables now, booking form and drawer
+  src/components/club-auth/ The club side's front door (/for-clubs), its sign-up in steps and sign-in, on deep ink
   src/components/shell/ Player header, club-tools shell. Its menu table also decides who may open each page
   src/components/setup/ Club setup pages and the map editor. Its state is the pure reducer in map/editor-state.ts
   src/components/admin/ Operator console at /admin
@@ -246,6 +248,12 @@ frontend/               Next.js App Router, Tailwind
   who only coaches is sent from any `/manage/<slug>` address to `/coaching`
   (`coachingHref()`), which shows the same club screens under `ClubRoleProvider`. A new
   coach screen goes in its tabs, not only in the club-tools menu.
+- Clubs come in through their own pages: `/for-clubs`, `/for-clubs/signup` (You → Your club → Confirm
+  email when Courtly can send one) and `/for-clubs/login`, in `ClubAuthShell`, never the player header.
+  Both sign-ups share `useSignup`/`SignupFields` and both sign-ins `useLogin`; only where they go differs.
+  Club sign-in goes to `next`, else `clubSignInDestination()` (the club's workspace), else says the
+  account runs no club. A club typed before the email is confirmed waits in that tab for that account
+  (`keepClubDraft()`), never with a password. `/create-club` redirects to the club sign-up.
 - Both shells carry the one `AccountMenu` (`shell/account-menu.tsx`): club tools, the
   player's own pages and Sign out. Put a link for everyone there, not in one shell only.
 - On a touch screen every control is 44px under the finger: `Button size="sm"` and

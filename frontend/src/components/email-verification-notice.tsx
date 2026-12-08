@@ -7,6 +7,17 @@ import { isAccountEmailAvailable, resendAccountEmailVerification } from '@/lib/a
 import { errorMessage } from '@/lib/api';
 import { useSession } from '@/lib/session';
 
+/** The emailed link opens in another tab or on a phone. Look again when they come back. */
+export function useLookAgainOnReturn() {
+  const { refresh } = useSession();
+  useEffect(() => {
+    let looking = false;
+    const look = () => { if (looking || document.visibilityState !== 'visible') return; looking = true; void refresh().finally(() => { looking = false; }); };
+    window.addEventListener('focus', look); document.addEventListener('visibilitychange', look);
+    return () => { window.removeEventListener('focus', look); document.removeEventListener('visibilitychange', look); };
+  }, [refresh]);
+}
+
 /** `forClub`: shown where a club is created, which needs a confirmed email. */
 export function EmailVerificationNotice({ email, forClub = false }: { email: string; forClub?: boolean }) {
   const { refresh } = useSession();
@@ -18,13 +29,7 @@ export function EmailVerificationNotice({ email, forClub = false }: { email: str
     void isAccountEmailAvailable().then(value => { if (current) setAvailable(value); });
     return () => { current = false; };
   }, []);
-  // The link opens in another tab or on a phone. Look again when they come back.
-  useEffect(() => {
-    let looking = false;
-    const look = () => { if (looking || document.visibilityState !== 'visible') return; looking = true; void refresh().finally(() => { looking = false; }); };
-    window.addEventListener('focus', look); document.addEventListener('visibilitychange', look);
-    return () => { window.removeEventListener('focus', look); document.removeEventListener('visibilitychange', look); };
-  }, [refresh]);
+  useLookAgainOnReturn();
   async function resend() {
     setBusy(true); setResult(null);
     try {

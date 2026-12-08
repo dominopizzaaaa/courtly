@@ -11,6 +11,7 @@ import { resendAccountEmailVerification, verifyAccountEmail } from '@/lib/accoun
 import {
   clubWaitsForEmail, consumeWindowVerificationToken, forgetLinkForSignIn, keepLinkForSignIn, releaseWindowVerificationToken, takeLinkAfterSignIn,
 } from '@/lib/email-verification';
+import { CLUB_LOGIN_PATH, CLUB_SIGNUP_PATH } from '@/lib/club-paths';
 import { COURTLY_CONTACT_EMAIL } from '@/lib/policies';
 import { useSession } from '@/lib/session';
 
@@ -63,8 +64,9 @@ export function EmailVerificationPage() {
   }
   // Opening the link a second time fails, but there is nothing left to do.
   const confirmed = state === 'verified' || (state === 'failed' && me?.user.emailVerified);
-  if (confirmed && forClub) return <AuthShell title="Your email is confirmed" description="Now you can create your club."><div className="grid gap-2">
-    <Button asChild size="lg" className="w-full"><Link href={me ? '/create-club' : signInHref('/create-club')}>{me ? 'Create your club' : 'Sign in to create your club'}</Link></Button>
+  // The club sign-up keeps what was typed in its own tab; here they finish it with one press.
+  if (confirmed && forClub) return <AuthShell title="Your email is confirmed" description="Now you can finish setting up your club."><div className="grid gap-2">
+    <Button asChild size="lg" className="w-full"><Link href={me ? CLUB_SIGNUP_PATH : CLUB_LOGIN_PATH}>{me ? 'Finish setting up your club' : 'Sign in to set up your club'}</Link></Button>
     {me && <Button asChild size="lg" variant="outline" className="w-full"><Link href="/">Not now</Link></Button>}</div></AuthShell>;
   if (confirmed) return <AuthShell title="Your email is confirmed" description="Thanks. That’s all we needed."><Button asChild size="lg" className="w-full"><Link href={me ? '/' : '/login'}>{me ? 'Go to Courtly' : 'Sign in'}</Link></Button></AuthShell>;
   if (state === 'sign-in') return <AuthShell title="Sign in to confirm your email" description="The link shows the email is yours. Signing in shows the account is yours too. Then we confirm it straight away.">

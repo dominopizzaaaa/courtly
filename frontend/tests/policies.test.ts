@@ -142,7 +142,9 @@ describe('public policy contract', () => {
   });
 
   it('asks for one tick at sign-up and links both documents beside it', () => {
-    const source = readFileSync(join(process.cwd(), 'src', 'components', 'auth', 'signup-form.tsx'), 'utf8');
+    // The player and the club sign-up share these fields; neither draws its own.
+    for (const page of [['auth', 'signup-form.tsx'], ['club-auth', 'club-signup.tsx']]) expect(readFileSync(join(process.cwd(), 'src', 'components', ...page), 'utf8')).toContain('<SignupFields');
+    const source = readFileSync(join(process.cwd(), 'src', 'components', 'auth', 'use-signup.tsx'), 'utf8');
     expect(source.match(/type="checkbox"/gu)).toHaveLength(1);
     expect(source).toContain('I’m 13 or older and I agree to the');
     for (const path of ['POLICY_PATHS.terms', 'POLICY_PATHS.privacy']) expect(source).toContain(path);
