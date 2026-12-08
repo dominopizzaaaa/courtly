@@ -159,7 +159,7 @@ test('the first Tab in club tools can skip the menu', async ({ page }) => {
   await expect(page.getByRole('main')).toBeFocused();
 
   // On a phone an open menu covers the page, so skipping has to close it.
-  const menu = page.getByRole('button', { name: 'Menu' });
+  const menu = page.getByRole('button', { name: 'More' });
   if (!await menu.isVisible()) return;
   await menu.click();
   await skip.focus();

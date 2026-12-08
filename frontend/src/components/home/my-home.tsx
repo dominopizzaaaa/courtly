@@ -7,6 +7,7 @@ import { BookingCard } from '@/components/booking/booking-card';
 import { Button } from '@/components/ui/button';
 import { EmptyState, Loading, LoadError } from '@/components/ui/surface';
 import type { Me, MyBooking, Page, Wallet } from '@/lib/contract';
+import { coachingHref } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { credits, initials } from '@/lib/utils';
 
@@ -29,7 +30,8 @@ export function MyHome({ me }: { me: Me }) {
       <p className="mt-2 flex-1 text-sm text-muted">{[credits(club.balance), club.pass].filter(Boolean).join(' · ')}</p>
       {!club.live ? <p className="mt-3 text-sm text-muted">Not taking bookings at the moment.</p> : <div className="mt-3 flex gap-2"><Button asChild size="sm" className="min-h-11 flex-1"><Link href={`/c/${club.slug}/tables`}>Book<span className="sr-only"> a table at {club.name}</span></Link></Button><Button asChild size="sm" variant="outline" className="min-h-11 flex-1"><Link href={`/c/${club.slug}/pricing`}>Prices<span className="sr-only"> at {club.name}</span></Link></Button></div>}
     </li>)}</ul></section>}
-    {me.clubs.length > 0 && <section className="mt-10"><h2 className="mb-3 text-lg font-semibold tracking-tight">Clubs you work with</h2><ul className="space-y-2">{me.clubs.map(club => <li key={club.slug}><Link href={`/manage/${club.slug}`} className="flex min-h-14 items-center justify-between rounded-2xl border border-line bg-surface px-5 font-semibold transition-colors hover:border-brand">{club.name}<ArrowRight size={18} aria-hidden className="text-muted" /></Link></li>)}</ul></section>}
+    {/* Someone who runs a club starts in its tools instead, so these are clubs they coach at. */}
+    {me.clubs.length > 0 && <section className="mt-10"><h2 className="mb-3 text-lg font-semibold tracking-tight">Clubs you coach at</h2><ul className="space-y-2">{me.clubs.map(club => <li key={club.slug}><Link href={coachingHref(club.slug, '')} className="flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-5 font-semibold transition-colors hover:border-brand"><span className="min-w-0 wrap-anywhere">{club.name}</span><ArrowRight size={18} aria-hidden className="shrink-0 text-muted" /></Link></li>)}</ul></section>}
   </main>;
 }
 

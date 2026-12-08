@@ -44,7 +44,7 @@ Pages in `frontend/src/app` are thin and only place a component.
 | Approving clubs | `admin.ts`, sign-in in `admin-session.ts` | `admin/` | 2 | `admin-*` |
 | Alerts and emails | `notify.ts`, then the sender (`bookings/news.ts`, `money/`) | `account/notifications.tsx` | | `outbound-*` |
 | Repeated work | the area's `jobs.ts` | | | `*-jobs` |
-| Menus | | `shell/site-header.tsx`, `manage-shell.tsx`, `account-menu.tsx` | | |
+| Menus | | `shell/site-header.tsx`, `account-menu.tsx`; club tools: `manage-shell.tsx`, `club-nav.ts` (who opens what), `club-menu.tsx`, `club-tab-bar.tsx`, `club-switcher.tsx`, `club-picker.tsx` (`/manage`) | | `club-nav` |
 | A coach's own work | the club's `/manage` routes | `coaching/coaching-page.tsx` | 2, 6 | `coaching` (e2e) |
 
 ## Words
@@ -115,7 +115,7 @@ frontend/               Next.js App Router, Tailwind
   src/components/ui/    Button, Dialog, Field, Card, Badge, Notice, EmptyState …
   src/components/map/   FloorMap: the one drawing of tables
   src/components/calendar/ Today, calendar, tables now, booking form and drawer
-  src/components/shell/ Player header, club-tools shell. Its menu table also decides who may open each page
+  src/components/shell/ Player header, club workspace shell. `club-nav.ts`'s menu table also decides who may open each page
   src/components/setup/ Club setup pages and the map editor. Its state is the pure reducer in map/editor-state.ts
   src/components/admin/ Operator console at /admin
   src/app/(site)/       Player pages and club pages (/c/<slug>)
@@ -246,8 +246,14 @@ frontend/               Next.js App Router, Tailwind
   who only coaches is sent from any `/manage/<slug>` address to `/coaching`
   (`coachingHref()`), which shows the same club screens under `ClubRoleProvider`. A new
   coach screen goes in its tabs, not only in the club-tools menu.
-- Both shells carry the one `AccountMenu` (`shell/account-menu.tsx`): club tools, the
-  player's own pages and Sign out. Put a link for everyone there, not in one shell only.
+- A club account (`runsAClub()`: owner or staff somewhere) works in the club workspace: an ink
+  sidebar on wide screens, an ink top bar and a bottom bar of daily tools plus More on phones.
+  It never sees the player menus: `/` sends it to `clubWorkspaceHref()`, and on player pages
+  (its own club page, say) the header only offers the way back (owner decision, 2026-12-08).
+  Someone who only coaches keeps the player site and Coaching.
+- Both shells carry the one `AccountMenu` (`shell/account-menu.tsx`) and Sign out. A player's
+  lists their bookings, credits and Coaching; a club account's lists its clubs, account settings
+  and notifications. Put a link for everyone there, not in one shell only.
 - On a touch screen every control is 44px under the finger: `Button size="sm"` and
   `CheckRow` grow by themselves; a link standing alone takes `tap`, a link inside a
   row of text `tap-around` (`globals.css`). Tables on a map are the exception,

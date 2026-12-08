@@ -62,8 +62,8 @@ test('the desk reads long names whole on Today and Tables now', async ({ page })
   // The end time is the point of the line: it must not be cut off.
   expect(await until.evaluate(line => line.scrollWidth - line.clientWidth)).toBeLessThanOrEqual(0);
   await fitsScreen(page);
-  // A long club name is shortened; the Menu button beside it keeps its word whole.
-  expect((await page.getByRole('button', { name: 'Menu' }).boundingBox())!.height).toBeLessThanOrEqual(48);
+  // A long club name is shortened in the top bar; More in the bottom bar keeps its word whole.
+  expect((await page.getByRole('button', { name: 'More' }).boundingBox())!.height).toBeLessThanOrEqual(48);
 
   await page.route(`**/api/clubs/${club}/manage/today`, async route => {
     const today: ClubToday = await (await route.fetch()).json();
@@ -210,7 +210,7 @@ test('small buttons, menu links and links standing alone are 44px under a finger
   await page.getByRole('button', { name: 'Add closed days' }).click();
   await tall(page, page.getByRole('dialog').locator('label', { hasText: 'All day' }), 'A tick box row');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'More' }).click();
   await tall(page, page.getByRole('link', { name: 'Players', exact: true }), 'A club menu link');
 });
 
@@ -341,7 +341,7 @@ test('Back asks before it throws away what was typed in a staff booking', async 
   // On an Android phone Back is one press away, and it leaves the page with the sheet on it.
   await signIn(page, 'owner');
   await page.goto(`/manage/${club}`);
-  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'More' }).click();
   await page.getByRole('link', { name: 'Calendar', exact: true }).click();
   await expect(page).toHaveURL(/\/calendar/);
   await page.getByRole('button', { name: 'New booking' }).click();
@@ -363,7 +363,7 @@ test('Back asks before it throws away what was typed in a staff booking', async 
 test('Back asks before it throws away a top-up being added', async ({ page }) => {
   await signIn(page, 'owner');
   await page.goto(`/manage/${club}`);
-  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'More' }).click();
   await page.getByRole('link', { name: 'Credit top-ups and memberships' }).click();
   await page.getByRole('button', { name: 'Add a top-up' }).click();
   const form = page.getByRole('dialog', { name: 'Add a credit top-up' });
