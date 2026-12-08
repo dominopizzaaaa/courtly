@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { AlreadyThen, BuyCredits, describe, methodKey, MethodRow, SignInFirst, Summary, usable, type Method } from './confirm-parts';
+import { BuyCoachingBundle } from './buy-coaching-bundle';
 import { SessionLoading } from '@/components/shell/require-sign-in';
 import { Button } from '@/components/ui/button';
 import { Field, Segmented } from '@/components/ui/form';
@@ -111,6 +113,14 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
   const method = methods.find(item => methodKey(item) === picked && usable(item)) ?? methods.find(usable) ?? null;
   const creditsMethod = methods.find(item => item.method === 'CREDITS');
 
+  async function bundleBought(purchaseId: string) {
+    const next = await loadQuote();
+    const bundle = next?.methods.find(item => item.method === 'BUNDLE' && item.purchaseId === purchaseId);
+    void refresh();
+    if (bundle) setPicked(methodKey(bundle));
+    toast.success(bundle ? 'Bundle purchased. You can now use a session for this request.' : 'Bundle purchased. Your sessions are in your wallet.');
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!quote || !method || busy) return;
@@ -126,7 +136,8 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
     const request: Omit<CreateBookingInput, 'idempotencyKey'> = {
       // Book the very table that was shown, even when it was picked for them.
       target: target.kind === 'TABLE' && quote.table ? { ...target, tableId: quote.table.id } : target,
-      method: method.method, ...(method.method === 'PASS' && { passId: method.passId }), expectedPrice: quote.price,
+      method: method.method, ...(method.method === 'PASS' && { passId: method.passId }),
+      ...(method.method === 'BUNDLE' && { bundlePurchaseId: method.purchaseId }), expectedPrice: quote.price,
       ...(forOther && { guest: { name, age } }),
     };
     const body = JSON.stringify(request);
@@ -156,7 +167,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
   const overlap = !carriedOn && quote?.overlapping;
   return <div className="grid items-start gap-6 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] md:gap-10">
     <Summary club={club} title={quote?.table ? tableName(quote.table, tierName(quote.table)) : known.title} what={{ label: target.kind === 'TABLE' ? 'Length' : 'What', lines: known.lines, about: known.about }}
-      startAt={startAt} endAt={endAt} outlet={outlet} price={price !== null ? money(price, club.currency) : !stopped && slots.error ? 'Shown before you book' : null} change={stopped ? null : again} />
+      startAt={startAt} endAt={endAt} outlet={outlet} price={method?.method === 'BUNDLE' ? '1 bundle session' : price !== null ? money(price, club.currency) : !stopped && slots.error ? 'Shown before you book' : null} change={stopped ? null : again} />
     {stopped ? <div ref={said} tabIndex={-1} className="outline-none" role="status"><Notice tone="warning" title={stopped.title}>
       <p>{stopped.message}</p><div className="mt-4 flex flex-wrap gap-2">{stopped.placeId && <Button asChild><Link href={`/bookings/${stopped.placeId}`}>See your booking</Link></Button>}
         <Button asChild variant={stopped.placeId || stopped.retry ? 'outline' : 'default'}><Link href={again}>{target.kind === 'CLASS' ? 'See other dates' : 'Pick another time'}</Link></Button>{stopped.retry && <Button onClick={() => void loadQuote()}>Try again</Button>}</div>
@@ -177,8 +188,9 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
                 {methods.map(item => <MethodRow key={methodKey(item)} method={item} club={club} price={quote.price} needsApproval={quote.needsApproval !== null} checked={item === method} onPick={() => setPicked(methodKey(item))} />)}
               </div>
                 {!methods.some(item => item.method === 'PASS') && quote.refusedPasses.map(item => <p key={item.pass.id} className="mt-3 text-sm text-muted">{refusedPassText(item, quote, club)}</p>)}
-                {creditsMethod && !creditsMethod.enough && <BuyCredits club={club} kind={target.kind} short={quote.price - creditsMethod.balance} here={here} />}
+                {creditsMethod && !creditsMethod.enough && method?.method !== 'BUNDLE' && <BuyCredits club={club} kind={target.kind} short={quote.price - creditsMethod.balance} here={here} />}
               </fieldset>
+              {target.kind === 'COACHING' && quote.bundleOffer && <BuyCoachingBundle club={club} coachingTypeId={target.coachingTypeId} sessionName={known.title} offer={quote.bundleOffer} singlePrice={quote.price} disabled={busy} onBought={bundleBought} reload={loadQuote} />}
               {quote.needsApproval && <Notice title="This is a request">{approvalText(quote.needsApproval, known.coachName, method?.method ?? null)}</Notice>}
               <div className="border-t border-line pt-5">
                 <p className="mb-4 text-sm text-muted">{freeCancelText(quote.freeCancelUntil, club.timezone, undefined, method ? { method: method.method, price: quote.price } : undefined)}</p>
@@ -193,5 +205,6 @@ function submitLabel(quote: Quote, method: Method | null, currency: string) {
   if (!method) return quote.needsApproval ? 'Send request' : 'Book';
   if (method.method === 'CARD') return quote.needsApproval ? 'Send request' : `Go to payment, ${money(quote.price, currency)}`;
   const verb = quote.needsApproval ? 'Send request' : 'Book';
+  if (method.method === 'BUNDLE') return `${verb} with bundle`;
   return method.method === 'PASS' ? `${verb} with membership` : `${verb} with credits`;
 }

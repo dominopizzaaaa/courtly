@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, request as forwardRequest, type Server } from 'node:http';
 import { expect, request, type Page } from '@playwright/test';
 import type { ClassSession, ClubSite, StaffBookingInput } from '../../src/lib/contract';
 import { atClubMinute } from '../../src/lib/utils';
@@ -39,7 +39,12 @@ export async function serveRenderedPages(): Promise<Server | null> {
     const url = new URL(request.url!, `http://127.0.0.1:${RENDER_PORT}`);
     const answer = (status: number, body: unknown) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(body)); };
     if (FakeApi.owns(url.pathname)) { const { status, body } = fake.handle('GET', url, null); answer(status, body); return; }
-    fetch(`${realApi}${url.pathname}${url.search}`).then(async real => answer(real.status, await real.json()), () => answer(502, {}));
+    const upstream = forwardRequest(new URL(url.pathname + url.search, realApi), { method: request.method, headers: request.headers }, real => {
+      response.writeHead(real.statusCode ?? 502, real.headers);
+      real.pipe(response);
+    });
+    upstream.on('error', () => answer(502, {}));
+    request.pipe(upstream);
   });
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(RENDER_PORT, '127.0.0.1', resolve); });
   return server;

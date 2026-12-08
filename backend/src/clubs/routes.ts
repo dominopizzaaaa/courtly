@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { coachTiersRouter } from './coach-tiers.js';
 import { catalogueRouter } from './catalogue.js';
 import { createClubRouter } from './create.js';
 import { imagesRouter, publicImagesRouter } from './images.js';
@@ -15,4 +16,4 @@ export const clubsPublicRouter = Router().use(siteRouter, publicImagesRouter, pu
 /** Under /api. Always signed in. Use requireLiveClub on player routes with :slug. */
 export const clubsAccountRouter = Router().use(createClubRouter, accountInvitesRouter);
 /** Under /api/clubs/:slug/manage, after requireTeam. Add requirePermission per route. */
-export const clubsTeamRouter = Router({ mergeParams: true }).use(settingsRouter, imagesRouter, outletsRouter, catalogueRouter, teamRouter, teamInvitesRouter);
+export const clubsTeamRouter = Router({ mergeParams: true }).use(settingsRouter, imagesRouter, outletsRouter, catalogueRouter, coachTiersRouter, teamRouter, teamInvitesRouter);

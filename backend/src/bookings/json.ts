@@ -89,6 +89,9 @@ export function myBookingJson(booking: FullBooking, place: FullPlace, worth: num
     orderId: place.status === 'AWAITING_PAYMENT' && !ranOut(place, now) ? place.orders.find(order => order.status === 'PENDING')?.id ?? null : null,
     moveToStartAt: movePending(booking, place, now) ? iso(place.moveToStartAt) : null, canCancel, canMove: canMove(booking, place, now),
     freeCancelUntil: freeCancelUntil(club, booking.kind, booking.startAt, place.cancelHours).toISOString(),
+    ...(place.method === 'BUNDLE' && {
+      bundleSessionBack: canCancel && comesBack(booking, place, now), bundleSessionReturned: place.bundleReturned,
+    }),
     creditsBackNow: canCancel && comesBack(booking, place, now) ? worth : 0, creditsReturned: returned.credits, moneyReturned: returned.money,
     passDailyLimit: place.method === 'PASS' ? place.pass?.maxBookingsPerDay ?? null : null,
     cancelledBy: place.cancelledBy, cancelReason: place.cancelReason, lateCancel: place.lateCancel, attendance: place.attendance,

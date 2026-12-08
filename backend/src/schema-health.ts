@@ -9,6 +9,7 @@ export const REQUIRED_RULES = {
     'BookingTable_no_overlap', 'Booking_coach_no_overlap', 'Booking_shape_check', 'Place_shape_check', 'Place_move_request_check', 'CreditLot_balance_check', 'Package_active_general_credits_check', 'CreditEntry_shape_check',
     'Order_shape_check', 'CoachPayout_amount_check', 'PaymentIntent_shape_check', 'PaymentRefund_shape_check', 'ClubMember_owner_active_check', 'User_email_check', 'StaffWrite_pkey', 'StaffWrite_receipt_shape_check', 'OperatorSession_pkey', 'OperatorSession_idHash_check',
     'ClubImage_shape_check', 'Business_rules_check',
+    'CoachTier_offer_check', 'CoachingBundlePurchase_balance_check', 'Place_bundle_check', 'CreditEntry_bundle_check',
   ],
   triggers: [
     'BookingTable_fill', 'Booking_sync_tables', 'CreditLot_history_matches', 'CreditEntry_matches_lot', 'CreditEntry_append_only',
@@ -17,7 +18,7 @@ export const REQUIRED_RULES = {
   ],
   // Besides keeping rows apart, these make a repeated request or webhook harmless.
   indexes: [
-    'Order_one_live_per_place', 'PaymentIntent_one_open_per_order', 'PaymentIntent_userId_idempotencyKey_key', 'Place_businessId_userId_idempotencyKey_key', 'CreditLot_orderId_key', 'Pass_orderId_key',
+    'Order_one_live_per_place', 'PaymentIntent_one_open_per_order', 'PaymentIntent_userId_idempotencyKey_key', 'Place_businessId_userId_idempotencyKey_key', 'CoachingBundlePurchase_businessId_userId_idempotencyKey_key', 'CreditLot_orderId_key', 'Pass_orderId_key',
     'PaymentReceipt_orderId_key', 'PaymentRefund_providerRefundId_key', 'PaymentProviderEvent_provider_providerAccountReference_prov_key', 'BusinessPaymentAccount_providerAccountId_key',
     'PlayTable_number_per_outlet', 'ClubMember_one_owner', 'ClubMember_businessId_userId_key', 'ClubInvite_one_live_per_email', 'PasswordResetClaim_one_live_per_user', 'User_email_key', 'Business_slug_key',
     // An email, a calendar copy or a club player that exists once; one logo, cover and coach photo; one price of a name.

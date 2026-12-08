@@ -17,7 +17,7 @@ import { cn, credits, money } from '@/lib/utils';
 export function WalletPage() {
   const wallets = useApi<Wallet[]>('/me/wallets');
   return <>
-    <PageHeader title="Credits and memberships" description="One credit pays for S$1 of any booking at the club where you got it." />
+    <PageHeader title="Wallet" description="One credit pays for S$1 of any booking at the club where you got it." />
     {wallets.error && !wallets.data ? <LoadError message={wallets.error} retry={wallets.reload} /> : !wallets.data ? <Loading />
       : !wallets.data.length ? <EmptyState title="No credits yet" action={<Button asChild><Link href="/clubs">See clubs</Link></Button>}>Buy credits from a club and they’ll appear here.</EmptyState>
         : <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">{wallets.data.map(wallet => <WalletCard key={wallet.club.slug} wallet={wallet} onChanged={wallets.reload} />)}</div>}
@@ -28,12 +28,25 @@ export function WalletPage() {
 function WalletCard({ wallet, onChanged }: { wallet: Wallet; onChanged: () => Promise<void> }) {
   const { club } = wallet;
   const [open, setOpen] = useState(false);
+  const bundles = wallet.coachingBundles?.filter(bundle => bundle.remaining > 0) ?? [];
   return <Card>
     <section aria-labelledby={`wallet-${club.slug}`}>
       <h2 id={`wallet-${club.slug}`} className="mb-3 flex items-center gap-3 font-semibold">{club.logoUrl && <img src={club.logoUrl} alt="" className="h-9 w-9 rounded-lg object-cover" />}{club.name}</h2>
       <Balance wallet={wallet} />
       <CreditExpiry lots={wallet.lots} />
       {wallet.passes.length > 0 && <><h3 className="mt-5 font-semibold">Memberships</h3><PassList passes={wallet.passes} action={pass => pass.startToday ? <StartToday slug={club.slug} pass={pass} startToday={pass.startToday} onStarted={onChanged} /> : null} /></>}
+      {bundles.length > 0 && <>
+        <h3 className="mt-5 font-semibold">Coaching bundles</h3>
+        <ul className="divide-y divide-line">
+          {bundles.map(bundle => <li key={bundle.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 text-sm">
+            <div className="min-w-0">
+              <p className="font-semibold wrap-anywhere">{bundle.coachingTypeName}</p>
+              <p className="text-muted wrap-anywhere">{bundle.tierName} · {bundle.remaining} {bundle.remaining === 1 ? 'session' : 'sessions'} left</p>
+            </div>
+          </li>)}
+        </ul>
+        {club.live && <Button asChild size="sm" variant="outline" className="mt-1"><Link href={`/c/${club.slug}/coaching`}>Book coaching</Link></Button>}
+      </>}
       <div className="mt-4 flex flex-wrap gap-2">
         {club.live ? <><Button asChild><Link href={`/c/${club.slug}/pricing`}>Buy credits<span className="sr-only"> at {club.name}</span></Link></Button>
           <Button asChild variant="outline"><Link href={`/c/${club.slug}`}>Book<span className="sr-only"> at {club.name}</span></Link></Button></>

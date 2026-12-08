@@ -76,12 +76,12 @@ export const tellAccepted = (tx: Tx, booking: FullBooking, place: FullPlace) => 
     email: { key: `confirmed:${place.id}` }, onlyWhile: { placeId: place.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
   });
 
-const backText = (returned: number) => returned ? ` ${formatCredits(returned)} ${returned === 100 ? 'is' : 'are'} back in your balance.` : '';
+const backText = (returned: number, place: FullPlace) => place.bundleReturned ? ' One session is back in your coaching bundle.' : returned ? ` ${formatCredits(returned)} ${returned === 100 ? 'is' : 'are'} back in your balance.` : '';
 export const tellDeclined = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, returned: number) => toPlayer(tx, booking, place, {
-  type: 'REQUEST_DECLINED', title: `Declined: ${bookingName(booking)}`, body: `${where(booking)}.${because(reason)}${backText(returned)}`, email: { key: `declined:${place.id}` },
+  type: 'REQUEST_DECLINED', title: `Declined: ${bookingName(booking)}`, body: `${where(booking)}.${because(reason)}${backText(returned, place)}`, email: { key: `declined:${place.id}` },
 });
 export const tellRequestExpired = (tx: Tx, booking: FullBooking, place: FullPlace, returned: number) => toPlayer(tx, booking, place, {
-  type: 'REQUEST_EXPIRED', title: `No answer in time: ${bookingName(booking)}`, body: `${where(booking)} was not confirmed, so your request has ended.${backText(returned)}`, email: { key: `expired:${place.id}` },
+  type: 'REQUEST_EXPIRED', title: `No answer in time: ${bookingName(booking)}`, body: `${where(booking)} was not confirmed, so your request has ended.${backText(returned, place)}`, email: { key: `expired:${place.id}` },
 });
 /** Leaving a table checkout unfinished is not worth an email. */
 export async function tellUnpaid(tx: Tx, booking: FullBooking, place: FullPlace) {
@@ -94,20 +94,20 @@ export async function tellUnpaid(tx: Tx, booking: FullBooking, place: FullPlace)
 }
 
 export const tellCancelledByClub = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, returned: number, moreDates = 0) => toPlayer(tx, booking, place, {
-  type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, body: `The club cancelled ${where(booking)}${andLater(moreDates, 'later date')}.${because(reason)}${backText(returned)}`, email: { key: `cancelled:${place.id}` },
+  type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, body: `The club cancelled ${where(booking)}${andLater(moreDates, 'later date')}.${because(reason)}${backText(returned, place)}`, email: { key: `cancelled:${place.id}` },
 });
 /** Only their own place: the class itself goes on. */
 export const tellTakenOut = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, returned: number) => toPlayer(tx, booking, place, {
   type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, email: { key: `cancelled:${place.id}` },
-  body: `The club cancelled ${place.guestName ? `the place for ${place.guestName}` : 'your place'}: ${where(booking)}.${because(reason)}${backText(returned)}`,
+  body: `The club cancelled ${place.guestName ? `the place for ${place.guestName}` : 'your place'}: ${where(booking)}.${because(reason)}${backText(returned, place)}`,
 });
 /** They asked staff to cancel. Says what their booking page says. */
 export const tellCancelledAsAsked = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, { returned, late }: { returned: number; late: boolean }) => toPlayer(tx, booking, place, {
   type: 'BOOKING_CANCELLED', title: `Cancelled: ${bookingName(booking)}`, email: { key: `cancelled:${place.id}` },
-  body: `Cancelled at your request: ${where(booking)}.${because(reason)}${late ? ' It was after the free cancellation time, so nothing came back.' : backText(returned)}`,
+  body: `Cancelled at your request: ${where(booking)}.${because(reason)}${late ? ' It was after the free cancellation time, so nothing came back.' : backText(returned, place)}`,
 });
 export const tellGivenBack = (tx: Tx, booking: FullBooking, place: FullPlace, returned: number) => toPlayer(tx, booking, place, {
-  type: 'CREDITS_ADDED', title: `Credits returned: ${bookingName(booking)}`, body: `The club gave back your cancelled booking, ${where(booking)}.${backText(returned)}`, email: { key: `given-back:${place.id}` },
+  type: 'CREDITS_ADDED', title: `${place.bundleReturned ? 'Session' : 'Credits'} returned: ${bookingName(booking)}`, body: `The club gave back your cancelled booking, ${where(booking)}.${backText(returned, place)}`, email: { key: `given-back:${place.id}` },
 });
 export const tellCoachPlayerLeft = (tx: Tx, booking: FullBooking, place: FullPlace, late: boolean) => toTeam(tx, booking, coachOf(booking, null), {
   type: 'BOOKING_CANCELLED', title: `${playerName(place)} cancelled`, body: `${kindName(booking)}, ${where(booking)}.${late ? ' It was a late cancellation.' : ''}`, email: { key: `coach-cancelled:${place.id}` },

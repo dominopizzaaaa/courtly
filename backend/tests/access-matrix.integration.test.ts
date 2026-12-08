@@ -42,6 +42,7 @@ const manage: Record<string, Audience> = {
   ...Object.fromEntries(['tiers', 'classes', 'coaching', 'packages', 'pass-plans'].flatMap(kind => [
     [`GET /${kind}`, 'TEAM'], [`POST /${kind}`, ['CATALOGUE']], [`PATCH /${kind}/:id`, ['CATALOGUE']], [`DELETE /${kind}/:id`, ['CATALOGUE']],
   ])) as Record<string, Audience>,
+  'GET /coach-tiers': ['CATALOGUE'], 'POST /coach-tiers': ['CATALOGUE'], 'PUT /coach-tiers/:id': ['CATALOGUE'],
   'GET /members': ['TEAM', 'CATALOGUE', 'BOOKINGS', 'MONEY'], 'PATCH /members/:id': ['TEAM'], 'DELETE /members/:id': ['TEAM'], 'PUT /members/:id/rates': ['TEAM', 'MONEY'],
   'GET /invites': ['TEAM'], 'POST /invites': ['TEAM'], 'DELETE /invites/:id': ['TEAM'],
   // These show a person only what calendarBookingJson() lets them see.
@@ -164,7 +165,7 @@ describe('a club that is not live', () => {
   it('is not there for players, and its team still sees its page', async () => {
     const player = await signIn(sample.player); const coach = await signIn(sample.coach);
     const publicRoutes = routes.filter(route => route.includes('/api/public/clubs/:slug'));
-    const playerRoutes = ['POST /api/clubs/:slug/quote', 'POST /api/clubs/:slug/bookings', 'POST /api/clubs/:slug/orders', 'POST /api/clubs/:slug/passes/:passId/start'];
+    const playerRoutes = ['POST /api/clubs/:slug/quote', 'POST /api/clubs/:slug/bookings', 'POST /api/clubs/:slug/coaching-bundles', 'POST /api/clubs/:slug/orders', 'POST /api/clubs/:slug/passes/:passId/start'];
     for (const status of ['DRAFT', 'PENDING', 'SUSPENDED'] as const) {
       await prisma.business.update({ where: { id: sample.club.id }, data: { status } });
       const seen = await answers(player, [...publicRoutes, ...playerRoutes]);

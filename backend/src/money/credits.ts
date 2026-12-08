@@ -48,7 +48,11 @@ export async function removeCredits(tx: Tx, holder: Holder, amount: number, acto
   await take(tx, holder, amount, { reason: 'ADJUST', actorId, note }, now);
 }
 
-async function take(tx: Tx, holder: Holder, amount: number, entry: { reason: CreditReason; placeId?: string; actorId: string | null; note?: string }, now: Date) {
+export async function buyBundleWithCredits(tx: Tx, holder: Holder, amount: number, bundlePurchaseId: string, note: string) {
+  await take(tx, holder, amount, { reason: 'BUNDLE_PURCHASE', bundlePurchaseId, actorId: null, note }, new Date());
+}
+
+async function take(tx: Tx, holder: Holder, amount: number, entry: { reason: CreditReason; placeId?: string; bundlePurchaseId?: string; actorId: string | null; note?: string }, now: Date) {
   let left = amount;
   if (left <= 0) return;
   const lots = await tx.creditLot.findMany({

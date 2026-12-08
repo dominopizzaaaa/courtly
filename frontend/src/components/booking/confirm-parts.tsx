@@ -16,7 +16,11 @@ import { cn, credits, duration, money, shortDate, time, timeRange } from '@/lib/
 
 /** The pieces of the confirm step. confirm-booking.tsx owns what happens. */
 export type Method = Quote['methods'][number];
-export const methodKey = (method: Method) => method.method === 'PASS' ? `PASS:${method.passId}` : method.method;
+export const methodKey = (method: Method) => {
+  if (method.method === 'PASS') return `PASS:${method.passId}`;
+  if (method.method === 'BUNDLE') return `BUNDLE:${method.purchaseId}`;
+  return method.method;
+};
 export const usable = (method: Method) => method.method !== 'CREDITS' || method.enough;
 
 /** What the browser already knows, so a signed-out person sees the whole choice. */
@@ -100,6 +104,7 @@ export function MethodRow({ method, club, price, needsApproval, checked, onPick 
   const { icon: Icon, label, detail } = method.method === 'CREDITS' ? {
     icon: Coins, label: `Use ${credits(price)}`, detail: `${credits(method.balance)} available. ${enough ? `${credits(method.balance - price)} left after booking.` : 'That doesn’t cover this booking.'}`,
   } : method.method === 'PASS' ? { icon: BadgeCheck, label: method.name, detail: 'Your membership covers this. Nothing to pay.' }
+    : method.method === 'BUNDLE' ? { icon: BadgeCheck, label: `Use 1 session from your ${method.tierName} bundle`, detail: `${method.remaining} ${method.remaining === 1 ? 'session' : 'sessions'} available. The request uses one.` }
     : { icon: CreditCard, label: `Pay ${money(price, club.currency)} for this booking`, detail: needsApproval ? 'Pay by card or PayNow after approval.' : 'Pay by card or PayNow on the next page.' };
   return <label className={cn('flex items-center gap-3.5 rounded-2xl border p-4 font-normal transition-colors', checked ? 'border-brand bg-brand-soft' : enough ? 'border-line bg-surface hover:bg-sunken' : 'cursor-not-allowed border-line bg-sunken')}>
     <input type="radio" name="method" checked={checked} disabled={!enough} onChange={onPick} />

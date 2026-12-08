@@ -6,6 +6,7 @@ import { recordAudit } from '../audit.js';
 import type { ManageClassType, ManageCoachingType, ManagePackage, ManagePassPlan, ManageTier, OrderItem } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
+import { keepBundleSessionType } from '../money/coaching-bundles.js';
 import { dealOnSale, endedDeal } from '../money/orders.js';
 import { changesTo, wasInput } from './changes.js';
 import { cents, color, dollars, endsAfterStart, endsAfterStartMessage, halfHours, id, listed, name, plural, text, timeWindow } from './input.js';
@@ -197,10 +198,15 @@ register({
   },
   update: async (tx, businessId, before, input) => {
     await assertTiers(tx, businessId, input.tierId ? [input.tierId] : []);
+    if (input.minutes !== undefined || input.tierId !== undefined) await keepBundleSessionType(tx, businessId, before.id);
     await tx.coachingType.update({ where: { id: before.id }, data: input });
     return priceNote(before.name, before.price, input.price);
   },
-  setActive: (tx, itemId, active) => tx.coachingType.update({ where: { id: itemId }, data: { active } }),
+  setActive: async (tx, itemId, active) => {
+    if (!active) await tx.coachTier.updateMany({ where: { bundleTypeId: itemId }, data: { bundleTypeId: null, bundleCredits: null, bundleSessions: null } });
+    return tx.coachingType.update({ where: { id: itemId }, data: { active } });
+  },
+  assertUnused: (tx, businessId, type) => keepBundleSessionType(tx, businessId, type.id),
   assertRestorable: async (tx, businessId, type) => {
     const { tierId } = await tx.coachingType.findUniqueOrThrow({ where: { id: type.id }, select: { tierId: true } });
     await assertTiers(tx, businessId, tierId ? [tierId] : []);

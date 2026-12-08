@@ -1,7 +1,8 @@
-import type { Business, ClassType, CoachingType, User } from '@prisma/client';
+import type { Business, ClassType, CoachTier, CoachingType, User } from '@prisma/client';
 import type { BookingTarget, Quote } from '../contract.js';
 import { clubWhen } from '../club-time.js';
 import { HttpError, slotTaken } from '../http.js';
+import { availableBundles, currentBundleOffer } from '../money/coaching-bundles.js';
 import { creditBalance } from '../money/credits.js';
 import { judgePasses } from '../money/passes.js';
 import { passJson } from '../money/wallet.js';
@@ -19,7 +20,7 @@ export type Decision = {
 } & (
   | { kind: 'TABLE'; table: PricedTable; minutes: number }
   | { kind: 'CLASS'; bookingId: string; classType: ClassType }
-  | { kind: 'COACHING'; table: PricedTable; coachingType: CoachingType; coach: { memberId: string; userId: string; name: string }; coachPay: number });
+  | { kind: 'COACHING'; table: PricedTable; coachingType: CoachingType; coach: { memberId: string; userId: string; name: string; tier: CoachTier | null }; coachPay: number });
 
 const CANCEL_HOURS = { TABLE: 'tableCancelHours', CLASS: 'classCancelHours', COACHING: 'coachingCancelHours' } as const;
 type CancelRules = Pick<Business, (typeof CANCEL_HOURS)[keyof typeof CANCEL_HOURS]>;
@@ -139,7 +140,7 @@ async function decideTarget(db: Db, club: Business, user: Pick<User, 'id'>, targ
   assertBookableTime(club, startAt, now, true);
   const endAt = plus(startAt, type.minutes);
   const table = await freeCoachingTable(db, club, { outletId: target.outletId, coachUserId: coach.userId, coachName: coach.name, startAt, endAt, minutes: type.minutes, tierId: type.tierId }, { ...options, google: true });
-  return { kind: 'COACHING', ...coachedTerms(type, coach.memberId), startAt, endAt, outletId: target.outletId, needsApproval: 'COACH', table, coachingType: type, coach };
+  return { kind: 'COACHING', ...coachedTerms(type, coach.memberId, coach.tier?.price), startAt, endAt, outletId: target.outletId, needsApproval: 'COACH', table, coachingType: type, coach };
 }
 
 /** What "any free table" means. A move keeps the table it has when that is free
@@ -154,11 +155,11 @@ const cheapest = (club: Business, tables: PricedTable[], startAt: Date, minutes:
 export async function coachedType(db: Db, club: Business, coachingTypeId: string, memberId: string) {
   const [type, member] = await Promise.all([
     db.coachingType.findFirst({ where: { id: coachingTypeId, businessId: club.id, active: true }, include: { coachRates: true } }),
-    db.clubMember.findFirst({ where: { id: memberId, businessId: club.id, active: true, isCoach: true }, include: { user: { select: { name: true } } } }),
+    db.clubMember.findFirst({ where: { id: memberId, businessId: club.id, active: true, isCoach: true }, include: { coachTier: true, user: { select: { name: true } } } }),
   ]);
   if (!type) throw new HttpError(404, 'That kind of session is no longer offered.');
   if (!member) throw new HttpError(404, 'Coach not found');
-  return { type, coach: { memberId: member.id, userId: member.userId, name: member.user.name } };
+  return { type, coach: { memberId: member.id, userId: member.userId, name: member.user.name, tier: member.coachTier } };
 }
 
 /** A table or 1-1 this person has at the same time. Two tables for friends are
@@ -213,18 +214,24 @@ async function decideClass(db: Db, club: Business, bookingId: string, now: Date)
 export async function quote(db: Db, club: Business, user: Pick<User, 'id'>, target: BookingTarget, now: Date, moving?: Moving): Promise<Quote> {
   const decision = await decide(db, club, user, target, now, moving);
   const { price } = decision;
-  const [balance, card, passes, overlapping] = await Promise.all([
+  const tier = decision.kind === 'COACHING' ? decision.coach.tier : null;
+  const holder = { businessId: club.id, userId: user.id };
+  const [balance, card, passes, overlapping, bundles] = await Promise.all([
     creditBalance(db as Parameters<typeof creditBalance>[0], { businessId: club.id, userId: user.id }, now),
     takesCards(db, club, price),
     decision.kind === 'TABLE' ? judgePasses(db as Parameters<typeof judgePasses>[0], club, user.id, { tierId: decision.table.tierId, startAt: decision.startAt, minutes: decision.minutes }, { from: now, ignorePlaceId: moving?.placeId }) : [],
     overlappingPlace(db, club, user.id, decision, now, moving),
+    decision.kind === 'COACHING' && tier && !moving ? availableBundles(db, holder, tier.id, decision.coachingType.id) : [],
   ]);
+  const offer = decision.kind === 'COACHING' && tier && !moving && !bundles.length ? currentBundleOffer(tier, decision.coachingType.id) : null;
   const enough = balance >= price;
   const byCredits = { method: 'CREDITS' as const, balance, enough };
   return {
     price, startAt: decision.startAt.toISOString(), endAt: decision.endAt.toISOString(),
     table: decision.kind === 'TABLE' ? { id: decision.table.id, number: decision.table.number, tierId: decision.table.tierId } : null,
+    ...(offer && tier && { bundleOffer: { ...offer, tierId: tier.id, tierName: tier.name, balance } }),
     methods: [
+      ...bundles,
       ...passes.filter(item => !item.refusal).map(({ pass }) => ({ method: 'PASS' as const, passId: pass.id, name: pass.name })),
       ...(enough ? [byCredits] : []), ...(card ? [{ method: 'CARD' as const }] : []), ...(enough ? [] : [byCredits]),
     ],

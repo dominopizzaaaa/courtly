@@ -67,6 +67,10 @@ export async function placeReturned(db: Db, place: Pick<FullPlace, 'id' | 'userI
  * credits that never expire. `part` is the difference of a cheaper move; without
  * it the place ends and everything goes. Answers how much came back. */
 export async function giveBack(tx: Tx, booking: FullBooking, place: FullPlace, actorId: string | null, now: Date, part?: number) {
+  if (part === undefined && place.bundlePurchaseId && !place.bundleReturned) {
+    await tx.coachingBundlePurchase.update({ where: { id: place.bundlePurchaseId }, data: { remaining: { increment: 1 } } });
+    place.bundleReturned = true;
+  }
   const amount = part ?? await placeValue(tx, place);
   if (!place.userId || amount <= 0) return 0;
   const holder = { businessId: place.businessId, userId: place.userId };
@@ -96,7 +100,7 @@ export async function endPlace(tx: Tx, booking: FullBooking, place: FullPlace, e
   const returned = ending.everythingBack ? await giveBack(tx, booking, place, ending.actorId, now) : 0;
   const late = !ending.everythingBack;
   await tx.place.update({ where: { id: place.id }, data: {
-    status: 'CANCELLED', cancelledAt: now, cancelledBy: ending.by, cancelReason: ending.reason, lateCancel: late, holdExpiresAt: null, moveToStartAt: null, moveRequestedAt: null,
+    status: 'CANCELLED', bundleReturned: place.bundleReturned, cancelledAt: now, cancelledBy: ending.by, cancelReason: ending.reason, lateCancel: late, holdExpiresAt: null, moveToStartAt: null, moveRequestedAt: null,
   } });
   const othersLeft = booking.places.some(other => other.id !== place.id && other.status !== 'CANCELLED');
   if (booking.kind !== 'CLASS' && !othersLeft) {

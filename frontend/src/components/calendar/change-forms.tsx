@@ -149,6 +149,8 @@ export function CancelPlaceForm({ booking, options, place, onDone, onFailed, onB
       : <p className="text-sm text-muted">Use this when they ask to cancel. If it is the club that cancels, go back and cancel the booking: they then get everything back.</p>}
     {worth && place.price > 0 && (late ? <><p>Free cancelling ended {moment(place.freeCancelUntil!, options.timezone)}, so nothing comes back unless you choose to.</p><CheckRow label={`Give back ${credits(place.price)} anyway`} checked={giveBack} onChange={event => setGiveBack(event.target.checked)} /></>
       : <p>They get {credits(place.price)} back{byClub && ', whatever the cancellation limit'}.</p>)}
+    {place.method === 'BUNDLE' && (late ? <><p>Free cancellation ended {moment(place.freeCancelUntil!, options.timezone)}. The session still counts as used unless you give it back.</p><CheckRow label="Give back the bundle session anyway" checked={giveBack} onChange={event => setGiveBack(event.target.checked)} /></>
+      : <p>They get one session back in their coaching bundle.</p>)}
     <WalkInCash walkIns={place.userId ? [] : [place]} currency={options.currency} />
     <Field label="Reason" hint={place.userId ? 'The player sees this.' : 'Only your team sees this.'} optional><input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} /></Field>
     {failure && <Notice tone="danger">{failure}</Notice>}

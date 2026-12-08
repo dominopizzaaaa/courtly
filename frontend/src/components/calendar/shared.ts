@@ -41,7 +41,7 @@ export const statusText: Record<PlaceStatus, { label: string; tone: Tone }> = {
   CONFIRMED: { label: 'Confirmed', tone: 'success' }, CANCELLED: { label: 'Cancelled', tone: 'neutral' },
 };
 export const paidText = (place: ManagePlace, currency: string) => place.method === 'CREDITS' ? credits(place.price) : place.method === 'CARD' ? `${money(place.price, currency)} by card`
-  : place.method === 'COUNTER' ? `${money(place.price, currency)} at the counter` : place.method === 'PASS' ? 'Membership' : 'Free';
+  : place.method === 'COUNTER' ? `${money(place.price, currency)} at the counter` : place.method === 'PASS' ? 'Membership' : place.method === 'BUNDLE' ? '1 session from a coaching bundle' : 'Free';
 
 /** Minutes after the start of that club day. A booking from the evening before
  * starts below zero and one into the next day ends above 1440. */

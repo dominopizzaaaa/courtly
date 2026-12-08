@@ -17,6 +17,7 @@ import { WholeNumber } from '../number-field';
 import { useCatalogue } from '../use-catalogue';
 import { asTyped, useItemForm, type Say } from '../use-item-form';
 import { CoachRatesDialog, rateLines } from './coach-rates';
+import { CoachTiers } from './coach-tiers';
 
 type Classes = ReturnType<typeof useCatalogue<ManageClassType, ClassTypeInput>>;
 type Coaching = ReturnType<typeof useCatalogue<ManageCoachingType, CoachingTypeInput>>;
@@ -51,7 +52,10 @@ export function ClassesPage() {
         <ArchivedList items={coaching.archived} restore={coaching.restore} />
       </Section>
 
-      <Section title="Coaches with their own price or pay" description="A head coach can cost more, or be paid more, than the usual amount.">
+      <CoachTiers slug={slug} coaches={coaches} coachesError={members.error} reloadCoaches={members.reload}
+        sessions={coaching.items ?? []} archivedSessions={coaching.archived} />
+
+      <Section title="Coaches with their own price or pay" description="Set individual coach pay, or a player price for coaches without a tier.">
         {members.error && !members.data ? <LoadError message={members.error} retry={members.reload} /> : !coaches ? <Loading />
           : !coaches.length ? <EmptyState title="No coaches yet" action={may(role, 'TEAM') && <Button asChild><Link href={`/manage/${slug}/team`}>Invite a coach</Link></Button>}>{may(role, 'TEAM') ? 'Invite your coaches so players can book them.' : 'Ask whoever manages the team to invite your coaches.'}</EmptyState>
             : <Card className="divide-y divide-line p-0">{coaches.map(coach => {

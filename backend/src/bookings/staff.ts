@@ -13,7 +13,7 @@ import { tablesName } from '../money/format.js';
 import { claimStaffWrite, recordCounterPlaceOrder } from '../money/orders.js';
 import { usablePasses } from '../money/passes.js';
 import { coachedTerms, SLOT_MINUTES } from '../pricing.js';
-import { clashText, DAY, isOnGrid, loadCommitments, loadOutletTimes, overlaps, plus, type Commitment, type Db, type Interval, type OutletTimes, type PricedTable } from './availability.js';
+import { clashText, DAY, isOnGrid, loadCommitments, loadOutletTimes, MINUTE, overlaps, plus, type Commitment, type Db, type Interval, type OutletTimes, type PricedTable } from './availability.js';
 import { endBooking, endPlace, lockBooking, lockBookings, placeIn, releaseExpiredHolds, reload } from './ending.js';
 import { moveBooking, reminderFor, rememberPlayer } from './engine.js';
 import { bookingInclude, type FullBooking, type FullPlace } from './json.js';
@@ -144,7 +144,7 @@ async function planFor(db: Db, club: Business, input: StaffBookingInput): Promis
   if (input.kind === 'TABLE' || input.kind === 'BLOCK') return { ...plain, minutes: input.minutes };
   if (input.kind === 'COACHING') {
     const { type, coach } = await coachedType(db, club, input.coachingTypeId, input.memberId);
-    return { ...plain, ...coachedTerms(type, coach.memberId), minutes: type.minutes, tierId: type.tierId, coach };
+    return { ...plain, ...coachedTerms(type, coach.memberId, coach.tier?.price), minutes: type.minutes, tierId: type.tierId, coach };
   }
   const type = await db.classType.findFirst({ where: { id: input.classTypeId, businessId: club.id, active: true }, include: { coachRates: true } });
   if (!type) throw new HttpError(404, 'That kind of class is no longer offered.');
@@ -267,6 +267,11 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
     if (input.was && changedSince(first, input.was)) throw new HttpError(409, 'Someone else changed this booking while you had it open. Nothing was moved. Go back to see how it is now.');
     const moving = bookings.filter(booking => booking.status === 'ACTIVE');
     if (moving.some(booking => booking.coachPayoutId)) throw paidOut();
+    const requestedMinutes = input.minutes;
+    if (requestedMinutes && moving.some(booking => booking.endAt.getTime() - booking.startAt.getTime() !== requestedMinutes * MINUTE
+      && booking.places.some(place => place.status !== 'CANCELLED' && place.method === 'BUNDLE'))) {
+      throw new HttpError(409, 'Keep the length of a session paid for with a coaching bundle.');
+    }
     const shift = shiftBetween(club, first.startAt, to);
     const slots = moving.map(booking => {
       const startAt = booking.id === first.id ? to : shift(booking.startAt);
@@ -372,7 +377,7 @@ function cancelEffect(bookings: FullBooking[]): CancelEffect {
   const paid = booked.flatMap(row => row.places).filter(place => place.userId && place.price > 0 && (place.status === 'CONFIRMED' || (place.status === 'REQUESTED' && place.method === 'CREDITS')));
   return {
     dates: bookings.length, bookedDates: booked.length, players: oncePerPerson(bookings, null).map(({ place }) => playerName(place)),
-    givesBack: paid.length > 0, moneyBecomesCredits: paid.some(place => place.method !== 'CREDITS'),
+    givesBack: paid.length > 0 || booked.some(row => row.places.some(place => place.method === 'BUNDLE' && place.status !== 'CANCELLED' && !place.bundleReturned)), moneyBecomesCredits: paid.some(place => place.method !== 'CREDITS'),
     walkIns: booked.flatMap(({ booking, places }) => places.filter(place => !place.userId).map(place => ({ name: place.guestName, startAt: booking.startAt.toISOString(), price: place.price }))),
   };
 }

@@ -297,6 +297,30 @@ test('1-1: ask a coach for a time, then ask to move it', async ({ page }) => {
   await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
 });
 
+test('1-1: buy a coaching bundle, use a session, then get it back', async ({ page }) => {
+  test.skip(!usesFixtures, 'needs a club that sells a coaching bundle');
+  fake!.offersCoachingBundle = true;
+  await signIn(page, `${home}/confirm?${new URLSearchParams({ kind: 'coaching', date: day, session: 'coaching-1', coach: 'coach-chen', outlet: 'outlet-bm', start: `${day}T02:00:00.000Z` })}`);
+
+  await expect(page.getByRole('region', { name: 'Coaching bundle' })).toContainText('3 sessions for 210 credits, saving 30 credits.');
+  await page.getByRole('button', { name: 'Buy bundle' }).click();
+  const purchase = page.getByRole('dialog');
+  await expect(purchase).toContainText('You’ll spend 210 credits');
+  await purchase.getByRole('button', { name: 'Buy for 210 credits' }).click();
+
+  await expect(page.getByRole('radio', { name: /^Use 1 session from your Tier 1 bundle/u })).toBeChecked();
+  await page.getByRole('button', { name: 'Send request with bundle' }).click();
+  await expect(page.getByText('1 session from your coaching bundle', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByRole('dialog')).toContainText('One session goes back to your coaching bundle.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText(/One session came back to your bundle/u)).toBeVisible();
+
+  await page.goto('/wallet');
+  await expect(page.getByText('Tier 1 · 3 sessions left')).toBeVisible();
+  await expect(page.getByText('22 credits', { exact: true })).toBeVisible();
+});
+
 test.describe('when something changes while booking', () => {
   test.skip(!usesFixtures, 'needs an API that can be told to fail');
   const address = (table?: string) => `${home}/confirm?${new URLSearchParams({ kind: 'table', date: day, outlet: 'outlet-bm', start: `${day}T02:00:00.000Z`, minutes: '60', ...(table && { table }) })}`;

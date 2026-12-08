@@ -24,7 +24,7 @@ export function tablePrice(club: ClubClock, tier: TierPricing, startAt: Date, mi
 export type CoachRateRow = { memberId: string; price: number | null; coachPay: number | null };
 
 /** What a player pays for a 1-1, and what the club owes the coach for it. */
-export function coachedTerms(type: { price: number; coachPay: number; coachRates: CoachRateRow[] }, memberId: string | null) {
+export function coachedTerms(type: { price: number; coachPay: number; coachRates: CoachRateRow[] }, memberId: string | null, tierPrice?: number) {
   const rate = type.coachRates.find(candidate => candidate.memberId === memberId);
-  return { price: rate?.price ?? type.price, coachPay: memberId ? rate?.coachPay ?? type.coachPay : 0 };
+  return { price: tierPrice ?? rate?.price ?? type.price, coachPay: memberId ? rate?.coachPay ?? type.coachPay : 0 };
 }

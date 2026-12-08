@@ -167,9 +167,9 @@ export async function cancelPlaceByStaff(actor: Actor, placeId: string, input: {
     if (place.status === 'CANCELLED') {
       if (!input.giveBack || !place.lateCancel) throw new HttpError(409, 'This was already cancelled.');
       const returned = await giveBack(tx, booking, place, actor.user.id, now);
-      await tx.place.update({ where: { id: place.id }, data: { lateCancel: false } });
-      if (returned) await tellGivenBack(tx, booking, place, returned);
-      return audit(tx, actor, booking, 'PLACE_GIVEN_BACK', `Gave back ${returned / 100} credits for ${who}`);
+      await tx.place.update({ where: { id: place.id }, data: { lateCancel: false, bundleReturned: place.bundleReturned } });
+      if (returned || place.bundleReturned) await tellGivenBack(tx, booking, place, returned);
+      return audit(tx, actor, booking, 'PLACE_GIVEN_BACK', `Gave back ${place.bundleReturned ? 'one coaching session' : `${returned / 100} credits`} for ${who}`);
     }
     if (input.byClub) {
       if (booking.kind !== 'CLASS') throw new HttpError(409, 'Cancel the whole booking instead. The player then gets everything back.');

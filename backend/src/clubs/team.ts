@@ -8,6 +8,7 @@ import { prisma } from '../db.js';
 import { asyncRoute, HttpError, requireRecentAuth } from '../http.js';
 import { releaseExpiredHolds } from '../bookings/ending.js';
 import { clubImageUrl } from '../images.js';
+import { keepBundleCoach, lockCoachingCatalogue } from '../money/coaching-bundles.js';
 import { lockCoaches } from '../locks.js';
 import { notify } from '../notify.js';
 import { personRateLimit } from '../rate-limit.js';
@@ -68,6 +69,7 @@ async function updateMember(req: TeamRequest, memberId: string, input: z.infer<t
   }
   await prisma.$transaction(async tx => {
     await lockTeam(tx, businessId);
+    if (input.isCoach === false || input.active === false) await lockCoachingCatalogue(tx, businessId);
     // Read again under the lock: the actor's own access may just have changed.
     const me = await teamManager(tx, req.member.id);
     const member = await tx.clubMember.findFirst({ where: { id: memberId, businessId }, include: memberInclude });
@@ -98,10 +100,17 @@ async function updateMember(req: TeamRequest, memberId: string, input: z.infer<t
     const permissions = active ? effectivePermissions(member) : member.permissions;
     const changes = changesTo(`What is saved for ${member.user.name}`, { isCoach, permissions, coachTitle, coachBio, active }, input, was, [['isCoach', 'permissions']]);
     if (!Object.keys(changes).length) return;
-    if (member.active && member.isCoach && (!after.isCoach || !after.active)) await assertNoSessionsAhead(tx, member);
+    const leavesCoaching = member.active && member.isCoach && (!after.isCoach || !after.active);
+    if (leavesCoaching) {
+      const tierId = member.coachTierId;
+      if (tierId && !await tx.clubMember.findFirst({ where: { businessId, coachTierId: tierId, active: true, isCoach: true, id: { not: member.id } }, select: { id: true } })) {
+        await keepBundleCoach(tx, businessId, tierId);
+      }
+      await assertNoSessionsAhead(tx, member);
+    }
 
     const updated = await tx.clubMember.update({ where: { id: member.id }, data: {
-      ...after, ...(input.coachTitle === undefined ? {} : { coachTitle: input.coachTitle }), ...(input.coachBio === undefined ? {} : { coachBio: input.coachBio }),
+      ...after, ...(leavesCoaching && { coachTierId: null }), ...(input.coachTitle === undefined ? {} : { coachTitle: input.coachTitle }), ...(input.coachBio === undefined ? {} : { coachBio: input.coachBio }),
     } });
     if (accessChanged) await cancelInvitesBeyond(tx, updated, actor);
     const who = member.user.name;

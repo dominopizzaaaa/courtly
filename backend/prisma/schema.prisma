@@ -529,6 +529,7 @@ model User {
   mfaLoginChallenges           MfaLoginChallenge[]
   accountSecurityEvents        AccountSecurityEvent[]
   privacyRequests              PrivacyRequest[]          @relation("PrivacyRequestSubject")
+  coachingBundles              CoachingBundlePurchase[]
 }
 
 model AuthSession {
@@ -634,6 +635,8 @@ model Business {
   notifications         Notification[]
   outboundDeliveries    OutboundDelivery[]
   auditEvents           BusinessAuditEvent[]
+  coachTiers            CoachTier[]
+  coachingBundles       CoachingBundlePurchase[]
 
   @@index([status, name])
 }
@@ -675,9 +678,13 @@ model ClubMember {
   bookings     Booking[]
   coachPayouts CoachPayout[]
 
+  coachTierId String?
+  coachTier CoachTier? @relation(fields: [coachTierId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+
   @@unique([businessId, userId])
   @@unique([id, businessId])
   @@index([userId, active])
+  @@index([coachTierId])
 }
 
 /// Email-bound invitation. Only a digest of the link token is stored.
@@ -913,6 +920,8 @@ model CoachingType {
   sortOrder   Int         @default(0)
   bookings    Booking[]
   coachRates  CoachRate[]
+  bundleOffers    CoachTier[]
+  bundlePurchases CoachingBundlePurchase[]
 
   @@unique([id, businessId])
   @@index([businessId, active, sortOrder])
@@ -1041,6 +1050,7 @@ enum PlaceStatus {
 }
 
 enum PaymentMethod {
+  BUNDLE
   CREDITS
   CARD
   PASS
@@ -1101,12 +1111,16 @@ model Place {
   updatedAt       DateTime      @updatedAt
   creditEntries   CreditEntry[]
   orders          Order[]
+  bundlePurchaseId String?
+  bundlePurchase CoachingBundlePurchase? @relation(fields: [bundlePurchaseId, businessId, userId], references: [id, businessId, userId], onDelete: Restrict, onUpdate: NoAction)
+  bundleReturned Boolean @default(false)
 
   @@unique([id, businessId])
   @@unique([businessId, userId, idempotencyKey])
   @@index([bookingId])
   @@index([userId, createdAt])
   @@index([status, holdExpiresAt])
+  @@index([bundlePurchaseId])
 }
 
 /// ---------------------------------------------------------------------------
@@ -1258,6 +1272,7 @@ model CreditLot {
 }
 
 enum CreditReason {
+  BUNDLE_PURCHASE
   GRANT
   SPEND
   RETURN
@@ -1284,10 +1299,13 @@ model CreditEntry {
   actorId    String?
   note       String       @default("")
   createdAt  DateTime     @default(now())
+  bundlePurchaseId String?
+  bundlePurchase CoachingBundlePurchase? @relation(fields: [bundlePurchaseId, businessId, userId], references: [id, businessId, userId], onDelete: Restrict, onUpdate: NoAction)
 
   @@index([businessId, userId, createdAt])
   @@index([lotId])
   @@index([placeId])
+  @@index([bundlePurchaseId])
 }
 
 /// ---------------------------------------------------------------------------
@@ -1533,4 +1551,48 @@ model BusinessAuditEvent {
   createdAt    DateTime @default(now())
 
   @@index([businessId, createdAt])
+}
+
+/// A club's shared price for all 1-1 types, with one optional bundle offer.
+model CoachTier {
+  id             String @id @default(cuid())
+  businessId     String
+  business       Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name           String
+  price          Int
+  bundleTypeId   String?
+  bundleType     CoachingType? @relation(fields: [bundleTypeId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  bundleSessions Int?
+  bundleCredits  Int?
+  members        ClubMember[]
+  purchases      CoachingBundlePurchase[]
+
+  @@unique([id, businessId])
+  @@unique([businessId, name])
+}
+
+/// Terms sold to one player. A place keeps its link even when its unit is returned.
+model CoachingBundlePurchase {
+  id             String @id @default(cuid())
+  businessId     String
+  business       Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  tierId         String
+  tier           CoachTier @relation(fields: [tierId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  coachingTypeId String
+  coachingType   CoachingType @relation(fields: [coachingTypeId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  sessions       Int
+  remaining      Int
+  credits        Int
+  idempotencyKey String
+  createdAt      DateTime @default(now())
+  places         Place[]
+  creditEntries  CreditEntry[]
+
+  @@unique([id, businessId, userId])
+  @@unique([businessId, userId, idempotencyKey])
+  @@index([businessId, userId, tierId, coachingTypeId])
+  @@index([coachingTypeId])
+  @@index([tierId])
 }

@@ -2,10 +2,11 @@ import type { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireLiveClub, type ClubRequest } from '../access.js';
-import type { BookingTarget, CancelBookingInput, CreateBookingInput, MoveBookingInput, MyBooking } from '../contract.js';
+import type { BuyCoachingBundleInput, BookingTarget, CancelBookingInput, CreateBookingInput, MoveBookingInput, MyBooking } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute } from '../http.js';
 import { emptyPage, pageFrom, pageOf, pageQuery } from '../paging.js';
+import { purchaseBundle } from '../money/coaching-bundles.js';
 import { personRateLimit } from '../rate-limit.js';
 import { placeReturned, placeValue } from './ending.js';
 import { bookForPlayer, cancelMyPlace, moveMyPlace, myPlace } from './engine.js';
@@ -23,7 +24,7 @@ const target = z.discriminatedUnion('kind', [
 ]) satisfies z.ZodType<BookingTarget, unknown>;
 
 const create = z.object({
-  target, method: z.enum(['CREDITS', 'CARD', 'PASS']), passId: id.optional(), expectedPrice: cents, guest: guest.optional(), idempotencyKey: z.string().min(8).max(100),
+  target, method: z.enum(['CREDITS', 'CARD', 'PASS', 'BUNDLE']), passId: id.optional(), bundlePurchaseId: id.optional(), expectedPrice: cents, guest: guest.optional(), idempotencyKey: z.string().min(8).max(100),
 }).strict() satisfies z.ZodType<CreateBookingInput, unknown>;
 const revision = z.string().min(1).max(128);
 const cancel = z.object({ revision, expectedCreditsBack: cents, expectedLateCancel: z.boolean() }).strict() satisfies z.ZodType<CancelBookingInput, unknown>;
@@ -45,6 +46,14 @@ bookingsAccountRouter.post('/clubs/:slug/quote', requireLiveClub, asyncRoute<Clu
 bookingsAccountRouter.post('/clubs/:slug/bookings', bookingLimit, requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
   const placeId = await bookForPlayer(req.club, req.auth.user, create.parse(req.body));
   res.status(201).json(await mine(req.auth.user.id, placeId));
+}));
+
+const buyBundle = z.object({
+  tierId: id, coachingTypeId: id, expectedSessions: z.number().int().min(2).max(1000),
+  expectedCredits: cents.min(1), idempotencyKey: z.string().min(8).max(100),
+}).strict() satisfies z.ZodType<BuyCoachingBundleInput, unknown>;
+bookingsAccountRouter.post('/clubs/:slug/coaching-bundles', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
+  res.status(201).json(await purchaseBundle({ businessId: req.club.id, userId: req.auth.user.id }, buyBundle.parse(req.body)));
 }));
 
 bookingsAccountRouter.get('/me/bookings', asyncRoute(async (req, res) => {

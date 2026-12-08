@@ -101,7 +101,8 @@ bookingsTeamRouter.get('/player-search', asyncRoute<TeamRequest>(async (req, res
  * amount could be used to work out someone's balance. */
 async function isOwnPrice(businessId: string, memberId: string, price: number) {
   const types = await prisma.coachingType.findMany({ where: { businessId, active: true }, include: { coachRates: { where: { memberId } } } });
-  return types.some(type => coachedTerms(type, memberId).price === price);
+  const member = await prisma.clubMember.findFirst({ where: { id: memberId, businessId }, include: { coachTier: true } });
+  return types.some(type => coachedTerms(type, memberId, member?.coachTier?.price).price === price);
 }
 
 /* Booking ----------------------------------------------------------------- */

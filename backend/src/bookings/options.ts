@@ -1,5 +1,6 @@
 import type { Business } from '@prisma/client';
 import type { BookingOptions, MapDecoration } from '../contract.js';
+import { coachingTypeInclude, coachingTypeJson } from '../clubs/json.js';
 import { prisma } from '../db.js';
 
 /** What the calendar and its booking form choose from. The public club page has
@@ -13,8 +14,8 @@ export async function bookingOptions(club: Business): Promise<BookingOptions> {
     } }),
     prisma.tableTier.findMany({ where: active, orderBy: order, include: { peakPrices: true } }),
     prisma.classType.findMany({ where: active, orderBy: order }),
-    prisma.coachingType.findMany({ where: active, orderBy: order, include: { coachRates: { where: { price: { not: null } } } } }),
-    prisma.clubMember.findMany({ where: { ...active, isCoach: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], include: { user: { select: { name: true } } } }),
+    prisma.coachingType.findMany({ where: active, orderBy: order, include: coachingTypeInclude }),
+    prisma.clubMember.findMany({ where: { ...active, isCoach: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], include: { coachTier: { select: { price: true } }, user: { select: { name: true } } } }),
   ]);
   return {
     timezone: club.timezone, currency: club.currency,
@@ -35,7 +36,7 @@ export async function bookingOptions(club: Business): Promise<BookingOptions> {
       peakPrices: tier.peakPrices.map(({ weekdays, startMinute, endMinute, hourlyPrice }) => ({ weekdays, startMinute, endMinute, hourlyPrice })),
     })),
     classTypes: classTypes.map(({ id, name, description, level, ageGroup, minutes, capacity, price, requiresApproval }) => ({ id, name, description, level, ageGroup, minutes, capacity, price, requiresApproval })),
-    coachingTypes: coachingTypes.map(({ id, name, description, minutes, price, tierId, coachRates }) => ({ id, name, description, minutes, price, tierId, coachPrices: coachRates.map(rate => ({ memberId: rate.memberId, price: rate.price! })) })),
+    coachingTypes: coachingTypes.map(type => coachingTypeJson(type, coaches)),
     coaches: coaches.map(coach => ({ memberId: coach.id, name: coach.user.name })),
   };
 }

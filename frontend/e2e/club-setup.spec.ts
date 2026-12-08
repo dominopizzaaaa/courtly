@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { sampleOwner, signIn } from './fixtures/pages';
 import { CURRENT_LEGAL_POLICY_SET_HASH, CURRENT_PRIVACY_NOTICE_VERSION, CURRENT_TERMS_VERSION } from '../src/lib/policies';
 
 /** A new owner creates a club, places its tables, sets a price and publishes it. */
@@ -347,4 +348,33 @@ test('a suspended club has no self-publish control', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Your club is hidden', exact: true })).toBeVisible();
   await expect(page.getByText('Checking a report.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Publish club' })).toHaveCount(0);
+});
+
+test('a club sets a coach tier price and offers a session bundle', async ({ page }, info) => {
+  const root = '/api/clubs/sample-club/manage/coach-tiers';
+  const name = `Tier 1 ${info.project.name} ${Date.now()}`;
+  await signIn(page, '/manage/sample-club/classes', sampleOwner);
+  await page.getByRole('button', { name: /Add (your first |a )coach tier/u }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name', { exact: true }).fill(name);
+  await dialog.getByLabel('Single-session price').fill('100');
+  await dialog.getByRole('checkbox', { name: /Chen Coach/u }).check();
+  await dialog.getByRole('checkbox', { name: /Sell a session bundle/u }).check();
+  await dialog.getByLabel('Bundle price in credits').fill('900');
+  const result = page.waitForResponse(response => response.url().endsWith(root) && response.request().method() === 'POST');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  const saved = await result;
+  expect(saved.status()).toBe(201);
+  const tier = await saved.json();
+  try {
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await expect(page.getByText(/10 sessions for 900 credits/u)).toBeVisible();
+    expect(tier).toMatchObject({ name, price: 10_000, offer: { sessions: 10, credits: 90_000 } });
+    expect(tier.memberIds).toHaveLength(1);
+  } finally {
+    // Leave the sample coach available for other projects and journeys.
+    expect((await page.request.put(`${root}/${tier.id}`, {
+      data: { was: { name: tier.name, price: tier.price, memberIds: tier.memberIds, offer: tier.offer }, memberIds: [], offer: null },
+    })).ok()).toBe(true);
+  }
 });

@@ -42,7 +42,7 @@ export type ClubStatus = 'DRAFT' | 'PENDING' | 'LIVE' | 'SUSPENDED';
 export type ClubPermission = 'BOOKINGS' | 'PLAYERS' | 'CATALOGUE' | 'MONEY' | 'TEAM' | 'SETTINGS';
 export type BookingKind = 'TABLE' | 'CLASS' | 'COACHING' | 'BLOCK';
 export type PlaceStatus = 'REQUESTED' | 'AWAITING_PAYMENT' | 'CONFIRMED' | 'CANCELLED';
-export type PaymentMethod = 'CREDITS' | 'CARD' | 'PASS' | 'COUNTER' | 'FREE';
+export type PaymentMethod = 'CREDITS' | 'CARD' | 'PASS' | 'BUNDLE' | 'COUNTER' | 'FREE';
 /** What credits can pay for. An empty list means tables, classes and 1-1. */
 export type CreditUse = 'TABLE' | 'CLASS' | 'COACHING';
 export type Attendance = 'UNMARKED' | 'PRESENT' | 'ABSENT';
@@ -158,7 +158,17 @@ export type CoachingType = {
   price: number; tierId: string | null;
   coachPrices: Array<{ memberId: string; price: number }>;
 };
-export type CoachCard = { memberId: string; name: string; title: string; bio: string; photoUrl: string | null };
+export type CoachTierInput = {
+  name: string;
+  price: number;
+  memberIds: string[];
+  offer: { coachingTypeId: string; sessions: number; credits: number } | null;
+};
+export type CoachTier = CoachTierInput & { id: string };
+export type BuyCoachingBundleInput = {
+  tierId: string; coachingTypeId: string; expectedSessions: number; expectedCredits: number; idempotencyKey: string;
+};
+export type CoachCard = { tierName?: string; memberId: string; name: string; title: string; bio: string; photoUrl: string | null };
 export type PackageOffer = {
   id: string; name: string; description: string; category: string;
   price: number; credits: number; validityDays: number | null;
@@ -220,7 +230,9 @@ export type Quote = {
     /** Available credits at this club. */
     | { method: 'CREDITS'; balance: number; enough: boolean }
     | { method: 'PASS'; passId: string; name: string }
-    | { method: 'CARD' }>;
+    | { method: 'CARD' }
+    | { method: 'BUNDLE'; purchaseId: string; tierName: string; remaining: number }>;
+  bundleOffer?: { tierId: string; tierName: string; sessions: number; credits: number; balance: number };
   needsApproval: 'COACH' | 'CLUB' | null;
   /** Last moment to cancel or move without losing anything. */
   freeCancelUntil: string;
@@ -239,7 +251,8 @@ export type PassRefusal = 'TIER' | 'DATES' | 'TIME' | 'IN_USE' | 'DAY_LIMIT';
  *  AWAITING_PAYMENT with orderId, or REQUESTED when it needs approval first. */
 export type CreateBookingInput = {
   target: BookingTarget;
-  method: 'CREDITS' | 'CARD' | 'PASS';
+  method: 'CREDITS' | 'CARD' | 'PASS' | 'BUNDLE';
+  bundlePurchaseId?: string;
   passId?: string;
   /** The price the person saw. A different price answers QUOTE_CHANGED. */
   expectedPrice: number;
@@ -270,6 +283,8 @@ export type MyBooking = {
   canCancel: boolean; canMove: boolean; freeCancelUntil: string;
   /** What cancelling now would give back, in credit cents. */
   creditsBackNow: number;
+  bundleSessionBack?: boolean;
+  bundleSessionReturned?: boolean;
   /** Credits that did come back when it was cancelled, whenever that was. */
   creditsReturned: number;
   /** Money of this booking's own payment the club gave back, or is giving back. */
@@ -290,6 +305,7 @@ export type MoveBookingInput = { revision: string; startAt: string; tableId?: st
 
 /** GET /api/me/wallets -> Wallet[] (one per club), GET /api/clubs/:slug/wallet -> Wallet */
 export type Wallet = {
+  coachingBundles?: Array<{ id: string; tierName: string; coachingTypeName: string; remaining: number }>;
   /** `live` is false when the club is hidden: nothing can be bought or booked there. */
   club: { slug: string; name: string; logoUrl: string | null; live: boolean };
   /** Everything, limited credits included. */
@@ -312,7 +328,7 @@ export type PassSummary = {
 };
 /** GET /api/clubs/:slug/wallet/history -> Page<CreditHistoryItem> */
 export type CreditHistoryItem = {
-  id: string; delta: number; reason: 'GRANT' | 'SPEND' | 'RETURN' | 'ADJUST' | 'EXPIRE' | 'REVOKE';
+  id: string; delta: number; reason: 'GRANT' | 'SPEND' | 'BUNDLE_PURCHASE' | 'RETURN' | 'ADJUST' | 'EXPIRE' | 'REVOKE';
   label: string; createdAt: string;
 };
 

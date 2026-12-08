@@ -88,7 +88,7 @@ bookingsPublicRouter.get('/clubs/:slug/coaching-slots', requireLiveClub, optiona
   const after = Array.from({ length: 28 }, (_, index) => addDays(query.date < today ? today : query.date, index + (query.date < today ? 0 : 1))).filter(day => isBookableDate(club, day, now));
   const laterStarts = !slots.length && after.length ? await startsOn(after) : null;
   res.json({
-    date: query.date, minutes: type.minutes, price: coachedTerms(type, coach.memberId).price, slots: slots.map(startAt => ({ startAt: startAt.toISOString() })),
+    date: query.date, minutes: type.minutes, price: coachedTerms(type, coach.memberId, coach.tier?.price).price, slots: slots.map(startAt => ({ startAt: startAt.toISOString() })),
     nextDate: laterStarts ? after.find(day => laterStarts(day).length) ?? null : null,
   } satisfies CoachingSlots);
 }));

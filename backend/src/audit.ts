@@ -20,7 +20,7 @@ export function recordAudit(tx: Prisma.TransactionClient, actor: Pick<User, 'id'
  * club itself and its page. */
 const PRIVATE_HISTORY: Record<string, ClubPermission[]> = {
   Booking: ['BOOKINGS'], ClubPlayer: ['PLAYERS'], User: ['PLAYERS'], CreditLot: ['PLAYERS'], Order: ['MONEY', 'PLAYERS'],
-  CoachPay: ['MONEY'], CoachPayout: ['MONEY'], BusinessPaymentAccount: ['MONEY'], member: ['TEAM'], invite: ['TEAM'],
+  CoachPay: ['MONEY'], CoachPayout: ['MONEY'], BusinessPaymentAccount: ['MONEY'], 'coach-tiers': ['CATALOGUE'], member: ['TEAM'], invite: ['TEAM'],
 };
 export const historyFor = (viewer: ClubMember): Prisma.BusinessAuditEventWhereInput => ({
   resourceType: { notIn: Object.entries(PRIVATE_HISTORY).filter(([, permissions]) => !permissions.some(permission => can(viewer, permission))).map(([type]) => type) },

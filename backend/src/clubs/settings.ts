@@ -71,13 +71,14 @@ export async function keepsWhatApprovalRequired(tx: Prisma.TransactionClient, bu
     if (!lost.length) return;
     const now = new Date();
     const bookings = await tx.booking.count({ where: { businessId, status: 'ACTIVE', kind: { not: 'BLOCK' }, endAt: { gt: now }, places: { some: livePlace(now) } } });
-    const [credits, passes, orders, refunds] = bookings ? [0, 0, 0, 0] : await Promise.all([
+    const [credits, passes, orders, refunds, bundles] = bookings ? [0, 0, 0, 0, 0] : await Promise.all([
       tx.creditLot.count({ where: { businessId, remaining: { gt: 0 }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } }),
       tx.pass.count({ where: { businessId, cancelledAt: null, endsAt: { gt: now } } }),
       tx.order.count({ where: { businessId, status: 'PENDING' } }),
       tx.paymentRefund.count({ where: { businessId, status: 'PENDING' } }),
+      tx.coachingBundlePurchase.count({ where: { businessId, remaining: { gt: 0 } } }),
     ]);
-    const held = bookings ? `still has ${plural(bookings, 'booking')} to come` : credits ? 'players still hold credits' : passes ? 'a membership is still running or about to start' : orders || refunds ? 'a purchase or refund is still on its way' : null;
+    const held = bookings ? `still has ${plural(bookings, 'booking')} to come` : credits ? 'players still hold credits' : passes ? 'a membership is still running or about to start' : bundles ? 'players still have sessions in their coaching bundles' : orders || refunds ? 'a purchase or refund is still on its way' : null;
     if (!held) return;
     throw new HttpError(409, `${before.name} is live and ${held}. This change would leave it with ${listed(lost)}, so nobody could book. ${bookings ? 'Move or cancel what is booked in the calendar first' : 'Wait until that is used up, ended or refunded'}, then try again.`);
   };

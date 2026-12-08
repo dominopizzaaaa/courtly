@@ -42,7 +42,7 @@ export function CoachingChooser({ club, today, choices, onChange, moving, childr
         <input type="radio" name="coach" className="sr-only" checked={item.memberId === choices.memberId} onChange={() => onChange({ coach: item.memberId, start: null })} />
         <CoachPhoto coach={item} className={cn('h-14 w-14 text-base', item.memberId === choices.memberId && 'bg-surface')} />
         <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><span className="min-w-0 text-base font-semibold wrap-anywhere">{item.name}</span><span className="font-semibold">{money(coachingPrice(type, item.memberId), club.currency)}</span></span>
-          {item.title && <span className="block text-muted">{item.title}</span>}{item.bio && <span className="mt-1.5 block whitespace-pre-line leading-relaxed">{item.bio}</span>}</span>
+          {(item.tierName || item.title) && <span className="block text-muted wrap-anywhere">{[item.tierName, item.title].filter(Boolean).join(' · ')}</span>}{item.bio && <span className="mt-1.5 block whitespace-pre-line leading-relaxed">{item.bio}</span>}</span>
       </label>)}</div></fieldset>
     </Step>}
     {!moving && outlets.length > 1 && <Step title="Where"><Segmented label="Where" value={choices.outletId} options={outlets.map(item => ({ value: item.id, label: item.name }))} onChange={outlet => onChange({ outlet, start: null })} /></Step>}

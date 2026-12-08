@@ -88,7 +88,8 @@ tennis. Do not bring them back without an owner decision.
 
 - All money is integer cents. **One credit is S$1 of list price**, so credits
   are also integer cents and every bookable thing has one `price`. Discounts
-  come from top-ups granting more credits than they cost, such as 100 for S$80.
+  come from top-ups granting more credits than they cost, such as 100 for S$80,
+  and bundles that cost fewer credits than the individual coaching sessions.
 - Credits belong to one player at one club and cover any booking there. A top-up
   shows its price, credit amount and expiry. At checkout players can use their
   club balance or pay for the individual booking if online payment is available.
@@ -103,7 +104,7 @@ tennis. Do not bring them back without an owner decision.
   either table in normal operation.
 - Ways to pay: `CREDITS`, `CARD` (card or PayNow through the club's own Stripe
   account), `PASS` (a membership covers the table), `COUNTER` (an admin took
-  cash or a transfer) and `FREE` (admin only).
+  cash or a transfer), `FREE` (admin only) and `BUNDLE` (one prepaid 1-1 session).
 - Players can buy credits and memberships online through Stripe. Staff can also
   record a top-up or membership sale after payment at the counter.
 - A club that takes no online payment says so, with its contact buttons, before
@@ -202,7 +203,18 @@ tennis. Do not bring them back without an owner decision.
 ## 6. 1-1 coaching
 
 - A coaching type has a length, a price that **includes the table**, and the
-  tier its table comes from. A club can set another price for one coach.
+  tier its table comes from. Clubs can make any number of named coach tiers
+  and assign each coach to one. A tier sets a single player price across
+  the 1-1 types for those coaches. A coach with no tier uses their own override
+  when set, or the session type's usual price. Coach pay follows its existing rules.
+- A tier can offer one optional bundle for a chosen 1-1 session type, such as
+  ten S$100 sessions for 900 credits. The total must cost less than buying the
+  sessions individually. The player spends club credits up front at checkout
+  and can use one session per booking with any coach in that tier for that type.
+  Unused sessions do not expire and appear in the account's wallet. Changes to
+  the offer affect future sales. The club keeps a coach in the tier and keeps
+  the session type available at the promised length and table type while
+  purchased sessions can still be used or restored.
 - A player picks a coach and any time the club is open, the coach is free at
   every club, and a suitable table is free. The table and coach are held.
   The coach (or an admin) accepts or declines. Unanswered requests end after 24
@@ -242,6 +254,10 @@ Before the limit: credits return to where they came from; a card payment
 becomes club credits that do not expire; a pass booking is simply released.
 After it: nothing is returned, and a pass booking still counts for that day.
 Admins can always return credits or refund a card.
+A coaching bundle session comes back to the same bundle when a cancellation
+normally gives everything back, when a coach declines, or when a request expires.
+The desk can also give it back after a late cancellation. Moving a session keeps
+the same redemption and length.
 Returned credits whose lot has expired get 30 more days.
 Before the limit a player can move a table booking (the price difference is
 taken or returned in credits) or ask to move a 1-1, which the coach must accept

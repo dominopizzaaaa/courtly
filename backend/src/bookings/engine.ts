@@ -4,6 +4,7 @@ import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError, slotTaken } from '../http.js';
 import { lockCoaches, lockOutlets, lockWallet } from '../locks.js';
+import { lockCoachingCatalogue, redeemBundle } from '../money/coaching-bundles.js';
 import { creditBalance, spendCredits } from '../money/credits.js';
 import { formatCredits, tableName } from '../money/format.js';
 import { openPlaceOrder } from '../money/orders.js';
@@ -50,6 +51,7 @@ export async function bookForPlayer(club: Business, user: User, input: CreateBoo
 
   try {
     return await retryingTransaction(async tx => {
+      if (input.method === 'BUNDLE') await lockCoachingCatalogue(tx, club.id);
       await lockOutlets(tx, outletId);
       if (coachUserId) await lockCoaches(tx, coachUserId);
       await lockWallet(tx, club.id, user.id);
@@ -101,10 +103,15 @@ async function takePlace(tx: Tx, club: Business, user: User, bookingId: string, 
     const unpaid = await tx.place.count({ where: { businessId: club.id, userId: user.id, method: 'CARD', status: { in: ['REQUESTED', 'AWAITING_PAYMENT'] }, holdExpiresAt: { gt: now } } });
     if (unpaid >= MAX_UNPAID_HOLDS) throw new HttpError(409, 'You have several bookings waiting for payment. Please pay for or cancel those first.');
   }
+  let bundlePurchaseId: string | null = null;
+  if (method === 'BUNDLE') {
+    if (decision.kind !== 'COACHING') throw new HttpError(400, 'A coaching bundle only pays for 1-to-1 coaching.');
+    bundlePurchaseId = await redeemBundle(tx, { businessId: club.id, userId: user.id }, input.bundlePurchaseId, decision.coach.tier?.id, decision.coachingType.id);
+  }
   const status = decision.needsApproval ? 'REQUESTED' : method === 'CARD' ? 'AWAITING_PAYMENT' : 'CONFIRMED';
   const place = await tx.place.create({ data: {
-    businessId: club.id, bookingId, userId: user.id, guestName, guestAge: input.guest?.age ?? null, status, method, passId,
-    price: method === 'PASS' ? 0 : decision.price, cancelHours: cancelHoursNow(club, decision.kind), idempotencyKey: input.idempotencyKey,
+    businessId: club.id, bookingId, userId: user.id, guestName, guestAge: input.guest?.age ?? null, status, method, passId, bundlePurchaseId,
+    price: method === 'PASS' || method === 'BUNDLE' ? 0 : decision.price, cancelHours: cancelHoursNow(club, decision.kind), idempotencyKey: input.idempotencyKey,
     holdExpiresAt: status === 'REQUESTED' ? answerBy(decision.startAt, now) : status === 'AWAITING_PAYMENT' ? new Date(now.getTime() + CARD_HOLD) : null,
   } });
   await rememberPlayer(tx, club.id, user.id);
