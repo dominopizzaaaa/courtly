@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.19.0** · Last updated 2026-12-08
+**Version 5.20.0** · Last updated 2026-12-08
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -44,7 +44,7 @@ Pages in `frontend/src/app` are thin and only place a component.
 | Approving clubs | `admin.ts`, sign-in in `admin-session.ts` | `admin/` | 2 | `admin-*` |
 | Alerts and emails | `notify.ts`, then the sender (`bookings/news.ts`, `money/`) | `account/notifications.tsx` | | `outbound-*` |
 | Repeated work | the area's `jobs.ts` | | | `*-jobs` |
-| Menus | | `shell/site-header.tsx`, `manage-shell.tsx` | | |
+| Menus | | `shell/site-header.tsx`, `manage-shell.tsx`, `account-menu.tsx` | | |
 
 ## Words
 
@@ -232,6 +232,8 @@ frontend/               Next.js App Router, Tailwind
   code (`lib/qr-code.ts`): draw it in the browser, never through a service, because
   it holds a secret.
 - Every shell starts with `SkipLink`, and its target has `tabIndex={-1}`.
+- Both shells carry the one `AccountMenu` (`shell/account-menu.tsx`): club tools, the
+  player's own pages and Sign out. Put a link for everyone there, not in one shell only.
 - On a touch screen every control is 44px under the finger: `Button size="sm"` and
   `CheckRow` grow by themselves; a link standing alone takes `tap`, a link inside a
   row of text `tap-around` (`globals.css`). Tables on a map are the exception,
@@ -424,6 +426,14 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.20.0 — 2026-12-08
+
+The player site and club tools share one account menu with every club's tools, my
+bookings, credits, account settings and Sign out, so club tools no longer hide
+the account and sign-out. Coach tiers list from the dearest hourly price down.
+The team page shows each coach's tier and pay, or what is missing before players
+can book them, and the account page explains how to become a club's coach.
 
 ### 5.19.0 — 2026-12-08
 

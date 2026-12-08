@@ -19,7 +19,7 @@ import { byOrder } from './json.js';
 import { assertMayChangeAccess, assertSomeRole, lockTeam, permissionList, roleWords, teamManager } from './team-rules.js';
 
 type Tx = Prisma.TransactionClient;
-const memberInclude = { user: { select: { name: true, email: true } }, coachRates: { orderBy: { id: 'asc' } } } satisfies Prisma.ClubMemberInclude;
+const memberInclude = { user: { select: { name: true, email: true } }, coachRates: { orderBy: { id: 'asc' } }, coachTier: { select: { name: true } } } satisfies Prisma.ClubMemberInclude;
 
 const ratesJson = (rates: CoachRate[]): CoachRate[] => rates.map(({ classTypeId, coachingTypeId, coachPay, price }) => ({ classTypeId, coachingTypeId, coachPay, price }));
 
@@ -38,6 +38,8 @@ async function membersJson(req: TeamRequest, where: Prisma.ClubMemberWhereInput 
     isOwner: member.isOwner, isCoach: member.isCoach, permissions: member.active ? effectivePermissions(member) : member.permissions, active: member.active,
     coachTitle: member.coachTitle, coachBio: member.coachBio, photoUrl: clubImageUrl(photos.find(photo => photo.memberId === member.id)?.id ?? null),
     rates: seesRates ? ratesJson(member.coachRates) : [],
+    coachTierName: member.coachTier?.name ?? null,
+    hourlyPay: seesRates ? { oneToOne: member.oneToOneHourlyPay, group: member.groupHourlyPay } : null,
   }));
 }
 

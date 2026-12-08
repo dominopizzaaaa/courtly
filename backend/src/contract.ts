@@ -460,6 +460,10 @@ export type ClubMember = {
   coachTitle: string; coachBio: string; photoUrl: string | null;
   /** MONEY or TEAM only; otherwise empty. */
   rates: CoachRate[];
+  /** The coach tier players book this coach in; without one they cannot be booked for 1-1. */
+  coachTierName: string | null;
+  /** What the club pays them per hour (set in Coach pay). MONEY or TEAM only; otherwise null. */
+  hourlyPay: { oneToOne: number | null; group: number | null } | null;
 };
 export type CoachRate = { classTypeId: string | null; coachingTypeId: string | null; coachPay: number | null; price: number | null };
 /** PUT /manage/members/:id/rates replaces them all (TEAM or MONEY). `was` works as in EditInput. */

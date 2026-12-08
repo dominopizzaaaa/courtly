@@ -182,7 +182,7 @@ test('changes are not lost by leaving, or by an older window', async ({ page, co
   await page.goto(`/manage/${slug}`);
   if (await page.getByRole('button', { name: 'Menu' }).isVisible()) {
     await page.getByRole('button', { name: 'Menu' }).press('Enter');
-    await page.getByRole('link', { name: 'My own bookings' }).focus();
+    await page.getByRole('link', { name: /^Notifications/u }).focus();
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => Boolean(document.activeElement?.closest('main')))).toBe(false);
     await page.getByRole('link', { name: 'Calendar', exact: true }).focus();

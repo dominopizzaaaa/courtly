@@ -72,7 +72,9 @@ test('sign up, look around the account, sign out and sign in again', async ({ pa
   await page.getByRole('link', { name: /^Security/u }).click();
   await expect(page.getByText('(this device)')).toBeVisible();
   await expectGoodPage(page, 'security');
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Account' }).click();
+  const accountMenu = page.getByRole('button', { name: /^Your account:/u });
+  if (await accountMenu.isVisible()) { await accountMenu.click(); await page.getByRole('link', { name: 'Account settings' }).click(); }
+  else await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Account' }).click();
 
   await page.getByRole('link', { name: 'Notifications' }).click();
   await expect(page.getByText('Nothing yet')).toBeVisible();

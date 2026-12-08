@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import { useClubRole } from '@/components/shell/manage-shell';
@@ -8,9 +9,9 @@ import { CheckRow, Field } from '@/components/ui/form';
 import { Badge, Card, LoadError, Loading, Notice, PageHeader } from '@/components/ui/surface';
 import { apiDelete, apiPatch } from '@/lib/api';
 import type { ClubMember, MemberInput, MyClubRole } from '@/lib/contract';
-import { useSession } from '@/lib/session';
+import { may, useSession } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
-import { initials } from '@/lib/utils';
+import { initials, money } from '@/lib/utils';
 import { ArchivedList, Section } from '../catalogue-ui';
 import { ConfirmDialog, FormDialog } from '../form-dialog';
 import { ImagePicker } from '../image-picker';
@@ -61,6 +62,7 @@ function MemberCard({ member, me, onEdit }: { member: ClubMember; me: MyClubRole
     <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full bg-brand-soft font-semibold">{member.photoUrl ? <img src={member.photoUrl} alt="" className="h-full w-full object-cover" /> : <span aria-hidden>{initials(member.name)}</span>}</div>
     <div className="min-w-0"><h3 className="wrap-anywhere font-semibold">{member.name}{self && <span className="font-normal text-muted"> (you)</span>}</h3><p className="break-all text-sm text-muted">{member.email}</p></div></div>
     <div className="mt-3 flex flex-wrap gap-1.5">{member.isOwner && <Badge tone="brand">Owner</Badge>}{member.isCoach && <Badge tone="success">Coach</Badge>}{!member.isOwner && member.permissions.map(permission => <Badge key={permission}>{permissionLabel(permission)}</Badge>)}</div>
+    {member.isCoach && member.active && <CoachSetup member={member} me={me} />}
     {member.isCoach && <p className="mt-3 text-sm text-muted">{member.coachTitle || member.coachBio ? <>{member.coachTitle && <span className="font-medium text-ink">{member.coachTitle}. </span>}<span className="line-clamp-2">{member.coachBio}</span></> : 'No coach card yet. Add a photo and a few words so players can choose them.'}</p>}
     <div className="mt-4 flex flex-wrap gap-2">
       {mayChangeRole && <Button size="sm" variant="outline" onClick={() => onEdit('role')}>{member.isOwner ? 'Do you coach?' : 'What they can do'}<span className="sr-only"> for {member.name}</span></Button>}
@@ -107,4 +109,19 @@ function RemoveDialog({ base, member, onSaved, onClose }: DialogProps) {
   return <ConfirmDialog open onClose={onClose} title={`Remove ${member.name} from your team?`} confirmLabel="Remove from team" save={save}
     onConfirm={() => void save.run(async () => onSaved(await apiDelete<ClubMember>(`${base}/${member.id}`)), `${member.name} is no longer on your team`).then(done => { if (done) onClose(); })}>
     They lose access to your club’s tools at once and we let them know. Their past sessions and pay stay in your records, and they can still play here.</ConfirmDialog>;
+}
+
+/** What a coach still needs before players can book them, and what the club pays them. */
+function CoachSetup({ member, me }: { member: ClubMember; me: MyClubRole }) {
+  const base = `/manage/${me.slug}`;
+  const pay = member.hourlyPay;
+  const rate = (value: number | null) => (value === null ? 'not set' : `${money(value)} an hour`);
+  const link = 'font-semibold text-ink underline tap-around';
+  return <ul className="mt-3 space-y-1 text-sm">
+    <li>{member.coachTierName ? <span className="text-muted">Coach tier: <span className="font-medium text-ink">{member.coachTierName}</span></span>
+      : <span className="text-warning">Not in a coach tier yet, so players can’t book 1-1 with them.{may(me, 'CATALOGUE') && <> <Link href={`${base}/classes`} className={link}>Add them to a tier</Link></>}</span>}</li>
+    {pay && <li>{pay.oneToOne === null && pay.group === null
+      ? <span className="text-warning">No pay rates yet.{may(me, 'MONEY') && <> <Link href={`${base}/coach-pay/${member.id}`} className={link}>Set their pay</Link></>}</span>
+      : <span className="text-muted">Pay: 1-1 {rate(pay.oneToOne)}, classes {rate(pay.group)}{may(me, 'MONEY') && <> · <Link href={`${base}/coach-pay/${member.id}`} className={link}>Change</Link></>}</span>}</li>}
+  </ul>;
 }

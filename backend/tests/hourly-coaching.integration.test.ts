@@ -216,4 +216,18 @@ describe('hourly 1-1 coaching', () => {
     await owner.post(`${manage}/bookings`).send(staff).expect(400);
     expect(await prisma.booking.count({ where: { businessId: sample.club.id, startAt: new Date(startAt) } })).toBe(0);
   });
+  it('lists coach tiers from the dearest hourly price down, and shows each coach’s tier and pay to the team', async () => {
+    const tier = (name: string, hourlyPrice: number) => owner.post(`${manage}/coach-tiers`).send({ name, price: 0, hourlyPrice, memberIds: [], offer: null }).expect(201);
+    await tier('Assistant', 4000);
+    await tier('Zenith', 15_000);
+    const { body: tiers } = await owner.get(`${manage}/coach-tiers`).expect(200);
+    expect(tiers.map((item: { hourlyPrice: number }) => item.hourlyPrice)).toEqual([15_000, HOURLY_PRICE, 4000]);
+
+    const saved = await prisma.clubMember.findUniqueOrThrow({ where: { id: sample.coachMember.id } });
+    const { body: members } = await owner.get(`${manage}/members`).expect(200);
+    expect(members.find((member: { id: string }) => member.id === sample.coachMember.id)).toMatchObject({
+      coachTierName: 'Hourly tier', hourlyPay: { oneToOne: saved.oneToOneHourlyPay, group: GROUP_PAY },
+    });
+    expect(saved.oneToOneHourlyPay).not.toBeNull();
+  });
 });

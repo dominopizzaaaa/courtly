@@ -57,6 +57,15 @@ tennis. Do not bring them back without an owner decision.
   owner's access. Others can only give access they have. The owner can also be a
   coach. Someone with sessions ahead cannot stop coaching until those are given
   to another coach or cancelled.
+- Nobody declares themselves a coach. The club invites a person by email as a
+  coach (Coaches and staff), they accept with their own account, and the club then
+  puts them in a coach tier (what players pay) and sets their hourly pay (Coach
+  pay). The team page says which of those a coach still lacks. Until a coach is
+  in an hourly tier, players cannot book them for 1-1. The account page tells a
+  player who coaches to ask their club for an invitation.
+- Every page, player side and club tools, has the same account menu (the
+  person's initials): their clubs' tools, their bookings, credits, account
+  settings and signing out.
 - An invitation is for one email address, works once and lasts 14 days. It is
   accepted from its link, or from the alert in Courtly when the account's address
   is verified. A new invitation replaces the old one. It stops working when whoever
@@ -208,6 +217,8 @@ tennis. Do not bring them back without an owner decision.
   (half hours, up to the club's longest booking) and pays the hourly price for that
   length, rounded once to the cent (`hourlyAmount()` in `pricing.ts`). Only coaches
   in a tier with an hourly price can be booked for hourly 1-1; any free table is used.
+  Club setup lists tiers from the dearest hourly price down (owner request,
+  2026-12-08), then older per-session tiers.
 - Club setup no longer has 1-1 session types. Types created before keep working
   for the bookings and bundles that use them, and a coach without an hourly tier
   can still be booked on an active old type at its old price.

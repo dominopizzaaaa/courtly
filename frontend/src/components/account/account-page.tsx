@@ -36,6 +36,8 @@ export function AccountPage() {
     <CalendarConnectionCard />
     <PrivacyRequestsPanel emailVerified={me.user.emailVerified} />
     {me.clubs.map(club => <RowLink key={club.slug} href={`/manage/${club.slug}`} title={club.name} detail={club.isOwner ? 'You own this club' : club.isCoach ? 'You coach here' : 'You work here'} />)}
+    {!me.clubs.some(club => club.isCoach) && <Card className="sm:p-6"><h2 className="font-semibold">Coach at a club?</h2>
+      <p className="mt-1 text-sm text-muted">Your coaching uses this same account. Ask the club to invite <span className="break-all font-medium text-ink">{me.user.email}</span> as a coach from its Coaches and staff page. Once you accept, its club tools open from the menu with your name, where you edit your coach card and see your pay.</p></Card>}
     <RowLink href="/create-club" title={me.clubs.some(club => club.isOwner) ? 'Create another club' : 'Run a club? Create it'} detail="Take bookings for your tables, classes and coaches" />
     <Button variant="outline" size="lg" className="w-full" busy={leaving} onClick={() => void leave()}><LogOut size={18} aria-hidden />Sign out</Button>
   </div>;

@@ -11,6 +11,7 @@ import type { Wallet as ClubWallet } from '@/lib/contract';
 import { useSession } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { cn, credits } from '@/lib/utils';
+import { AccountMenu } from './account-menu';
 import { SkipLink } from './skip-link';
 
 const playerLinks = [
@@ -29,7 +30,8 @@ export function SiteHeader() {
   const router = useRouter();
   const { me } = useSession();
   const clubSlug = /^\/c\/([^/]+)/u.exec(pathname)?.[1];
-  const links = me ? playerLinks : playerLinks.slice(0, 1);
+  // Account settings live in the account menu at the top, the same menu club tools have.
+  const links = me ? playerLinks.slice(0, 3) : playerLinks.slice(0, 1);
   return <>
     <SkipLink to="content" />
     <header className={cn('sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur', scrollsAway)}>
@@ -38,12 +40,12 @@ export function SiteHeader() {
         <nav aria-label="Main" className={cn('min-w-0 items-center gap-1', me ? 'hidden md:flex' : 'flex')}>
           {links.map(link => <Link key={link.href} href={link.href} aria-current={isActive(pathname, link.href) ? 'page' : undefined}
             className={cn('inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-lg px-3 text-sm font-medium hover:bg-sunken pointer-coarse:min-h-11', isActive(pathname, link.href) ? 'bg-sunken text-ink' : 'text-muted')}>{link.label}</Link>)}
-          {me?.clubs.map(club => <Link key={club.slug} href={`/manage/${club.slug}`} title={club.name} className="min-w-12 max-w-56 truncate rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold pointer-coarse:py-3">{club.name}</Link>)}
+          {me?.clubs.map(club => <Link key={club.slug} href={`/manage/${club.slug}`} title={`Club tools for ${club.name}`} className="min-w-12 max-w-56 truncate rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold pointer-coarse:py-3"><span className="sr-only">Club tools for </span>{club.name}</Link>)}
         </nav>
         {me && clubSlug && <ClubCredits key={`${me.user.id}:${clubSlug}`} slug={clubSlug} pathname={pathname} />}
-        {me ? <Link href="/notifications" aria-label={me.unreadNotifications ? `Notifications, ${me.unreadNotifications} unread` : 'Notifications'} className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl text-muted hover:bg-sunken">
+        {me ? <><Link href="/notifications" aria-label={me.unreadNotifications ? `Notifications, ${me.unreadNotifications} unread` : 'Notifications'} className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl text-muted hover:bg-sunken">
           <Bell size={20} aria-hidden />{me.unreadNotifications > 0 && <span aria-hidden className="absolute right-1.5 top-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-danger px-1 text-[.6875rem] font-bold text-white">{Math.min(me.unreadNotifications, 99)}</span>}
-        </Link>
+        </Link>{/* Phones reach the same from Account in the bottom bar. */}<AccountMenu className="hidden md:block" /></>
           : me === null && <Button asChild size="sm"><Link href={pathname === '/' ? '/login' : signInHref(pathname)} onClick={event => {
             // Choices live in the query string, and they must survive signing in.
             if (!window.location.search || event.metaKey || event.ctrlKey) return;

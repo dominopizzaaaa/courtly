@@ -33,7 +33,9 @@ function tierJson(tier: Prisma.CoachTierGetPayload<{ include: typeof include }>)
 const guard = requirePermission('CATALOGUE');
 export const coachTiersRouter = Router({ mergeParams: true });
 coachTiersRouter.get('/coach-tiers', guard, asyncRoute<TeamRequest>(async (req, res) => {
-  const tiers = await prisma.coachTier.findMany({ where: { businessId: req.club.id }, include, orderBy: { name: 'asc' } });
+  const tiers = await prisma.coachTier.findMany({ where: { businessId: req.club.id }, include,
+    // Dearest first, as staff think of their tiers; older per-session tiers after the hourly ones.
+    orderBy: [{ hourlyPrice: { sort: 'desc', nulls: 'last' } }, { price: 'desc' }, { name: 'asc' }] });
   res.json(tiers.map(tierJson));
 }));
 
