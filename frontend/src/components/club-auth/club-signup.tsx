@@ -9,6 +9,7 @@ import { SignupFields, useSignup } from '@/components/auth/use-signup';
 import { useLookAgainOnReturn } from '@/components/email-verification-notice';
 import { ClubFields, useCreateClub, type NewClub } from '@/components/setup/create-club';
 import { SessionLoading } from '@/components/shell/require-sign-in';
+import { useUnsaved } from '@/components/shell/unsaved-guard';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/surface';
 import { isAccountEmailAvailable, resendAccountEmailVerification } from '@/lib/account-api';
@@ -62,6 +63,7 @@ function ClubStep({ me, emailAvailable }: { me: Me; emailAvailable: boolean }) {
   // Only the API knows whether Courtly sends email here, so it alone asks for a confirmed address.
   const mayNeedEmail = emailAvailable && !me.user.emailVerified;
   const step = waiting ? 'email' : 'club';
+  useUnsaved(step === 'club' && !creator.busy && creator.slug === null && Boolean(club.name.trim() || club.address.trim()));
 
   async function submit(event: FormEvent) {
     event.preventDefault();

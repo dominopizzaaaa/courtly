@@ -5,6 +5,7 @@ import { useState, type FormEvent } from 'react';
 import { textLink } from './auth-shell';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/form';
+import { useUnsaved } from '@/components/shell/unsaved-guard';
 import { Notice } from '@/components/ui/surface';
 import { registerAccount } from '@/lib/account-api';
 import { ApiError, errorCode, errorMessage } from '@/lib/api';
@@ -48,10 +49,12 @@ export function useSignup(onCreated: (me: Me, values: SignupValues) => void) {
 
 /** The sign-up fields, the one tick box and the button. `signIn` is where an existing account goes. */
 export function SignupFields({ signup, signIn, submitLabel }: { signup: ReturnType<typeof useSignup>; signIn: string; submitLabel: string }) {
-  const { bind, errors } = signup;
+  const { bind, errors, values } = signup;
+  // A swipe back on a phone is easy to make by mistake. The email alone may come from an invitation.
+  useUnsaved(!signup.busy && Boolean(values.name.trim() || values.phone.trim() || values.password));
   return <form onSubmit={event => void signup.submit(event)} noValidate className="space-y-5">
     <p className="text-sm text-muted">All fields are required.</p>
-    <Field label="Name" error={errors.name}><input name="name" required autoComplete="name" maxLength={120} {...bind('name')} /></Field>
+    <Field label="Name" error={errors.name}><input name="name" required autoComplete="name" autoCapitalize="words" maxLength={120} {...bind('name')} /></Field>
     <Field label="Email" error={errors.email}><input name="email" required type="email" autoComplete="email" maxLength={254} {...bind('email')} /></Field>
     <Field label="Phone" error={errors.phone}><input name="phone" required type="tel" autoComplete="tel" maxLength={40} {...bind('phone')} /></Field>
     <Field label="Password" hint="At least 8 characters" error={errors.password}><input name="password" required type="password" autoComplete="new-password" maxLength={72} {...bind('password')} /></Field>
@@ -59,7 +62,7 @@ export function SignupFields({ signup, signIn, submitLabel }: { signup: ReturnTy
       <input name="accepted" required type="checkbox" className="mt-0.5" checked={signup.accepted} aria-invalid={errors.accepted ? true : undefined} aria-describedby={errors.accepted ? 'accepted-error' : undefined} onChange={event => signup.accept(event.target.checked)} />
       <span>I’m 13 or older and I agree to the <Link href={POLICY_PATHS.terms} target="_blank" className={textLink}>Terms</Link> and <Link href={POLICY_PATHS.privacy} target="_blank" className={textLink}>Privacy Notice</Link></span></label>
       {errors.accepted && <p id="accepted-error" role="alert" className="mt-1.5 text-sm text-danger">{errors.accepted}</p>}</div>
-    {signup.failure && <Notice tone="danger">{signup.failure.exists ? <>An account with this email already exists. <Link href={signIn} className={textLink}>Sign in</Link></> : signup.failure.message}</Notice>}
+    {signup.failure && <Notice tone="danger">{signup.failure.exists ? <>An account with this email already exists. <Link href={signIn} className={`${textLink} tap-around`}>Sign in</Link></> : signup.failure.message}</Notice>}
     <Button type="submit" size="lg" className="w-full" busy={signup.busy}>{submitLabel}</Button>
   </form>;
 }

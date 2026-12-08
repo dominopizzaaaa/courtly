@@ -40,7 +40,7 @@ export function PolicyPage({ title, description, version, status, sections, chil
           <ol className="mt-3 space-y-1">
             {sections.map((section, index) => <li key={section.id}>
               <a href={`#${section.id}`} className="flex min-h-11 items-start gap-2 rounded-lg px-2 py-3 text-sm leading-5 text-muted hover:bg-surface hover:text-ink">
-                <span aria-hidden="true" className="w-4 shrink-0">{index + 1}.</span>{section.label}
+                <span aria-hidden="true" className="w-4 shrink-0">{index + 1}.</span><span className="min-w-0 wrap-anywhere">{section.label}</span>
               </a>
             </li>)}
           </ol>
@@ -78,7 +78,7 @@ export function ContactBlock({ privacy = false }: { privacy?: boolean }) {
   return <div className="rounded-2xl border border-line bg-surface p-5">
     <div className="flex items-start gap-3">
       {privacy ? <ShieldCheck size={20} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" /> : <Mail size={20} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />}
-      <div className="min-w-0"><h3 className="text-base! font-semibold">{privacy ? 'Data Protection contact' : 'Contact Courtly'}</h3><p className="mt-2 text-sm">Email <a className="wrap-anywhere" href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a>. Please do not include passwords, full payment-card details, or unnecessary sensitive information.</p></div>
+      <div className="min-w-0"><h3 className="text-base! font-semibold">{privacy ? 'Data Protection contact' : 'Contact Courtly'}</h3><p className="mt-2 text-sm">Email <a className="tap-around wrap-anywhere" href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a>. Please do not include passwords, full payment-card details, or unnecessary sensitive information.</p></div>
     </div>
   </div>;
 }
