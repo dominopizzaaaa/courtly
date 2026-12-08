@@ -16,13 +16,20 @@ import { longDate, orderState } from '@/lib/money-text';
 import { may } from '@/lib/session';
 import { usePages } from '@/lib/use-pages';
 import { credits, money } from '@/lib/utils';
+import { useAddressValue } from './use-address-value';
+
+const statuses = ['PAID', 'REFUNDED', 'PENDING', 'ALL'] as const;
+const isDate = (text: string) => /^\d{4}-\d{2}-\d{2}$/u.test(text);
 
 export function SalesPage() {
   const role = useClubRole();
-  const [status, setStatus] = useState<OrderStatus | 'ALL'>('PAID');
-  const [typed, setTyped] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  // The filters live in the address, so Back from a player or a reload keeps them.
+  const [status, setStatus] = useAddressValue<OrderStatus | 'ALL'>('status', 'PAID', statuses);
+  const [typed, setTyped] = useAddressValue('search', '');
+  const [askedFrom, setFrom] = useAddressValue('from', '');
+  const [askedTo, setTo] = useAddressValue('to', '');
+  const from = isDate(askedFrom) ? askedFrom : '';
+  const to = isDate(askedTo) ? askedTo : '';
   const search = useDeferredValue(typed.trim());
   const filter = query({ status: status === 'ALL' ? '' : status, search, from, to });
   const base = `/clubs/${role.slug}/manage`;
@@ -43,7 +50,7 @@ export function SalesPage() {
     <div className="mb-5 space-y-4">
       <Segmented label="Show" value={status} onChange={setStatus} options={[{ value: 'PAID', label: 'Paid' }, { value: 'REFUNDED', label: 'Refunded' }, { value: 'PENDING', label: 'Waiting' }, { value: 'ALL', label: 'All' }]} />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-4 sm:grid-cols-[1fr_11rem_11rem]">
-        <Field label="Search by player, item or receipt number" className="col-span-full sm:col-span-1"><input type="search" autoComplete="off" value={typed} onChange={event => setTyped(event.target.value)} /></Field>
+        <Field label="Search by player, item or receipt number" className="col-span-full sm:col-span-1"><input type="search" enterKeyHint="search" autoComplete="off" value={typed} onChange={event => setTyped(event.target.value)} /></Field>
         <Field label="From"><input type="date" max={to || undefined} value={from} onChange={event => setFrom(event.target.value)} /></Field>
         <Field label="To"><input type="date" min={from || undefined} value={to} onChange={event => setTo(event.target.value)} /></Field>
       </div>

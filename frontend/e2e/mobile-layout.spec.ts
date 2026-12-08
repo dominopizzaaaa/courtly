@@ -62,8 +62,9 @@ test('the desk reads long names whole on Today and Tables now', async ({ page })
   // The end time is the point of the line: it must not be cut off.
   expect(await until.evaluate(line => line.scrollWidth - line.clientWidth)).toBeLessThanOrEqual(0);
   await fitsScreen(page);
-  // A long club name is shortened in the top bar; More in the bottom bar keeps its word whole.
-  expect((await page.getByRole('button', { name: 'More' }).boundingBox())!.height).toBeLessThanOrEqual(48);
+  // A long club name is shortened in the top bar; More in the bottom bar keeps its word whole:
+  // an icon over one line of text (since 5.26.0), never a second line.
+  expect((await page.getByRole('button', { name: 'More' }).boundingBox())!.height).toBeLessThanOrEqual(64);
 
   await page.route(`**/api/clubs/${club}/manage/today`, async route => {
     const today: ClubToday = await (await route.fetch()).json();
@@ -342,7 +343,8 @@ test('Back asks before it throws away what was typed in a staff booking', async 
   await signIn(page, 'owner');
   await page.goto(`/manage/${club}`);
   await page.getByRole('button', { name: 'More' }).click();
-  await page.getByRole('link', { name: 'Calendar', exact: true }).click();
+  // The menu under More, not the bottom bar it covers.
+  await page.getByRole('navigation', { name: 'Club tools' }).getByRole('link', { name: 'Calendar', exact: true }).click();
   await expect(page).toHaveURL(/\/calendar/);
   await page.getByRole('button', { name: 'New booking' }).click();
   const sheet = page.getByRole('dialog', { name: 'New booking' });

@@ -15,18 +15,20 @@ import type { ClubPlayer, PlayerDetail } from '@/lib/contract';
 import { longDate } from '@/lib/money-text';
 import { usePages } from '@/lib/use-pages';
 import { credits } from '@/lib/utils';
+import { useAddressValue } from './use-address-value';
 
 export function PlayersPage() {
   const { slug } = useClubRole();
   const router = useRouter();
-  const [typed, setTyped] = useState('');
+  // Kept in the address, so Back from a player finds the same list.
+  const [typed, setTyped] = useAddressValue('search', '');
   const search = useDeferredValue(typed.trim());
   const players = usePages<ClubPlayer>(`/clubs/${slug}/manage/players${query({ search })}`);
   const [adding, setAdding] = useState(false);
   const [email, setEmail] = useState('');
   return <>
     <PageHeader title="Players" description="Everyone who has booked or bought something here, and anyone you add." actions={<Button onClick={() => { setEmail(''); setAdding(true); }}><UserPlus size={18} aria-hidden />Add a player</Button>} />
-    <Field label="Search by name, email or phone" className="mb-5 max-w-md"><input type="search" value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" /></Field>
+    <Field label="Search by name, email or phone" className="mb-5 max-w-md"><input type="search" enterKeyHint="search" value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" /></Field>
     {players.error && !players.items ? <LoadError message={players.error} retry={players.reload} /> : !players.items ? <Loading />
       : !players.items.length ? <EmptyState title={search ? `No player matches “${search}”` : 'No players yet'}>{search ? 'Check the spelling, or add them by email if they have never booked here.' : 'Players appear here after their first booking. You can also add someone by email.'}</EmptyState>
         : <Card className="py-1"><ul className="divide-y divide-line">{players.items.map(player => <li key={player.userId}>
