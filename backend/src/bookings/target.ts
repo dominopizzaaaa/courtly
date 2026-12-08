@@ -2,7 +2,7 @@ import type { Business, ClassType, CoachTier, CoachingType, PaymentMethod, Place
 import type { BookingTarget, Quote } from '../contract.js';
 import { clubWhen } from '../club-time.js';
 import { HttpError, slotTaken } from '../http.js';
-import { availableBundles } from '../money/coaching-bundles.js';
+import { assertBundleMoveTier, availableBundles } from '../money/coaching-bundles.js';
 import { creditBalance } from '../money/credits.js';
 import { judgePasses } from '../money/passes.js';
 import { passJson } from '../money/wallet.js';
@@ -48,7 +48,9 @@ export function assertBookableTime(club: Business, startAt: Date, now: Date) {
   if (startAt < earliestStart(club, now)) throw notBookable('That is too soon to book online. Please pick a later time, or contact the club.');
   throw notBookable(`You can book up to ${club.advanceDays} days ahead. Please pick an earlier date.`);
 }
-export function assertBookableLength(club: Business, minutes: number) {
+export function assertBookableLength(club: Business, minutes: number, bookedMinutes?: number) {
+  // A length staff chose may stay as it is; a new one keeps to the club's limits.
+  if (minutes === bookedMinutes) return;
   if (minutes % SLOT_MINUTES || minutes < club.minBookingMinutes || minutes > club.maxBookingMinutes) {
     throw new HttpError(400, `Bookings are ${club.minBookingMinutes / 60} to ${club.maxBookingMinutes / 60} hours, in half hours.`);
   }
@@ -109,6 +111,8 @@ export const keptTier = (method: string, kind: string, tier: { id: string; name:
   method === 'FREE' && kind === 'TABLE' && tier ? { id: tier.id, name: tier.name } : null;
 export const freeKeepsKind = (tier: { name: string }) =>
   new HttpError(409, `This booking was made free by the club, so it stays on a ${tier.name} table. Ask the club to move it to another kind.`, { code: 'FREE_KEEPS_KIND' });
+const freeKeepsLength = () =>
+  new HttpError(409, 'This booking was made free by the club, so it keeps its length. Ask the club to change it.');
 /** A membership or a booking the club made free stays free wherever it moves. */
 export const movesFree = (method: PaymentMethod) => method === 'PASS' || method === 'FREE';
 
@@ -157,11 +161,11 @@ async function assertNotAlreadyTheirs(db: Db, club: Business, user: Pick<User, '
 async function decideTarget(db: Db, club: Business, user: Pick<User, 'id'>, target: BookingTarget, now: Date, moving?: Moving): Promise<Decision> {
   const options = { now, ignoreBookingIds: moving ? [moving.bookingId] : [] };
   if (target.kind === 'CLASS') return decideClass(db, club, target.bookingId, now);
+  if (moving?.method === 'FREE' && target.minutes !== undefined && target.minutes !== moving.minutes) throw freeKeepsLength();
   const startAt = new Date(target.startAt);
   if (target.kind === 'TABLE') {
     const { minutes } = target;
-    // A length staff chose may stay as it is; a new one keeps to the club's limits.
-    if (minutes !== moving?.minutes) assertBookableLength(club, minutes);
+    assertBookableLength(club, minutes, moving?.minutes);
     assertBookableTime(club, startAt, now);
     const endAt = plus(startAt, minutes);
     const times = await loadOutletTimes(db, club, target.outletId, { startAt, endAt }, options);
@@ -201,6 +205,7 @@ async function movedCoaching(db: Db, club: Business, booked: NonNullable<Moving[
     // An old session type may have been archived since; the booking still names it.
     booked.typeId ? db.coachingType.findFirst({ where: { id: booked.typeId, businessId: club.id } }) : null,
   ]);
+  if (booked.bundle) await assertBundleMoveTier(db, club.id, booked.bundle.purchaseId, coach.tier?.id ?? null);
   return { ...terms, coach, type, tierId: booked.tierId };
 }
 

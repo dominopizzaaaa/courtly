@@ -8,7 +8,7 @@ import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockCoaches, lockOutlets, lockWallet } from '../locks.js';
-import { allotBundles, bundleStatus, lockCoachingCatalogue, notEnoughHours, redeemBundle, resizeBundlePlace, shortOfHours } from '../money/coaching-bundles.js';
+import { allotBundles, assertBundleMoveTier, bundleStatus, lockCoachingCatalogue, notEnoughHours, redeemBundle, resizeBundlePlace, shortOfHours } from '../money/coaching-bundles.js';
 import { creditBalance, spendCredits } from '../money/credits.js';
 import { formatDuration, tablesName } from '../money/format.js';
 import { claimStaffWrite, recordCounterPlaceOrder } from '../money/orders.js';
@@ -302,7 +302,7 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
     const window = { startAt: new Date(Math.min(...slots.map(slot => slot.startAt.getTime()))), endAt: new Date(Math.max(...slots.map(slot => slot.endAt.getTime()))) };
     // Without another choice every date keeps its own coach, also a stand-in.
     const changesCoach = newCoach !== null || (input.memberId === null && first.coachMemberId !== null);
-    const coachOf = (booking: FullBooking) => changesCoach ? newCoach : booking.coachMember && { memberId: booking.coachMember.id, userId: booking.coachMember.userId, name: booking.coachMember.user.name };
+    const coachOf = (booking: FullBooking) => changesCoach ? replacement : booking.coachMember && { memberId: booking.coachMember.id, userId: booking.coachMember.userId, name: booking.coachMember.user.name };
 
     const times = await loadOutletTimes(tx, club, first.outletId, window, { now: swept, ignoreBookingIds: moving.map(booking => booking.id) });
     if (!times) throw new HttpError(409, 'This outlet is closed. Open it again before moving bookings there.');
@@ -334,7 +334,11 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
       await moveBooking(tx, booking, { ...slot, tableIds, coach }, now);
       for (const place of booking.places) {
         if (place.status === 'CANCELLED') continue;
-        if (place.method === 'BUNDLE') hoursTaken.set(place.id, await resizeBundlePlace(tx, place, duration));
+        if (place.method === 'BUNDLE') {
+          const coachTierId = changesCoach ? replacement?.tier?.id : booking.coachMember?.coachTierId;
+          await assertBundleMoveTier(tx, club.id, place.bundlePurchaseId, coachTierId ?? null);
+          hoursTaken.set(place.id, await resizeBundlePlace(tx, place, duration));
+        }
         // Staff settled it, so an open question about moving is answered. A hold
         // must still end before the session starts.
         const holdExpiresAt = place.holdExpiresAt && place.holdExpiresAt > slot.startAt ? slot.startAt : place.holdExpiresAt;
