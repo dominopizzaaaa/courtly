@@ -194,26 +194,26 @@ test('a booking that fails says so in view and keeps what was typed', async ({ p
   await expect(notice).toHaveCount(0);
 });
 
-test('a coach answers a request and books a session with the player’s credits', async ({ page, browser, baseURL }) => {
+test('a player books a 1-1 at once, the coach sees it, and books a session with the player’s credits', async ({ page, browser, baseURL }) => {
   const playerPage = await browser.newPage({ baseURL });
   await signIn(playerPage, 'player'); await signIn(page, 'coach');
   const options = await (await page.request.get(`${manage}/booking-options`)).json() as BookingOptions;
   const date = someDay(5, 50); const hour = 8 + Math.floor(Math.random() * 12);
-  const request = await (await playerPage.request.post(`/api/clubs/${club}/bookings`, { data: {
-    target: { kind: 'COACHING', coachingTypeId: options.coachingTypes[0].id, memberId: options.coaches[0].memberId, outletId: options.outlets[0].id, startAt: at(date, hour) },
-    method: 'CREDITS', expectedPrice: 8000, idempotencyKey: `e2e-${Date.now()}-${Math.random()}`,
-  } })).json() as MyBooking;
-  expect(request.status).toBe('REQUESTED');
+  const target = { kind: 'COACHING', coachingTypeId: options.coachingTypes[0].id, memberId: options.coaches[0].memberId, outletId: options.outlets[0].id, startAt: at(date, hour) };
+  const book = (agreed?: boolean) => playerPage.request.post(`/api/clubs/${club}/bookings`, { data: {
+    target, method: 'CREDITS', expectedPrice: 8000, idempotencyKey: `e2e-${Date.now()}-${Math.random()}`, ...(agreed === undefined ? {} : { agreed }),
+  } });
+  // The player confirms they agreed the time with the coach; nobody answers a request any more.
+  expect((await book()).status()).toBe(400);
+  const request = await (await book(true)).json() as MyBooking;
+  expect(request.status, JSON.stringify(request)).toBe('CONFIRMED');
 
   await page.goto(`/manage/${club}`);
-  await expect(page.getByRole('heading', { name: /Waiting for an answer \(/ })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/coaching\\?club=${club}$`, 'u'));
   await expect(page.getByText('Taken this month')).toHaveCount(0);
   await accessible(page); await noSideScroll(page);
-  const when = new Intl.DateTimeFormat('en-SG', { day: 'numeric', month: 'short', timeZone: 'Asia/Singapore' }).format(new Date(request.startAt));
-  const card = page.getByRole('listitem').filter({ hasText: 'Pat Player asked for' }).filter({ hasText: when });
-  await card.getByRole('button', { name: 'Accept', exact: true }).click();
-  await expect(card).toHaveCount(0);
-  expect((await (await playerPage.request.get(`/api/me/bookings/${request.placeId}`)).json() as MyBooking).status).toBe('CONFIRMED');
+  await page.goto(`/manage/${club}/calendar?date=${date}`);
+  await expect(page.getByRole('button', { name: /^Pat Player, 1-1 coaching with Chen Coach/ }).first()).toBeVisible();
 
   // The coach's own form has no walk-ins, prices or other payments.
   const own = someDay(80, 200);

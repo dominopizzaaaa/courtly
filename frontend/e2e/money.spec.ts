@@ -262,6 +262,8 @@ test('the club credit balance stays in the header as a player navigates', async 
   await page.route('**/api/auth/me', route => signedIn
     ? route.fulfill({ json: me })
     : route.fulfill({ status: 401, json: { code: 'SIGNED_OUT', error: 'Sign in to continue.' } }));
+  // The club page also asks whether this person asked to coach there.
+  await page.route(`**/api/clubs/${CLUB}/coach-request`, route => route.fulfill({ json: null }));
   await page.route(`**/api/clubs/${CLUB}/wallet`, route => {
     walletReads++;
     return route.fulfill({ json: {

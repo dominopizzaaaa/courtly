@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.22.0** · Last updated 2026-12-08
+**Version 5.23.0** · Last updated 2026-12-08
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -31,7 +31,7 @@ Pages in `frontend/src/app` are thin and only place a component.
 | What times or tables are free | `bookings/availability.ts` | `booking/time-picker.tsx`, `table-chooser.tsx` | 4, 6 | `bookings-availability` |
 | Price of a table or session | `pricing.ts` only | `lib/booking/price-preview.ts` | 4 | `pricing`, `price-preview` |
 | A player books, moves, cancels | `bookings/target.ts`, `engine.ts`, `ending.ts` | `booking/` | 4–8 | `bookings-player`, `card-booking` |
-| Staff or coach calendar, live tables | `bookings/staff.ts`, `places.ts`, `today.ts` | `calendar/` | 4–6 | `bookings-staff` |
+| Staff or coach calendar, live tables, drag and resize | `bookings/staff.ts`, `places.ts`, `today.ts` | `calendar/` (`day-grid.tsx`, `use-block-drag.ts`, `move-confirm.tsx`) | 4–6 | `bookings-staff`, `calendar-drag` |
 | Credits and memberships | `money/credits.ts`, `passes.ts` | `money/` | 3 | `database-rules`, `money`, `owner-decisions` |
 | Buying, refunds, receipts, Stripe | `money/orders.ts`, `payments/` | `money/order-page.tsx`, `manage-money/` | 3 | `money`, `payment-*` |
 | Coach tiers, hourly 1-1 and prepaid hours | `clubs/coach-tiers.ts`, `money/coaching-bundles.ts`, `pricing.ts`, `coachingPlan()` in `bookings/target.ts` | `setup/classes/`, `booking/coaching-chooser.tsx`, `booking/confirm-booking.tsx` | 3, 6, 8 | `coaching-bundles`, `hourly-coaching` |
@@ -69,8 +69,11 @@ policy key `packageTerms` and `PACKAGE_TERMS` on stored checkout records keep th
 old name on purpose: renaming them would rewrite payment history for nothing anyone
 sees. Old addresses (`/legal/package-terms`, `/manage/<slug>/packages`) redirect.
 
-A request waiting for a coach is an `ACTIVE` booking whose only place is
-`REQUESTED`. It already holds the table and the coach.
+A request waiting for an answer is an `ACTIVE` booking whose only place is
+`REQUESTED`. It already holds the table and the coach. Since 5.23.0 only classes that
+need the club's approval create new ones: a 1-1 is booked and moved at once once the
+player sends `agreed: true` (owner decision, 2026-12-08). Code answering old 1-1
+requests and move requests stays for those already stored.
 
 ## 1. Map
 
@@ -431,6 +434,16 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.23.0 — 2026-12-08
+
+1-1 coaching no longer waits for the coach. A player ticks that they checked with
+their coach and the 1-1 is booked at once; moving one works the same way, and the
+coach is told. Players can make a table booking or an hourly 1-1 longer or shorter
+when they move it, paying the difference in credits or getting it back. Staff drag
+any booking on the day calendar to another time or table and drag its edge to change
+its length; coaches do the same with their own 1-1s, ticking that their student
+agrees, and tick the same when they book a 1-1 for a player.
 
 ### 5.22.0 — 2026-12-08
 
