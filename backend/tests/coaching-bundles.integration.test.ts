@@ -13,6 +13,41 @@ let sample: SampleClub;
 beforeAll(async () => { sample = await prisma.$transaction(tx => createSampleClub(tx)); });
 afterAll(() => prisma.$disconnect());
 
+it('clears retired bundle offers when lowering an hourly tier price', async () => {
+  const owner = await signIn(sample.owner);
+  const tiers = `/api/clubs/${sample.club.slug}/manage/coach-tiers`;
+  const before = { name: 'Tier with retired offers', price: 10_000, hourlyPrice: 10_000, memberIds: [] };
+  const { body: tier } = await owner.post(tiers).send(before).expect(201);
+  await prisma.coachTier.update({ where: { id: tier.id }, data: {
+    hourBundleMinutes: 600, hourBundleCredits: 90_000,
+    bundleTypeId: sample.coachingType.id, bundleSessions: 10, bundleCredits: 90_000,
+  } });
+
+  const { body: saved } = await owner.put(`${tiers}/${tier.id}`).send({ was: before, hourlyPrice: 8000 }).expect(200);
+  expect(saved).toMatchObject({ ...before, hourlyPrice: 8000 });
+  expect(await prisma.coachTier.findUniqueOrThrow({ where: { id: tier.id } })).toMatchObject({
+    hourBundleMinutes: null, hourBundleCredits: null,
+    bundleTypeId: null, bundleSessions: null, bundleCredits: null,
+  });
+});
+
+it('rejects another hourly price set from a per-session tier snapshot', async () => {
+  const [first, second] = await Promise.all([signIn(sample.owner), signIn(sample.owner)]);
+  const tiers = `/api/clubs/${sample.club.slug}/manage/coach-tiers`;
+  const before = { name: 'Per-session tier', price: 10_000, memberIds: [] };
+  const { body: tier } = await first.post(tiers).send(before).expect(201);
+  const url = `${tiers}/${tier.id}`;
+  const { body: unpriced } = await second.get(tiers).expect(200);
+  expect(unpriced.find((item: { id: string }) => item.id === tier.id)).not.toHaveProperty('hourlyPrice');
+
+  await first.put(url).send({ was: before, hourlyPrice: 8000 }).expect(200);
+  for (const was of [before, { ...before, hourlyPrice: null }]) {
+    const { body } = await second.put(url).send({ was, hourlyPrice: 9000 }).expect(409);
+    expect(body).toMatchObject({ code: 'CHANGED_SINCE', latest: { ...before, hourlyPrice: 8000 } });
+  }
+  expect(await prisma.coachTier.findUniqueOrThrow({ where: { id: tier.id } })).toMatchObject({ hourlyPrice: 8000 });
+});
+
 it('retires session bundle sales and preserves tier pricing and refundable sessions', async () => {
   const [owner, player] = await Promise.all([signIn(sample.owner), signIn(sample.player)]);
   const club = `/api/clubs/${sample.club.slug}`;
@@ -51,10 +86,12 @@ it('retires session bundle sales and preserves tier pricing and refundable sessi
   expect((await quote()).body.methods).toContainEqual({ method: 'BUNDLE', tierName: 'Tier 1', purchaseId: bundlePurchaseId, remaining: 10 });
 
   // Tier edits must still preserve what players already bought.
+  await prisma.coachTier.update({ where: { id: tier.id }, data: { bundleTypeId: typeId, bundleSessions: offer.sessions, bundleCredits: offer.credits } });
   await owner.put(`${manage}/coach-tiers/${tier.id}`).send({ was: input, memberIds: [] }).expect(409);
   await owner.patch(`${manage}/coaching/${typeId}`).send({ minutes: 30 }).expect(409);
   await owner.delete(`${manage}/coaching/${typeId}`).expect(409);
   await owner.put(`${manage}/coach-tiers/${tier.id}`).send({ was: { ...input, offer }, offer: null, name: 'Tier 1 renamed' }).expect(200);
+  expect((await player.post(`${club}/coaching-bundles`).send(purchase).expect(201)).body.id).toBe(bundlePurchaseId);
 
   const book = (at: string, idempotencyKey = retryKey()) => player.post(`${club}/bookings`).send({
     target: coachingTarget(sample, at), expectedPrice: input.price, method: 'BUNDLE', bundlePurchaseId, idempotencyKey, agreed: true,

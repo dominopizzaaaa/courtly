@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.26.2** · Last updated 2026-12-08
+**Version 5.26.3** · Last updated 2026-12-09
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -454,6 +454,12 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.26.3 — 2026-12-09
+
+Coach tier edits clear retired bundle offers and detect when someone else set
+an hourly price first. Coaches without booking desk access can create 1-1s up
+to the club's longest booking.
 
 ### 5.26.2 — 2026-12-08
 

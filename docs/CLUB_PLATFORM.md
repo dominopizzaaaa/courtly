@@ -251,13 +251,15 @@ tennis. Do not bring them back without an owner decision.
   hourly price for 1-1 coaching. Coaching bundle sales and setup have ended.
   Previously purchased hours and sessions stay in the player's wallet and
   remain usable with coaches in the original tier. The whole booking must fit
-  within one balance. Unused time does not expire.
+  within one balance. Unused time does not expire. Saving a tier change clears
+  its retired offers and leaves existing purchases available.
 - The production API reports `capabilities.coachTiers` and `capabilities.hourlyCoaching` in `/api/health` so
   a release can verify coach-tier support through the website as well as
-  directly. While editing a tier, staff see how many coaches are selected
-  and the savings on an optional bundle before saving. If the website
-  temporarily reaches an older API, club setup
-  explains that coach tiers are unavailable and lets the club retry.
+  directly. While editing a tier, staff see how many coaches are selected.
+  If another staff member sets an hourly price while a per-session tier is open
+  for editing, a conflicting save shows the new price and keeps what was typed.
+  If the website temporarily reaches an older API, club setup explains that
+  coach tiers are unavailable and lets the club retry.
 - A player picks a coach and any time the club is open, the coach is free at
   every club, and a suitable table is free. A 1-1 no longer waits for the coach's
   answer (owner decision, 2026-12-08): before booking, the player ticks "I have
@@ -293,8 +295,9 @@ tennis. Do not bring them back without an owner decision.
   player is told which hours paid ("Paid with 1 hour of your Senior prepaid hours"),
   and the club's history says prepaid hours were used.
   A coach's own practice is an ordinary paid table booking.
-- Without the booking desk's access a coach's own session uses one table. A coach
-  may make their own 1-1 longer or shorter, up to the club's longest booking, when
+- Without the booking desk's access a coach's own session uses one table. The
+  club's longest booking also caps new sessions and weekly series. A coach
+  may make their own 1-1 longer or shorter, up to that same length, when
   the player agrees (owner decision, 2026-12-08); what the player paid stays as it
   was, and the coach's pay follows the new length at the rate the session was booked
   with. Nobody moves a session to more than a day ago.

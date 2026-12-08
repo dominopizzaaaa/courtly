@@ -20,14 +20,14 @@ import { moveBooking, reminderFor, rememberPlayer } from './engine.js';
 import { bookingInclude, type FullBooking, type FullPlace } from './json.js';
 import { bookingName, bookingWhen, playerName, tellCancelledByClub, tellCoachAssigned, tellCoachCancelled, tellCoachMoved, tellConfirmed, tellMoved } from './news.js';
 import { assertRunsSession, audit, COACH_PAY_CHANGED, paidOut, type Actor } from './places.js';
-import { cancelHoursNow, coachById, coachingPlan, listPrice, named } from './target.js';
+import { assertBookableLength, cancelHoursNow, coachById, coachingPlan, listPrice, named } from './target.js';
 
 type Tx = Prisma.TransactionClient;
 type Method = 'FREE' | 'CREDITS' | 'COUNTER' | 'PASS' | 'BUNDLE';
 
 /**
- * What the booking desk and coaches do. They may ignore opening hours, notice,
- * length and advance limits, but never double-book a table or a coach.
+ * What the booking desk and coaches do. They may ignore opening hours, notice
+ * and advance limits, but never double-book a table or a coach.
  */
 
 /** Walk-ins are often typed in after they started. */
@@ -57,6 +57,7 @@ async function prepare(db: Db, actor: Actor, input: StaffBookingInput, now: Date
   if (!input.tableIds.length && input.kind !== 'COACHING') throw new HttpError(400, 'Please choose at least one table.');
   if (input.kind === 'TABLE' && input.method === 'PASS' && new Set(input.tableIds).size > 1) throw new HttpError(400, 'A membership covers one table at a time. Book the other tables separately.');
   const plan = await planFor(db, club, input);
+  if (!desk && plan.minutes > club.maxBookingMinutes) assertBookableLength(club, plan.minutes);
   const player = 'for' in input ? await whoFor(club, input.for, input.method) : null;
   if (plan.coach && player?.userId === plan.coach.userId) throw new HttpError(400, 'A coach can’t have a session with themselves.');
   const leftOut = new Set(input.leaveOut?.map(startAt => Date.parse(startAt)));

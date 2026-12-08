@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requirePermission, type TeamRequest } from '../access.js';
 import { recordAudit } from '../audit.js';
-import type { CoachTier, CoachTierInput } from '../contract.js';
+import type { CoachTier, CoachTierEditInput, CoachTierInput } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
 import { keepBundleCoach, lockCoachingCatalogue } from '../money/coaching-bundles.js';
@@ -20,8 +20,13 @@ const fields = z.object({
 const retiredFields = { offer: z.null().optional(), hourBundle: z.null().optional() };
 const create = fields.extend(retiredFields);
 const edit = fields.partial().extend({
-  ...retiredFields, was: fields.extend({ offer: z.unknown().optional(), hourBundle: z.unknown().optional() }),
-});
+  ...retiredFields,
+  was: fields.extend({
+    // Older editors omitted the hourly price when the tier had none.
+    hourlyPrice: cents.nullable().default(null),
+    offer: z.unknown().optional(), hourBundle: z.unknown().optional(),
+  }),
+}) satisfies z.ZodType<CoachTierEditInput, unknown>;
 const include = { members: { where: { active: true, isCoach: true }, select: { id: true }, orderBy: { id: 'asc' } } } satisfies Prisma.CoachTierInclude;
 
 function tierJson(tier: Prisma.CoachTierGetPayload<{ include: typeof include }>): CoachTier {
@@ -61,7 +66,11 @@ async function save(req: TeamRequest, tierId?: string) {
     const data = {
       name, price: row && hourlyPrice !== undefined ? row.price : price, hourlyPrice: hourlyPrice ?? null,
     };
-    const saved = row ? await tx.coachTier.update({ where: { id: row.id }, data }) : await tx.coachTier.create({ data: { ...data, businessId } });
+    const saved = row ? await tx.coachTier.update({
+      where: { id: row.id },
+      // Retired offer prices must no longer constrain tier edits.
+      data: { ...data, hourBundleMinutes: null, hourBundleCredits: null, bundleTypeId: null, bundleSessions: null, bundleCredits: null },
+    }) : await tx.coachTier.create({ data: { ...data, businessId } });
     if (patch.memberIds) {
       await tx.clubMember.updateMany({ where: { businessId, coachTierId: saved.id, id: { notIn: memberIds } }, data: { coachTierId: null } });
       await tx.clubMember.updateMany({ where: { businessId, id: { in: memberIds } }, data: { coachTierId: saved.id } });

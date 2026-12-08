@@ -385,3 +385,32 @@ test('a club sets an hourly tier price without a prepaid hours offer', async ({ 
     })).ok()).toBe(true);
   }
 });
+
+test('editing a per-session tier shows a conflicting hourly price and keeps the draft', async ({ page }, info) => {
+  const classes = '/manage/sample-club/classes';
+  const root = '/api/clubs/sample-club/manage/coach-tiers';
+  const legacy = { name: `Per-session tier ${info.project.name} ${Date.now()}`, price: 8000, memberIds: [] };
+  await signIn(page, classes, sampleOwner);
+  const created = await page.request.post(root, { data: legacy });
+  expect(created.status()).toBe(201);
+  const tier = await created.json();
+  const url = `${root}/${tier.id}`;
+  await page.reload();
+  await page.getByRole('button', { name: `Edit ${legacy.name}`, exact: true }).click();
+
+  const dialog = page.getByRole('dialog');
+  const price = dialog.getByLabel('Price per hour');
+  await price.fill('90');
+  const otherSave = await page.request.put(url, { data: { was: legacy, hourlyPrice: 8500 } });
+  expect(otherSave.status()).toBe(200);
+
+  const change = page.waitForResponse(response => response.url().endsWith(url) && response.request().method() === 'PUT');
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  const refused = await change;
+  expect(refused.request().postDataJSON()).toMatchObject({ was: { hourlyPrice: null }, hourlyPrice: 9000 });
+  expect(refused.status()).toBe(409);
+  expect(await refused.json()).toMatchObject({ code: 'CHANGED_SINCE', latest: { hourlyPrice: 8500 } });
+  await expect(dialog.getByText('Saved now', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('S$85', { exact: true })).toBeVisible();
+  await expect(price).toHaveValue('90');
+});
