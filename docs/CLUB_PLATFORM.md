@@ -26,6 +26,15 @@ tennis. Do not bring them back without an owner decision.
 - A club is created by a person, who becomes its **owner**. `ClubMember` links a
   person to a club: owner, coach (`isCoach`) and/or staff (`permissions`).
   A coach keeps playing and booking with the same login.
+- Someone who runs a club, as its owner or staff, has a **club account** view
+  (owner decision, 2026-12-08). They sign in and sign up at `/for-clubs`, start
+  in their club's tools (or a list of their clubs), and never see the player
+  site's menus: no Clubs, My bookings, Credits or Coaching. They can still open
+  club pages, for example to preview their own. Someone who only coaches stays
+  on the player side with a Coaching page. It is still one login per person.
+- Club sign-up is one guided flow: your details (the same fields as above),
+  then your club's name and address, with a confirmation email in between
+  where Courtly needs one.
 - A club starts as `DRAFT`. Someone with SETTINGS can publish it directly as
   `LIVE` once the required checklist is complete. Existing `PENDING` clubs can
   publish the same way. The server checks current setup inside the transaction
