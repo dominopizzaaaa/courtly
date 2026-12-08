@@ -25,7 +25,7 @@ export default async function ClubsPage({ searchParams }: Props) {
       {!page ? <EmptyState title="We couldn’t load the clubs" action={<Button asChild variant="outline"><a href={`/clubs${query({ search })}`}>Try again</a></Button>}>Please try again in a moment.</EmptyState>
         : page.items.length ? <><ClubGrid clubs={page.items} />{page.nextCursor && <Button asChild variant="outline" className="mt-6"><Link href={`/clubs${query({ search, cursor: page.nextCursor })}`}>More clubs</Link></Button>}</>
           : search ? <EmptyState title={`No club matches “${search}”`} action={<Button asChild variant="outline"><Link href="/clubs">See all clubs</Link></Button>}>Try a shorter name, or just the area.</EmptyState>
-            : <EmptyState title="No clubs yet" action={<Button asChild><Link href="/create-club">Create a club</Link></Button>}>Clubs show here once they take bookings on Courtly.</EmptyState>}
+            : <EmptyState title="No clubs yet" action={<Button asChild><Link href="/for-clubs/signup">Create a club</Link></Button>}>Clubs show here once they take bookings on Courtly.</EmptyState>}
     </section>
   </main>;
 }

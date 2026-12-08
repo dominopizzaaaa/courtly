@@ -21,10 +21,10 @@ test('a new owner sets up a club and publishes it', async ({ page }) => {
   // Colours fading in would fail a contrast check for no reason.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await signUp(page);
-  await page.goto('/create-club');
+  await page.goto('/for-clubs/signup');
   await page.getByLabel('Club name').fill(`Toa Payoh Table Tennis ${Date.now()}`);
   await page.getByLabel('Where do people play?').fill('1 Lorong 1, Singapore 310001');
-  await page.getByRole('button', { name: 'Create club' }).click();
+  await page.getByRole('button', { name: 'Create my club' }).click();
 
   await expect(page.getByRole('heading', { name: 'Get your club live' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Publish club' })).toBeDisabled();
@@ -299,10 +299,10 @@ test('two people editing the same package and hours never undo each other', asyn
 test('two fingers zoom the map and never turn a table', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium' || !(await page.evaluate(() => navigator.maxTouchPoints > 0)), 'needs real touch events');
   await signUp(page);
-  await page.goto('/create-club');
+  await page.goto('/for-clubs/signup');
   await page.getByLabel('Club name').fill(`Two Fingers ${Date.now()}`);
   await page.getByLabel('Where do people play?').fill('1 Lorong 1');
-  await page.getByRole('button', { name: 'Create club' }).click();
+  await page.getByRole('button', { name: 'Create my club' }).click();
   await page.waitForURL('**/settings');
   const slug = /\/manage\/([^/]+)/.exec(page.url())![1];
   expect((await page.request.post(`/api/clubs/${slug}/manage/tiers`, { data: { name: 'Normal', description: '', color: '#2f7d5b', hourlyPrice: 1200, peakPrices: [] } })).ok()).toBe(true);

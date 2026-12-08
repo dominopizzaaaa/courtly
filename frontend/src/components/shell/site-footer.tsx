@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { COURTLY_CONTACT_EMAIL, POLICY_PATHS } from '@/lib/policies';
 
 const links = [
-  { href: '/clubs', label: 'Find a club' }, { href: '/create-club', label: 'Create a club' }, { href: POLICY_PATHS.terms, label: 'Terms' },
+  { href: '/clubs', label: 'Find a club' }, { href: '/for-clubs', label: 'For clubs' }, { href: POLICY_PATHS.terms, label: 'Terms' },
   { href: POLICY_PATHS.privacy, label: 'Privacy' }, { href: '/legal', label: 'All policies' }, { href: '/security', label: 'Report a security issue' },
 ];
 export const SiteFooter = () => <footer className="mt-16 border-t border-line">

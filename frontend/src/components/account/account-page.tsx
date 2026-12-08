@@ -39,7 +39,7 @@ export function AccountPage() {
     {me.clubs.filter(usesClubTools).map(club => <RowLink key={club.slug} href={`/manage/${club.slug}`} title={club.name} detail={club.isOwner ? 'You own this club' : 'You work here'} />)}
     {!me.clubs.some(club => club.isCoach) && <Card className="sm:p-6"><h2 className="font-semibold">Coach at a club?</h2>
       <p className="mt-1 text-sm text-muted">Your coaching uses this same account. Open the club’s page and press Ask to coach here, or ask the club to invite <span className="break-all font-medium text-ink">{me.user.email}</span>. Once you’re a coach there, Coaching appears here and in the menu, with your requests, sessions, pay and coach card.</p></Card>}
-    <RowLink href="/create-club" title={me.clubs.some(club => club.isOwner) ? 'Create another club' : 'Run a club? Create it'} detail="Take bookings for your tables, classes and coaches" />
+    <RowLink href="/for-clubs/signup" title={me.clubs.some(club => club.isOwner) ? 'Create another club' : 'Run a club? Create it'} detail="Take bookings for your tables, classes and coaches" />
     <Button variant="outline" size="lg" className="w-full" busy={leaving} onClick={() => void leave()}><LogOut size={18} aria-hidden />Sign out</Button>
   </div>;
 }

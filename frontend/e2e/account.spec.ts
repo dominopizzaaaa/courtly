@@ -66,7 +66,7 @@ test('sign up, look around the account, sign out and sign in again', async ({ pa
   await page.reload();
   await expect(page.getByLabel('Phone')).toHaveValue('+65 8765 4321');
   await expect(reminders).not.toBeChecked();
-  await expect(page.getByRole('link', { name: /Run a club\? Create it/u })).toHaveAttribute('href', '/create-club');
+  await expect(page.getByRole('link', { name: /Run a club\? Create it/u })).toHaveAttribute('href', '/for-clubs/signup');
   await expectGoodPage(page, 'account');
 
   await page.getByRole('link', { name: /^Security/u }).click();

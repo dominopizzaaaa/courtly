@@ -1,6 +1,5 @@
-import type { Metadata } from 'next';
-import { CreateClub } from '@/components/setup/create-club';
-import { RequireSignIn } from '@/components/shell/require-sign-in';
+import { redirect } from 'next/navigation';
+import { CLUB_SIGNUP_PATH } from '@/lib/club-paths';
 
-export const metadata: Metadata = { title: 'Create your club', description: 'Set up your table tennis club on Courtly.', robots: { index: false, follow: false } };
-export default function Page() { return <RequireSignIn><CreateClub /></RequireSignIn>; }
+/** The old address, from links and emails: creating a club now starts on the club sign-up. */
+export default function Page() { redirect(CLUB_SIGNUP_PATH); }

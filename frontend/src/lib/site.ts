@@ -23,5 +23,5 @@ export function siteOrigin(env: Record<string, string | undefined> = process.env
 
 /** Pages anyone may read without signing in, and that should appear in search results. */
 export const PUBLIC_PAGE_PATHS: readonly string[] = [
-  '/', '/clubs', '/signup', '/login', '/legal', ...POLICY_DOCUMENTS.map(document => document.path), '/security',
+  '/', '/clubs', '/signup', '/login', '/for-clubs', '/for-clubs/signup', '/for-clubs/login', '/legal', ...POLICY_DOCUMENTS.map(document => document.path), '/security',
 ];

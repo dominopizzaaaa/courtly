@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.25.1** · Last updated 2026-12-08
+**Version 5.26.0** · Last updated 2026-12-08
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -41,6 +41,7 @@ Pages in `frontend/src/app` are thin and only place a component.
 | Club page and public club list | `clubs/site.ts`, `settings.ts` | `club/`, `home/` | 1 | `clubs-setup` |
 | Coaches, staff, invitations, roles | `access.ts`, `clubs/team*.ts`, `invites.ts`, `coach-requests.ts` | `setup/team/`, `club/ask-to-coach.tsx` | 2 | `clubs-team`, `clubs-changes`, `coach-requests` |
 | Sign-up, sign-in, security | `auth.ts`, `account-security.ts` | `auth/`, `account-security/` | 2 | `register`, `account-security` |
+| Club front door, club sign-up and sign-in (`/for-clubs`) | `auth.ts`, `clubs/create.ts` | `club-auth/`, `auth/use-login.tsx`, `auth/use-signup.tsx`, `setup/create-club.tsx` | 2 | `club-auth`, `club-auth` (e2e) |
 | Approving clubs | `admin.ts`, sign-in in `admin-session.ts` | `admin/` | 2 | `admin-*` |
 | Alerts and emails | `notify.ts`, then the sender (`bookings/news.ts`, `money/`) | `account/notifications.tsx` | | `outbound-*` |
 | Repeated work | the area's `jobs.ts` | | | `*-jobs` |
@@ -115,6 +116,7 @@ frontend/               Next.js App Router, Tailwind
   src/components/ui/    Button, Dialog, Field, Card, Badge, Notice, EmptyState …
   src/components/map/   FloorMap: the one drawing of tables
   src/components/calendar/ Today, calendar, tables now, booking form and drawer
+  src/components/club-auth/ The club side's front door (/for-clubs), its sign-up in steps and sign-in, on deep ink
   src/components/shell/ Player header, club workspace shell. `club-nav.ts`'s menu table also decides who may open each page
   src/components/setup/ Club setup pages and the map editor. Its state is the pure reducer in map/editor-state.ts
   src/components/admin/ Operator console at /admin
@@ -251,6 +253,12 @@ frontend/               Next.js App Router, Tailwind
   It never sees the player menus: `/` sends it to `clubWorkspaceHref()`, and on player pages
   (its own club page, say) the header only offers the way back (owner decision, 2026-12-08).
   Someone who only coaches keeps the player site and Coaching.
+- Clubs come in through their own pages: `/for-clubs`, `/for-clubs/signup` (You → Your club → Confirm
+  email when Courtly can send one) and `/for-clubs/login`, in `ClubAuthShell`, never the player header.
+  Both sign-ups share `useSignup`/`SignupFields` and both sign-ins `useLogin`; only where they go differs.
+  Club sign-in goes to `next`, else `clubSignInDestination()` (the club's workspace), else says the
+  account runs no club. A club typed before the email is confirmed waits in that tab for that account
+  (`keepClubDraft()`), never with a password. `/create-club` redirects to the club sign-up.
 - Both shells carry the one `AccountMenu` (`shell/account-menu.tsx`) and Sign out. A player's
   lists their bookings, credits and Coaching; a club account's lists its clubs, account settings
   and notifications. Put a link for everyone there, not in one shell only.
@@ -446,6 +454,15 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.26.0 — 2026-12-08
+
+Clubs have their own side (owner decision). Owners and staff work in a club workspace: a deep
+ink sidebar with the club's name, status and a switcher on wide screens, and a bottom bar of
+Today, Calendar, Tables now, Players and More on phones. They no longer see the player menus
+(Clubs, My bookings, Credits, Coaching); `/` opens their club, or `/manage` lists several. Clubs
+come in through `/for-clubs`, with its own sign-in and a sign-up in steps (you, your club, then
+confirming the email where needed). `/create-club` leads there.
 
 ### 5.25.1 — 2026-12-08
 
