@@ -123,7 +123,7 @@ const create = z.discriminatedUnion('kind', [
   z.object({ ...common, kind: z.literal('TABLE'), minutes, for: bookFor, method: z.enum([...staffMethod.options, 'PASS']), price: cents.optional() }).strict(),
   z.object({ ...common, kind: z.literal('BLOCK'), minutes: longMinutes, title: z.string().trim().max(120) }).strict(),
   z.object({ ...common, kind: z.literal('CLASS'), classTypeId: id, memberId: id.nullable() }).strict(),
-  z.object({ ...common, kind: z.literal('COACHING'), ...coachingLength, memberId: id, for: bookFor, method: staffMethod, price: bookingCents.optional() }).strict(),
+  z.object({ ...common, kind: z.literal('COACHING'), ...coachingLength, memberId: id, for: bookFor, method: z.enum([...staffMethod.options, 'BUNDLE']), price: bookingCents.optional() }).strict(),
 ]).refine(value => value.kind !== 'COACHING' || oneCoachingLength(value), 'Choose one coaching length.') satisfies z.ZodType<StaffBookingInput, unknown>;
 const move = z.object({ startAt: instant, minutes: longMinutes.optional(), tableIds, memberId: id.nullable().optional(), series: z.boolean(), was: z.object({ startAt: instant, endAt: instant, tableIds, memberId: id.nullable() }).strict().optional() }).strict() satisfies z.ZodType<StaffMoveInput, unknown>;
 const cancel = z.object({ reason, series: z.boolean() }).strict() satisfies z.ZodType<StaffCancelInput, unknown>;

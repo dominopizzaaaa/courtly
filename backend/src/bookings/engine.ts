@@ -4,7 +4,7 @@ import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockCoaches, lockOutlets, lockWallet } from '../locks.js';
-import { lockCoachingCatalogue, redeemBundle } from '../money/coaching-bundles.js';
+import { lockCoachingCatalogue, redeemBundle, resizeBundlePlace } from '../money/coaching-bundles.js';
 import { creditBalance, spendCredits } from '../money/credits.js';
 import { formatCredits, tableName } from '../money/format.js';
 import { openPlaceOrder } from '../money/orders.js';
@@ -233,6 +233,8 @@ async function moveOwnPlace(tx: Tx, user: User, booking: FullBooking, place: Ful
     if (await creditBalance(tx, holder, now) < extra) throw new HttpError(409, `This costs ${formatCredits(extra)} more than yours, and you don’t have enough credits.`, { code: 'NOT_ENOUGH_CREDITS' });
     await spendCredits(tx, holder, extra, place.id, null, now);
   } else if (price < place.price) await giveBack(tx, booking, place, null, now, place.price - price);
+  // Prepaid hours by the minute: a new length takes from or gives back to the same package.
+  if (place.method === 'BUNDLE' && decision.kind === 'COACHING') await resizeBundlePlace(tx, place, decision.minutes);
 
   const coach = decision.kind === 'COACHING' ? { memberId: decision.coach.memberId, userId: decision.coach.userId, coachPay: decision.coachPay, coachHourlyPay: decision.coachHourlyPay } : undefined;
   await moveBooking(tx, booking, { startAt, endAt, tableIds: [decision.table.id], coach }, now);

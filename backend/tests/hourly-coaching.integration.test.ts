@@ -288,17 +288,17 @@ describe('moving an hourly 1-1', () => {
     expect([unticked.status, unticked.body.error]).toEqual([400, 'Please confirm you have checked this with your coach.']);
     expect(lengthOf((await bookingOf(session.placeId)).booking)).toBe(60);
   });
-  it('keeps the length of a session paid from a bundle', async () => {
+  it('pays a new length of a session paid from a bundle with the same bundle', async () => {
     await prisma.coachingBundlePurchase.update({ where: { id: bundlePurchaseId }, data: { remainingMinutes: 600 } });
     const at = clubHour(sample, 13, 10).at;
     const session = await book(at, 60, 8000, { method: 'BUNDLE', bundlePurchaseId });
-    expect((await quoteMoving(session.placeId, at, 90)).status).toBe(409);
-    const refused = await move(session.placeId, { startAt: at, minutes: 90, expectedPrice: 0 });
-    expect([refused.status, refused.body.error]).toEqual([409, 'Keep the length of a session paid for with a coaching bundle.']);
+    expect((await quoteMoving(session.placeId, at, 90).expect(200)).body).toMatchObject({ price: 0, movingBundle: { extraMinutes: 30, remainingMinutes: 540, enough: true } });
+    expect((await move(session.placeId, { startAt: at, minutes: 90, expectedPrice: 0 })).body).toMatchObject({ price: 0 });
+    expect(await remainingMinutes()).toBe(600 - 90);
     const later = clubHour(sample, 13, 12).at;
-    expect((await quoteMoving(session.placeId, later, 60).expect(200)).body.price).toBe(0);
+    expect((await quoteMoving(session.placeId, later, 90).expect(200)).body.price).toBe(0);
     expect((await move(session.placeId, { startAt: later, expectedPrice: 0 })).body).toMatchObject({ startAt: later, price: 0 });
-    expect(await remainingMinutes()).toBe(600 - 60);
+    expect(await remainingMinutes()).toBe(600 - 90);
   });
   it('lets a coach change the length of their own 1-1, and nobody else’s', async () => {
     const at = clubHour(sample, 14, 10).at;

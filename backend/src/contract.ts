@@ -247,9 +247,11 @@ export type Quote = {
   /** A table or 1-1 this person already has here at an overlapping time, so they
    *  don't book twice by accident. Never the booking being moved. */
   overlapping: (Pick<MyBooking, 'placeId' | 'kind' | 'title' | 'startAt' | 'endAt' | 'tables' | 'coachName' | 'guestName'> & { status: PlaceStatus }) | null;
-  /** Moving a 1-1 paid with prepaid hours by the minute to another length: the same
-   *  package pays the difference. `extraMinutes` above 0 is taken from it, below 0 is
-   *  given back. `enough` false refuses the move (NOT_ENOUGH_HOURS). Absent otherwise. */
+  /** Moving a 1-1 paid with prepaid hours by the minute (present for every such move,
+   *  `extraMinutes` 0 when it keeps its length): the same package pays the difference.
+   *  `extraMinutes` above 0 is taken from it, below 0 is given back. `remainingMinutes`
+   *  is what the package has now. `enough` false refuses the move (NOT_ENOUGH_HOURS).
+   *  Absent otherwise. */
   movingBundle?: { extraMinutes: number; remainingMinutes: number; enough: boolean };
 };
 /** TIER: another kind of table. DATES: before it starts or after it ends. TIME:

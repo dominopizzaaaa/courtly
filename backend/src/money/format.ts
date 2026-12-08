@@ -38,3 +38,9 @@ const clock = (minute: number) => {
 /** "Mon, Tue, Wed, 8 am to 12 pm" */
 export const formatWindow = (window: { weekdays: number[]; startMinute: number; endMinute: number }) =>
   `${window.weekdays.length === 7 ? 'Every day' : [...window.weekdays].sort((a, b) => a - b).map(day => days[day]).join(', ')}, ${clock(window.startMinute)} to ${clock(window.endMinute)}`;
+/** "1 hour", "1 hour 30 minutes", "30 minutes": prepaid 1-1 time in messages. */
+export const formatDuration = (minutes: number) => {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours ? `${hours} hour${hours === 1 ? '' : 's'}` : '', rest ? `${rest} minute${rest === 1 ? '' : 's'}` : ''].filter(Boolean).join(' ') || '0 minutes';
+};

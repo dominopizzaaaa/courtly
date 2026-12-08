@@ -74,7 +74,9 @@ export async function decide(db: Db, club: Business, user: Pick<User, 'id'>, tar
  * are the place's, because what a move costs starts from them. */
 export type Moving = { placeId: string; bookingId: string; tableIds: string[]; cancelHours: number | null; keepTier: { id: string; name: string } | null;
   method: PaymentMethod; price: number; minutes: number;
-  coaching?: { typeId: string | null; outletId: string; memberId: string; userId: string; minutes: number; tierId: string | null; price: number; coachPay: number; coachHourlyPay: number | null; bundle: boolean };
+  coaching?: { typeId: string | null; outletId: string; memberId: string; userId: string; minutes: number; tierId: string | null; price: number; coachPay: number; coachHourlyPay: number | null;
+    /** Paid from prepaid time: `minutes` is how much of the package it holds, null for an older per-session bundle. */
+    bundle: { purchaseId: string; minutes: number | null } | null };
 };
 const movingBookingSelect = {
   kind: true, startAt: true, endAt: true, outletId: true, coachMemberId: true, coachUserId: true, coachingTypeId: true, coachPay: true, coachHourlyPay: true,
@@ -84,12 +86,12 @@ type MovingBooking = Prisma.BookingGetPayload<{ select: typeof movingBookingSele
 export async function movingPlace(db: Db, club: Business, userId: string | undefined, placeId: string | null | undefined): Promise<Moving | undefined> {
   const place = userId && placeId ? await db.place.findFirst({
     where: { id: placeId, userId, businessId: club.id, status: 'CONFIRMED' },
-    select: { id: true, bookingId: true, cancelHours: true, method: true, price: true, booking: { select: movingBookingSelect } },
+    select: { id: true, bookingId: true, cancelHours: true, method: true, price: true, bundlePurchaseId: true, bundleMinutesUsed: true, booking: { select: movingBookingSelect } },
   }) : null;
   return place ? movingOf(place.booking, place) : undefined;
 }
 /** The same, from a booking already read under its locks. */
-export function movingOf(booking: MovingBooking, place: Pick<Place, 'id' | 'bookingId' | 'cancelHours' | 'method' | 'price'>): Moving {
+export function movingOf(booking: MovingBooking, place: Pick<Place, 'id' | 'bookingId' | 'cancelHours' | 'method' | 'price' | 'bundlePurchaseId' | 'bundleMinutesUsed'>): Moving {
   const minutes = (booking.endAt.getTime() - booking.startAt.getTime()) / MINUTE;
   const first = booking.tables[0]?.table;
   return {
@@ -97,7 +99,8 @@ export function movingOf(booking: MovingBooking, place: Pick<Place, 'id' | 'book
     keepTier: keptTier(place.method, booking.kind, first && { id: first.tierId, name: first.tier.name }), method: place.method, price: place.price, minutes,
     ...(booking.kind === 'COACHING' && booking.coachMemberId && booking.coachUserId && { coaching: {
       typeId: booking.coachingTypeId, outletId: booking.outletId, memberId: booking.coachMemberId, userId: booking.coachUserId, minutes,
-      tierId: booking.coachingType?.tierId ?? null, price: place.price, coachPay: booking.coachPay, coachHourlyPay: booking.coachHourlyPay, bundle: place.method === 'BUNDLE',
+      tierId: booking.coachingType?.tierId ?? null, price: place.price, coachPay: booking.coachPay, coachHourlyPay: booking.coachHourlyPay,
+      bundle: place.method === 'BUNDLE' && place.bundlePurchaseId ? { purchaseId: place.bundlePurchaseId, minutes: place.bundleMinutesUsed } : null,
     } }),
   };
 }
@@ -113,19 +116,20 @@ export const movesFree = (method: PaymentMethod) => method === 'PASS' || method 
  * What a player's 1-1 costs and pays once moved (owner decision, 2026-12-08). The
  * quote and the move both ask this, so the price shown is the price taken. Keeping
  * its length keeps its price and pay. A new length costs what booking it would
- * now, and the coach is paid the rate recorded on the booking for it. A bundle
- * paid for its length, and an old session type is one length only.
+ * now, and the coach is paid the rate recorded on the booking for it. Prepaid
+ * hours stay its payment: the same package pays the difference in time
+ * (resizeBundlePlace()), so the price stays 0. An older per-session bundle paid for
+ * its length, and an old session type is one length only.
  */
 export async function movedCoachingTerms(db: Db, club: Business, booked: NonNullable<Moving['coaching']>, minutes: number) {
   if (minutes === booked.minutes) return { minutes, price: booked.price, coachPay: booked.coachPay, coachHourlyPay: booked.coachHourlyPay };
-  if (booked.bundle) throw new HttpError(409, 'Keep the length of a session paid for with a coaching bundle.');
+  if (booked.bundle && booked.bundle.minutes === null) throw new HttpError(409, 'Keep the length of a session paid for with a coaching bundle.');
   if (booked.typeId) throw new HttpError(409, 'This kind of session keeps its length. Cancel it and book a new one to change how long it is.');
   if (minutes > club.maxBookingMinutes) throw new HttpError(400, 'Choose a shorter coaching session.');
+  const coachPay = booked.coachHourlyPay !== null ? hourlyAmount(booked.coachHourlyPay, minutes) : booked.coachPay;
+  if (booked.bundle) return { minutes, price: booked.price, coachHourlyPay: booked.coachHourlyPay, coachPay };
   const plan = await coachingPlan(db, club, { memberId: booked.memberId, minutes });
-  return {
-    minutes, price: plan.price, coachHourlyPay: booked.coachHourlyPay,
-    coachPay: booked.coachHourlyPay !== null ? hourlyAmount(booked.coachHourlyPay, minutes) : booked.coachPay,
-  };
+  return { minutes, price: plan.price, coachHourlyPay: booked.coachHourlyPay, coachPay };
 }
 
 /** Someone who goes back from the payment page must not read that a stranger
@@ -294,13 +298,18 @@ export async function quote(db: Db, club: Business, user: Pick<User, 'id'>, targ
   const { price } = decision;
   const tier = decision.kind === 'COACHING' ? decision.coach.tier : null;
   const holder = { businessId: club.id, userId: user.id };
-  const [balance, card, passes, overlapping, bundles] = await Promise.all([
+  const movingBundle = moving?.coaching?.bundle;
+  const [balance, card, passes, overlapping, bundles, movingPackage] = await Promise.all([
     creditBalance(db as Parameters<typeof creditBalance>[0], { businessId: club.id, userId: user.id }, now),
     takesCards(db, club, price),
     decision.kind === 'TABLE' ? judgePasses(db as Parameters<typeof judgePasses>[0], club, user.id, { tierId: decision.table.tierId, startAt: decision.startAt, minutes: decision.minutes }, { from: now, ignorePlaceId: moving?.placeId }) : [],
     overlappingPlace(db, club, user.id, decision, now, moving),
     decision.kind === 'COACHING' && tier && !moving ? availableBundles(db, holder, tier.id, decision.coachingType?.id ?? null, decision.minutes) : [],
+    decision.kind === 'COACHING' && movingBundle?.minutes != null ? db.coachingBundlePurchase.findUnique({ where: { id: movingBundle.purchaseId }, select: { remainingMinutes: true } }) : null,
   ]);
+  // Always there when moving a 1-1 paid with prepaid hours by the minute: 0 extra keeps its length.
+  const extraMinutes = decision.kind === 'COACHING' && movingBundle?.minutes != null ? decision.minutes - movingBundle.minutes : 0;
+  const remainingMinutes = movingPackage?.remainingMinutes ?? 0;
   const offer = decision.kind === 'COACHING' && tier && !moving && !bundles.length ? currentBundleOffer(tier, decision.coachingType?.id ?? null) : null;
   const enough = balance >= price;
   const byCredits = { method: 'CREDITS' as const, balance, enough };
@@ -315,6 +324,7 @@ export async function quote(db: Db, club: Business, user: Pick<User, 'id'>, targ
     ],
     needsApproval: decision.needsApproval, freeCancelUntil: freeCancelUntil(club, decision.kind, decision.startAt, moving?.cancelHours).toISOString(),
     refusedPasses: passes.flatMap(({ pass, refusal }) => refusal ? [{ pass: passJson(pass), reason: refusal }] : []), overlapping,
+    ...(movingPackage && { movingBundle: { extraMinutes, remainingMinutes, enough: extraMinutes <= remainingMinutes } }),
   };
 }
 

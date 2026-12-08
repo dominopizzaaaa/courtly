@@ -8,9 +8,9 @@ import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockCoaches, lockOutlets, lockWallet } from '../locks.js';
-import { lockCoachingCatalogue } from '../money/coaching-bundles.js';
+import { allotBundles, lockCoachingCatalogue, notEnoughHours, redeemBundle, resizeBundlePlace } from '../money/coaching-bundles.js';
 import { creditBalance, spendCredits } from '../money/credits.js';
-import { tablesName } from '../money/format.js';
+import { formatDuration, tablesName } from '../money/format.js';
 import { claimStaffWrite, recordCounterPlaceOrder } from '../money/orders.js';
 import { usablePasses } from '../money/passes.js';
 import { coachedTerms, hourlyAmount, SLOT_MINUTES } from '../pricing.js';
@@ -23,7 +23,7 @@ import { assertRunsSession, audit, COACH_PAY_CHANGED, paidOut, type Actor } from
 import { cancelHoursNow, coachById, coachingPlan, listPrice, named } from './target.js';
 
 type Tx = Prisma.TransactionClient;
-type Method = 'FREE' | 'CREDITS' | 'COUNTER' | 'PASS';
+type Method = 'FREE' | 'CREDITS' | 'COUNTER' | 'PASS' | 'BUNDLE';
 
 /**
  * What the booking desk and coaches do. They may ignore opening hours, notice,
@@ -48,7 +48,8 @@ async function prepare(db: Db, actor: Actor, input: StaffBookingInput, now: Date
   const { club, member } = actor;
   const desk = can(member, 'BOOKINGS');
   if (!desk && !(input.kind === 'COACHING' && member.isCoach && input.memberId === member.id)) throw new HttpError(403, 'Coaches can only book their own 1-1 sessions. Ask the booking desk for anything else.');
-  if (!desk && input.kind === 'COACHING' && input.method !== 'CREDITS') throw new HttpError(403, 'Coaches can only book with the player’s credits. Ask the booking desk to take another payment.');
+  // A coach books with what the player already has: credits, or prepaid hours (owner decision, 2026-12-08).
+  if (!desk && input.kind === 'COACHING' && input.method !== 'CREDITS' && input.method !== 'BUNDLE') throw new HttpError(403, 'Coaches can only book with the player’s credits or prepaid hours. Ask the booking desk to take another payment.');
   if (!desk) assertOneTable(input.tableIds);
   const first = new Date(input.startAt);
   if (!isOnGrid(club, first)) throw new HttpError(400, `Start times are every ${SLOT_MINUTES} minutes.`);
@@ -67,7 +68,9 @@ async function prepare(db: Db, actor: Actor, input: StaffBookingInput, now: Date
 }
 type Prepared = Awaited<ReturnType<typeof prepare>>;
 
-/** Tables, prices and clashes for every date. Read it under the locks to book. */
+/** Tables, prices and clashes for every date. Read it under the locks to book.
+ * `bundleIds` are the player's packages for the coach's tier that would pay each
+ * date in full, whichever way staff chose to pay. */
 async function workOut(db: Db, club: Business, input: StaffBookingInput, { plan, player, slots, window }: Prepared, now: Date) {
   const times = await loadOutletTimes(db, club, input.outletId, window, { now });
   if (!times) throw new HttpError(404, 'Outlet not found');
@@ -75,7 +78,7 @@ async function workOut(db: Db, club: Business, input: StaffBookingInput, { plan,
   const commitments = plan.coach ? await loadCommitments(db, plan.coach.userId, window, { now, google: false }) : [];
   const { clashes, tablesAt } = findClashes(club, slots, { times, tables, pickFrom: plan.tierId, coachAt: () => plan.coach && { name: plan.coach.name, commitments } });
   const prices = slots.map((slot, index) => {
-    if (!('method' in input) || input.method === 'FREE' || input.method === 'PASS') return 0;
+    if (!('method' in input) || input.method === 'FREE' || input.method === 'PASS' || input.method === 'BUNDLE') return 0;
     if (input.method === 'COUNTER' && input.price !== undefined) return input.price;
     return input.kind === 'TABLE' ? listPrice(club, tablesAt[index]!, slot.startAt, plan.minutes) : plan.price;
   });
@@ -90,15 +93,19 @@ async function workOut(db: Db, club: Business, input: StaffBookingInput, { plan,
   const total = prices.reduce((sum, price) => sum + price, 0);
   // Only ever "enough" or "not enough": coaches may not know the balance.
   const enough = 'method' in input && input.method === 'CREDITS' ? await creditBalance(db as Tx, { businessId: club.id, userId: player!.userId! }, now) >= total : null;
+  // Prepaid hours pay a whole session or nothing, so only yes or no, like `enough`.
+  const bundleIds = input.kind === 'COACHING' && player?.userId
+    ? await allotBundles(db as Tx, { businessId: club.id, userId: player.userId }, plan.coachTierId, plan.coachingTypeId, plan.minutes, slots.length) : null;
+  const prepaidHours = bundleIds ? bundleIds.every(Boolean) : null;
   const closed = slots.flatMap(slot => { const closure = times.closureDuring(slot); return closure ? [{ startAt: slot.startAt, text: `${clubWhen(club, slot.startAt)}${closure.reason ? ` (${closure.reason})` : ''}` }] : []; });
-  return { clashes, closed, tablesAt, prices, passIds, total, enough };
+  return { clashes, closed, tablesAt, prices, passIds, total, enough, bundleIds, prepaidHours };
 }
 
 export async function previewByStaff(actor: Actor, input: StaffBookingInput): Promise<StaffBookingPreview> {
   const now = new Date();
   const prepared = await prepare(prisma, actor, input, now);
-  const { clashes, closed, prices, total, enough } = await workOut(prisma, actor.club, input, prepared, now);
-  return { total, enough, clashes: clashes.map(clashJson), closed: closed.map(clashJson), each: prepared.slots.map((slot, index) => ({ startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(), price: prices[index]! })) };
+  const { clashes, closed, prices, total, enough, prepaidHours } = await workOut(prisma, actor.club, input, prepared, now);
+  return { total, enough, prepaidHours, clashes: clashes.map(clashJson), closed: closed.map(clashJson), each: prepared.slots.map((slot, index) => ({ startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(), price: prices[index]! })) };
 }
 
 /** Book several dates at once, or none: every date that clashes is named, and
@@ -115,9 +122,11 @@ export async function createByStaff(actor: Actor, input: StaffBookingInput): Pro
     if (player?.userId) await lockWallet(tx, club.id, player.userId);
     const prepared = await prepare(tx, actor, input, now);
     const { plan, slots } = prepared;
-    const { clashes, tablesAt, prices, passIds, enough } = await workOut(tx, club, input, prepared, now);
+    const { clashes, tablesAt, prices, passIds, enough, bundleIds, prepaidHours } = await workOut(tx, club, input, prepared, now);
     if (clashes.length) throw clashError(clashes, 'Nothing was booked.');
     if (enough === false) throw notEnough();
+    const byBundle = 'method' in input && input.method === 'BUNDLE';
+    if (byBundle && !prepaidHours) throw notEnoughHours(slots.length > 1 ? 'The player’s prepaid hours for this coach don’t cover every date in full. Nothing was booked. Use their credits instead, or book fewer dates.' : undefined);
 
     const seriesId = slots.length > 1 ? randomUUID() : null;
     const ids: string[] = [];
@@ -129,24 +138,25 @@ export async function createByStaff(actor: Actor, input: StaffBookingInput): Pro
         tables: { create: tablesAt[index]!.map(table => ({ tableId: table.id, ...slot })) },
       } });
       ids.push(booking.id);
-      if (player && 'method' in input) await addConfirmedPlace(tx, actor, booking.id, player, input.method, prices[index]!, now, passIds[index]);
+      if (player && 'method' in input) await addConfirmedPlace(tx, actor, booking.id, player, input.method, prices[index]!, now, passIds[index], byBundle ? { purchaseId: bundleIds![index]!, tierId: plan.coachTierId!, coachingTypeId: plan.coachingTypeId, minutes: plan.minutes } : undefined);
       await enqueueCalendarSync(tx, booking.id);
     }
     const firstBooking = await reload(tx, ids[0]!);
     if (player && player.userId !== user.id) await tellConfirmed(tx, firstBooking, firstBooking.places[0]!, ids.length - 1);
     await tellCoachAssigned(tx, firstBooking, ids.length, user.id, now);
-    await audit(tx, actor, firstBooking, 'BOOKING_CREATED', `Booked ${bookingName(firstBooking)}${player ? ` for ${playerName(firstBooking.places[0]!)}` : ''}, ${bookingWhen(firstBooking)}${ids.length > 1 ? `, and ${ids.length - 1} more weekly` : ''}`);
+    await audit(tx, actor, firstBooking, 'BOOKING_CREATED', `Booked ${bookingName(firstBooking)}${player ? ` for ${playerName(firstBooking.places[0]!)}` : ''}, ${bookingWhen(firstBooking)}${ids.length > 1 ? `, and ${ids.length - 1} more weekly` : ''}${byBundle ? ', paid with their prepaid hours' : ''}`);
     return ids;
   });
 }
 
-type Plan = { minutes: number; price: number; coachPay: number; coachHourlyPay: number | null; capacity: number | null; tierId: string | null; coach: { memberId: string; userId: string; name: string } | null };
+/** `tierId` is the kind of table; `coachTierId` the coach's tier, whose prepaid hours pay a 1-1. */
+type Plan = { minutes: number; price: number; coachPay: number; coachHourlyPay: number | null; capacity: number | null; tierId: string | null; coachTierId: string | null; coachingTypeId: string | null; coach: { memberId: string; userId: string; name: string } | null };
 async function planFor(db: Db, club: Business, input: StaffBookingInput): Promise<Plan> {
-  const plain = { price: 0, coachPay: 0, coachHourlyPay: null, capacity: null, tierId: null, coach: null };
+  const plain = { price: 0, coachPay: 0, coachHourlyPay: null, capacity: null, tierId: null, coachTierId: null, coachingTypeId: null, coach: null };
   if (input.kind === 'TABLE' || input.kind === 'BLOCK') return { ...plain, minutes: input.minutes };
   if (input.kind === 'COACHING') {
-    const { price, coachPay, coachHourlyPay, minutes, tierId, coach } = await coachingPlan(db, club, input);
-    return { ...plain, price, coachPay, coachHourlyPay, minutes, tierId, coach };
+    const { price, coachPay, coachHourlyPay, minutes, tierId, coach, type } = await coachingPlan(db, club, input);
+    return { ...plain, price, coachPay, coachHourlyPay, minutes, tierId, coach, coachTierId: coach.tier?.id ?? null, coachingTypeId: type?.id ?? null };
   }
   const type = await db.classType.findFirst({ where: { id: input.classTypeId, businessId: club.id, active: true }, include: { coachRates: true } });
   if (!type) throw new HttpError(404, 'That kind of class is no longer offered.');
@@ -160,7 +170,7 @@ type Player = { userId: string | null; guestName: string; guestAge: number | nul
 /** Only people this club already knows; anyone else is typed as a walk-in. */
 async function whoFor(club: Business, who: BookFor, method: Method): Promise<Player> {
   if ('walkIn' in who) {
-    if (method === 'CREDITS' || method === 'PASS') throw new HttpError(400, `A walk-in has no ${method === 'PASS' ? 'membership' : 'credits'}. Choose a player, or another way to pay.`);
+    if (method === 'CREDITS' || method === 'PASS' || method === 'BUNDLE') throw new HttpError(400, `A walk-in has no ${method === 'PASS' ? 'membership' : method === 'BUNDLE' ? 'prepaid hours' : 'credits'}. Choose a player, or another way to pay.`);
     return { userId: null, guestName: who.walkIn, guestAge: null };
   }
   if (!await prisma.clubPlayer.findUnique({ where: { businessId_userId: { businessId: club.id, userId: who.userId } } })) throw new HttpError(404, 'Player not found');
@@ -168,10 +178,15 @@ async function whoFor(club: Business, who: BookFor, method: Method): Promise<Pla
 }
 const notEnough = () => new HttpError(409, 'This player does not have enough credits for this.', { code: 'NOT_ENOUGH_CREDITS' });
 
-async function addConfirmedPlace(tx: Tx, actor: Actor, bookingId: string, player: Player, method: Method, price: number, now: Date, passId: string | null = null) {
+type BundleUse = { purchaseId: string; tierId: string; coachingTypeId: string | null; minutes: number };
+async function addConfirmedPlace(tx: Tx, actor: Actor, bookingId: string, player: Player, method: Method, price: number, now: Date, passId: string | null = null, bundle?: BundleUse) {
   const { kind } = await tx.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { kind: true } });
+  // The conditional decrement is the last word on what the package still holds.
+  const bundleFields = method === 'BUNDLE' && bundle
+    ? await redeemBundle(tx, { businessId: actor.club.id, userId: player.userId! }, bundle.purchaseId, bundle.tierId, bundle.coachingTypeId, bundle.minutes).catch(() => { throw notEnoughHours(); })
+    : {};
   const place = await tx.place.create({ data: {
-    businessId: actor.club.id, bookingId, ...player, status: 'CONFIRMED', method, price, passId, cancelHours: kind === 'BLOCK' ? null : cancelHoursNow(actor.club, kind),
+    businessId: actor.club.id, bookingId, ...player, status: 'CONFIRMED', method, price: method === 'BUNDLE' ? 0 : price, passId, ...bundleFields, cancelHours: kind === 'BLOCK' ? null : cancelHoursNow(actor.club, kind),
   } });
   if (player.userId) await rememberPlayer(tx, actor.club.id, player.userId);
   const booking = await reload(tx, bookingId);
@@ -231,7 +246,8 @@ function assertMayChange(actor: Actor, bookings: FullBooking[]) {
   if (!mayChange(actor, bookings)) throw new HttpError(403, 'Coaches can only change their own 1-1 sessions. Ask the booking desk for anything else.');
 }
 
-/** Moving never changes what anyone paid, also when the length changes. */
+/** Moving never changes what anyone paid, also when the length changes, except a
+ * 1-1 paid with prepaid hours by the minute: its package pays the new length. */
 export async function moveByStaff(actor: Actor, bookingId: string, input: StaffMoveInput) {
   const { club } = actor;
   const to = new Date(input.startAt);
@@ -271,8 +287,9 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
     const moving = bookings.filter(booking => booking.status === 'ACTIVE');
     if (moving.some(booking => booking.coachPayoutId)) throw paidOut();
     const requestedMinutes = input.minutes;
+    // An older per-session bundle paid for one length.
     if (requestedMinutes && moving.some(booking => booking.endAt.getTime() - booking.startAt.getTime() !== requestedMinutes * MINUTE
-      && booking.places.some(place => place.status !== 'CANCELLED' && place.method === 'BUNDLE'))) {
+      && booking.places.some(place => place.status !== 'CANCELLED' && place.method === 'BUNDLE' && place.bundleMinutesUsed === null))) {
       throw new HttpError(409, 'Keep the length of a session paid for with a coaching bundle.');
     }
     const shift = shiftBetween(club, first.startAt, to);
@@ -298,6 +315,8 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
 
     // Later dates first when moving later, so none lands on one still to move.
     const changed = new Set<string>();
+    /** Prepaid minutes each place took (below 0: gave back) for its new length. */
+    const hoursTaken = new Map<string, number>();
     const order = moving.map((booking, index) => ({ booking, slot: slots[index]! }));
     if (to > first.startAt) order.reverse();
     for (const { booking, slot } of order) {
@@ -314,6 +333,7 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
       await moveBooking(tx, booking, { ...slot, tableIds, coach }, now);
       for (const place of booking.places) {
         if (place.status === 'CANCELLED') continue;
+        if (place.method === 'BUNDLE') hoursTaken.set(place.id, await resizeBundlePlace(tx, place, duration));
         // Staff settled it, so an open question about moving is answered. A hold
         // must still end before the session starts.
         const holdExpiresAt = place.holdExpiresAt && place.holdExpiresAt > slot.startAt ? slot.startAt : place.holdExpiresAt;
@@ -321,9 +341,9 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
       }
       if (slot.startAt.getTime() !== booking.startAt.getTime() || slot.endAt.getTime() !== booking.endAt.getTime() || changesTables(booking, tableIds)) changed.add(booking.id);
     }
-    for (const { booking, place, more } of oncePerPerson(moving.filter(candidate => changed.has(candidate.id)), actor.user.id)) {
+    for (const { booking, place, more, placeIds } of oncePerPerson(moving.filter(candidate => changed.has(candidate.id)), actor.user.id)) {
       const moved = await reload(tx, booking.id);
-      await tellMoved(tx, moved, placeIn(moved, place.id), booking.startAt, now, more);
+      await tellMoved(tx, moved, placeIn(moved, place.id), booking.startAt, now, more, placeIds.reduce((sum, id) => sum + (hoursTaken.get(id) ?? 0), 0));
     }
     const after = await reload(tx, first.id);
     for (const [coachUserId, theirs] of byCoach(moving)) {
@@ -332,7 +352,8 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
       else if (coachUserId !== newCoach?.userId && coachUserId !== actor.user.id) await tellCoachCancelled(tx, theirs[0]!, theirs.length, coachUserId, '', now);
     }
     if (changesCoach) await tellCoachAssigned(tx, after, moving.length, actor.user.id, now);
-    if (changed.size || changesCoach) await audit(tx, actor, after, 'BOOKING_MOVED', `Moved ${bookingName(first)} from ${bookingWhen(first)} to ${bookingWhen(after)}${moving.length > 1 ? `, and ${moving.length - 1} later dates` : ''}`);
+    const hours = [...hoursTaken.values()].reduce((sum, minutes) => sum + minutes, 0);
+    if (changed.size || changesCoach) await audit(tx, actor, after, 'BOOKING_MOVED', `Moved ${bookingName(first)} from ${bookingWhen(first)} to ${bookingWhen(after)}${moving.length > 1 ? `, and ${moving.length - 1} later dates` : ''}${hours ? `, ${hours > 0 ? 'taking' : 'giving back'} ${formatDuration(Math.abs(hours))} of prepaid hours` : ''}`);
   });
   return bookingId;
 }

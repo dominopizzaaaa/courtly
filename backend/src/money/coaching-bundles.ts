@@ -78,6 +78,47 @@ export async function redeemBundle(tx: Tx, holder: Holder, id: string | undefine
   throw new HttpError(409, 'That bundle doesn’t cover this booking. Check how much you have left or choose another way to pay.', { code: 'QUOTE_CHANGED' });
 }
 
+/** The player's packages for one tier, oldest first, allotted to each date in turn: a
+ * date takes the first package with time left for the whole session, and what one date
+ * took is not offered to the next. Never split. `null` for a date nothing covers. Staff
+ * and coaches book with it; redeemBundle() is still the last word. */
+export async function allotBundles(db: Tx, holder: Holder, tierId: string | null, coachingTypeId: string | null, minutes: number, dates: number) {
+  const none = Array.from({ length: dates }, () => null as string | null);
+  if (!tierId) return none;
+  const purchases = await db.coachingBundlePurchase.findMany({
+    where: usableBundle(holder, tierId, coachingTypeId, minutes), orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { id: true, remaining: true, remainingMinutes: true },
+  });
+  const left = new Map(purchases.map(purchase => [purchase.id, coachingTypeId ? purchase.remaining : purchase.remainingMinutes ?? 0]));
+  const need = coachingTypeId ? 1 : minutes;
+  return none.map(() => {
+    const found = purchases.find(purchase => left.get(purchase.id)! >= need);
+    if (!found) return null;
+    left.set(found.id, left.get(found.id)! - need);
+    return found.id;
+  });
+}
+export const notEnoughHours = (message = 'The player’s prepaid hours for this coach don’t cover the whole session. Use their credits instead.') =>
+  new HttpError(409, message, { code: 'NOT_ENOUGH_HOURS' });
+
+/** A place paid with prepaid time by the minute that becomes `minutes` long takes the
+ * extra from its own package or gives the difference back to it (owner decision,
+ * 2026-12-08). The caller holds the holder's wallet lock. An older per-session bundle
+ * keeps its length, and so does nothing else here. Answers the minutes taken (below 0: given back). */
+export async function resizeBundlePlace(tx: Tx, place: { id: string; bundlePurchaseId: string | null; bundleMinutesUsed: number | null }, minutes: number) {
+  if (!place.bundlePurchaseId || place.bundleMinutesUsed === null || minutes === place.bundleMinutesUsed) return 0;
+  if (minutes > 24 * 60) throw new HttpError(400, 'A 1-1 paid with prepaid hours can be at most 24 hours long.');
+  const extra = minutes - place.bundleMinutesUsed;
+  const changed = await tx.coachingBundlePurchase.updateMany({
+    where: { id: place.bundlePurchaseId, ...(extra > 0 && { remainingMinutes: { gte: extra } }) },
+    data: extra > 0 ? { remainingMinutes: { decrement: extra } } : { remainingMinutes: { increment: -extra } },
+  });
+  if (!changed.count) throw notEnoughHours('There aren’t enough prepaid hours left in this package for the longer session. Keep its length, or cancel it and book again with credits.');
+  await tx.place.update({ where: { id: place.id }, data: { bundleMinutesUsed: minutes } });
+  place.bundleMinutesUsed = minutes;
+  return extra;
+}
+
 // A future cancellation or a late cancellation the desk can reverse may
 // put a session back in a bundle that currently has zero available.
 const canStillUse = (): Prisma.CoachingBundlePurchaseWhereInput => ({ OR: [

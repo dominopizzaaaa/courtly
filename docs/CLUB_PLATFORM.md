@@ -266,8 +266,22 @@ tennis. Do not bring them back without an owner decision.
   start; credits come back in full on a decline or expiry; by card they are paid
   after acceptance, and the coach hears when it is paid. Nothing new makes them.
 - A coach or admin can book a session for a player directly, outside opening
-  hours too. A coach may only do this when the player has enough credits; the
-  coach sees only "enough" or "not enough". The table costs the coach nothing.
+  hours too. A coach pays it with what the player already has: their prepaid hours
+  or their credits, after ticking that the player agrees (the tick is on the form
+  only). The coach sees only "enough" or "not enough", never how much is left.
+  The table costs the coach nothing.
+- Prepaid hours (owner decision, 2026-12-08): a coach or the desk may pay a 1-1 with
+  the player's own package for the coach's tier at this club (the tier the coach is in
+  when it is booked), when it has time left for the whole session; each date of a
+  weekly booking takes the oldest package that still covers it, and two dates never
+  count the same time. A session is never split between a package and credits: if no
+  package covers it, the coach uses the player's credits for all of it, and if those
+  are not enough either, nothing is booked (`NOT_ENOUGH_HOURS`, `NOT_ENOUGH_CREDITS`).
+  A weekly booking that a package does not cover on every date is refused as a whole.
+  The staff form's preview says whether the player's prepaid hours cover every date
+  (`prepaidHours`), so it can offer them first. Walk-ins have no prepaid hours. The
+  player is told which hours paid ("Paid with 1 hour of your Senior prepaid hours"),
+  and the club's history says prepaid hours were used.
   A coach's own practice is an ordinary paid table booking.
 - Without the booking desk's access a coach's own session uses one table. A coach
   may make their own 1-1 longer or shorter, up to the club's longest booking, when
@@ -310,8 +324,15 @@ After it: nothing is returned, and a pass booking still counts for that day.
 Admins can always return credits or refund a card.
 Bundle time (or an older bundle's session) comes back to the same bundle when a cancellation
 normally gives everything back, when a coach declines, or when a request expires.
-The desk can also give it back after a late cancellation. Moving a session paid from
-a bundle keeps the same redemption and length.
+The desk can also give it back after a late cancellation. A session paid with
+prepaid hours by the minute may change length when the player, its coach or the desk
+moves it (owner decision, 2026-12-08): a longer one takes the extra time from the same
+package (refused with `NOT_ENOUGH_HOURS` when it lacks it, never topped up with
+credits), a shorter one gives the difference back to it, and the time recorded on the
+place follows, so a later cancellation returns the right amount. Its price stays 0.
+The player's move quote shows what the package pays (`movingBundle`), and a player
+told of a move by the coach or desk reads how much time came from or went back to
+their prepaid hours. An older per-session bundle keeps its redemption and length.
 Returned credits whose lot has expired get 30 more days.
 Before the limit a player can move a table booking or a 1-1 at once (owner
 decision, 2026-12-08). A 1-1 moves only after the player ticks "I have checked with
@@ -322,7 +343,8 @@ club's longest booking and its opening hours. A 1-1 that keeps its length keeps 
 price; a new length costs what booking it would now. A table costs its list price at
 the new time and length. The difference is taken from credits (refused when there
 are not enough) or comes back as credits, and the quote for the move shows exactly
-that price. Bundle sessions and older per-session 1-1 types keep their length.
+that price. A 1-1 paid with prepaid hours pays a new length in hours, as above.
+Older per-session bundle sessions and older per-session 1-1 types keep their length.
 Classes are cancelled and rebooked. If the club or coach cancels, the
 player always gets everything back. That includes one person the club takes out of
 a class in its own name while the class goes on. Someone who asks staff to cancel counts as

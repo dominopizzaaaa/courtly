@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { clubSpan, clubWhen } from '../club-time.js';
-import { formatCredits, tableName, tablesName } from '../money/format.js';
+import { formatCredits, formatDuration, tableName, tablesName } from '../money/format.js';
 import { notify, teamWith, type Notice } from '../notify.js';
 import { kindName, type FullBooking, type FullPlace } from './json.js';
 import { freeCancelUntil } from './target.js';
@@ -45,9 +45,22 @@ function toKnow(booking: FullBooking, place: FullPlace) {
   return `${booking.outlet.address ? ` ${booking.outlet.address}.` : ''}${until > new Date() ? ` Free to cancel until ${clubWhen(booking.business, until)}.` : ''}`;
 }
 
+/** "Paid with 1 hour 30 minutes of your Senior prepaid hours.": a coach or the desk
+ * may spend them for the player, who should not be surprised to find them gone. */
+async function paidWith(tx: Tx, place: FullPlace, moreDates: number) {
+  if (place.method !== 'BUNDLE' || !place.bundlePurchaseId) return '';
+  const purchase = await tx.coachingBundlePurchase.findUnique({ where: { id: place.bundlePurchaseId }, select: { tier: { select: { name: true } } } });
+  const tier = purchase ? `${purchase.tier.name} ` : '';
+  const each = moreDates ? ' for each date' : '';
+  return place.bundleMinutesUsed !== null
+    ? ` Paid with ${formatDuration(place.bundleMinutesUsed)} of your ${tier}prepaid hours${each}.`
+    : ` Paid with one session of your ${tier}coaching bundle${each}.`;
+}
+
 /** The place is booked: by the player, by staff, after payment or after a yes. */
-export const tellConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace, moreDates = 0) => toPlayer(tx, booking, place, {
-  type: 'BOOKING_CONFIRMED', title: `Booked: ${bookingName(booking)}`, body: `${where(booking)}${andLater(moreDates, 'more weekly date')}.${place.guestName ? ` For ${place.guestName}.` : ''}${toKnow(booking, place)}`,
+export const tellConfirmed = async (tx: Tx, booking: FullBooking, place: FullPlace, moreDates = 0) => toPlayer(tx, booking, place, {
+  type: 'BOOKING_CONFIRMED', title: `Booked: ${bookingName(booking)}`,
+  body: `${where(booking)}${andLater(moreDates, 'more weekly date')}.${place.guestName ? ` For ${place.guestName}.` : ''}${await paidWith(tx, place, moreDates)}${toKnow(booking, place)}`,
   email: { key: `confirmed:${place.id}` }, onlyWhile: { placeId: place.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
 });
 export const tellCoachConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace) => toTeam(tx, booking, coachOf(booking, null), {
@@ -137,8 +150,11 @@ export async function tellDeskPlayerLeft(tx: Tx, booking: FullBooking, place: Fu
   });
 }
 
-export const tellMoved = (tx: Tx, booking: FullBooking, place: FullPlace, from: Date, at: Date, moreDates = 0) => toPlayer(tx, booking, place, {
-  type: 'BOOKING_MOVED', title: `Moved: ${bookingName(booking)}`, body: `Now ${where(booking)}. It was ${clubWhen(booking.business, from)}.${moreDates ? ` ${moreDates} later ${moreDates === 1 ? 'date' : 'dates'} moved too.` : ''}`,
+/** `prepaidMinutes`: what a new length took from their prepaid hours, below 0 what came back. */
+const hoursText = (minutes: number) => minutes > 0 ? ` ${formatDuration(minutes)} more came from your prepaid hours.`
+  : minutes < 0 ? ` ${formatDuration(-minutes)} went back to your prepaid hours.` : '';
+export const tellMoved = (tx: Tx, booking: FullBooking, place: FullPlace, from: Date, at: Date, moreDates = 0, prepaidMinutes = 0) => toPlayer(tx, booking, place, {
+  type: 'BOOKING_MOVED', title: `Moved: ${bookingName(booking)}`, body: `Now ${where(booking)}. It was ${clubWhen(booking.business, from)}.${moreDates ? ` ${moreDates} later ${moreDates === 1 ? 'date' : 'dates'} moved too.` : ''}${hoursText(prepaidMinutes)}`,
   email: { key: `moved:${place.id}:${at.getTime()}` }, onlyWhile: { placeId: place.id, status: ['REQUESTED', 'AWAITING_PAYMENT', 'CONFIRMED'], startAt: booking.startAt.toISOString() },
 });
 /** Only moves asked for before 2026-12-08 can still be refused or lapse. */
