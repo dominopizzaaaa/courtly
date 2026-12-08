@@ -215,6 +215,10 @@ tennis. Do not bring them back without an owner decision.
   the offer affect future sales. The club keeps a coach in the tier and keeps
   the session type available at the promised length and table type while
   purchased sessions can still be used or restored.
+- The production API reports `capabilities.coachTiers` in `/api/health` so
+  a release can verify coach-tier support through the website as well as
+  directly. If the website temporarily reaches an older API, club setup
+  explains that coach tiers are unavailable and lets the club retry.
 - A player picks a coach and any time the club is open, the coach is free at
   every club, and a suitable table is free. The table and coach are held.
   The coach (or an admin) accepts or declines. Unanswered requests end after 24

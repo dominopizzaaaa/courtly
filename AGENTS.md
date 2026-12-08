@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.18.0** · Last updated 2026-12-08
+**Version 5.18.1** · Last updated 2026-12-08
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -330,11 +330,12 @@ credentials into it, its issues, its pull requests, or its CI logs.
 - Pushing `main` deploys the website to production. The API is **not** connected
   to GitHub and is deployed by hand. The owner has approved releasing Courtly
   work once checks pass; not live Stripe keys, spending, or deleting data.
-- **Release order:** merge the branch onto a clean checkout of `origin/main`, run
-  `vercel deploy --prod` in `backend` (its build migrates the database), check
-  that `/api/health` says `"schema":"ready"`, then merge the pull request and try
-  the live site. The Vercel CLI is at
-  `~/.local/share/vercel-cli/node_modules/.bin/vercel` on the owner's Mac.
+- **Release order:** prepare the release on a clean checkout based on
+  `origin/main`. For API changes, run `vercel deploy --prod` in `backend`
+  (its build migrates the database). Confirm `"schema":"ready"` and any new
+  capability at `/api/health` through both the API and website domains before
+  pushing or merging to `main`. Then check the changed feature on the live site.
+  The Vercel CLI is at `~/.local/share/vercel-cli/node_modules/.bin/vercel`.
 - The original Railway project was deleted on 2026-10-29 with its database; no
   backup was found. `backend/railway.toml` remains for
   hosts that keep a process alive. Do not recreate Railway services: they cost
@@ -423,6 +424,11 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.18.1 — 2026-12-08
+
+Coach tiers report a temporary outage when the website is ahead of the API.
+API readiness reports whether the deployed API supports coach tiers.
 
 ### 5.18.0 — 2026-12-08
 

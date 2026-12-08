@@ -24,6 +24,8 @@ it('sells a tier bundle once, applies tier pricing, and restores only refundable
   }));
   const before = await balanceOf(sample, sample.player.id);
   const input = { name: 'Tier 1', price: 10_000, memberIds: [sample.coachMember.id], offer: { coachingTypeId: typeId, sessions: 10, credits: 90_000 } };
+  const health = await request(app).get('/api/health').expect(200);
+  expect(health.body).toMatchObject({ schema: 'ready', capabilities: { coachTiers: true } });
   const { body: tier } = await owner.post(`${manage}/coach-tiers`).send(input).expect(201);
   const start = clubHour(sample, 6, 10).at;
   const target = coachingTarget(sample, start);

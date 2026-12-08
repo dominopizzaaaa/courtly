@@ -76,6 +76,7 @@ app.get('/api/health', async (_req, res) => {
     res.json({
       ok: true, service: 'courtly', database: 'connected', schema: 'ready',
       capabilities: {
+        coachTiers: true,
         payments: config.payments.mode !== 'stripe' ? config.payments.mode
           : liveCheckoutBlockReasons().length ? 'stripe-blocked'
             : config.payments.publishableKey.startsWith('pk_live_') ? 'stripe-live' : 'stripe-test',

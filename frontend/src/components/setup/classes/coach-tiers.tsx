@@ -5,7 +5,7 @@ import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CheckRow, Field, MoneyInput } from '@/components/ui/form';
 import { EmptyState, LoadError, Loading } from '@/components/ui/surface';
-import { apiPost, apiPut } from '@/lib/api';
+import { api, ApiError, apiPost, apiPut } from '@/lib/api';
 import type { ClubMember, CoachTier, CoachTierInput, EditInput, ManageCoachingType } from '@/lib/contract';
 import { useApi } from '@/lib/use-api';
 import { credits, duration, money } from '@/lib/utils';
@@ -17,12 +17,24 @@ import { asTyped, useItemForm } from '../use-item-form';
 type Session = Pick<ManageCoachingType, 'id' | 'name' | 'minutes'>;
 type Coach = Pick<ClubMember, 'id' | 'name'>;
 
+async function loadCoachTiers(path: string) {
+  try {
+    return await api<CoachTier[]>(path);
+  } catch (cause) {
+    // The website and API may be on different versions during a release.
+    if (cause instanceof ApiError && cause.status === 404 && cause.message === 'Route not found') {
+      throw new Error('Coach tiers are temporarily unavailable. Try again in a few minutes.');
+    }
+    throw cause;
+  }
+}
+
 export function CoachTiers({ slug, coaches, coachesError, reloadCoaches, sessions, archivedSessions }: {
   slug: string; coaches: Coach[] | null; coachesError: string | null; reloadCoaches: () => unknown;
   sessions: Session[]; archivedSessions: Array<Pick<Session, 'id' | 'name'>>;
 }) {
   const base = `/clubs/${slug}/manage/coach-tiers`;
-  const list = useApi<CoachTier[]>(base);
+  const list = useApi(base, { load: loadCoachTiers });
   const [editing, setEditing] = useState<CoachTier | 'new' | null>(null);
   const sessionNames = new Map([...sessions, ...archivedSessions].map(session => [session.id, session.name]));
   const coachNames = new Map(coaches?.map(coach => [coach.id, coach.name]));
