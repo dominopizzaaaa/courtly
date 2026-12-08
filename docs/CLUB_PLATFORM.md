@@ -252,6 +252,8 @@ tennis. Do not bring them back without an owner decision.
   spends club credits up front, and each booking with any coach in that tier uses
   its own length from the bundle (`Place.bundleMinutesUsed`). A bundle only pays a
   booking it fully covers. Unused time does not expire and shows in the wallet.
+  Players can see the offers on the club’s 1-1 coaching page and buy with club
+  credits before choosing a coach or a time. The club page links to these offers.
   Changes to the offer affect future sales only. Older session bundles keep working
   until used; setting an hourly price on their tier ends their sale.
 - The production API reports `capabilities.coachTiers` and `capabilities.hourlyCoaching` in `/api/health` so

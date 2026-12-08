@@ -384,6 +384,32 @@ test('1-1: buy a coaching bundle, use a session, then get it back', async ({ pag
   await expect(page.getByText('22 credits', { exact: true })).toBeVisible();
 });
 
+test('buy prepaid hours from a club without choosing a lesson time', async ({ page }) => {
+  test.skip(!usesFixtures, 'needs a club that sells prepaid hours');
+  fake!.balance = 45_000;
+  const path = `/c/${hourlyClubSlug}`;
+  await page.goto(path);
+  await page.getByRole('link', { name: 'Prepaid 1-1 hours' }).click();
+  const offers = page.getByRole('region', { name: 'Prepaid 1-1 hours' });
+  await expect(offers.getByRole('region', { name: 'Tier 1' })).toContainText('3 hours for 210 credits, saving 90 credits.');
+  await expect(offers.getByRole('link', { name: 'Sign in to buy prepaid hours' })).toBeVisible();
+  await offers.getByRole('link', { name: 'Sign in to buy prepaid hours' }).click();
+  await fillSignIn(page);
+  await page.waitForURL(url => url.pathname === `${path}/coaching`);
+  await expectGoodPage(page, 'prepaid coaching offers');
+
+  for (const balance of [240, 30]) {
+    await offers.getByRole('button', { name: 'Buy prepaid hours for Tier 1' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Buy for 210 credits' }).click();
+    await expect(offers.getByText(`Your balance here: ${balance} credits`)).toBeVisible();
+  }
+  expect(fake!.bundleRemaining).toBe(360);
+  expect(fake!.bookings).toHaveLength(0);
+  await expect(offers.getByText('You need 180 credits more to buy this bundle.')).toBeVisible();
+  await offers.getByRole('link', { name: 'View your wallet' }).click();
+  await expect(page.getByText('Tier 1 · 6 hours left')).toBeVisible();
+});
+
 test('hourly 1-1: buy prepaid hours, use 90 minutes, then get them back', async ({ page }) => {
   test.skip(!usesFixtures, 'needs a club that sells prepaid hours');
   await signIn(page, `/c/${hourlyClubSlug}/confirm?${new URLSearchParams({ kind: 'coaching', date: day, minutes: '90', coach: 'coach-chen', outlet: 'outlet-bm', start: `${day}T02:00:00.000Z` })}`);

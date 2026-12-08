@@ -120,6 +120,8 @@ export type ClubSite = {
   classTypes: ClassType[];
   coachingTypes: CoachingType[];
   coaches: CoachCard[];
+  /** Prepaid 1-1 hours offered by tiers with an active coach. */
+  coachingHourOffers?: CoachingHourOffer[];
   packages: PackageOffer[];
   passPlans: PassPlan[];
   /** False hides every "pay by card" button. */
@@ -170,6 +172,9 @@ export type CoachTierInput = {
   offer: { coachingTypeId: string; sessions: number; credits: number } | null;
 };
 export type CoachTier = CoachTierInput & { id: string };
+export type CoachingHourOffer = {
+  tierId: string; tierName: string; hourlyPrice: number; minutes: number; credits: number; memberIds: string[];
+};
 export type BuyCoachingBundleInput = {
   tierId: string; coachingTypeId?: string; expectedSessions?: number; expectedMinutes?: number; expectedCredits: number; idempotencyKey: string;
 };

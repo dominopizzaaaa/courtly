@@ -24,6 +24,10 @@ const hourlyRate = 10_000;
 const hourlyClub: ClubSite = {
   ...club, slug: hourlyClubSlug, coachingTypes: [],
   coaches: [{ ...club.coaches[0]!, tierName: 'Tier 1', hourlyPrice: hourlyRate }],
+  coachingHourOffers: [{
+    tierId: coachingHoursBundle.tierId, tierName: coachingHoursBundle.tierName, hourlyPrice: hourlyRate,
+    minutes: coachingHoursBundle.minutes, credits: coachingHoursBundle.credits, memberIds: [club.coaches[0]!.memberId],
+  }],
 };
 const bundlePurchaseId = 'coaching-bundle-1';
 const hourlyMove = (booking: MyBooking) => booking.club.slug === hourlyClubSlug;
