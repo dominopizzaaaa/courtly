@@ -244,10 +244,12 @@ test('on a phone the menu opens wherever the page is scrolled to', async ({ page
   await signIn(page, 'owner');
   await page.goto(`/manage/${club}/settings`);
   await page.getByRole('heading', { name: 'History of changes' }).scrollIntoViewIfNeeded();
-  await page.getByRole('button', { name: 'Menu' }).click();
-  await expect(page.getByRole('link', { name: 'Calendar' })).toBeInViewport();
+  await page.getByRole('button', { name: 'More' }).click();
+  const menu = page.getByRole('dialog');
+  await expect(menu.getByRole('link', { name: 'Calendar' })).toBeInViewport();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('link', { name: 'Calendar' })).toBeHidden();
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole('button', { name: 'More' })).toBeFocused();
 });
 
 test('tables now shows who is playing and takes a walk-in', async ({ page }) => {

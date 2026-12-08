@@ -3,42 +3,20 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Banknote, Bell, CalendarDays, CreditCard, ExternalLink, GraduationCap, LayoutDashboard, Map, Menu, Package, Radio, ReceiptText, Settings, UserCog, UserRound, Users, Wallet, X } from 'lucide-react';
+import { Bell, EyeOff, X } from 'lucide-react';
 import { CourtlyLogo } from '@/components/courtly-logo';
-import { Badge, EmptyState, Loading, Notice, PageHeader } from '@/components/ui/surface';
+import { Button } from '@/components/ui/button';
+import { EmptyState, Loading, PageHeader } from '@/components/ui/surface';
+import type { Me, MyClubRole } from '@/lib/contract';
+import { clubWorkspaceHref, coachingHref, may, runsAClub, usesClubTools, useSession } from '@/lib/session';
+import { cn } from '@/lib/utils';
 import { AccountMenu } from './account-menu';
+import { ClubMenu } from './club-menu';
+import { itemAt, visible } from './club-nav';
+import { ClubSwitcher } from './club-switcher';
+import { ClubTabBar } from './club-tab-bar';
 import { RequireSignIn } from './require-sign-in';
 import { SkipLink } from './skip-link';
-import type { ClubPermission, MyClubRole } from '@/lib/contract';
-import { coachingHref, may, usesClubTools, useSession } from '@/lib/session';
-import { cn } from '@/lib/utils';
-
-type Item = { path: string; label: string; icon: typeof Map; needs?: ClubPermission[]; coach?: boolean };
-/** Every club tool, and who sees it in the menu and may open its page. `needs` is any one of the permissions;
- * `coach` also shows it to coaches. No `needs` means everyone on the team. */
-const groups: Array<{ label: string; items: Item[] }> = [
-  { label: 'Every day', items: [
-    { path: '', label: 'Today', icon: LayoutDashboard },
-    { path: '/live', label: 'Tables now', icon: Radio, needs: ['BOOKINGS'] },
-    { path: '/calendar', label: 'Calendar', icon: CalendarDays },
-    { path: '/players', label: 'Players', icon: Users, needs: ['PLAYERS'] },
-    { path: '/my-pay', label: 'My pay', icon: Banknote, needs: [], coach: true },
-    { path: '/my-coach-page', label: 'My coach page', icon: UserRound, needs: [], coach: true },
-  ] },
-  { label: 'Money', items: [
-    { path: '/orders', label: 'Sales', icon: ReceiptText, needs: ['MONEY'] },
-    { path: '/coach-pay', label: 'Coach pay', icon: Wallet, needs: ['MONEY'] },
-    { path: '/payments', label: 'Online payment', icon: CreditCard, needs: ['MONEY'] },
-  ] },
-  { label: 'Set up', items: [
-    { path: '/tables', label: 'Outlets and tables', icon: Map, needs: ['CATALOGUE'] },
-    { path: '/classes', label: 'Classes and 1-1', icon: GraduationCap, needs: ['CATALOGUE'] },
-    { path: '/top-ups', label: 'Credit top-ups and memberships', icon: Package, needs: ['CATALOGUE'] },
-    { path: '/team', label: 'Coaches and staff', icon: UserCog, needs: ['TEAM'] },
-    { path: '/settings', label: 'Club page and rules', icon: Settings, needs: ['SETTINGS'] },
-  ] },
-];
-const visible = (role: MyClubRole, item: Item) => !item.needs || (item.coach && role.isCoach) || item.needs.some(permission => role.permissions.includes(permission));
 
 const RoleContext = createContext<MyClubRole | null>(null);
 /** Gives club screens a role outside the club tools, as the Coaching page does. */
@@ -50,6 +28,11 @@ export function useClubRole() {
   return role;
 }
 
+/**
+ * The club workspace: a professional tool, not the player site (owner decision, 2026-12-08).
+ * A wide screen has an ink sidebar with the club, its menu and the account; a phone has an ink
+ * bar on top and the daily tools at the bottom, with More for the whole menu.
+ */
 export function ManageShell({ slug, children }: { slug: string; children: ReactNode }) {
   return <RequireSignIn><Shell slug={slug}>{children}</Shell></RequireSignIn>;
 }
@@ -57,11 +40,19 @@ export function ManageShell({ slug, children }: { slug: string; children: ReactN
 function Shell({ slug, children }: { slug: string; children: ReactNode }) {
   const { me } = useSession();
   const pathname = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
-  const menuButton = useRef<HTMLButtonElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const backToMore = useRef(false);
+  // Closed with Escape or its own button, the menu gives the focus back to More once More shows again.
+  const closeMenu = () => { backToMore.current = true; setOpen(false); };
   useEffect(() => {
+    if (open) closeButton.current?.focus();
+    else if (backToMore.current) moreButton.current?.focus();
+    backToMore.current = false;
     if (!open) return;
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { setOpen(false); menuButton.current?.focus(); } };
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') closeMenu(); };
     // On a wide screen the menu is always beside the page, so nothing may stay
     // switched off behind it when a phone is turned or a window made wider.
     const wide = window.matchMedia('(min-width: 64rem)');
@@ -69,7 +60,6 @@ function Shell({ slug, children }: { slug: string; children: ReactNode }) {
     document.addEventListener('keydown', close); wide.addEventListener('change', widened);
     return () => { document.removeEventListener('keydown', close); wide.removeEventListener('change', widened); };
   }, [open]);
-  const router = useRouter();
   const base = `/manage/${slug}`;
   const role = me?.clubs.find(club => club.slug === slug);
   // Someone who only coaches works from the Coaching page; links and emails still say /manage.
@@ -78,43 +68,77 @@ function Shell({ slug, children }: { slug: string; children: ReactNode }) {
     if (coachOnly) router.replace(coachingHref(slug, pathname.slice(base.length), window.location.search));
   }, [coachOnly, router, slug, pathname, base]);
   if (!me || coachOnly) return <Loading />;
-  if (!role) return <main className="mx-auto max-w-xl px-4 py-16"><EmptyState title="You’re not on this club’s team" action={<Link href="/clubs" className="font-semibold underline">See clubs</Link>}>Ask the club owner to invite {me.user.email}.</EmptyState></main>;
-  const isOpen = (path: string) => (path ? pathname === base + path || pathname.startsWith(`${base}${path}/`) : pathname === base);
+  if (!role) return <NotOnTeam me={me} />;
   // Someone can type an address their menu does not show. The API refuses
   // anyway; this says so in words before the page tries.
-  const here = groups.flatMap(group => group.items).find(item => isOpen(item.path));
+  const here = itemAt(pathname, base);
   const allowed = !here || visible(role, here);
-  const nav = <nav aria-label="Club tools" className="space-y-6" onClick={() => setOpen(false)}>
-    {groups.map(group => ({ ...group, items: group.items.filter(item => visible(role, item)) })).filter(group => group.items.length).map(group => <div key={group.label}>
-      <p className="px-3 text-xs font-semibold text-muted">{group.label}</p>
-      <ul className="mt-1.5 space-y-0.5">{group.items.map(({ path, label, icon: Icon }) => {
-        const active = isOpen(path);
-        return <li key={path}><Link href={base + path} aria-current={active ? 'page' : undefined} className={cn('flex min-h-10 items-center gap-3 rounded-lg px-3 pointer-coarse:min-h-11 text-sm font-medium', active ? 'bg-brand text-brand-ink' : 'hover:bg-sunken')}><Icon size={18} aria-hidden />{label}</Link></li>;
-      })}</ul>
-    </div>)}
-    <div className="border-t border-line pt-4"><ul className="space-y-0.5 text-sm">
-      <li><Link href={`/c/${slug}`} className="flex min-h-10 items-center gap-3 rounded-lg px-3 pointer-coarse:min-h-11 text-muted hover:bg-sunken"><ExternalLink size={18} aria-hidden />See club page</Link></li>
-      <li><Link href="/notifications" className="flex min-h-10 items-center gap-3 rounded-lg px-3 pointer-coarse:min-h-11 text-muted hover:bg-sunken"><Bell size={18} aria-hidden />Notifications{me.unreadNotifications > 0 && <Badge tone="danger">{me.unreadNotifications} new</Badge>}</Link></li>
-    </ul></div>
-  </nav>;
-  return <RoleContext.Provider value={role}>{/* An open menu covers the page and switches it off, so close it first. */}<SkipLink to="club-page-content" onClick={() => setOpen(false)} /><div className="lg:grid lg:min-h-dvh lg:grid-cols-[17rem_1fr]">
-    {/* Every club tools page keeps the account menu at the foot of the menu: the same one the player side has. */}
-    <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-surface lg:flex">
-      <div className="min-h-0 flex-1 overflow-y-auto p-4"><Link href="/" aria-label="Courtly home" className="mb-1 block px-3 py-2"><CourtlyLogo /></Link>
-        <p className="px-3 text-xs font-semibold text-muted">Club tools</p><p className="mb-6 px-3 font-semibold wrap-anywhere">{role.name}</p>{nav}</div>
-      <div className="border-t border-line p-3"><AccountMenu opensUp showName currentSlug={slug} /></div>
-    </aside>
-    <div className="min-w-0">
-      <header className="sticky top-0 z-50 flex h-14 items-center gap-2 border-b border-line bg-surface px-4 lg:hidden"><p className="mr-auto min-w-0 leading-tight"><span className="block text-xs font-semibold text-muted">Club tools</span><span className="block truncate font-semibold">{role.name}</span></p>
-        <AccountMenu currentSlug={slug} />
-        <button ref={menuButton} type="button" aria-expanded={open} aria-controls="club-menu" onClick={() => setOpen(!open)} className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-semibold hover:bg-sunken">{open ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}Menu</button></header>
-      {/* Under the bar that stays on screen, however far down the page someone is. */}
-      <div id="club-menu" hidden={!open} className="fixed inset-x-0 bottom-0 top-14 z-40 overflow-y-auto overscroll-contain bg-surface p-4 lg:hidden">{nav}</div>
-      {/* Covered by the open menu, so nobody can press or tab to what they can't see. */}
-      <div inert={open}>{role.status !== 'LIVE' && <div className="px-4 pt-4 sm:px-8"><Notice tone="warning" title={role.status === 'SUSPENDED' ? 'Your club is hidden from players' : 'Your club isn’t public yet'}>
-        {role.status === 'SUSPENDED' && may(role, 'SETTINGS') ? <>Your team can still use every tool here. <Link href={`${base}/settings`} className="font-semibold underline">See why</Link></>
-          : role.status === 'SUSPENDED' ? 'Your team can still use every tool here.' : !may(role, 'SETTINGS') ? 'Its owner is still setting it up. You can already look around.' : <>Finish <Link href={`${base}/settings`} className="font-semibold underline">setting up</Link>, then publish your club.</>}</Notice></div>}
-      <main id="club-page-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-6 outline-none sm:px-8 sm:py-8">{allowed ? children : <PageHeader title="Your role at this club doesn’t include this page" description="Ask the club’s owner if you need it." />}</main></div>
+  const unread = me.unreadNotifications;
+  const bell = <Link href="/notifications" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-white">
+    <Bell size={20} aria-hidden />{unread > 0 && <span aria-hidden className="absolute right-1.5 top-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-danger px-1 text-[.6875rem] font-bold text-white ring-2 ring-ink">{Math.min(unread, 99)}</span>}
+  </Link>;
+
+  return <RoleContext.Provider value={role}>{/* An open menu covers the page and switches it off, so close it first. */}<SkipLink to="club-page-content" onClick={() => setOpen(false)} />
+    <div className="min-h-dvh bg-canvas lg:grid lg:grid-cols-[18rem_1fr]">
+      <aside aria-label="Club workspace" className="sticky top-0 hidden h-dvh flex-col bg-ink text-white lg:flex">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-5">
+          <Link href={base} aria-label={`Courtly club tools for ${role.name}`} className="mb-5 flex min-h-11 items-center gap-2 rounded-xl px-2 focus-visible:outline-white">
+            <CourtlyLogo light /><span aria-hidden className="ml-auto rounded-full border border-white/20 px-2 py-0.5 text-[.6875rem] font-semibold uppercase tracking-wider text-white/70">Club</span>
+          </Link>
+          <ClubSwitcher role={role} />
+          <div className="mt-6"><ClubMenu role={role} pathname={pathname} unread={unread} /></div>
+        </div>
+        <div className="border-t border-white/10 p-3"><AccountMenu opensUp showName onInk currentSlug={slug} /></div>
+      </aside>
+
+      <div className="min-w-0">
+        <header inert={open} className="sticky top-0 z-30 flex min-h-14 items-center gap-1 bg-ink px-3 text-white lg:hidden">
+          <div className="mr-auto min-w-0 flex-1"><ClubSwitcher role={role} compact /></div>
+          {bell}<AccountMenu onInk currentSlug={slug} />
+        </header>
+        {/* Covered by the open menu, so nobody can press or tab to what they can't see. */}
+        <div inert={open} className="pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-0">
+          <div className="mx-auto max-w-6xl px-4 sm:px-8">
+            {role.status !== 'LIVE' && <NotPublic role={role} base={base} />}
+            <main id="club-page-content" tabIndex={-1} className="py-6 outline-none sm:py-8">{allowed ? children : <PageHeader title="Your role at this club doesn’t include this page" description="Ask the club’s owner if you need it." />}</main>
+          </div>
+        </div>
+        <ClubTabBar ref={moreButton} role={role} pathname={pathname} open={open} onMore={() => setOpen(!open)} />
+        {/* Over everything on a phone, top bar and bottom bar included. */}
+        <div id="club-menu" role="dialog" aria-modal="true" aria-labelledby="club-menu-title" hidden={!open}
+          className="fixed inset-0 z-[55] flex flex-col bg-ink text-white lg:hidden">
+          <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-white/10 px-3 pt-[env(safe-area-inset-top)]">
+            <h2 id="club-menu-title" className="mr-auto min-w-0 truncate px-1 font-semibold">{role.name}</h2>
+            <button ref={closeButton} type="button" onClick={closeMenu} aria-label="Close menu" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-white"><X size={22} aria-hidden /></button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-5">
+            <ClubMenu role={role} pathname={pathname} unread={unread} onNavigate={() => setOpen(false)} />
+          </div>
+        </div>
+      </div>
     </div>
-  </div></RoleContext.Provider>;
+  </RoleContext.Provider>;
+}
+
+/** Players can't see the club yet, or not any more. The team still works as usual. */
+function NotPublic({ role, base }: { role: MyClubRole; base: string }) {
+  const suspended = role.status === 'SUSPENDED';
+  const settings = may(role, 'SETTINGS');
+  return <div className={cn('mt-4 flex flex-wrap items-start gap-3 rounded-2xl border p-4 text-sm leading-relaxed sm:mt-6', suspended ? 'border-danger/25 bg-danger-soft' : 'border-warning/25 bg-warning-soft')}>
+    <span aria-hidden className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface', suspended ? 'text-danger' : 'text-warning')}><EyeOff size={18} /></span>
+    <div className="min-w-[min(100%,12rem)] flex-1 text-ink">
+      <p className="font-semibold">{suspended ? 'Your club is hidden from players' : 'Your club isn’t public yet'}</p>
+      <p className="text-muted">{suspended ? 'Your team can still use every tool here.' : !settings ? 'Its owner is still setting it up. You can already look around.' : 'Finish setting up, then publish your club.'}</p>
+    </div>
+    {settings && <Button asChild size="sm" variant="outline" className="shrink-0 self-center"><Link href={`${base}/settings`}>{suspended ? 'See why' : 'Finish setting up'}</Link></Button>}
+  </div>;
+}
+
+function NotOnTeam({ me }: { me: Me }) {
+  return <main id="club-page-content" tabIndex={-1} className="mx-auto max-w-xl px-4 py-16 outline-none">
+    <Link href="/" aria-label="Courtly home" className="mb-8 inline-flex min-h-11 items-center"><CourtlyLogo /></Link>
+    <EmptyState title="You’re not on this club’s team" action={runsAClub(me)
+      ? <Button asChild><Link href={clubWorkspaceHref(me)}>Go to your club tools</Link></Button>
+      : <Link href="/clubs" className="font-semibold underline">See clubs</Link>}>Ask the club owner to invite {me.user.email}.</EmptyState>
+  </main>;
 }

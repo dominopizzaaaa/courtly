@@ -173,21 +173,21 @@ test('changes are not lost by leaving, or by an older window', async ({ page, co
   // Wait until the page shows either the menu button or the link itself: asking
   // "is the button there?" before the page has drawn it skipped opening the menu.
   const follow = async (name: string) => {
-    const menu = page.getByRole('button', { name: 'Menu' }); const link = page.getByRole('link', { name, exact: true });
+    const menu = page.getByRole('button', { name: 'More' }); const link = page.getByRole('link', { name, exact: true });
     await menu.or(link).first().waitFor();
     if (await menu.isVisible()) await menu.click();
     await link.click();
   };
   const asked = page.getByRole('heading', { name: 'Leave without saving?' });
   await page.goto(`/manage/${slug}`);
-  if (await page.getByRole('button', { name: 'Menu' }).isVisible()) {
-    await page.getByRole('button', { name: 'Menu' }).press('Enter');
-    await page.getByRole('link', { name: /^Notifications/u }).focus();
+  if (await page.getByRole('button', { name: 'More' }).isVisible()) {
+    await page.getByRole('button', { name: 'More' }).press('Enter');
+    await page.getByRole('dialog').getByRole('link', { name: /^Notifications/u }).focus();
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => Boolean(document.activeElement?.closest('main')))).toBe(false);
     await page.getByRole('link', { name: 'Calendar', exact: true }).focus();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Menu' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'More' })).toBeFocused();
   }
 
   await follow('Club page and rules');
