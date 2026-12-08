@@ -1,8 +1,8 @@
 /** Names the exact text. A second set on the same day gets ".2", so the version
  * and the day it takes effect are two facts. */
-export const POLICY_VERSION = '2026-12-07.1' as const;
-export const POLICY_EFFECTIVE_DATE = '2026-12-07' as const;
-export const POLICY_EFFECTIVE_DATE_LABEL = '7 December 2026' as const;
+export const POLICY_VERSION = '2026-12-08.1' as const;
+export const POLICY_EFFECTIVE_DATE = '2026-12-08' as const;
+export const POLICY_EFFECTIVE_DATE_LABEL = '8 December 2026' as const;
 
 export const CURRENT_PRIVACY_NOTICE_VERSION = POLICY_VERSION;
 export const CURRENT_TERMS_VERSION = POLICY_VERSION;
@@ -14,17 +14,17 @@ export const CURRENT_PACKAGE_TERMS_VERSION = POLICY_VERSION;
 // src/content/policies.json. Checkout records can retain these content-derived
 // identifiers even when a stable policy URL later serves a newer version.
 export const POLICY_CONTENT_HASHES = {
-  privacy: '24b56b2c1651ea94b927d46c3089d960eb64428ee21328efa4f819894367decd',
-  terms: '6fdf374d054632abacc5b101d055cdcec0488e629169f1a16c6ea1a4f0723dd3',
-  acceptableUse: '5d60fbd5d82a3287121ce7709c3ab3569cf0da22eba7ea90bd5e2b7c2c5fa2fe',
-  cancellationRefunds: '7cd6323525511b793b649f14212590b7ed6b5afc1e251ed4a6d5892590509583',
-  packageTerms: 'cc20e87c58073d69853003b60c202e5e8f4d0291506f3ef3fd350538caf2b373',
+  privacy: '62a907a66cb859c65d95909e6ba5fb9cc07006acf3f68853d019558ab3b172f9',
+  terms: '49c6232fa4c299c97aeb127e5cf7f26cd99fc9400a7488ab153e8f9174247444',
+  acceptableUse: '4eb0b6617f6de04f2b931e9411ab47da6cc465bab730f5dae75138aad9174f6b',
+  cancellationRefunds: 'b3cf6e12aea6724e95d13965396ea49efc2646b99baf707c0a0c5104c71be576',
+  packageTerms: 'c864e49247886048f03eacb81d215465927369c46f7cde1d3c4e848f0c903fe4',
 } as const;
 
 // SHA-256 of the canonical ordered map { policyKey: { version, hash } }. The
 // backend requires this exact value as well as the version before production
 // acceptance paths are opened.
-export const CURRENT_LEGAL_POLICY_SET_HASH = '5b9515cb3e32445ae9d18c8b082609f7623f3d6d8da5da6a240450db3d7b50b6' as const;
+export const CURRENT_LEGAL_POLICY_SET_HASH = 'cd59164be848cdbf46d781dd5deedd5580570df7c4eb2d2bcf8f76ee9856565e' as const;
 
 export const COURTLY_CONTACT_EMAIL = 'courtly.sg@gmail.com' as const;
 

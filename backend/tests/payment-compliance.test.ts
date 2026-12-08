@@ -36,7 +36,7 @@ describe('payment checkout compliance', () => {
       ['packageTerms', CHECKOUT_POLICIES.packageTerms],
     ] as const;
 
-    expect(CHECKOUT_POLICY_VERSION).toBe('2026-12-07.1');
+    expect(CHECKOUT_POLICY_VERSION).toBe('2026-12-08.1');
     for (const [key, policy] of policies) {
       const canonical = canonicalPolicies[key]!;
       expect(policy.version).toBe(canonical.version);
@@ -90,7 +90,7 @@ describe('payment checkout compliance', () => {
   });
 
   it('requires an independent exact commercial approval for production live checkout', () => {
-    expect(PAYMENT_COMMERCIAL_APPROVAL_VERSION).toBe('2026-12-07.1');
+    expect(PAYMENT_COMMERCIAL_APPROVAL_VERSION).toBe('2026-12-08.1');
     expect(paymentCommercialApproved({ version: PAYMENT_COMMERCIAL_APPROVAL_VERSION })).toBe(true);
     expect(paymentCommercialApproved({ version: '' })).toBe(false);
     expect(paymentCommercialApproved({ version: '2026-09-28' })).toBe(false);

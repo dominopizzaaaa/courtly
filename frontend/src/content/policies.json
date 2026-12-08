@@ -3,8 +3,8 @@
     "key": "privacy",
     "title": "Privacy Notice",
     "summary": "What Courtly knows about you, why, who sees it, and the choices you have. It includes a short version for anyone under 18.",
-    "version": "2026-12-07.1",
-    "effectiveDate": "2026-12-07",
+    "version": "2026-12-08.1",
+    "effectiveDate": "2026-12-08",
     "sections": [
       {
         "id": "scope-and-roles",
@@ -33,7 +33,7 @@
               "Your account: name, email address, phone number, a protected form of your password, the time you confirmed that you are 13 or older and agreed to our documents, and whether your email address is confirmed. We do not ask for your date of birth.",
               "Your bookings: tables, classes, and 1-1 coaching, with the club, place, time, coach, table, payment method, price, attendance, changes, and cancellations.",
               "The name and, if given, the age of another person you book for.",
-              "Your credits, credit top-ups, memberships, and purchases at each club, and their history.",
+              "Your credits, credit top-ups, prepaid 1-1 hours, memberships, and purchases at each club, and their history.",
               "Notes a club keeps about you as its player. Only people the club allows can see them, and they are part of what you can ask for in an access request.",
               "If you work with a club: your role, permissions, coach profile and photo, sessions, what the club records as owed or paid to you, and a record of important changes you made.",
               "Club details supplied by its owner, such as business name, registration number, contact details, addresses, photos, and prices.",
@@ -83,8 +83,9 @@
           {
             "kind": "list",
             "items": [
-              "The club you book with or buy from. Its owner and the staff it allows can see your name, email address, phone number, bookings, the person you booked for, purchases, and your credits at that club. They cannot see your credits or bookings at other clubs.",
-              "The coach of your session, who sees who is coming and the details needed to teach. A coach who books a session for you sees only whether you have enough credits, not your balance.",
+              "The club you book with or buy from. Its owner and the staff it allows can see your name, email address, phone number, bookings, the person you booked for, purchases, and your credits and prepaid 1-1 hours at that club. They cannot see your credits or bookings at other clubs.",
+              "The coach of your session, who sees who is coming and the details needed to teach. A coach who books a session for you sees only whether you have enough credits, not your balance, and whether your prepaid 1-1 hours cover the session, not how many are left. A coach or the club may use your prepaid hours or credits to book a 1-1 for you after checking with you.",
+              "A club you ask to add you as a coach, which sees your name, email address, and the note you write.",
               "Companies that run parts of Courtly for us, including Stripe for online payment, Google for optional Calendar sync, Resend for email, and our hosting and database providers.",
               "Professional advisers, regulators, courts, law enforcement, or another party where disclosure is lawfully required or reasonably necessary to protect rights, safety, and the service.",
               "A successor in a genuine reorganisation, financing, merger, or sale, subject to appropriate confidentiality and legal safeguards."
@@ -208,8 +209,8 @@
     "key": "terms",
     "title": "Terms of Service",
     "summary": "The agreement for using Courtly: what Courtly provides, what clubs are responsible for, and the limits on Courtly’s liability.",
-    "version": "2026-12-07.1",
-    "effectiveDate": "2026-12-07",
+    "version": "2026-12-08.1",
+    "effectiveDate": "2026-12-08",
     "sections": [
       {
         "id": "agreement",
@@ -324,10 +325,10 @@
             "items": [
               "A booking is subject to the details shown when you confirm: the club, the place, what you booked, the date, time, length, price, how you pay, and the last moment to cancel free of charge.",
               "A table booking is confirmed at once, or as soon as you pay if you pay online. A class is too, unless the club says it approves each booking.",
-              "A 1-1 session is a request until the coach or the club accepts it. The time is held while you wait. A request nobody answers ends after 24 hours, or 2 hours before the start if that is sooner.",
+              "A 1-1 session is booked at once, or as soon as you pay if you pay online, after you confirm that you have checked the time with your coach and they agree. Without that confirmation it is not booked.",
               "When you pay online, the place is held for a limited time, shown on screen. If payment is not completed in time, the place is released.",
-              "You can move a table booking before its free-cancellation limit. Moving a 1-1 session is a request that must be accepted again.",
-              "The club may change a table, coach, or time, or cancel, when it needs to. What you get back is in the [Cancellation & Refund Policy](/legal/cancellation-refunds)."
+              "You can move a table booking or a 1-1 session before its free-cancellation limit, and make it longer or shorter. A longer booking costs the difference in credits, or more of the prepaid 1-1 hours that paid for it. A shorter one gives the difference back the same way. Moving a 1-1 session needs the same confirmation that you have checked with your coach.",
+              "The club may change a table, coach, time, or length, or cancel, when it needs to. A coach may move their own 1-1 session with you, or change its length, after checking with you. A change by the club or the coach does not take more credits from you, but a longer 1-1 paid with prepaid hours uses more of those hours. What you get back is in the [Cancellation & Refund Policy](/legal/cancellation-refunds)."
             ]
           }
         ]
@@ -356,7 +357,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Credits, credit top-ups, and memberships are sold by one club and can be used only at that club. They are not money, not a deposit, and not a balance held by Courtly. They cannot be exchanged for cash or moved to another club or person, and they may expire. Courtly does not guarantee that a club will continue to operate or honour them. The [Top-up & Membership Terms](/legal/top-up-terms) form part of these Terms whenever you buy or use them."
+            "text": "Credits, credit top-ups, prepaid 1-1 hours, and memberships are sold by one club and can be used only at that club. They are not money, not a deposit, and not a balance held by Courtly. They cannot be exchanged for cash or moved to another club or person, and they may expire. Courtly does not guarantee that a club will continue to operate or honour them. The [Top-up & Membership Terms](/legal/top-up-terms) form part of these Terms whenever you buy or use them."
           }
         ]
       },
@@ -512,8 +513,8 @@
     "key": "acceptableUse",
     "title": "Acceptable Use & Safeguarding Policy",
     "summary": "Rules for respectful, lawful use of Courtly, and who is responsible for keeping children and vulnerable people safe.",
-    "version": "2026-12-07.1",
-    "effectiveDate": "2026-12-07",
+    "version": "2026-12-08.1",
+    "effectiveDate": "2026-12-08",
     "sections": [
       {
         "id": "scope",
@@ -638,8 +639,8 @@
     "key": "cancellationRefunds",
     "title": "Cancellation & Refund Policy",
     "summary": "What you get back when you, the club, or the coach cancels or moves a booking. Refunds are the responsibility of the club that sold it.",
-    "version": "2026-12-07.1",
-    "effectiveDate": "2026-12-07",
+    "version": "2026-12-08.1",
+    "effectiveDate": "2026-12-08",
     "sections": [
       {
         "id": "roles",
@@ -679,6 +680,7 @@
             "kind": "list",
             "items": [
               "Paid with credits: the credits go back where they came from, with the same expiry date and any limit on what they pay for. If that date has already passed, they can be used for 30 more days.",
+              "Paid with prepaid 1-1 hours: the hours go back to the prepaid hours they came from.",
               "Paid online by card or PayNow: the amount comes back as credits at that club, and those credits do not expire. It is not sent back to your card automatically. You can ask the club for a refund to your card instead.",
               "Booked with a membership: the booking is released. It no longer counts towards your bookings for that day.",
               "Not paid yet, or still waiting for an answer: the place is released and anything already taken is returned in full."
@@ -702,7 +704,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "If the club or coach cancels, declines your request, or does not answer it in time, you get back everything you paid for that booking, whatever the limit. Credits are returned. If you paid online, the club may return the amount as credits or to your card; tell the club if you want the money back. A club may offer another time, but you do not have to take it."
+            "text": "If the club or coach cancels, declines your request, or does not answer it in time, you get back everything you paid for that booking, whatever the limit. Credits and prepaid 1-1 hours are returned. If you paid online, the club may return the amount as credits or to your card; tell the club if you want the money back. A club may offer another time, but you do not have to take it."
           }
         ]
       },
@@ -713,8 +715,9 @@
           {
             "kind": "list",
             "items": [
-              "Before the free-cancellation limit you can move a table booking to another free time. If the new time costs more, the difference is taken in credits. If it costs less, the difference comes back as credits. If you booked with a membership, the membership must cover the new time.",
-              "Moving a 1-1 session is a request. Your original time stays until the coach or club accepts the new one, and if they do not, nothing changes.",
+              "Before the free-cancellation limit you can move a table booking or a 1-1 session to another free time, and make it longer or shorter. If the new time or length costs more, the difference is taken in credits. If it costs less, the difference comes back as credits. If you paid with prepaid 1-1 hours, a longer session takes the extra time from those hours and a shorter one gives it back. If you do not have enough credits or hours left, the move is not made. If you booked with a membership, the membership must cover the new time.",
+              "Moving a 1-1 session needs you to confirm that you have checked the new time with your coach and they agree. It then moves at once, and the coach is told.",
+              "The club can also move your booking or change its length, and so can your coach for their own 1-1 session after checking with you. That does not take more credits from you. A longer 1-1 paid with prepaid hours uses more of those hours, and a shorter one gives them back.",
               "To change a class, cancel it and book another date."
             ]
           }
@@ -722,11 +725,11 @@
       },
       {
         "id": "top-ups",
-        "title": "Top-ups and memberships",
+        "title": "Top-ups, prepaid hours, and memberships",
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Cancelling a booking returns the credits used for it. It does not cancel the credit top-up they came from. Unused credits and memberships are not refunded automatically. Ask the club that sold them. If the club makes a refund, it takes back the unused credits or the membership. See the [Top-up & Membership Terms](/legal/top-up-terms)."
+            "text": "Cancelling a booking returns the credits or prepaid 1-1 hours used for it. It does not cancel the credit top-up or prepaid hours they came from. Unused credits, prepaid hours, and memberships are not refunded automatically. Ask the club that sold them. If the club makes a refund, it takes back the unused credits or the membership. See the [Top-up & Membership Terms](/legal/top-up-terms)."
           }
         ]
       },
@@ -758,9 +761,9 @@
   "packageTerms": {
     "key": "packageTerms",
     "title": "Top-up & Membership Terms",
-    "summary": "How credits, credit top-ups, and memberships at a club work: what you buy, where you can use it, and when it ends.",
-    "version": "2026-12-07.1",
-    "effectiveDate": "2026-12-07",
+    "summary": "How credits, credit top-ups, prepaid 1-1 hours, and memberships at a club work: what you buy, where you can use it, and when it ends.",
+    "version": "2026-12-08.1",
+    "effectiveDate": "2026-12-08",
     "sections": [
       {
         "id": "club-record",
@@ -768,7 +771,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "Every credit top-up, membership, and credit belongs to one club. That club sets the price and what is included, is the seller, and is responsible for providing what you book with it and for any refund it owes you. Courtly provides the booking technology, is not a party to the sale, and does not guarantee that the club will honour it."
+            "text": "Every credit top-up, prepaid 1-1 hour, membership, and credit belongs to one club. That club sets the price and what is included, is the seller, and is responsible for providing what you book with it and for any refund it owes you. Courtly provides the booking technology, is not a party to the sale, and does not guarantee that the club will honour it."
           }
         ]
       },
@@ -812,9 +815,27 @@
           {
             "kind": "list",
             "items": [
-              "Credits are taken when you book. For a 1-1 session, or a class the club approves, they are taken when you ask and returned in full if the answer is no.",
+              "Credits are taken when you book. For a class the club approves, they are taken when you ask and returned in full if the answer is no.",
               "Only credits that work for what you are booking can be used for it. Among those, the ones that expire soonest are used first.",
               "Having credits does not guarantee a particular table, coach, class, or time. Normal availability and booking rules apply."
+            ]
+          }
+        ]
+      },
+      {
+        "id": "prepaid-hours",
+        "title": "Prepaid 1-1 hours",
+        "blocks": [
+          {
+            "kind": "list",
+            "items": [
+              "A club may sell prepaid hours of 1-1 coaching for one of its coach tiers, for example 10 hours for 900 credits. You buy them with credits at that club. Courtly shows the tier, the hours, and the price before you buy.",
+              "They pay only for 1-1 coaching at that club with a coach in the tier they were bought for. Each session uses its own length from them.",
+              "You can use them yourself. Your coach, or the club’s desk, may also use them to book a 1-1 for you with a coach of that tier, after checking with you.",
+              "A session is paid wholly with prepaid hours or wholly with credits, never partly with each. If your hours do not cover the whole session, it is paid with credits instead, and if you do not have enough credits, it cannot be booked.",
+              "Unused hours do not expire. You can see how many are left under Credits in your account.",
+              "Hours used for a booking come back under the same rules as credits when it is cancelled. Making a session paid with them longer or shorter uses more of them or gives some back.",
+              "They belong to your account and cannot be exchanged for cash, sold, or moved to another person or another club."
             ]
           }
         ]
@@ -850,7 +871,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "The [Cancellation & Refund Policy](/legal/cancellation-refunds) explains when credits come back. Returned credits keep their original expiry date. If that date has passed, they can be used for 30 more days."
+            "text": "The [Cancellation & Refund Policy](/legal/cancellation-refunds) explains when credits and prepaid 1-1 hours come back. Returned credits keep their original expiry date. If that date has passed, they can be used for 30 more days."
           }
         ]
       },
@@ -870,7 +891,7 @@
         "blocks": [
           {
             "kind": "paragraph",
-            "text": "If a club closes, moves, or stops offering what you bought credits or a membership for, contact the club for an alternative or a refund. Credits at one club cannot be used at another."
+            "text": "If a club closes, moves, or stops offering what you bought credits, prepaid hours, or a membership for, contact the club for an alternative or a refund. Credits and prepaid hours at one club cannot be used at another."
           }
         ]
       },
