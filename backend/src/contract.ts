@@ -261,6 +261,9 @@ export type CreateBookingInput = {
   guest?: { name: string; age: number | null };
   /** A random string the browser keeps for retries of this same booking. */
   idempotencyKey: string;
+  /** Required true for COACHING: "I have checked with my coach and they agree". A 1-1 is then
+   *  booked at once, with no answer from the coach (owner decision, 2026-12-08). */
+  agreed?: boolean;
 };
 
 /** GET /api/me/bookings?when=upcoming|past&cursor= -> Page<MyBooking>; GET /api/me/bookings/:placeId */
@@ -299,8 +302,12 @@ export type MyBooking = {
 };
 /** POST /api/me/bookings/:placeId/cancel -> MyBooking. Changed booking/return answers 409 CHANGED_SINCE. */
 export type CancelBookingInput = { revision: string; expectedCreditsBack: number; expectedLateCancel: boolean };
-/** POST /api/me/bookings/:placeId/move -> MyBooking. A 1-1 waits for the coach. */
-export type MoveBookingInput = { revision: string; startAt: string; tableId?: string | null; expectedPrice: number };
+/** POST /api/me/bookings/:placeId/move -> MyBooking. Moves at once, 1-1s too.
+ *  `minutes` makes a table or an hourly 1-1 longer or shorter (default: as now). The price
+ *  is the quote's for the new time and length (quote with `moving`); a 1-1 that keeps its
+ *  length keeps its price. More costs credits, less comes back as credits. `agreed` is
+ *  required true for a 1-1: "I have checked with my coach and they agree". */
+export type MoveBookingInput = { revision: string; startAt: string; tableId?: string | null; minutes?: number; expectedPrice: number; agreed?: boolean };
 
 /* ------------------------------------------------------------------------- *
  * Player: wallet and checkout
@@ -557,7 +564,10 @@ export type StaffBookingPreview = {
   /** Dates in one of the outlet's closures. Staff may book them, so these only warn. */
   closed: Array<{ startAt: string; reason: string }>;
 };
-/** POST /manage/bookings/:id/move. `series` also moves every later date by the same amount. */
+/** POST /manage/bookings/:id/move. `series` also moves every later date by the same amount.
+ *  `minutes` changes the length. A coach without BOOKINGS may move and resize their own 1-1
+ *  on one table (the calendar asks them to tick that the player agrees); staff move anything.
+ *  Players' prices stay as they were. */
 export type StaffMoveInput = {
   startAt: string; minutes?: number; tableIds: string[]; memberId?: string | null; series: boolean;
   /** The booking as it was on screen. Answers 409 when someone changed it since. */
