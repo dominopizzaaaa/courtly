@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.26.2** · Last updated 2026-12-08
+**Version 5.27.0** · Last updated 2026-12-09
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -285,6 +285,11 @@ frontend/               Next.js App Router, Tailwind
   shows an outage. Every dialog panel is `DialogContent` or `DialogPanel`, which give
   the focus back. `border-brand` and `outline-brand` are the club's colour, or dark
   ink when that is too light: use them, not `--brand`, for a choice, an edge or focus.
+- The page uses `viewport-fit=cover`, so `env(safe-area-inset-*)` is live: anything fixed to a
+  screen edge pads itself for the notch and home bar (the bottom bars and `DialogContent` sheets do).
+  On a phone, a choice whose confirm step sits far below the list gets a `BookingBar` that leads
+  down to it (`Review` in `booking/move-booking.tsx`). Search boxes and filters a desk returns to
+  live in the address (`manage-money/use-address-value.ts`), so Back and reload keep them.
 - `StartAtTop` in the root layout makes every opened page start at its top.
 - A form with its own Save calls `useUnsaved(changed)` from `shell/unsaved-guard.tsx`,
   and a settings form sends only what changed (`useEdits`). A dialog people type in
@@ -454,6 +459,17 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.27.0 — 2026-12-09
+
+Mobile pass in phone browsers (Chromium and WebKit, 320–430 wide, plus tablet and desktop).
+The page reaches an iPhone's edges, so sheets and bars keep clear of the home bar and the notch.
+Moving a booking on a phone shows a bar with the new time that leads down to Move. A wrong or
+old link to a booking or payment says it can't be found instead of offering Try again. Account
+details show errors beside the box. Sign-in, sign-up and club sign-up fit 320px with large text,
+and Back asks before dropping a half-typed sign-up. Coaching tabs fit 320px, the calendar's
+controls take two rows, and the Players search and Sales filters survive Back and reload. The
+account menu closes with Escape in Safari.
 
 ### 5.26.2 — 2026-12-08
 
