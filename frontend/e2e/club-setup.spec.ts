@@ -174,9 +174,13 @@ test('changes are not lost by leaving, or by an older window', async ({ page, co
   // "is the button there?" before the page has drawn it skipped opening the menu.
   const follow = async (name: string) => {
     const menu = page.getByRole('button', { name: 'More' }); const link = page.getByRole('link', { name, exact: true });
+    // A phone's bar hides while the keyboard is up; a person closes the keyboard first.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await menu.or(link).first().waitFor();
-    if (await menu.isVisible()) await menu.click();
-    await link.click();
+    // The phone's bar holds the daily tools itself; everything else is behind More.
+    if (await link.first().isVisible()) return link.first().click();
+    await menu.click();
+    await page.getByRole('dialog').getByRole('link', { name, exact: true }).click();
   };
   const asked = page.getByRole('heading', { name: 'Leave without saving?' });
   await page.goto(`/manage/${slug}`);
