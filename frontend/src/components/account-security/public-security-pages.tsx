@@ -55,7 +55,7 @@ export function ForgotPasswordPage() {
     finally { setBusy(false); }
   }
   if (!available) return <AuthShell title="Reset your password" home="/login" description="Courtly can’t send password emails yet.">
-    <p>Write to <a className={textLink} href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a> from the email address you sign in with and we’ll help. Never send us your password.</p>
+    <p>Write to <a className={`${textLink} tap-around wrap-anywhere`} href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a> from the email address you sign in with and we’ll help. Never send us your password.</p>
   </AuthShell>;
   if (sent) return <AuthShell title="Check your email" home="/login">
     <p role="status" className="leading-relaxed">If there is an account for <strong className="break-all">{email.trim()}</strong>, a link to set a new password is on its way. It works once.</p>
@@ -104,7 +104,7 @@ export function ResetPasswordPage() {
       : <form className="space-y-5" onSubmit={event => void submit(event)} noValidate>
         <Field label="New password" hint="At least 8 characters" error={errors.password}><input type="password" autoComplete="new-password" maxLength={72} value={password} onChange={event => { setPassword(event.target.value); setErrors({}); }} /></Field>
         <Field label="Type it again" error={errors.confirmation}><input type="password" autoComplete="new-password" maxLength={72} value={confirmation} onChange={event => { setConfirmation(event.target.value); setErrors({}); }} /></Field>
-        {errors.form && <Notice tone="danger">{errors.form} <Link href={signInHref(next, '/forgot-password')} className={textLink}>Ask for a new link</Link></Notice>}
+        {errors.form && <Notice tone="danger">{errors.form} <Link href={signInHref(next, '/forgot-password')} className={`${textLink} tap-around`}>Ask for a new link</Link></Notice>}
         <Button type="submit" size="lg" className="w-full" busy={busy}>Save password</Button>
       </form>}
   </AuthShell>;
@@ -146,7 +146,7 @@ export function MfaChallengePage() {
         <SecondStep methods={challenge.methods} method={method} code={code} error={error} disabled={busy} onMethod={value => { setMethod(value); setCode(''); setError(null); }} onCode={value => { setCode(value); setError(null); }} />
         <Button type="submit" size="lg" className="w-full" busy={busy}>Sign in</Button>
         <div className="space-y-2 text-sm"><p><Link href={signInHref(next)} onClick={() => clearMfaLoginChallenge()} className={`${textLink} tap`}>Use another account</Link></p>
-          <p className="text-muted">No phone and no recovery codes left? Write to <a className={textLink} href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a> from the email address you sign in with. Never send us your password.</p></div>
+          <p className="text-muted">No phone and no recovery codes left? Write to <a className={`${textLink} tap-around wrap-anywhere`} href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a> from the email address you sign in with. Never send us your password.</p></div>
       </form>}
   </AuthShell>;
 }

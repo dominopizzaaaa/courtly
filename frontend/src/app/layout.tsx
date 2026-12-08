@@ -22,7 +22,10 @@ export const metadata: Metadata = {
   // Declaring `icons` replaces Next's file-based icon link, so app/icon.svg is listed explicitly beside the Apple home-screen icon.
   icons: { icon: [{ url: '/icon.svg', type: 'image/svg+xml' }], apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }] },
 };
-export const viewport: Viewport = { themeColor: '#214e3e' };
+// `cover` lets the page reach the rounded corners and the home indicator of an iPhone, so the
+// env(safe-area-inset-*) paddings on fixed bars and sheets take effect; globals.css keeps the
+// page itself clear of the notch in landscape. Zooming stays allowed.
+export const viewport: Viewport = { themeColor: '#214e3e', viewportFit: 'cover' };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   // UnsavedGuard is outside PerPerson: it has to hear Back before the router does, so it must not start again.
