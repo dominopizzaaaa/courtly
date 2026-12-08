@@ -147,19 +147,31 @@ export function refusedPassText({ pass, reason }: Quote['refusedPasses'][number]
 
 /** What moving a paid booking does to someone's credits. Both ways it is
  * credits: more is taken from the balance, less comes back to it. */
-export function moveDifference(booking: Pick<MyBooking, 'method' | 'price'>, newPrice: number) {
+export function moveDifference(booking: Pick<MyBooking, 'method' | 'price'>, newPrice: number, hours?: Quote['movingBundle']) {
   if (booking.method === 'PASS' || booking.method === 'FREE') return 'Moving costs nothing.';
-  if (booking.method === 'BUNDLE') return 'It keeps its length, so it uses no more of your bundle.';
+  if (booking.method === 'BUNDLE') {
+    // Prepaid hours by the minute pay the difference in length; an old bundle session keeps it.
+    if (!hours) return 'It keeps its length, so it uses no more of your bundle.';
+    const left = hours.remainingMinutes - hours.extraMinutes;
+    if (hours.extraMinutes > 0) return `Uses ${duration(hours.extraMinutes)} more of your prepaid hours (${left > 0 ? `${duration(left)} left` : 'none left'} after this).`;
+    if (hours.extraMinutes < 0) return `Gives ${duration(-hours.extraMinutes)} back to your prepaid hours.`;
+    return 'It keeps its length, so it uses no more of your prepaid hours.';
+  }
   const difference = newPrice - booking.price;
   if (!difference) return 'The price is the same.';
   return difference > 0 ? `This costs ${credits(difference)} more, taken from your credits.` : `This costs less: ${credits(-difference)} come${-difference === 100 ? 's' : ''} back to your credits.`;
 }
 
 /** Why this booking can't move there, when the quote already says so. */
-export function moveProblem(booking: Pick<MyBooking, 'method' | 'price'>, quote: Pick<Quote, 'price' | 'methods' | 'startAt' | 'table' | 'refusedPasses'>, club: Pick<ClubSite, 'tiers' | 'timezone'>) {
+export function moveProblem(booking: Pick<MyBooking, 'method' | 'price'>, quote: Pick<Quote, 'price' | 'methods' | 'startAt' | 'table' | 'refusedPasses' | 'movingBundle'>, club: Pick<ClubSite, 'tiers' | 'timezone'>) {
   if (booking.method === 'PASS') return quote.methods.some(method => method.method === 'PASS') ? null
     : `${quote.refusedPasses[0] ? refusedPassText(quote.refusedPasses[0], quote, club) : 'Your membership doesn’t cover that time or table.'} Pick another, or cancel and book again.`;
-  if (booking.method === 'FREE' || booking.method === 'BUNDLE') return null;
+  if (booking.method === 'BUNDLE') {
+    const hours = quote.movingBundle;
+    // Never split with credits: the same prepaid hours pay all of it, or it stays as it is.
+    return hours && !hours.enough ? `This needs ${duration(hours.extraMinutes)} more of your prepaid hours, and you have ${duration(Math.max(0, hours.remainingMinutes))} left. Pick a shorter length, or keep it as it is.` : null;
+  }
+  if (booking.method === 'FREE') return null;
   const balance = quote.methods.find(method => method.method === 'CREDITS')?.balance ?? 0;
   const extra = quote.price - booking.price;
   return extra > balance ? `This costs ${credits(extra)} more, and you have ${credits(balance)} at this club. Buy more, or pick a time or length that costs less.` : null;

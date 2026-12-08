@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/form';
 import { Loading, LoadError, Notice, PageHeader } from '@/components/ui/surface';
 import { query } from '@/lib/api';
+import { coachBookingKeys, readCoachBooking } from '@/lib/booking/coach-booking';
 import { closureLabel } from '@/lib/closures';
 import type { BookingOptions, CalendarRange } from '@/lib/contract';
 import { may } from '@/lib/session';
@@ -40,7 +41,11 @@ function Calendar({ options }: { options: BookingOptions }) {
   const outletId = options.outlets.find(outlet => outlet.id === search.get('outlet'))?.id ?? options.outlets[0].id;
   const coachId = options.coaches.find(coach => coach.memberId === search.get('coach'))?.memberId ?? '';
   const openId = search.get('booking');
-  const [draft, setDraft] = useState<NewBooking | null>(null);
+  const desk = may(role, 'BOOKINGS');
+  const mayCreate = desk || role.isCoach;
+  // A coach who picked a table to coach a player on the club's page lands here
+  // with the booking form open on what they picked (lib/booking/coach-booking.ts).
+  const [draft, setDraft] = useState<NewBooking | null>(() => mayCreate ? readCoachBooking(search, options) : null);
   const [dropped, setDropped] = useState<Reschedule | null>(null);
   // The address follows a moment later. A second press starts from the first.
   const latest = useRef(new URLSearchParams(search));
@@ -52,8 +57,6 @@ function Calendar({ options }: { options: BookingOptions }) {
     router.replace(`${pathname}${next.size ? `?${next}` : ''}`, { scroll: false });
   };
 
-  const desk = may(role, 'BOOKINGS');
-  const mayCreate = desk || role.isCoach;
   const monday = addDaysKey(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
   const dates = view === 'week' ? Array.from({ length: 7 }, (_, index) => addDaysKey(monday, index)) : [date];
   const { data, error, loading, reload } = useApi<CalendarRange>(
@@ -63,6 +66,8 @@ function Calendar({ options }: { options: BookingOptions }) {
   const usualMinute = (day: string) => day === today ? Math.min(1410, Math.ceil(minuteOn(new Date().toISOString(), today, timezone) / SLOT) * SLOT) : 600;
   const create = (day: string, minute = usualMinute(day), tableIds: string[] = []) => setDraft({ outletId, date: day, minute, tableIds });
   const step = (direction: 1 | -1) => { const from = latest.current.get('date') ?? ''; go({ date: addDaysKey(isDate(from) ? from : today, direction * (view === 'week' ? 7 : 1)) }); };
+  // Back or a reload never opens the form again once it was closed.
+  const closeDraft = () => { if (latest.current.has('book')) go(Object.fromEntries(coachBookingKeys.map(key => [key, null]))); };
   const show = (startAt: string) => { const day = dateKey(startAt, timezone); if (!dates.includes(day)) go({ date: day }); };
 
   return <>
@@ -91,7 +96,7 @@ function Calendar({ options }: { options: BookingOptions }) {
         <p className="mb-2 text-sm text-muted">Their tables are free again. Open one to give credits back after a late cancellation.</p>
         <Agenda options={options} dates={dates.filter(day => data.cancelled.some(booking => isOnDate(booking, day, timezone)))} bookings={data.cancelled} onOpen={id => go({ booking: id })} /></details>}
     </>}
-    {draft && <BookingDialog options={options} start={draft} onClose={() => setDraft(null)} onBooked={booked => { setDraft(null); show(booked[0].startAt); void reload(); }} />}
+    {draft && <BookingDialog options={options} start={draft} onClose={() => { setDraft(null); closeDraft(); }} onBooked={booked => { setDraft(null); closeDraft(); show(booked[0].startAt); void reload(); }} />}
     {dropped && <MoveConfirm options={options} change={dropped} onClose={() => setDropped(null)} onFailed={() => void reload()} onMoved={() => { setDropped(null); void reload(); }} />}
     {openId && <BookingDrawer key={openId} bookingId={openId} options={options} onClose={() => go({ booking: null })} onChanged={(now, before) => { if (now.startAt !== before.startAt) show(now.startAt); void reload(); }} />}
   </>;
