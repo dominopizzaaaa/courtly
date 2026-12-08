@@ -8,7 +8,7 @@ import { AlreadyThen, BuyCredits, describe, methodKey, MethodRow, SignInFirst, S
 import { BuyCoachingBundle } from './buy-coaching-bundle';
 import { SessionLoading } from '@/components/shell/require-sign-in';
 import { Button } from '@/components/ui/button';
-import { Field, Segmented } from '@/components/ui/form';
+import { CheckRow, Field, Segmented } from '@/components/ui/form';
 import { EmptyState, Loading, LoadError, Notice } from '@/components/ui/surface';
 import { ApiError, apiPost, errorCode, errorMessage, query, unknownWriteMessage } from '@/lib/api';
 import { chooseAgainHref, readConfirmTarget } from '@/lib/booking/choices';
@@ -69,6 +69,9 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
   const [guest, changeGuest] = useGuest(userId, `${club.slug}:${target.kind}`, hasPlace);
   const [guestError, setGuestError] = useState<{ name?: string; age?: string }>({});
   const [carriedOn, setCarriedOn] = useState(false);
+  // A 1-1 is booked at once, so the player says the coach agreed (owner decision, 2026-12-08).
+  const coached = target.kind === 'COACHING';
+  const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   // One key per exact request: a retry after a lost answer can never book twice.
   const attempt = useRef<{ body: string; key: string } | null>(null);
@@ -121,12 +124,12 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
     const bundle = next?.methods.find(item => item.method === 'BUNDLE' && item.purchaseId === purchaseId);
     void refresh();
     if (bundle) setPicked(methodKey(bundle));
-    toast.success(bundle ? 'Bundle purchased. You can use it for this request.' : 'Bundle purchased. See your balance in your wallet.');
+    toast.success(bundle ? 'Bundle purchased. You can use it for this booking.' : 'Bundle purchased. See your balance in your wallet.');
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!quote || !method || busy) return;
+    if (!quote || !method || busy || (coached && !agreed)) return;
     const { forOther } = guest;
     const name = guest.name.trim();
     const age = asksAge && guest.age.trim() ? Number(guest.age) : null;
@@ -141,7 +144,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
       target: target.kind === 'TABLE' && quote.table ? { ...target, tableId: quote.table.id } : target,
       method: method.method, ...(method.method === 'PASS' && { passId: method.passId }),
       ...(method.method === 'BUNDLE' && { bundlePurchaseId: method.purchaseId }), expectedPrice: quote.price,
-      ...(forOther && { guest: { name, age } }),
+      ...(forOther && { guest: { name, age } }), ...(coached && { agreed: true }),
     };
     const body = JSON.stringify(request);
     if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() };
@@ -195,10 +198,12 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
               </fieldset>
               {target.kind === 'COACHING' && quote.bundleOffer && <BuyCoachingBundle club={club} coachingTypeId={target.coachingTypeId} sessionName={known.title} offer={quote.bundleOffer} singlePrice={quote.price} hourlyPrice={'hourlyPrice' in known ? known.hourlyPrice : undefined} disabled={busy} onBought={bundleBought} reload={loadQuote} />}
               {quote.needsApproval && <Notice title="This is a request">{approvalText(quote.needsApproval, known.coachName, method?.method ?? null)}</Notice>}
+              {coached && <CheckRow name="agreed" checked={agreed} onChange={event => setAgreed(event.target.checked)} required
+                label="I have checked with my coach and they agree to this booking" hint="Your booking is confirmed straight away." />}
               <div className="border-t border-line pt-5">
                 <p className="mb-4 text-sm text-muted">{freeCancelText(quote.freeCancelUntil, club.timezone, undefined, method ? { method: method.method, price: quote.price, bundleMinutes } : undefined)}</p>
                 <div ref={said} tabIndex={-1} aria-live="polite" className="outline-none">{notice && <Notice tone="warning" className="mb-4">{notice}</Notice>}</div>
-                <Button type="submit" size="lg" className="w-full sm:w-auto" busy={busy} disabled={!method}>{submitLabel(quote, method, club.currency)}</Button>
+                <Button type="submit" size="lg" className="w-full sm:w-auto" busy={busy} disabled={!method || (coached && !agreed)}>{submitLabel(quote, method, club.currency)}</Button>
               </div>
             </form>}
   </div>;

@@ -80,7 +80,7 @@ function Detail({ booking, fresh, onChange }: { booking: MyBooking; fresh: boole
       {active && <><Button asChild variant="outline"><a href={directionsUrl(booking.outlet)} target="_blank" rel="noopener noreferrer"><MapPin size={18} aria-hidden />Get directions</a></Button>
         <Button variant="outline" onClick={addToCalendar}><CalendarPlus size={18} aria-hidden />Add to calendar</Button></>}
       {whatsapp && <Button asChild variant="outline"><a href={whatsapp} target="_blank" rel="noopener noreferrer"><MessageCircle size={18} aria-hidden />Message the club</a></Button>}
-      {active && booking.canMove && <Button asChild variant="outline"><Link href={`/bookings/${booking.placeId}/move`}><MoveRight size={18} aria-hidden />{booking.kind === 'COACHING' ? 'Ask to move' : 'Move'}</Link></Button>}
+      {active && booking.canMove && <Button asChild variant="outline"><Link href={`/bookings/${booking.placeId}/move`}><MoveRight size={18} aria-hidden />Move</Link></Button>}
       {active && booking.canCancel && <Button variant="destructive" onClick={() => setCancelling(true)}>Cancel booking</Button>}
       {!active && booking.club.live && <Button asChild><Link href={bookAgainHref(booking.club.slug, booking.kind)}>Book again</Link></Button>}
     </div>

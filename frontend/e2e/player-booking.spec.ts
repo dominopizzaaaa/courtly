@@ -139,7 +139,7 @@ test('table: move it, and see the price difference first', async ({ page }) => {
   await page.getByText(/^Premium (?:from )?S\$/u).first().click();
   await page.getByText('3:00 pm', { exact: true }).click();
   await expect(page.getByText(/^Your table changes from Normal Table 1 to Premium Table \d+\.$/u)).toBeVisible();
-  await expect(page.getByText('The new time costs 2 credits more, taken from your credits.')).toBeVisible();
+  await expect(page.getByText('This costs 2 credits more, taken from your credits.')).toBeVisible();
   await expectGoodPage(page, 'move a table');
   await page.getByRole('button', { name: 'Move booking' }).click();
   await expect(page.getByRole('heading', { level: 1, name: /^Premium Table/u })).toBeVisible();
@@ -270,7 +270,35 @@ test('class: book a date from the timetable', async ({ page }) => {
   await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
 });
 
-test('1-1: ask a coach for a time, then ask to move it', async ({ page }) => {
+test('table: make it half an hour longer, and pay the difference in credits', async ({ page }) => {
+  await signIn(page, `${home}/tables?date=${day}`);
+  await page.getByText('9:00 am', { exact: true }).click();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: /^Book with credits$/u }).click();
+  await expect(page.getByText('You’re booked')).toBeVisible();
+  await page.getByRole('link', { name: 'Move', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Move booking' })).toBeVisible();
+  await expect(page.getByText(/^Now: .*9:00 am, 1 hour, Normal Table 1\. Pick another time, or make it longer or shorter\.$/u)).toBeVisible();
+  // The length it has now is chosen, and the choice is kept in the address.
+  await expect(page.getByRole('radio', { name: '1 hour', exact: true })).toBeChecked();
+  await page.getByText('1.5 hours', { exact: true }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get('minutes')).toBe('90');
+  await page.getByText('9:00 am', { exact: true }).click();
+  await expect(page.getByRole('radio', { name: /^Keep Normal Table 1\b/u })).toBeChecked();
+  await expect(page.getByRole('heading', { name: /^New time: .*, 9:00 am, for 1\.5 hours, Normal Table 1$/u })).toBeVisible();
+  await expect(page.getByText('This costs 6 credits more, taken from your credits.')).toBeVisible();
+  await expectGoodPage(page, 'make a table longer');
+  await page.getByRole('button', { name: 'Move booking' }).click();
+  await page.waitForURL(/\/bookings\/[^/]+$/u);
+  await expect(page.locator('dl')).toContainText('9:00 am – 10:30 am');
+  await expect(page.locator('dl')).toContainText('18 credits');
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByRole('dialog')).toContainText('You get 18 credits back');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+});
+
+test('1-1: book a time the coach agreed, then move it the same way', async ({ page }) => {
   await signIn(page, `${home}/coaching?date=${day}`);
   const coach = page.getByRole('radio', { name: /Chen Coach/u });
   if (!await coach.isChecked()) await page.getByText('Head coach', { exact: true }).click();
@@ -278,23 +306,57 @@ test('1-1: ask a coach for a time, then ask to move it', async ({ page }) => {
   await page.getByText('10:00 am', { exact: true }).click();
   await expectGoodPage(page, 'choose a 1-1');
   await page.getByRole('link', { name: 'Continue' }).click();
-  await expect(page.getByText(/Chen Coach has to say yes first\./u)).toBeVisible();
+  // Booked at once, after the player says the coach agrees.
+  const book = page.getByRole('button', { name: 'Book with credits' });
+  await expect(book).toBeDisabled();
+  await expect(page.getByText(/has to say yes/u)).toHaveCount(0);
+  await page.getByLabel('I have checked with my coach and they agree to this booking').check();
   await expectGoodPage(page, 'confirm a 1-1');
-  await page.getByRole('button', { name: 'Send request with credits' }).click();
-  await expect(page.getByText('Request sent')).toBeVisible();
-  await expect(page.getByText('Waiting for the coach')).toBeVisible();
-  await expectGoodPage(page, 'request sent');
-  if (usesFixtures) { // with the real API a coach must accept before it can be moved
-    await page.getByRole('link', { name: 'Ask to move' }).click();
-    await page.getByText('3:00 pm', { exact: true }).click();
-    await expect(page.getByText('Chen Coach has to say yes. The price stays the same.')).toBeVisible();
-    await page.getByRole('button', { name: 'Ask to move' }).click();
-    await expect(page.getByText('Move requested')).toBeVisible();
-  }
+  await book.click();
+  await expect(page.getByText('You’re booked')).toBeVisible();
+  await expect(page.getByText('Waiting for the coach')).toHaveCount(0);
+  await expectGoodPage(page, '1-1 booked');
+
+  await page.getByRole('link', { name: 'Move', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Move booking' })).toBeVisible();
+  // An old fixed-length session keeps its length.
+  await expect(page.getByRole('group', { name: 'How long' })).toHaveCount(0);
+  await page.getByText('3:00 pm', { exact: true }).click();
+  await expect(page.getByText('The price is the same.')).toBeVisible();
+  const move = page.getByRole('button', { name: 'Move booking' });
+  await expect(move).toBeDisabled();
+  await page.getByLabel('I have checked with my coach and they agree to this change').check();
+  await expectGoodPage(page, 'move a 1-1');
+  await move.click();
+  await page.waitForURL(/\/bookings\/[^/]+$/u);
+  await expect(page.locator('dl')).toContainText('3:00 pm – 4:00 pm');
+  await expect(page.getByText('Move requested')).toHaveCount(0);
   await page.getByRole('button', { name: 'Cancel booking' }).click();
   await expect(page.getByRole('dialog')).toContainText('You get 80 credits back');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
   await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+});
+
+test('hourly 1-1: move it and make it longer, paying the difference', async ({ page }) => {
+  test.skip(!usesFixtures, 'needs a coach with an hourly price');
+  await signIn(page, `/c/${hourlyClubSlug}/confirm?${new URLSearchParams({ kind: 'coaching', date: day, minutes: '60', coach: 'coach-chen', outlet: 'outlet-bm', start: `${day}T02:00:00.000Z` })}`);
+  await page.getByLabel('I have checked with my coach and they agree to this booking').check();
+  await page.getByRole('radio', { name: /^Use 100 credits/u }).check();
+  await page.getByRole('button', { name: 'Book with credits' }).click();
+  await expect(page.getByText('You’re booked')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Move', exact: true }).click();
+  await expect(page.getByLabel('Session length')).toHaveValue('60');
+  await page.getByLabel('Session length').selectOption({ label: '1.5 hours' });
+  await page.getByText('11:00 am', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: /^New time: .*, 11:00 am, for 1\.5 hours, Chen Coach$/u })).toBeVisible();
+  await expect(page.getByText('This costs 50 credits more, taken from your credits.')).toBeVisible();
+  await page.getByLabel('I have checked with my coach and they agree to this change').check();
+  await expectGoodPage(page, 'make a 1-1 longer');
+  await page.getByRole('button', { name: 'Move booking' }).click();
+  await page.waitForURL(/\/bookings\/[^/]+$/u);
+  await expect(page.locator('dl')).toContainText('11:00 am – 12:30 pm');
+  await expect(page.locator('dl')).toContainText('150 credits');
 });
 
 test('1-1: buy a coaching bundle, use a session, then get it back', async ({ page }) => {
@@ -309,7 +371,8 @@ test('1-1: buy a coaching bundle, use a session, then get it back', async ({ pag
   await purchase.getByRole('button', { name: 'Buy for 210 credits' }).click();
 
   await expect(page.getByRole('radio', { name: /^Use 1 session from your Tier 1 bundle/u })).toBeChecked();
-  await page.getByRole('button', { name: 'Send request with bundle' }).click();
+  await page.getByLabel('I have checked with my coach and they agree to this booking').check();
+  await page.getByRole('button', { name: 'Book with bundle' }).click();
   await expect(page.getByText('1 session from your coaching bundle', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel booking' }).click();
   await expect(page.getByRole('dialog')).toContainText('One session goes back to your coaching bundle.');
@@ -331,7 +394,8 @@ test('hourly 1-1: buy prepaid hours, use 90 minutes, then get them back', async 
   await page.getByRole('dialog').getByRole('button', { name: 'Buy for 210 credits' }).click();
 
   await expect(page.getByRole('radio', { name: /^Use .+ from your Tier 1 bundle/u })).toBeChecked();
-  await page.getByRole('button', { name: 'Send request with bundle' }).click();
+  await page.getByLabel('I have checked with my coach and they agree to this booking').check();
+  await page.getByRole('button', { name: 'Book with bundle' }).click();
   await expect(page.getByText(/from your coaching bundle$/u)).toBeVisible();
   await page.getByRole('button', { name: 'Cancel booking' }).click();
   await expect(page.getByRole('dialog')).toContainText('back in your coaching bundle.');
@@ -382,6 +446,20 @@ test.describe('when something changes while booking', () => {
     await expect(page.getByRole('button', { name: /^Go to payment/u })).toBeVisible();
     await offers.getByRole('button', { name: /^Buy 100 credits/u }).click();
     await page.waitForURL(/\/orders\/order-9\?next=/u);
+  });
+  test('credits run out while making a booking longer', async ({ page }) => {
+    await signIn(page, address('table-3'));
+    await page.getByRole('button', { name: /^Book with credits$/u }).click();
+    await page.getByRole('link', { name: 'Move', exact: true }).click();
+    await page.getByText('1.5 hours', { exact: true }).click();
+    await page.getByText('10:00 am', { exact: true }).click();
+    await expect(page.getByText('This costs 6 credits more, taken from your credits.')).toBeVisible();
+    fake!.balance = 0;
+    await page.getByRole('button', { name: 'Move booking' }).click();
+    // Asked again, the page says what is short, and nothing moved.
+    await expect(page.getByText('This costs 6 credits more, and you have 0 credits at this club. Buy more, or pick a time or length that costs less.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Move booking' })).toBeDisabled();
+    expect(fake!.bookings[0]!.endAt).toBe(`${day}T03:00:00.000Z`);
   });
   test('the full club balance can pay for a class', async ({ page }) => {
     await signIn(page, `${home}/classes`);
