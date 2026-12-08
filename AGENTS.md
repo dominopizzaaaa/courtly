@@ -460,6 +460,9 @@ schema `legacy_20261204`. Nothing reads it.
 
 Bug-fix release. Booking moves keep club-free lengths and check prepaid coach tiers.
 Players can find times at the length the desk booked for them.
+Coach tier edits clear retired bundle offers and detect when someone else set
+an hourly price first. Coaches without booking desk access can create 1-1s up
+to the club's longest booking.
 
 ### 5.26.2 — 2026-12-08
 

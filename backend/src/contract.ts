@@ -168,6 +168,9 @@ export type CoachTierInput = {
   memberIds: string[];
 };
 export type CoachTier = CoachTierInput & { id: string };
+export type CoachTierEditInput = Partial<CoachTierInput> & {
+  was?: Partial<Omit<CoachTierInput, 'hourlyPrice'>> & { hourlyPrice?: number | null };
+};
 export type CoachingBundleReceiptInput = {
   tierId: string; coachingTypeId?: string; expectedSessions?: number; expectedMinutes?: number; expectedCredits: number; idempotencyKey: string;
 };

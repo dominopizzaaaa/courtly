@@ -165,6 +165,26 @@ describe('hourly 1-1 coaching', () => {
     expect(booking).toMatchObject({ kind: 'COACHING', coachingTypeId: null, coachMemberId: sample.coachMember.id, coachHourlyPay: ONE_TO_ONE_PAY, coachPay: 12_000 });
   });
 
+  it('caps a coach’s new 1-1 series at the club’s longest booking', async () => {
+    const coach = await signIn(sample.coach);
+    const startAt = clubHour(sample, 16, 10).at;
+    const longest = sample.club.maxBookingMinutes;
+    const input = {
+      ...hourly(startAt, longest + 30), tableIds: [sample.tables[1]!.id], weeks: 2, notes: '',
+      for: { userId: sample.player.id }, method: 'CREDITS',
+    };
+    const before = await balanceOf(sample, sample.player.id);
+    await coach.post(`${manage}/bookings`).send(input).expect(400);
+    await coach.post(`${manage}/bookings/preview`).send(input).expect(400);
+    expect(await balanceOf(sample, sample.player.id)).toBe(before);
+    expect(await prisma.booking.count({ where: { businessId: sample.club.id, startAt: { in: [startAt, clubHour(sample, 23, 10).at] } } })).toBe(0);
+
+    await coach.post(`${manage}/bookings`).send({ ...input, startAt: clubHour(sample, 17, 10).at, minutes: longest, weeks: 1 }).expect(201);
+    const { body } = await owner.post(`${manage}/bookings`).send({ ...input, method: 'FREE' }).expect(201);
+    expect(body.bookings.map((booking: { startAt: string; endAt: string }) => Date.parse(booking.endAt) - Date.parse(booking.startAt)))
+      .toEqual(Array(2).fill(input.minutes * 60_000));
+  });
+
   it('pays a class coach by their group hourly rate', async () => {
     const created = (await owner.post(`${manage}/bookings`).send({
       kind: 'CLASS', classTypeId: sample.classType.id, memberId: sample.coachMember.id, outletId: sample.outlet.id,
