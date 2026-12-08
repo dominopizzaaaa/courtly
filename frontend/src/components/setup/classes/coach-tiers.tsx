@@ -1,14 +1,14 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { Plus, Ticket } from 'lucide-react';
+import { useState } from 'react';
+import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, MoneyInput } from '@/components/ui/form';
 import { EmptyState, LoadError, Loading } from '@/components/ui/surface';
 import { api, ApiError, apiPost, apiPut } from '@/lib/api';
 import type { ClubMember, CoachTier, CoachTierInput, EditInput } from '@/lib/contract';
 import { useApi } from '@/lib/use-api';
-import { credits, duration, money } from '@/lib/utils';
+import { money } from '@/lib/utils';
 import { ItemCard, Section } from '../catalogue-ui';
 import { FormDialog } from '../form-dialog';
 import { asTyped, useItemForm } from '../use-item-form';
@@ -35,7 +35,7 @@ export function CoachTiers({ slug, coaches, coachesError, reloadCoaches }: {
   const [editing, setEditing] = useState<CoachTier | 'new' | null>(null);
   const coachNames = new Map(coaches?.map(coach => [coach.id, coach.name]));
 
-  return <Section title="1-1 coaching" description="Group coaches into tiers, set what players pay per hour, and sell prepaid coaching hours.">
+  return <Section title="1-1 coaching" description="Group coaches into tiers and set what players pay per hour.">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
       <h3 className="font-semibold">Coach tiers</h3>
       {!!list.data?.length && coaches !== null && <Button variant="outline" onClick={() => setEditing('new')}><Plus size={17} aria-hidden />Add coach tier</Button>}
@@ -52,7 +52,6 @@ export function CoachTiers({ slug, coaches, coachesError, reloadCoaches }: {
             return <ItemCard key={tier.id} title={tier.name} price={hourlyPrice == null ? `${money(tier.price)} per session` : `${money(hourlyPrice)} per hour`}
               lines={[
                 assigned.join(', ') || 'No coaches assigned',
-                tier.hourBundle && bundleText(tier.hourBundle),
                 hourlyPrice == null && 'Edit this tier to set an hourly price.',
               ]} onEdit={() => setEditing(tier)} />;
           })}
@@ -67,10 +66,8 @@ export function CoachTiers({ slug, coaches, coachesError, reloadCoaches }: {
   </Section>;
 }
 
-const bundleText = (bundle: NonNullable<CoachTierInput['hourBundle']>) => `${duration(bundle.minutes)} for ${credits(bundle.credits)}`;
 const MAX_AMOUNT = 10_000_000;
-type BundleForm = { hundredthHours: number | null; credits: number | null };
-type TierForm = Pick<CoachTierInput, 'name' | 'memberIds'> & { priorPrice: number | null; hourlyPrice: number | null; bundle: BundleForm | null };
+type TierForm = Pick<CoachTierInput, 'name' | 'memberIds'> & { priorPrice: number | null; hourlyPrice: number | null };
 
 function CoachTierDialog({ tier, tiers, coaches, reload, onClose, onSave }: {
   tier: CoachTier | null; tiers: CoachTier[]; coaches: Coach[];
@@ -80,48 +77,21 @@ function CoachTierDialog({ tier, tiers, coaches, reload, onClose, onSave }: {
   const otherTiers = new Map(tiers.filter(item => item.id !== tier?.id).flatMap(item => item.memberIds.map(id => [id, item.name] as const)));
   const { value, edit, save, news, store } = useItemForm<CoachTierInput, TierForm>({
     item: tier,
-    blank: { name: '', priorPrice: null, hourlyPrice: null, memberIds: [], bundle: null },
-    read: ({ name, price, hourlyPrice, memberIds, hourBundle }) => ({
-      name, priorPrice: price, hourlyPrice: hourlyPrice ?? null, memberIds,
-      bundle: hourBundle ? { hundredthHours: hourBundle.minutes / 60 * 100, credits: hourBundle.credits } : null,
-    }),
-    write: ({ name, priorPrice, hourlyPrice, memberIds, bundle }) => ({
-      name, price: priorPrice ?? hourlyPrice!, hourlyPrice: hourlyPrice!, memberIds, offer: null,
-      hourBundle: bundle ? { minutes: bundle.hundredthHours! * 60 / 100, credits: bundle.credits! } : null,
-    }),
+    blank: { name: '', priorPrice: null, hourlyPrice: null, memberIds: [] },
+    read: ({ name, price, hourlyPrice, memberIds }) => ({ name, priorPrice: price, hourlyPrice: hourlyPrice ?? null, memberIds }),
+    write: ({ name, priorPrice, hourlyPrice, memberIds }) => ({ name, price: priorPrice ?? hourlyPrice!, hourlyPrice: hourlyPrice!, memberIds }),
     say: {
       name: ['Name', asTyped], price: ['Previous session price', money],
       hourlyPrice: ['Hourly price', amount => amount == null ? 'No hourly price yet' : money(amount)],
       memberIds: ['Coaches', ids => ids.flatMap(id => coachNames.get(id) ?? []).join(', ') || 'None'],
-      offer: ['Previous session bundle', offer => offer ? `${offer.sessions} sessions for ${credits(offer.credits)}` : 'Off'],
-      hourBundle: ['Coaching hours bundle', offer => offer ? bundleText(offer) : 'Off'],
     },
     reload,
   });
-  const { hourlyPrice, memberIds, bundle } = value;
-  const lastBundle = useRef<BundleForm | null>(null);
+  const { hourlyPrice, memberIds } = value;
   const availableCoaches = coaches.filter(coach => !otherTiers.has(coach.id));
   const assignedElsewhere = coaches.filter(coach => otherTiers.has(coach.id));
-  const hundredthHours = bundle?.hundredthHours ?? 0;
-  const bundlePrice = bundle?.credits ?? 0;
-  const validQuantity = hundredthHours >= 50 && hundredthHours <= 100_000 && hundredthHours % 50 === 0;
-  const hoursError = 'Enter 0.5 to 1,000 hours in half-hour steps.';
-  const separatePrice = hourlyPrice !== null && hourlyPrice <= MAX_AMOUNT && validQuantity ? Math.round(hourlyPrice * hundredthHours / 100) : null;
-  const bundlePriceError = bundlePrice > MAX_AMOUNT ? 'Enter at most 100,000 credits.'
-    : bundle?.credits === 0 ? 'Enter a price above 0 credits.'
-      : separatePrice === 0 ? 'Set a price above S$0 per hour before selling a bundle.'
-        : bundlePrice > 0 && separatePrice !== null && bundlePrice >= separatePrice
-        ? `Set a price below ${credits(separatePrice)} to offer a saving.` : undefined;
-  const savings = separatePrice !== null && bundlePrice > 0 && !bundlePriceError ? separatePrice - bundlePrice : null;
-  function changeBundle(changes: Partial<BundleForm>) {
-    if (bundle) edit({ bundle: { ...bundle, ...changes } });
-  }
   async function submit() {
     if (hourlyPrice === null || hourlyPrice > MAX_AMOUNT) return save.setError('Enter an hourly price between S$0 and S$100,000.');
-    if (bundle) {
-      if (!validQuantity) return save.setError(hoursError);
-      if (!bundlePrice || bundlePriceError) return save.setError(bundlePriceError ?? 'Enter the total bundle price in credits.');
-    }
     if (await store(input => onSave(tier?.id ?? null, input), tier ? 'Coach tier saved' : 'Coach tier added')) onClose();
   }
   return <FormDialog open wide pinnedActions onClose={onClose} title={tier ? 'Edit coach tier' : 'Add coach tier'}
@@ -159,37 +129,5 @@ function CoachTierDialog({ tier, tiers, coaches, reload, onClose, onSave }: {
       </details>}
     </fieldset>
 
-    <div className="rounded-2xl border border-line bg-canvas">
-      <label className="flex min-h-11 cursor-pointer items-start gap-3 px-4 py-3.5">
-        <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-ink"><Ticket size={18} /></span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-semibold">Sell prepaid hours</span>
-          <span className="mt-0.5 block text-sm text-muted">Players buy a bundle with credits and use the hours with any coach in this tier.</span>
-        </span>
-        <span className="relative mt-1 shrink-0">
-          <input type="checkbox" className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0" checked={bundle !== null}
-            onChange={event => {
-              if (bundle) lastBundle.current = bundle;
-              edit({ bundle: event.target.checked ? lastBundle.current ?? { hundredthHours: 1000, credits: null } : null });
-            }} />
-          <span aria-hidden className="block h-6 w-11 rounded-full border border-muted bg-sunken transition-colors before:absolute before:left-1 before:top-1 before:size-4 before:rounded-full before:bg-muted before:transition-transform peer-checked:border-brand peer-checked:bg-brand peer-checked:before:translate-x-5 peer-checked:before:bg-brand-ink peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand" />
-        </span>
-      </label>
-      {bundle && <div className="space-y-4 border-t border-line p-4">
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-4">
-          <Field label="Coaching hours" error={bundle.hundredthHours !== null && !validQuantity ? hoursError : undefined}><MoneyInput prefix="" value={bundle.hundredthHours} onChange={hundredthHours => changeBundle({ hundredthHours })} required /></Field>
-          <Field label="Total credits" error={bundlePriceError}><MoneyInput prefix="" value={bundle.credits} onChange={credits => changeBundle({ credits })} placeholder="0.00" required /></Field>
-        </div>
-        {separatePrice !== 0 && <div aria-live="polite" aria-atomic="true" className="rounded-xl border border-line bg-surface px-3.5 py-3 text-sm">
-          {savings === null ? <p className="text-muted">{separatePrice !== null && separatePrice > 0
-            ? `This time costs ${credits(separatePrice)} at the hourly price.`
-            : 'Enter an hourly price and number of hours to see the savings.'}</p>
-            : <><p className="font-semibold text-ink">Players save {credits(savings)}</p>
-              <p className="mt-0.5 text-muted">{credits(separatePrice!)} at the hourly price.</p></>}
-        </div>}
-        {!memberIds.length && <p className="text-sm text-muted">Players can buy this bundle once you assign a coach to the tier.</p>}
-      </div>}
-      {tier?.offer && <p className="border-t border-line px-4 py-3 text-sm text-muted">Setting an hourly price ends sales of the old session bundle. Players keep the sessions they already bought.</p>}
-    </div>
   </FormDialog>;
 }

@@ -2,10 +2,9 @@ import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { optionalAuth } from '../auth.js';
-import type { ClubCard, ClubSite, CoachingHourOffer } from '../contract.js';
+import type { ClubCard, ClubSite } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError, type AuthRequest } from '../http.js';
-import { currentBundleOffer } from '../money/coaching-bundles.js';
 import { emptyPage, pageFrom, pageOf, pageQuery } from '../paging.js';
 import { onlinePaymentAvailable } from '../payments/connect.js';
 import {
@@ -52,7 +51,7 @@ const siteInclude = {
   packages: active,
   passPlans: { ...active, include: passPlanInclude },
   members: { where: { active: true, isCoach: true }, orderBy: byOrder, include: {
-    coachTier: { select: { id: true, price: true, name: true, hourlyPrice: true, hourBundleMinutes: true, hourBundleCredits: true, bundleTypeId: true, bundleSessions: true, bundleCredits: true } },
+    coachTier: { select: { price: true, name: true, hourlyPrice: true } },
     user: { select: { name: true } },
   } },
   paymentAccount: true,
@@ -67,21 +66,6 @@ siteRouter.get('/clubs/:slug', optionalAuth, asyncRoute<Partial<AuthRequest> & A
     where: { businessId: club.id, userId: req.auth.user.id, active: true }, select: { id: true },
   })))) throw new HttpError(404, 'Club not found');
   const images = club.images.map(imageJson);
-  const coachingHourOffers = new Map<string, CoachingHourOffer>();
-  if (club.status === 'LIVE') for (const member of club.members) {
-    const tier = member.coachTier;
-    if (!tier || tier.hourlyPrice === null) continue;
-    const listed = coachingHourOffers.get(tier.id);
-    if (listed) {
-      listed.memberIds.push(member.id);
-      continue;
-    }
-    const offer = currentBundleOffer(tier, null);
-    if (offer?.minutes !== undefined) coachingHourOffers.set(tier.id, {
-      tierId: tier.id, tierName: tier.name, hourlyPrice: tier.hourlyPrice,
-      minutes: offer.minutes, credits: offer.credits, memberIds: [member.id],
-    });
-  }
   res.json({
     slug: club.slug, name: club.name, status: club.status, tagline: club.tagline, description: club.description, brandColor: club.brandColor,
     logoUrl: images.find(image => image.kind === 'LOGO')?.url ?? null, coverUrl: images.find(image => image.kind === 'COVER')?.url ?? null,
@@ -97,7 +81,6 @@ siteRouter.get('/clubs/:slug', optionalAuth, asyncRoute<Partial<AuthRequest> & A
     coaches: club.members.map(member => ({
       memberId: member.id, ...(member.coachTier && { tierName: member.coachTier.name, ...(member.coachTier.hourlyPrice !== null && { hourlyPrice: member.coachTier.hourlyPrice }) }), name: member.user.name, title: member.coachTitle, bio: member.coachBio, photoUrl: images.find(image => image.memberId === member.id)?.url ?? null,
     })),
-    coachingHourOffers: [...coachingHourOffers.values()].sort((a, b) => b.hourlyPrice - a.hourlyPrice || a.tierName.localeCompare(b.tierName)),
     packages: club.packages.map(packageJson), passPlans: club.passPlans.map(passPlanJson),
     onlinePayment: onlinePaymentAvailable(club),
   } satisfies ClubSite);

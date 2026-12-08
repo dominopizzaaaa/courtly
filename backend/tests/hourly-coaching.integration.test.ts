@@ -4,12 +4,13 @@ import { grantCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { reviewedCancellation, reviewedMove } from './helpers/booking-review.js';
 import { balanceOf, clubHour, newPerson, noticesTo, retryKey } from './helpers/bookings.js';
+import { seedHistoricalBundle } from './helpers/historical-bundle.js';
 import { signIn, signedOut } from './helpers/session.js';
 
 type Agent = Awaited<ReturnType<typeof signIn>>;
 let sample: SampleClub; let owner: Agent; let player: Agent; let otherBrowser: Agent;
 let club: string; let manage: string;
-let tierId: string; let bundlePurchaseId: string;
+let tierId: string; let bundlePurchaseId: string; let lotId: string;
 
 const HOURLY_PRICE = 8000;
 const ONE_TO_ONE_PAY = 6000;
@@ -29,9 +30,9 @@ beforeAll(async () => {
   [owner, player, otherBrowser] = await Promise.all([signIn(sample.owner), signIn(sample.player), signIn(sample.player)]);
   club = `/api/clubs/${sample.club.slug}`;
   manage = `${club}/manage`;
-  await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: sample.player.id }, {
+  lotId = (await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: sample.player.id }, {
     amount: 200_000, source: 'ADMIN', label: 'Test credits', expiresAt: null,
-  }));
+  }))).id;
   await owner.patch(`${manage}/coach-pay/${sample.coachMember.id}/rates`).send({
     oneToOneHourlyPay: ONE_TO_ONE_PAY, groupHourlyPay: GROUP_PAY, was: { oneToOneHourlyPay: null, groupHourlyPay: null },
   }).expect(200);
@@ -39,35 +40,21 @@ beforeAll(async () => {
 afterAll(() => prisma.$disconnect());
 
 describe('hourly 1-1 coaching', () => {
-  it('only saves an hours bundle that costs less than the same hours booked one by one', async () => {
-    const base = { name: 'Hourly tier', price: 0, hourlyPrice: HOURLY_PRICE, memberIds: [sample.coachMember.id], offer: null };
-    // Ten hours at S$80 is S$800, so a S$800 bundle saves nothing.
-    await owner.post(`${manage}/coach-tiers`).send({ ...base, hourBundle: { minutes: 600, credits: 80_000 } }).expect(400);
-    await owner.post(`${manage}/coach-tiers`).send({ ...base, hourBundle: { minutes: 600, credits: 90_000 } }).expect(400);
-    // A bundle needs an hourly price to compare against.
-    const { hourlyPrice: _unused, ...withoutHourly } = base;
-    await owner.post(`${manage}/coach-tiers`).send({ ...withoutHourly, hourBundle: BUNDLE }).expect(400);
-    // Bundles go in half hours.
-    await owner.post(`${manage}/coach-tiers`).send({ ...base, hourBundle: { minutes: 610, credits: 70_000 } }).expect(400);
-    expect(await prisma.coachTier.count({ where: { businessId: sample.club.id } })).toBe(0);
-
-    const { body: tier } = await owner.post(`${manage}/coach-tiers`).send({ ...base, hourBundle: BUNDLE }).expect(201);
-    expect(tier).toMatchObject({ hourlyPrice: HOURLY_PRICE, hourBundle: BUNDLE, memberIds: [sample.coachMember.id], offer: null });
+  it('saves an hourly tier and refuses to create or update a bundle offer', async () => {
+    const base = { name: 'Hourly tier', price: 0, hourlyPrice: HOURLY_PRICE, memberIds: [sample.coachMember.id] };
+    await owner.post(`${manage}/coach-tiers`).send({ ...base, hourBundle: BUNDLE }).expect(400);
+    const { body: tier } = await owner.post(`${manage}/coach-tiers`).send(base).expect(201);
+    expect(tier).toMatchObject(base);
+    expect(tier).not.toHaveProperty('hourBundle');
     tierId = tier.id;
-  });
+    await owner.put(`${manage}/coach-tiers/${tierId}`).send({ was: base, hourBundle: BUNDLE }).expect(400);
 
-  it('lists prepaid hours for live tiers with coaches on the public club page', async () => {
-    const { body: unassigned } = await owner.post(`${manage}/coach-tiers`).send({
-      name: 'Unassigned tier', price: 0, hourlyPrice: HOURLY_PRICE, memberIds: [], offer: null, hourBundle: BUNDLE,
-    }).expect(201);
-    try {
-      const { body: page } = await signedOut.get(`/api/public/clubs/${sample.club.slug}`).expect(200);
-      expect(page.coachingHourOffers).toEqual([{
-        tierId, tierName: 'Hourly tier', hourlyPrice: HOURLY_PRICE, ...BUNDLE, memberIds: [sample.coachMember.id],
-      }]);
-    } finally {
-      await prisma.coachTier.delete({ where: { id: unassigned.id } });
-    }
+    // An offer saved before retirement is hidden, including from a stale club editor.
+    await prisma.coachTier.update({ where: { id: tierId }, data: { hourBundleMinutes: BUNDLE.minutes, hourBundleCredits: BUNDLE.credits } });
+    const { body: page } = await signedOut.get(`/api/public/clubs/${sample.club.slug}`).expect(200);
+    expect(page).not.toHaveProperty('coachingHourOffers');
+    const { body: tiers } = await owner.get(`${manage}/coach-tiers`).expect(200);
+    expect(tiers).toEqual([tier]);
   });
 
   it('offers times and quotes the price for 90 minutes', async () => {
@@ -79,7 +66,8 @@ describe('hourly 1-1 coaching', () => {
     expect(slots.slots).toContainEqual({ startAt: clubHour(sample, 6, 10).at });
 
     const quote = (await player.post(`${club}/quote`).send({ target: hourly(clubHour(sample, 6, 10).at) }).expect(200)).body;
-    expect(quote).toMatchObject({ price: 12_000, bundleOffer: { tierId, minutes: BUNDLE.minutes, credits: BUNDLE.credits } });
+    expect(quote.price).toBe(12_000);
+    expect(quote).not.toHaveProperty('bundleOffer');
     expect(Date.parse(quote.endAt) - Date.parse(quote.startAt)).toBe(90 * 60_000);
   });
 
@@ -101,30 +89,25 @@ describe('hourly 1-1 coaching', () => {
     }).expect(409);
   });
 
-  it('sells an hours bundle once, even when two browsers press at the same time', async () => {
+  it('refuses new hours purchases and returns a historical receipt without charging again', async () => {
     const before = await balanceOf(sample, sample.player.id);
     const purchase = { tierId, expectedMinutes: BUNDLE.minutes, expectedCredits: BUNDLE.credits, idempotencyKey: retryKey() };
-    await player.post(`${club}/coaching-bundles`).send({ ...purchase, expectedCredits: 60_000 }).expect(409);
-    await player.post(`${club}/coaching-bundles`).send({ ...purchase, expectedMinutes: 300 }).expect(409);
-    // Minutes and sessions are two kinds of bundle; one purchase names one.
-    await player.post(`${club}/coaching-bundles`).send({ ...purchase, expectedSessions: 10 }).expect(400);
-    await player.post(`${club}/coaching-bundles`).send({ ...purchase, expectedMinutes: undefined }).expect(400);
+    await player.post(`${club}/coaching-bundles`).send(purchase).expect(410);
     expect(await balanceOf(sample, sample.player.id)).toBe(before);
+    expect(await prisma.coachingBundlePurchase.count({ where: { businessId: sample.club.id } })).toBe(0);
 
-    const [first, retry] = await Promise.all([player, otherBrowser].map(browser => browser.post(`${club}/coaching-bundles`).send(purchase).expect(201)));
-    bundlePurchaseId = first.body.id;
-    expect(retry.body.id).toBe(bundlePurchaseId);
-    expect((await player.post(`${club}/coaching-bundles`).send(purchase).expect(201)).body.id).toBe(bundlePurchaseId);
-    // The same key with a different bundle is not a retry.
+    bundlePurchaseId = await prisma.$transaction(tx => seedHistoricalBundle(tx, lotId, {
+      businessId: sample.club.id, userId: sample.player.id, tierId, sessions: 0, remaining: 0,
+      minutes: BUNDLE.minutes, remainingMinutes: BUNDLE.minutes, credits: BUNDLE.credits, idempotencyKey: purchase.idempotencyKey,
+    }));
+    const retries = await Promise.all([player, otherBrowser].map(browser => browser.post(`${club}/coaching-bundles`).send(purchase).expect(201)));
+    for (const retry of retries) expect(retry.body.id).toBe(bundlePurchaseId);
     await player.post(`${club}/coaching-bundles`).send({ ...purchase, expectedMinutes: 300 }).expect(409);
     expect(await balanceOf(sample, sample.player.id)).toBe(before - BUNDLE.credits);
-    expect(await prisma.coachingBundlePurchase.count({ where: { businessId: sample.club.id, userId: sample.player.id } })).toBe(1);
-    expect(await prisma.coachingBundlePurchase.findUniqueOrThrow({ where: { id: bundlePurchaseId } }))
-      .toMatchObject({ coachingTypeId: null, minutes: BUNDLE.minutes, remainingMinutes: BUNDLE.minutes, credits: BUNDLE.credits });
+    expect(await prisma.coachingBundlePurchase.count({ where: { businessId: sample.club.id } })).toBe(1);
 
     const quote = (await player.post(`${club}/quote`).send({ target: hourly(clubHour(sample, 7, 10).at) }).expect(200)).body;
     expect(quote.methods).toContainEqual(expect.objectContaining({ method: 'BUNDLE', purchaseId: bundlePurchaseId, remainingMinutes: BUNDLE.minutes }));
-    expect(quote.bundleOffer).toBeUndefined();
   });
 
   it('pays with the bundle’s minutes and gives them back after a cancellation in time', async () => {

@@ -120,8 +120,6 @@ export type ClubSite = {
   classTypes: ClassType[];
   coachingTypes: CoachingType[];
   coaches: CoachCard[];
-  /** Prepaid 1-1 hours offered by tiers with an active coach. */
-  coachingHourOffers?: CoachingHourOffer[];
   packages: PackageOffer[];
   passPlans: PassPlan[];
   /** False hides every "pay by card" button. */
@@ -167,15 +165,10 @@ export type CoachTierInput = {
   name: string;
   price: number;
   hourlyPrice?: number;
-  hourBundle?: { minutes: number; credits: number } | null;
   memberIds: string[];
-  offer: { coachingTypeId: string; sessions: number; credits: number } | null;
 };
 export type CoachTier = CoachTierInput & { id: string };
-export type CoachingHourOffer = {
-  tierId: string; tierName: string; hourlyPrice: number; minutes: number; credits: number; memberIds: string[];
-};
-export type BuyCoachingBundleInput = {
+export type CoachingBundleReceiptInput = {
   tierId: string; coachingTypeId?: string; expectedSessions?: number; expectedMinutes?: number; expectedCredits: number; idempotencyKey: string;
 };
 export type CoachCard = { tierName?: string; hourlyPrice?: number; memberId: string; name: string; title: string; bio: string; photoUrl: string | null };
@@ -242,7 +235,6 @@ export type Quote = {
     | { method: 'PASS'; passId: string; name: string }
     | { method: 'CARD' }
     | { method: 'BUNDLE'; purchaseId: string; tierName: string; remaining: number; remainingMinutes?: number }>;
-  bundleOffer?: { tierId: string; tierName: string; sessions: number; minutes?: number; credits: number; balance: number };
   needsApproval: 'COACH' | 'CLUB' | null;
   /** Last moment to cancel or move without losing anything. */
   freeCancelUntil: string;

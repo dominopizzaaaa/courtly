@@ -2,7 +2,7 @@ import type { Business, ClassType, CoachTier, CoachingType, PaymentMethod, Place
 import type { BookingTarget, Quote } from '../contract.js';
 import { clubWhen } from '../club-time.js';
 import { HttpError, slotTaken } from '../http.js';
-import { availableBundles, currentBundleOffer } from '../money/coaching-bundles.js';
+import { availableBundles } from '../money/coaching-bundles.js';
 import { creditBalance } from '../money/credits.js';
 import { judgePasses } from '../money/passes.js';
 import { passJson } from '../money/wallet.js';
@@ -310,13 +310,11 @@ export async function quote(db: Db, club: Business, user: Pick<User, 'id'>, targ
   // Always there when moving a 1-1 paid with prepaid hours by the minute: 0 extra keeps its length.
   const extraMinutes = decision.kind === 'COACHING' && movingBundle?.minutes != null ? decision.minutes - movingBundle.minutes : 0;
   const remainingMinutes = movingPackage?.remainingMinutes ?? 0;
-  const offer = decision.kind === 'COACHING' && tier && !moving && !bundles.length ? currentBundleOffer(tier, decision.coachingType?.id ?? null) : null;
   const enough = balance >= price;
   const byCredits = { method: 'CREDITS' as const, balance, enough };
   return {
     price, startAt: decision.startAt.toISOString(), endAt: decision.endAt.toISOString(),
     table: decision.kind === 'TABLE' ? { id: decision.table.id, number: decision.table.number, tierId: decision.table.tierId } : null,
-    ...(offer && tier && (offer.minutes === undefined || (decision.kind === 'COACHING' && offer.minutes >= decision.minutes)) && { bundleOffer: { ...offer, tierId: tier.id, tierName: tier.name, balance } }),
     methods: [
       ...bundles,
       ...passes.filter(item => !item.refusal).map(({ pass }) => ({ method: 'PASS' as const, passId: pass.id, name: pass.name })),

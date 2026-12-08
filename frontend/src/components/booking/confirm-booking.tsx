@@ -3,9 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { toast } from 'sonner';
 import { AlreadyThen, BuyCredits, describe, methodKey, MethodRow, SignInFirst, Summary, usable, type Method } from './confirm-parts';
-import { BuyCoachingBundle } from './buy-coaching-bundle';
 import { SessionLoading } from '@/components/shell/require-sign-in';
 import { Button } from '@/components/ui/button';
 import { CheckRow, Field, Segmented } from '@/components/ui/form';
@@ -124,14 +122,6 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
   const bundleUse = method?.method === 'BUNDLE' ? bundleMinutes === undefined ? '1 bundle session' : `${duration(bundleMinutes)} from your bundle` : null;
   const creditsMethod = methods.find(item => item.method === 'CREDITS');
 
-  async function bundleBought(purchaseId: string) {
-    const next = await loadQuote();
-    const bundle = next?.methods.find(item => item.method === 'BUNDLE' && item.purchaseId === purchaseId);
-    void refresh();
-    if (bundle) setPicked(methodKey(bundle));
-    toast.success(bundle ? 'Bundle purchased. You can use it for this booking.' : 'Bundle purchased. See your balance in your wallet.');
-  }
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!quote || !method || busy || (coached && !agreed)) return;
@@ -203,7 +193,6 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
                 {!methods.some(item => item.method === 'PASS') && quote.refusedPasses.map(item => <p key={item.pass.id} className="mt-3 text-sm text-muted">{refusedPassText(item, quote, club)}</p>)}
                 {creditsMethod && !creditsMethod.enough && method?.method !== 'BUNDLE' && <BuyCredits club={club} kind={target.kind} short={quote.price - creditsMethod.balance} here={here} />}
               </fieldset>
-              {target.kind === 'COACHING' && quote.bundleOffer && <BuyCoachingBundle club={club} coachingTypeId={target.coachingTypeId} sessionName={known.title} offer={quote.bundleOffer} singlePrice={quote.price} hourlyPrice={'hourlyPrice' in known ? known.hourlyPrice : undefined} disabled={busy} onBought={bundleBought} reload={loadQuote} />}
               {quote.needsApproval && <Notice title="This is a request">{approvalText(quote.needsApproval, known.coachName, method?.method ?? null)}</Notice>}
               {coached && <CheckRow name="agreed" checked={agreed} onChange={event => setAgreed(event.target.checked)} required
                 label="I have checked with my coach and they agree to this booking" hint="Your booking is confirmed straight away." />}

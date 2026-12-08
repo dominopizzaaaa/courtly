@@ -350,7 +350,7 @@ test('a suspended club has no self-publish control', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Publish club' })).toHaveCount(0);
 });
 
-test('a club sets an hourly tier price and sells prepaid hours', async ({ page }, info) => {
+test('a club sets an hourly tier price without a prepaid hours offer', async ({ page }, info) => {
   const root = '/api/clubs/sample-club/manage/coach-tiers';
   const name = `Tier 1 ${info.project.name} ${Date.now()}`;
   await signIn(page, '/manage/sample-club/classes', sampleOwner);
@@ -360,31 +360,12 @@ test('a club sets an hourly tier price and sells prepaid hours', async ({ page }
   await page.getByRole('button', { name: 'Add coach tier' }).click();
   const dialog = page.getByRole('dialog');
   const create = dialog.getByRole('button', { name: 'Create tier' });
-  const bundle = dialog.getByRole('checkbox', { name: /Sell prepaid hours/u });
-  const hours = dialog.getByLabel('Coaching hours');
-  const total = dialog.getByLabel('Total credits');
   await expect(dialog.getByRole('heading', { name: 'Add coach tier' })).toBeFocused();
-  await expect(total).toHaveCount(0);
+  await expect(dialog.getByRole('checkbox', { name: /Sell prepaid hours/u })).toHaveCount(0);
   await dialog.getByLabel('Tier name').fill(name);
   await dialog.getByLabel('Price per hour').fill('100');
   await dialog.getByRole('checkbox', { name: /Chen Coach/u }).check();
   await expect(dialog.getByText('1 selected', { exact: true })).toBeVisible();
-  await bundle.check();
-  await hours.fill('9.75');
-  await expect(hours).toHaveAttribute('aria-invalid', 'true');
-  await hours.fill('9.5');
-  await expect(hours).not.toHaveAttribute('aria-invalid', 'true');
-  await hours.fill('10');
-  await total.fill('1000');
-  await expect(total).toHaveAttribute('aria-invalid', 'true');
-  await expect(dialog.getByText('Set a price below 1,000 credits to offer a saving.')).toBeVisible();
-  await total.fill('900');
-  await expect(dialog.getByText('Players save 100 credits')).toBeVisible();
-  await bundle.press('Space');
-  await expect(total).toHaveCount(0);
-  await bundle.check();
-  await expect(total).toHaveValue('900');
-  await total.scrollIntoViewIfNeeded();
   await expect(create).toBeInViewport({ ratio: 1 });
   await fitsAndReads(page);
   const result = page.waitForResponse(response => response.url().endsWith(root) && response.request().method() === 'POST');
@@ -394,13 +375,13 @@ test('a club sets an hourly tier price and sells prepaid hours', async ({ page }
   const tier = await saved.json();
   try {
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-    await expect(page.getByText('10 hours for 900 credits', { exact: true })).toBeVisible();
-    expect(tier).toMatchObject({ name, hourlyPrice: 10_000, hourBundle: { minutes: 600, credits: 90_000 }, offer: null });
+    expect(tier).toMatchObject({ name, hourlyPrice: 10_000 });
+    expect(tier).not.toHaveProperty('hourBundle');
     expect(tier.memberIds).toHaveLength(1);
   } finally {
     // Leave the sample coach available for other projects and journeys.
     expect((await page.request.put(`${root}/${tier.id}`, {
-      data: { was: { name: tier.name, price: tier.price, memberIds: tier.memberIds, offer: tier.offer, hourlyPrice: tier.hourlyPrice, hourBundle: tier.hourBundle }, memberIds: [], hourBundle: null },
+      data: { was: { name: tier.name, price: tier.price, memberIds: tier.memberIds, hourlyPrice: tier.hourlyPrice }, memberIds: [] },
     })).ok()).toBe(true);
   }
 });

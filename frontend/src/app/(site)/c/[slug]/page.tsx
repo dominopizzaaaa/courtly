@@ -32,7 +32,6 @@ export default async function ClubHome({ params }: Props) {
           {offers.tables && <Button asChild size="lg"><Link href={`${base}/tables`}>Book a table</Link></Button>}
           {offers.classes && <Button asChild size="lg" variant={offers.tables ? 'outline' : 'default'}><Link href={`${base}/classes`}>See classes</Link></Button>}
           {offers.coaching && <Button asChild size="lg" variant="outline"><Link href={`${base}/coaching`}>1-1 coaching</Link></Button>}
-          {club.status === 'LIVE' && !!club.coachingHourOffers?.length && <Button asChild size="lg" variant="outline"><Link href={`${base}/coaching#prepaid-hours`}>Prepaid 1-1 hours</Link></Button>}
         </div>
       </div>
       {club.coverUrl ? <img src={club.coverUrl} alt="" fetchPriority="high" className="aspect-[16/9] max-h-80 w-full rounded-3xl object-cover" /> : firstFloor && <FloorPreview floor={firstFloor} tiers={club.tiers} className="max-h-80 rounded-3xl" />}

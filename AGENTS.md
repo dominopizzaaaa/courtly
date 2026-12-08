@@ -1,13 +1,13 @@
 # AGENTS.md — Courtly
 
-**Version 5.26.1** · Last updated 2026-12-08
+**Version 5.26.2** · Last updated 2026-12-08
 
 Read this page before exploring; it should save you most of the exploring.
 
 **What it is.** A booking site for table tennis clubs in Singapore. Many clubs,
 one login. Players book tables, classes and 1-1 coaching with credits, a
 membership or a card. Clubs draw a map of their tables, run a calendar, sell
-packages and see what they owe coaches. The owner, Dominic, is not an engineer:
+credit top-ups and see what they owe coaches. The owner, Dominic, is not an engineer:
 write to them plainly.
 
 **How to start a task**
@@ -454,6 +454,11 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.26.2 — 2026-12-08
+
+Coaching bundle sales and setup are retired. Players pay the coaching rate with
+club credits and can still use hours or sessions they bought before sales ended.
 
 ### 5.26.1 — 2026-12-08
 
