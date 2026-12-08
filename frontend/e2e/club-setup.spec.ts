@@ -407,7 +407,9 @@ test('editing a per-session tier shows a conflicting hourly price and keeps the 
   const change = page.waitForResponse(response => response.url().endsWith(url) && response.request().method() === 'PUT');
   await dialog.getByRole('button', { name: 'Save changes' }).click();
   const refused = await change;
-  expect(refused.request().postDataJSON()).toMatchObject({ was: { hourlyPrice: null }, hourlyPrice: 9000 });
+  // An unset price stays out of `was`, so an API from before 5.26.3 accepts it too; the API reads it as none.
+  expect(refused.request().postDataJSON()).toMatchObject({ hourlyPrice: 9000 });
+  expect(refused.request().postDataJSON().was.hourlyPrice).toBeUndefined();
   expect(refused.status()).toBe(409);
   expect(await refused.json()).toMatchObject({ code: 'CHANGED_SINCE', latest: { hourlyPrice: 8500 } });
   await expect(dialog.getByText('Saved now', { exact: true })).toBeVisible();

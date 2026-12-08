@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Field, MoneyInput } from '@/components/ui/form';
 import { EmptyState, LoadError, Loading } from '@/components/ui/surface';
 import { api, ApiError, apiPost, apiPut } from '@/lib/api';
-import type { ClubMember, CoachTier, CoachTierEditInput, CoachTierInput, EditInput } from '@/lib/contract';
+import type { ClubMember, CoachTier, CoachTierInput, EditInput } from '@/lib/contract';
 import { useApi } from '@/lib/use-api';
 import { money } from '@/lib/utils';
 import { ItemCard, Section } from '../catalogue-ui';
@@ -59,9 +59,9 @@ export function CoachTiers({ slug, coaches, coachesError, reloadCoaches }: {
     {editing && coaches !== null && <CoachTierDialog tier={editing === 'new' ? null : editing} tiers={list.data ?? []} coaches={coaches}
       reload={list.reload} onClose={() => setEditing(null)}
       onSave={async (id, input) => {
-        const was = 'was' in input ? input.was : undefined;
-        const change: CoachTierEditInput = { ...input, was: was && { ...was, hourlyPrice: was.hourlyPrice ?? null } };
-        const saved = await (id ? apiPut<CoachTier>(`${base}/${id}`, change) : apiPost<CoachTier>(base, input));
+        // An unset hourly price stays out of `was`: the API reads it as none, and an
+        // API from before 5.26.3 refuses null there.
+        const saved = await (id ? apiPut<CoachTier>(`${base}/${id}`, input) : apiPost<CoachTier>(base, input));
         void list.reload();
         return saved;
       }} />}
