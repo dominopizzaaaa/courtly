@@ -4,6 +4,7 @@ import { app } from '../src/app.js';
 import type { CoachingSlots, OpenDates, Quote, TableSlots } from '../src/contract.js';
 import { prisma } from '../src/db.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
+import { reviewedMove } from './helpers/booking-review.js';
 import { clubHour, coachingTarget, newPerson, tableTarget } from './helpers/bookings.js';
 import { signIn } from './helpers/session.js';
 
@@ -51,6 +52,32 @@ describe('table times', () => {
     const answer = (await request(app).get(`/api/public/clubs/${sample.club.slug}/open-dates`)
       .query({ outletId: sample.outlet.id, minutes: 60, tierId: sample.tiers.private.id, from: clubHour(sample, 5, 0).date, days: 3 })).body as OpenDates;
     expect(answer.dates).toEqual([5, 6, 7].map(days => ({ date: clubHour(sample, days, 0).date, open: days !== 6 })));
+  });
+  it('shows times and dates at a staff-chosen length only to the player moving it', async () => {
+    const [owner, player] = await Promise.all([signIn(sample.owner), signIn(sample.player)]);
+    const { date, at } = clubHour(sample, 20, 10);
+    const minutes = sample.club.maxBookingMinutes + 60;
+    const tableId = sample.tables[7]!.id;
+    const { body } = await owner.post(`/api/clubs/${sample.club.slug}/manage/bookings`).send({
+      kind: 'TABLE', outletId: sample.outlet.id, startAt: at, minutes, tableIds: [tableId],
+      weeks: 1, notes: '', for: { userId: sample.player.id }, method: 'FREE',
+    }).expect(201);
+    const { id: placeId } = await prisma.place.findFirstOrThrow({ where: { bookingId: body.bookings[0].id, userId: sample.player.id } });
+    const path = `/api/public/clubs/${sample.club.slug}`;
+    const later = clubHour(sample, 20, 11).at;
+    const slotPath = `${path}/outlets/${sample.outlet.id}/table-slots`;
+    const datePath = `${path}/open-dates`;
+    const common = { moving: placeId, minutes };
+    for (const [url, query] of [[slotPath, { date }], [datePath, { outletId: sample.outlet.id, from: date, days: 1 }]] as const) {
+      await request(app).get(url).query({ ...query, ...common }).expect(400);
+      await owner.get(url).query({ ...query, ...common }).expect(400);
+      await player.get(url).query({ ...query, ...common, minutes: minutes + 30 }).expect(400);
+    }
+    const listed = await player.get(slotPath).query({ date, ...common }).expect(200);
+    expect((listed.body as TableSlots).slots).toContainEqual({ startAt: later, freeTableIds: [tableId] });
+    const dates = await player.get(datePath).query({ outletId: sample.outlet.id, from: date, days: 1, ...common }).expect(200);
+    expect(dates.body.dates).toEqual([{ date, open: true }]);
+    await player.post(`/api/me/bookings/${placeId}/move`).send(await reviewedMove(player, placeId, { startAt: later, minutes, expectedPrice: 0 })).expect(200);
   });
   it('ignores a hold that has run out before anything sweeps it', async () => {
     const { date, at } = clubHour(sample, 8, 12);

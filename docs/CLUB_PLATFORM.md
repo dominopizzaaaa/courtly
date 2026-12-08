@@ -279,7 +279,7 @@ tennis. Do not bring them back without an owner decision.
   The table costs the coach nothing.
 - Prepaid hours (owner decision, 2026-12-08): a coach or the desk may pay a 1-1 with
   the player's own package for the coach's tier at this club (the tier the coach is in
-  when it is booked), when it has time left for the whole session; each date of a
+  when it is booked or moved), when it has time left for the whole session; each date of a
   weekly booking takes the oldest package that still covers it, and two dates never
   count the same time. A session is never split between a package and credits: if no
   package covers it, the coach uses the player's credits for all of it, and if those
@@ -354,7 +354,10 @@ price; a new length costs what booking it would now. A table costs its list pric
 the new time and length. The difference is taken from credits (refused when there
 are not enough) or comes back as credits, and the quote for the move shows exactly
 that price. A 1-1 paid with prepaid hours pays a new length in hours, as above.
-Older per-session bundle sessions and older per-session 1-1 types keep their length.
+Club-free bookings, older per-session bundle sessions and older per-session 1-1
+types keep their length when the player moves them. A player moving their own
+table booking can look up dates and times at the length the desk chose, even
+when it falls outside the usual limits.
 Classes are cancelled and rebooked. If the club or coach cancels, the
 player always gets everything back. That includes one person the club takes out of
 a class in its own name while the class goes on. Someone who asks staff to cancel counts as

@@ -17,8 +17,9 @@ const noOutlet = () => new HttpError(404, 'Outlet not found');
 /** optionalAuth leaves this empty for a visitor. */
 const viewerOf = (req: ClubRequest) => (req as Partial<ClubRequest>).auth?.user.id;
 /** Someone moving their own booking may keep part of the time it has now. */
-const timesFor = async (req: ClubRequest, moving: string | null, now: Date) => {
+const timesFor = async (req: ClubRequest, moving: string | null, now: Date, minutes: number) => {
   const own = await movingPlace(prisma, req.club, viewerOf(req), moving);
+  assertBookableLength(req.club, minutes, own?.minutes);
   // A booking the club made free is only offered its own kind of table, so the
   // lists never offer what the move would refuse.
   return { now, ignoreBookingIds: own ? [own.bookingId] : [], tierId: (asked: string | null) => own?.keepTier?.id ?? asked };
@@ -27,10 +28,9 @@ const timesFor = async (req: ClubRequest, moving: string | null, now: Date) => {
 bookingsPublicRouter.get('/clubs/:slug/outlets/:outletId/table-slots', requireLiveClub, optionalAuth, asyncRoute<ClubRequest>(async (req, res) => {
   const { club } = req;
   const query = z.object({ date, minutes, tierId: optionalId, moving: optionalId }).parse(req.query);
-  assertBookableLength(club, query.minutes);
   const now = new Date();
   const day = dayWindow(club, query.date);
-  const own = await timesFor(req, query.moving, now);
+  const own = await timesFor(req, query.moving, now, query.minutes);
   const times = await loadOutletTimes(prisma, club, String(req.params.outletId), { startAt: day.startAt, endAt: plus(day.endAt, query.minutes) }, own);
   if (!times) throw noOutlet();
   res.json({
@@ -42,14 +42,13 @@ bookingsPublicRouter.get('/clubs/:slug/outlets/:outletId/table-slots', requireLi
 bookingsPublicRouter.get('/clubs/:slug/open-dates', requireLiveClub, optionalAuth, asyncRoute<ClubRequest>(async (req, res) => {
   const { club } = req;
   const query = z.object({ outletId: id, minutes, tierId: optionalId, from: date.optional(), days, moving: optionalId }).parse(req.query);
-  assertBookableLength(club, query.minutes);
   const now = new Date();
   const from = query.from ?? clubDate(club, now);
   const dates = Array.from({ length: query.days }, (_, index) => addDays(from, index));
   // Only bookings on days someone could still choose are worth reading.
   const bookable = dates.filter(day => isBookableDate(club, day, now));
   const window = dayWindow(club, bookable[0] ?? from, bookable.length);
-  const own = await timesFor(req, query.moving, now);
+  const own = await timesFor(req, query.moving, now, query.minutes);
   const times = await loadOutletTimes(prisma, club, query.outletId, { startAt: window.startAt, endAt: plus(window.endAt, query.minutes) }, own);
   if (!times) throw noOutlet();
   res.json({ dates: dates.map(day => ({ date: day, open: hasTableStart(club, times, day, query.minutes, own.tierId(query.tierId), now) })) } satisfies OpenDates);

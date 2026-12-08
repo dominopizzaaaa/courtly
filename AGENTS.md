@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.26.2** · Last updated 2026-12-08
+**Version 5.26.3** · Last updated 2026-12-09
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -78,8 +78,8 @@ requests and move requests stays for those already stored.
 
 A 1-1 package is a `CoachingBundlePurchase` ("prepaid 1-1 hours" on screen). Since 5.24.0
 the player, their coach and the desk can all spend it (`method: 'BUNDLE'`), only for a
-coach of the tier it was bought for and only when it covers the whole session: never
-split with credits (`NOT_ENOUGH_HOURS`). A coach booking a table on a club's page is asked
+coach of the tier it was bought for, including when moving a session. It must cover
+the whole session (`NOT_ENOUGH_HOURS`). A coach booking a table on a club's page is asked
 whether they're coaching; yes opens the 1-1 form on Coaching (`lib/booking/coach-booking.ts`).
 
 ## 1. Map
@@ -306,9 +306,10 @@ frontend/               Next.js App Router, Tailwind
 - A person's own booking is never "taken": `decide()` answers `ALREADY_YOURS`. So does
   the last class place held for them until they pay.
   Pass `moving` (the place) to the slot lists and the quote when moving one.
-  A booking the club made free keeps its kind of table when its player moves it
-  (`keptTier()` in `bookings/target.ts`); slot lists given `moving` offer only that
-  kind. One sold at a counter price is brought up to the list price by a move.
+  A booking the club made free keeps its length when its player moves it, and a free
+  table keeps its kind (`keptTier()` in `bookings/target.ts`). Slot lists given `moving`
+  offer that kind and let the player keep a length the desk chose outside the usual limits.
+  One sold at a counter price is brought up to the list price by a move.
 
 ## 4. Working here
 
@@ -454,6 +455,11 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.26.3 — 2026-12-09
+
+Bug-fix release. Booking moves keep club-free lengths and check prepaid coach tiers.
+Players can find times at the length the desk booked for them.
 
 ### 5.26.2 — 2026-12-08
 

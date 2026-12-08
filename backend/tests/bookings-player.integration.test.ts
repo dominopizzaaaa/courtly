@@ -137,10 +137,13 @@ describe('booking a table', () => {
     expect(await refusal(day, 9, 3)).toEqual([false, 'IN_USE']);
     expect(await refusal(day, 11, 3)).toEqual([false, 'DAY_LIMIT']);
     expect((await book(agent, { target: tableTarget(sample, clubHour(sample, day + 1, 9).at, 4), expectedPrice: 1400, method: 'PASS' })).status).toBe(409);
-    // It can move inside the membership's hours, not out of them.
-    const move = async (hour: number) => agent.post(`/api/me/bookings/${placed.placeId}/move`).send(await reviewedMove(agent, placed.placeId, { startAt: clubHour(sample, day, hour).at, expectedPrice: 0 }));
+    // A move checks the entire new length against the membership and counts other bookings on the destination day.
+    const move = async (hour: number, minutes = 60, when = day) => agent.post(`/api/me/bookings/${placed.placeId}/move`).send(await reviewedMove(agent, placed.placeId, { startAt: clubHour(sample, when, hour).at, minutes, expectedPrice: 0 }));
     expect((await move(14)).status).toBe(409);
-    expect((await move(10)).body).toMatchObject({ startAt: clubHour(sample, day, 10).at, price: 0 });
+    expect((await move(11, 120)).status).toBe(409);
+    await booked(agent, { target: tableTarget(sample, clubHour(sample, day + 1, 8).at), expectedPrice: 1200, method: 'PASS' });
+    expect((await move(10, 120, day + 1)).status).toBe(409);
+    expect((await move(10, 120)).body).toMatchObject({ startAt: clubHour(sample, day, 10).at, endAt: clubHour(sample, day, 12).at, price: 0 });
     // In time, cancelling frees the day's booking. Too late, nothing comes back.
     const again = () => book(agent, { target: tableTarget(sample, clubHour(sample, day, 8).at), expectedPrice: 1200, method: 'PASS' });
     await cancel(agent, placed.placeId);
@@ -421,6 +424,20 @@ describe('1-1 coaching', () => {
 describe('a longer or shorter table', () => {
   const moveTo = async (placeId: string, body: object) => player.post(`/api/me/bookings/${placeId}/move`).send(await reviewedMove(player, placeId, body));
   const quoteMoving = async (placeId: string, target: object) => (await player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target, moving: placeId })).body;
+  it('a player can move a table the club made free at its original length', async () => {
+    const owner = await signIn(sample.owner);
+    const { at } = clubHour(sample, day, 10);
+    const { body } = await owner.post(manage('/bookings')).send({
+      kind: 'TABLE', outletId: sample.outlet.id, startAt: at, minutes: 60,
+      tableIds: [sample.tables[0]!.id], weeks: 1, notes: '', for: { userId: sample.player.id }, method: 'FREE',
+    }).expect(201);
+    const { id: placeId } = await prisma.place.findFirstOrThrow({ where: { bookingId: body.bookings[0].id, userId: sample.player.id } });
+    const refused = await moveTo(placeId, { startAt: at, minutes: 120, expectedPrice: 0 });
+    expect([refused.status, refused.body.error]).toEqual([409, 'This booking was made free by the club, so it keeps its length. Ask the club to change it.']);
+    expect(await mine(player, placeId)).toMatchObject({ startAt: at, endAt: clubHour(sample, day, 11).at, price: 0 });
+    const later = clubHour(sample, day, 12).at;
+    expect((await moveTo(placeId, { startAt: later, minutes: 60, expectedPrice: 0 })).body).toMatchObject({ startAt: later, endAt: clubHour(sample, day, 13).at, price: 0 });
+  });
   it('takes more credits for more time and gives some back for less, at the price the quote showed', async () => {
     const person = await newPerson('Longer Table'); await topUp(person.id, 3000); const agent = await signIn(person);
     const { at } = clubHour(sample, day, 10);

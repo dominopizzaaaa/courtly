@@ -6,6 +6,7 @@ import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError, slotTaken } from '../http.js';
 import { lockOutlets } from '../locks.js';
+import { assertBundleMoveTier, lockCoachingCatalogue } from '../money/coaching-bundles.js';
 import { openPlaceOrder } from '../money/orders.js';
 import { ANSWER_LEAD, ANSWER_TIME, DAY, MINUTE, plus } from './availability.js';
 import { endPlace, giveBack, lockBooking, placeIn, releaseExpiredHolds, reload } from './ending.js';
@@ -67,11 +68,14 @@ export async function acceptPlace(actor: Actor, placeId: string) {
   // is let go, so a move lets go of those at its new time first. Times are judged
   // by the moment of that sweep: a hold running out later still counts.
   const swept = new Date();
-  const asked = await prisma.place.findUnique({ where: { id: placeId }, select: { moveToStartAt: true, booking: { select: { outletId: true, coachUserId: true } } } });
+  const asked = await prisma.place.findUnique({ where: { id: placeId, businessId: actor.club.id }, select: {
+    moveToStartAt: true, bundlePurchaseId: true, booking: { select: { outletId: true, coachUserId: true } },
+  } });
   if (asked?.moveToStartAt) {
     await releaseExpiredHolds({ outletId: asked.booking.outletId, coachUserId: asked.booking.coachUserId ?? undefined, window: { startAt: asked.moveToStartAt, endAt: plus(asked.moveToStartAt, DAY / MINUTE) } }, swept);
   }
   await retryingTransaction(async tx => {
+    if (asked?.moveToStartAt && asked.bundlePurchaseId) await lockCoachingCatalogue(tx, actor.club.id);
     const booking = await lockBooking(tx, bookingId);
     const now = new Date();
     const place = placeIn(booking, placeId);
@@ -96,6 +100,7 @@ async function acceptMove(tx: Tx, actor: Actor, booking: FullBooking, place: Ful
   const until = moveAnswerUntil(booking.startAt, place);
   if (!until || until <= now) throw new HttpError(409, 'There was no answer in time, so this move request has ended. The original time stays booked.');
   if (startAt <= now) throw new HttpError(409, 'The time they asked for has already passed. Please decline the move.');
+  if (place.method === 'BUNDLE') await assertBundleMoveTier(tx, booking.businessId, place.bundlePurchaseId, booking.coachMember?.coachTierId ?? null);
   const minutes = (booking.endAt.getTime() - booking.startAt.getTime()) / MINUTE;
   const session = { outletId: booking.outletId, coachUserId: booking.coachUserId!, coachName: booking.coachMember!.user.name, startAt, endAt: plus(startAt, minutes), minutes, tierId: booking.coachingType?.tierId ?? null };
   // Google Calendar only hides times from players; the coach saying yes decides.

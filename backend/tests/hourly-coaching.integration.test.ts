@@ -3,7 +3,7 @@ import { prisma } from '../src/db.js';
 import { grantCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { reviewedCancellation, reviewedMove } from './helpers/booking-review.js';
-import { balanceOf, clubHour, newPerson, noticesTo, retryKey } from './helpers/bookings.js';
+import { balanceOf, clubHour, newPerson, noticesTo, retryKey, storedMoveRequest } from './helpers/bookings.js';
 import { seedHistoricalBundle } from './helpers/historical-bundle.js';
 import { signIn, signedOut } from './helpers/session.js';
 
@@ -285,6 +285,20 @@ describe('moving an hourly 1-1', () => {
     expect([unticked.status, unticked.body.error]).toEqual([400, 'Please confirm you have checked this with your coach.']);
     expect(lengthOf((await bookingOf(session.placeId)).booking)).toBe(60);
   });
+  it('keeps the length of an hourly 1-1 the club made free when the player moves it', async () => {
+    const at = clubHour(sample, 15, 10).at;
+    const { body } = await owner.post(`${manage}/bookings`).send({
+      ...hourly(at, 60), tableIds: [sample.tables[1]!.id], weeks: 1, notes: '', for: { userId: sample.player.id }, method: 'FREE',
+    }).expect(201);
+    const { id: placeId } = await prisma.place.findFirstOrThrow({ where: { bookingId: body.bookings[0].id, userId: sample.player.id } });
+    const before = await balanceOf(sample, sample.player.id);
+    const refused = await move(placeId, { startAt: at, minutes: 90, expectedPrice: 12_000 });
+    expect([refused.status, refused.body.error]).toEqual([409, 'This booking was made free by the club, so it keeps its length. Ask the club to change it.']);
+    expect(await balanceOf(sample, sample.player.id)).toBe(before);
+    await quoteMoving(placeId, at, 90).expect(409);
+    const later = clubHour(sample, 15, 12).at;
+    expect((await move(placeId, { startAt: later, minutes: 60, expectedPrice: 0 })).body).toMatchObject({ startAt: later, endAt: clubHour(sample, 15, 13).at, price: 0 });
+  });
   it('pays a new length of a session paid from a bundle with the same bundle', async () => {
     await prisma.coachingBundlePurchase.update({ where: { id: bundlePurchaseId }, data: { remainingMinutes: 600 } });
     const at = clubHour(sample, 13, 10).at;
@@ -296,6 +310,52 @@ describe('moving an hourly 1-1', () => {
     expect((await quoteMoving(session.placeId, later, 90).expect(200)).body.price).toBe(0);
     expect((await move(session.placeId, { startAt: later, expectedPrice: 0 })).body).toMatchObject({ startAt: later, price: 0 });
     expect(await remainingMinutes()).toBe(600 - 90);
+  });
+  it('refuses player and coach moves after the booked coach changes tier', async () => {
+    const at = clubHour(sample, 16, 10).at;
+    const later = clubHour(sample, 16, 12).at;
+    const session = await book(at, 60, HOURLY_PRICE, { method: 'BUNDLE', bundlePurchaseId });
+    const { booking } = await bookingOf(session.placeId);
+    const tableIds = [(await prisma.bookingTable.findFirstOrThrow({ where: { bookingId: booking.id } })).tableId];
+    const left = await remainingMinutes();
+    const tier = await prisma.coachTier.create({ data: { businessId: sample.club.id, name: 'Another hourly tier', price: 0, hourlyPrice: 9000 } });
+    const accept = () => coach.post(`${manage}/places/${session.placeId}/accept`).send({});
+    await prisma.clubMember.update({ where: { id: sample.coachMember.id }, data: { coachTierId: tier.id } });
+    try {
+      for (const minutes of [90, 60]) {
+        const refused = await move(session.placeId, { startAt: later, minutes, expectedPrice: 0 });
+        expect([refused.status, refused.body.error]).toEqual([409, 'The prepaid hours used for this booking only cover a coach in the package’s tier.']);
+      }
+      await quoteMoving(session.placeId, later, 90).expect(409);
+      await coach.post(`${manage}/bookings/${booking.id}/move`).send({ startAt: later, minutes: 90, tableIds, series: false }).expect(409);
+      await storedMoveRequest(session.placeId, later);
+      await accept().expect(409);
+      expect(await bookingOf(session.placeId)).toMatchObject({ bundleMinutesUsed: 60, moveToStartAt: new Date(later), booking: { startAt: new Date(at), endAt: new Date(clubHour(sample, 16, 11).at) } });
+      expect(await remainingMinutes()).toBe(left);
+    } finally {
+      await prisma.clubMember.update({ where: { id: sample.coachMember.id }, data: { coachTierId: tierId } });
+    }
+    await accept().expect(200);
+    expect(await bookingOf(session.placeId)).toMatchObject({ bundleMinutesUsed: 60, moveToStartAt: null, booking: { startAt: new Date(later) } });
+  });
+  it('lets the desk switch a prepaid 1-1 to another coach in the package’s tier', async () => {
+    const at = clubHour(sample, 17, 10).at;
+    const later = clubHour(sample, 17, 12).at;
+    const session = await book(at, 60, HOURLY_PRICE, { method: 'BUNDLE', bundlePurchaseId });
+    const { booking } = await bookingOf(session.placeId);
+    const tableIds = [(await prisma.bookingTable.findFirstOrThrow({ where: { bookingId: booking.id } })).tableId];
+    const left = await remainingMinutes();
+    const tier = await prisma.coachTier.create({ data: { businessId: sample.club.id, name: 'Replacement coach tier', price: 0, hourlyPrice: 9000 } });
+    const person = await newPerson('Replacement coach');
+    const member = await prisma.clubMember.create({ data: { businessId: sample.club.id, userId: person.id, isCoach: true, coachTierId: tier.id } });
+    const reassign = () => owner.post(`${manage}/bookings/${booking.id}/move`).send({ startAt: later, memberId: member.id, tableIds, series: false });
+    const refused = await reassign();
+    expect([refused.status, refused.body.error]).toEqual([409, 'The prepaid hours used for this booking only cover a coach in the package’s tier.']);
+    expect(await bookingOf(session.placeId)).toMatchObject({ bundleMinutesUsed: 60, booking: { coachMemberId: sample.coachMember.id, startAt: new Date(at) } });
+    await prisma.clubMember.update({ where: { id: member.id }, data: { coachTierId: tierId } });
+    await reassign().expect(200);
+    expect(await bookingOf(session.placeId)).toMatchObject({ bundleMinutesUsed: 60, booking: { coachMemberId: member.id, startAt: new Date(later) } });
+    expect(await remainingMinutes()).toBe(left);
   });
   it('lets a coach change the length of their own 1-1, and nobody else’s', async () => {
     const at = clubHour(sample, 14, 10).at;

@@ -96,6 +96,13 @@ export function shortOfHours(status: NonNullable<StaffBookingPreview['prepaidSta
 export const notEnoughHours = (message = 'The player’s prepaid hours for this coach don’t cover the whole session. Use their credits instead.') =>
   new HttpError(409, message, { code: 'NOT_ENOUGH_HOURS' });
 
+export async function assertBundleMoveTier(db: Tx, businessId: string, purchaseId: string | null, coachTierId: string | null) {
+  const purchase = purchaseId ? await db.coachingBundlePurchase.findFirst({ where: { id: purchaseId, businessId }, select: { tierId: true } }) : null;
+  if (!purchase || purchase.tierId !== coachTierId) {
+    throw new HttpError(409, 'The prepaid hours used for this booking only cover a coach in the package’s tier.');
+  }
+}
+
 /** A place paid with prepaid time by the minute that becomes `minutes` long takes the
  * extra from its own package or gives the difference back to it (owner decision,
  * 2026-12-08). The caller holds the holder's wallet lock. An older per-session bundle
