@@ -57,3 +57,26 @@ export const until = (at: string, now: string, timezone: string) => dateKey(at, 
 
 /** What the calendar hands to the booking form. */
 export type NewBooking = { outletId: string; date: string; minute: number; tableIds: string[]; kind?: 'TABLE' | 'CLASS' | 'COACHING' | 'BLOCK' };
+
+/** A booking dragged on the calendar, before anyone confirms it. */
+export type Reschedule = { booking: CalendarBooking; startAt: string; endAt: string; tableIds: string[] };
+
+/** Who may move or resize a booking: the booking desk any one, a coach without
+ * it only their own 1-1. Never one that is cancelled or has started. The API
+ * decides again; this only offers what would not be refused. */
+export const mayReschedule = (booking: CalendarBooking, viewer: { desk: boolean; memberId: string }, now = Date.now()) =>
+  !booking.cancelled && !booking.detailsHidden && Date.parse(booking.startAt) > now
+  && (viewer.desk || (booking.kind === 'COACHING' && booking.coach?.memberId === viewer.memberId));
+/** A class keeps the length of its kind of class, and time paid with prepaid
+ * hours keeps its length too (the API refuses it). */
+export const mayResize = (booking: CalendarBooking) => booking.kind !== 'CLASS'
+  && !booking.places.some(place => place.status !== 'CANCELLED' && place.method === 'BUNDLE');
+/** The people a 1-1 is for, as a player knows them: "Pat Player and Ann". */
+export const playerNames = (booking: CalendarBooking) => {
+  const names = [...new Set(people(booking).map(place => place.guestName || place.name).filter(Boolean))];
+  return names.length ? new Intl.ListFormat('en-SG').format(names) : 'the player';
+};
+/** The tick a 1-1 needs before it changes (owner decision, 2026-12-08): the desk
+ * names the player, a coach speaks of their student. */
+export const agreeLabel = (booking: CalendarBooking | null, desk: boolean, what: 'change' | 'booking') =>
+  `I have checked with ${desk && booking ? playerNames(booking) : 'my student'} and they agree to this ${what}`;

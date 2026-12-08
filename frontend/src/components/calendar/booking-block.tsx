@@ -1,3 +1,4 @@
+import type { HTMLAttributes } from 'react';
 import type { CalendarBooking } from '@/lib/contract';
 import { cn, time, timeRange } from '@/lib/utils';
 import { bookingLabel, bookingNote, tableList, tableShort, waitingPlaces } from './shared';
@@ -28,11 +29,24 @@ const shortRange = (booking: CalendarBooking, timezone: string) => {
   return `${from.slice(-2) === to.slice(-2) ? from.slice(0, -3) : from} – ${to}`;
 };
 
-/** A booking drawn to size on the day grid. */
-export function BookingBlock({ booking, timezone, top, height, onOpen }: { booking: CalendarBooking; timezone: string; top: number; height: number; onOpen: () => void }) {
-  return <button type="button" onClick={onOpen} aria-label={full(booking, timezone)} style={{ top: top + 1, height: height - 2 }} className={cn('absolute inset-x-0.5 z-10 flex flex-col items-stretch justify-start overflow-hidden rounded-lg border-2 px-1.5 py-1 text-left text-xs leading-tight hover:brightness-[.97]', blockLook(booking))}>
+/** A booking drawn to size on the day grid. With `drag` it can be picked up, and
+ * with `resizable` its bottom edge changes its length; the booking drawer's
+ * "Move or change" does the same by keyboard. `lifted` while it is being dragged. */
+export function BookingBlock({ booking, timezone, top, height, onOpen, drag, resizable, lifted }: {
+  booking: CalendarBooking; timezone: string; top: number; height: number; onOpen: () => void; drag?: HTMLAttributes<HTMLButtonElement>; resizable?: boolean; lifted?: boolean;
+}) {
+  const movable = Boolean(drag?.onPointerDown);
+  return <button type="button" onClick={onOpen} aria-label={full(booking, timezone)} title={movable ? `Drag to move${resizable ? ', or drag the bottom edge to change the length' : ''}` : undefined} style={{ top: top + 1, height: height - 2 }} {...drag}
+    className={cn('absolute inset-x-0.5 z-10 flex flex-col items-stretch justify-start overflow-hidden rounded-lg border-2 px-1.5 py-1 text-left text-xs leading-tight hover:brightness-[.97]', blockLook(booking), movable && 'cursor-grab touch-none select-none active:cursor-grabbing', lifted && 'opacity-40')}>
     <span className="block truncate font-semibold">{bookingLabel(booking)}</span>
     {height >= 50 && <span className="block truncate">{shortRange(booking, timezone)}</span>}
     {height >= 80 && bookingNote(booking) && <span className="line-clamp-2">{bookingNote(booking)}</span>}
+    {movable && resizable && <span data-resize aria-hidden className="absolute inset-x-0 bottom-0 flex h-2.5 cursor-ns-resize items-end justify-center pb-0.5"><span className="h-0.5 w-6 rounded-full bg-current opacity-50" /></span>}
   </button>;
+}
+
+/** Where a dragged booking would land, drawn in its new place on the grid. */
+export function DropGhost({ top, height, text, taken }: { top: number; height: number; text: string; taken: boolean }) {
+  return <div aria-hidden style={{ top: top + 1, height: height - 2 }} className={cn('pointer-events-none absolute inset-x-0.5 z-20 overflow-hidden rounded-lg border-2 border-dashed px-1.5 py-1 text-xs font-semibold leading-tight shadow-lg',
+    taken ? 'border-danger bg-danger-soft text-danger' : 'border-brand bg-surface text-ink')}>{text}</div>;
 }

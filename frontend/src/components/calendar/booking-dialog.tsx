@@ -12,7 +12,7 @@ import type { BookingOptions, CalendarBooking, CalendarRange, StaffBookingInput,
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { atClubMinute, credits, dateKey, duration, money, shortDate, time } from '@/lib/utils';
-import { type NewBooking } from './shared';
+import { agreeLabel, type NewBooking } from './shared';
 import { TablePicker } from './table-picker';
 import { useKeepTyped } from './use-keep-typed';
 import { usePreview } from './use-preview';
@@ -51,6 +51,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
   const [weekly, setWeekly] = useState(false);
   const [weeks, setWeeks] = useState(4);
   const [leftOut, setLeftOut] = useState<string[]>([]);
+  const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ input: string; reason: string } | null>(null);
   const { guard } = useKeepTyped();
@@ -86,7 +87,9 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
   })();
   const complete = 'missing' in input ? null : input;
   const { preview, error: previewError, checking } = usePreview(role.slug, complete);
-  const blocked = !complete || Boolean(preview?.clashes.length) || preview?.enough === false || Boolean(previewError);
+  // A coach books their student only once the student agrees (owner decision, 2026-12-08).
+  const needsTick = !desk && kind === 'COACHING';
+  const blocked = !complete || Boolean(preview?.clashes.length) || preview?.enough === false || Boolean(previewError) || (needsTick && !agreed);
 
   // Only about what was sent: choosing something else starts afresh.
   const failure = failed && failed.input === JSON.stringify(complete) ? failed.reason : null;
@@ -123,6 +126,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
         <WhenFields date={date} minute={minute} minutes={length} onDate={setDate} onMinute={setMinute} onMinutes={kind === 'TABLE' || kind === 'BLOCK' || hourly ? setMinutes : undefined} />
         <TablePicker key={outletId} options={options} outletId={outletId} value={tableIds} taken={taken} onChange={setTableIds} hint={kind === 'COACHING' ? 'Leave it empty for any free table.' : undefined} />
         {(kind === 'TABLE' || kind === 'COACHING') && <WhoFields slug={role.slug} desk={desk} membership={kind === 'TABLE'} value={payer} onChange={setWho} each={weekly} />}
+        {needsTick && <CheckRow label={agreeLabel(null, false, 'booking')} checked={agreed} required onChange={event => setAgreed(event.target.checked)} />}
         {kind === 'BLOCK' && <Field label="Reason" hint="Only your team sees this." optional><input value={title} maxLength={120} placeholder="Repairs, private event…" onChange={event => setTitle(event.target.value)} /></Field>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><CheckRow label="Repeat every week" checked={weekly} onChange={event => setWeekly(event.target.checked)} />
           {weekly && <label className="flex items-center gap-2">for<select className="!w-auto" value={weeks} aria-label="Number of weeks" onChange={event => setWeeks(Number(event.target.value))}>{Array.from({ length: 51 }, (_, index) => index + 2).map(count => <option key={count} value={count}>{count} weeks</option>)}</select></label>}</div>
@@ -144,6 +148,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
           : previewError ? <span className="font-medium text-danger">This can’t be booked. See why above.</span>
           : preview?.clashes.length ? <span className="font-medium text-danger">{weekly ? count(preview.clashes, 'date clashes', 'dates clash') : 'This time clashes'}</span>
           : preview?.enough === false ? <span className="font-medium text-danger">Not enough credits</span>
+          : needsTick && !agreed ? <span className="text-muted">Tick that your student agrees.</span>
           : preview && <><strong>{time(startAt, timezone)} – {time(endAt, timezone)}</strong>{preview.total > 0 && <>, {kind !== 'CLASS' && payer.method === 'CREDITS' ? credits(preview.total) : money(preview.total, currency)}{preview.each.length > 1 && ' in all'}</>}</>}</p>
         <Button type="submit" busy={busy} disabled={blocked || checking || Boolean(noSessions)}>{kind === 'BLOCK' ? 'Block' : 'Book'}{weekly ? ` ${count({ length: weeks - skipped.length }, 'date', 'dates')}` : ''}</Button>
       </div>

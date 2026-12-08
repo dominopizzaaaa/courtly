@@ -224,6 +224,10 @@ test('a coach answers a request and books a session with the player’s credits'
   await dialog.getByLabel('Start').selectOption({ label: '11 pm' });
   await choosePlayer(page);
   await expect(dialog.getByText('This player has enough credits.')).toBeVisible();
+  // Only once the student agrees (owner decision, 2026-12-08).
+  await expect(dialog.getByText('Tick that your student agrees.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Book', exact: true })).toBeDisabled();
+  await dialog.getByLabel('I have checked with my student and they agree to this booking').check();
   await dialog.getByRole('button', { name: 'Book', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Pat Player, 1-1 coaching with Chen Coach/ })).toBeVisible();
 

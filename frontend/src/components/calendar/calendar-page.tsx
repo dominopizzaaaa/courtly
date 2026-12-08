@@ -18,8 +18,9 @@ import { BookingDialog } from './booking-dialog';
 import { BookingDrawer } from './booking-drawer';
 import { DateInput } from './date-input';
 import { DayGrid } from './day-grid';
+import { MoveConfirm } from './move-confirm';
 import { NoTables } from './no-tables';
-import { isOnDate, minuteOn, SLOT, tablesOf, type NewBooking } from './shared';
+import { isOnDate, mayReschedule, minuteOn, SLOT, tablesOf, type NewBooking, type Reschedule } from './shared';
 import { Agenda, WeekView } from './week-view';
 import { WithOptions } from './with-options';
 
@@ -40,6 +41,7 @@ function Calendar({ options }: { options: BookingOptions }) {
   const coachId = options.coaches.find(coach => coach.memberId === search.get('coach'))?.memberId ?? '';
   const openId = search.get('booking');
   const [draft, setDraft] = useState<NewBooking | null>(null);
+  const [dropped, setDropped] = useState<Reschedule | null>(null);
   // The address follows a moment later. A second press starts from the first.
   const latest = useRef(new URLSearchParams(search));
   useEffect(() => { latest.current = new URLSearchParams(search); }, [search]);
@@ -82,13 +84,15 @@ function Calendar({ options }: { options: BookingOptions }) {
       {!tablesOf(options, outletId).length ? <><NoTables />{bookings.length > 0 && <div className="mt-6"><Agenda options={options} dates={dates} bookings={bookings} onOpen={id => go({ booking: id })} /></div>}</> : <><div className="lg:hidden"><Agenda options={options} dates={dates} bookings={bookings} onOpen={id => go({ booking: id })} /></div>
       <div className="hidden lg:block">{view === 'week'
         ? <WeekView options={options} dates={dates} today={today} bookings={bookings} onOpen={id => go({ booking: id })} onDay={day => go({ date: day, view: null })} onCreate={mayCreate ? create : undefined} />
-        : <DayGrid key={`${outletId}:${date}`} options={options} outletId={outletId} date={date} bookings={bookings} closures={data.closures} onOpen={id => go({ booking: id })} onCreate={mayCreate ? (tableId, minute) => create(date, minute, [tableId]) : undefined} />}
+        : <DayGrid key={`${outletId}:${date}`} options={options} outletId={outletId} date={date} bookings={bookings} closures={data.closures} onOpen={id => go({ booking: id })} onCreate={mayCreate ? (tableId, minute) => create(date, minute, [tableId]) : undefined}
+          mayDrag={booking => mayReschedule(booking, { desk, memberId: role.memberId })} onReschedule={setDropped} />}
         <ul aria-label="Colours" className="mt-3 flex flex-wrap gap-4 text-sm text-muted">{lookKey.map(({ label, look }) => <li key={label} className="flex items-center gap-1.5"><span aria-hidden className={cn('size-4 rounded border-2', look)} />{label}</li>)}</ul></div></>}
       {data.cancelled.length > 0 && <details className="mt-6 max-w-xl"><summary className="cursor-pointer py-2.5 font-semibold pointer-coarse:py-3">Cancelled ({data.cancelled.length})</summary>
         <p className="mb-2 text-sm text-muted">Their tables are free again. Open one to give credits back after a late cancellation.</p>
         <Agenda options={options} dates={dates.filter(day => data.cancelled.some(booking => isOnDate(booking, day, timezone)))} bookings={data.cancelled} onOpen={id => go({ booking: id })} /></details>}
     </>}
     {draft && <BookingDialog options={options} start={draft} onClose={() => setDraft(null)} onBooked={booked => { setDraft(null); show(booked[0].startAt); void reload(); }} />}
+    {dropped && <MoveConfirm options={options} change={dropped} onClose={() => setDropped(null)} onFailed={() => void reload()} onMoved={() => { setDropped(null); void reload(); }} />}
     {openId && <BookingDrawer key={openId} bookingId={openId} options={options} onClose={() => go({ booking: null })} onChanged={(now, before) => { if (now.startAt !== before.startAt) show(now.startAt); void reload(); }} />}
   </>;
 }
