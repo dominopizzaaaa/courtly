@@ -15,7 +15,6 @@ import {
 import type { AccountSecurity, AccountSecuritySession, TotpEnrollment } from '@/lib/account-types';
 import { signInHref } from '@/lib/account-security';
 import { errorCode, errorMessage } from '@/lib/api';
-import { forgetGuest } from '@/lib/booking/guest';
 import { useSession } from '@/lib/session';
 
 const when = (value: string) => new Intl.DateTimeFormat('en-SG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
@@ -84,7 +83,7 @@ export function SecurityCenter() {
   }
   const signOutDevice = (session: AccountSecuritySession) => ask(session.id, session.current ? 'Sign out on this device?' : `Sign out ${deviceName(session)}?`, 'It will need your password to sign in again.', 'Sign out', async () => {
     await revokeAccountSecuritySession(session.id);
-    if (session.current) { forgetGuest(); setMe(null); return null; }
+    if (session.current) { setMe(null); return null; }
     setSecurity(current => current && { ...current, sessions: current.sessions.filter(item => item.id !== session.id) });
     return 'That device is signed out.';
   });

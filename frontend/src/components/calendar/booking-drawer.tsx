@@ -100,7 +100,7 @@ function Gone({ place, desk, slug, onChanged }: { place: ManagePlace; desk: bool
     catch (cause) { toast.error(errorMessage(cause)); } finally { setBusy(false); }
   };
   return <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><span>{personName(place)}{place.lateCancel && <span className="text-muted">, cancelled late</span>}</span>
-    {desk && place.lateCancel && place.userId && (place.price > 0 || place.method === 'BUNDLE') && <Button size="sm" variant="outline" busy={busy} onClick={() => void giveBack()}>Give back {place.method === 'BUNDLE' ? 'bundle session' : credits(place.price)}</Button>}</li>;
+    {desk && place.lateCancel && place.userId && (place.price > 0 || place.method === 'BUNDLE') && <Button size="sm" variant="outline" busy={busy} onClick={() => void giveBack()}>Give back {place.method === 'BUNDLE' ? 'their prepaid 1-1 time' : credits(place.price)}</Button>}</li>;
 }
 
 /** Someone else may save these notes meanwhile. Then both are shown, and only

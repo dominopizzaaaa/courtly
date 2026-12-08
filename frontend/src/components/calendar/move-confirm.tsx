@@ -6,7 +6,6 @@ import { useClubRole } from '@/components/shell/manage-shell';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { CheckRow } from '@/components/ui/form';
-import { Notice } from '@/components/ui/surface';
 import { apiPost, errorCode, errorMessage } from '@/lib/api';
 import { tableText } from '@/lib/booking/words';
 import type { BookingOptions, CalendarBooking, StaffMoveInput } from '@/lib/contract';
@@ -16,8 +15,8 @@ import { agreeLabel, bookingLabel, minutesLong, notEnoughHoursText, paidWithHour
 
 /** Asks before a booking dragged on the calendar moves: before and after, who is
  * told, and for a 1-1 the tick that the player agrees. Only this date changes. */
-export function MoveConfirm({ options, change, onClose, onMoved, onFailed }: {
-  options: BookingOptions; change: Reschedule; onClose: () => void; onMoved: (booking: CalendarBooking) => void; /** Shows the calendar as it is now. */ onFailed: () => void;
+export function MoveConfirm({ options, change, onClose, onSettled }: {
+  options: BookingOptions; change: Reschedule; onClose: () => void; onSettled: () => void;
 }) {
   const role = useClubRole();
   const desk = may(role, 'BOOKINGS');
@@ -25,7 +24,6 @@ export function MoveConfirm({ options, change, onClose, onMoved, onFailed }: {
   const { booking, startAt, endAt, tableIds } = change;
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
 
   const minutes = minutesLong({ startAt, endAt });
   const longer = minutes !== minutesLong(booking);
@@ -41,17 +39,18 @@ export function MoveConfirm({ options, change, onClose, onMoved, onFailed }: {
   const needsTick = booking.kind === 'COACHING';
 
   const confirm = async () => {
-    setBusy(true); setFailure(null);
+    setBusy(true);
     const body: StaffMoveInput = {
       startAt, tableIds, series: false, ...(longer ? { minutes } : {}),
       // The booking as it was drawn, so a change someone made meanwhile is never undone.
       was: { startAt: booking.startAt, endAt: booking.endAt, tableIds: booking.tables.map(table => table.id), memberId: booking.coach?.memberId ?? null },
     };
     try {
-      const updated = await apiPost<CalendarBooking>(`/clubs/${role.slug}/manage/bookings/${booking.id}/move`, body);
+      await apiPost(`/clubs/${role.slug}/manage/bookings/${booking.id}/move`, body);
       toast.success(told.length ? 'Moved. Everyone has been told.' : 'Moved');
-      onMoved(updated);
-    } catch (cause) { setFailure(errorCode(cause) === 'NOT_ENOUGH_HOURS' ? notEnoughHoursText() : errorMessage(cause)); onFailed(); } finally { setBusy(false); }
+    } catch (cause) {
+      toast.error(errorCode(cause) === 'NOT_ENOUGH_HOURS' ? notEnoughHoursText() : errorMessage(cause));
+    } finally { onSettled(); }
   };
 
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent>
@@ -68,7 +67,6 @@ export function MoveConfirm({ options, change, onClose, onMoved, onFailed }: {
       {longer && paidWithHours(booking) ? <p className="text-sm">{minutes > minutesLong(booking) ? `Takes ${duration(minutes - minutesLong(booking))} more from the player’s prepaid hours.` : `Gives ${duration(minutesLong(booking) - minutes)} back to the player’s prepaid hours.`}</p>
         : active.some(place => place.price > 0) && <p className="text-sm text-muted">What was paid stays the same.</p>}
       {needsTick && <CheckRow label={agreeLabel(booking, desk, 'change')} checked={agreed} required onChange={event => setAgreed(event.target.checked)} />}
-      {failure && <Notice tone="danger">{failure}</Notice>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" busy={busy} disabled={needsTick && !agreed}>{moved ? 'Move it' : 'Change it'}</Button>
         <Button variant="ghost" onClick={onClose}>Keep it as it was</Button>

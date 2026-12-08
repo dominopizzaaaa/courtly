@@ -1,6 +1,8 @@
 import type { LoginInput, Me, MfaRequired, RegisterInput, UpdateMeInput } from './contract';
 import { api, apiPatch, apiPost, query as filteredQuery } from './api';
 import { forgetGuest } from './booking/guest';
+import { forgetClubDraft } from './club-draft';
+import { forgetClubWaitsForEmail } from './email-verification';
 import type {
   AccountSecurity, AccountSecuritySession, AdminPrivacyRequest, CalendarConnectionStatus, CalendarPreferences, MfaMethod, NotificationPreferences,
   PrivacyOperatorUpdate, PrivacyRequest, PrivacyRequestEventPage, PrivacyRequestInput, PrivacyRequestPage, RecentAuthentication, TotpEnrollment,
@@ -11,7 +13,12 @@ export const registerAccount = (values: RegisterInput) => apiPost<Me>('/auth/reg
 export const loginAccount = (values: LoginInput) => apiPost<Me | MfaRequired>('/auth/login', values);
 export const isMfaRequired = (value: Me | MfaRequired): value is MfaRequired => 'mfaRequired' in value;
 export const updateMe = (values: UpdateMeInput) => apiPatch<Me>('/auth/me', values);
-export const logoutAccount = () => apiPost<{ ok: true }>('/auth/logout').then(done => { forgetGuest(); return done; });
+export function forgetSignedOutDrafts(userId?: string) {
+  forgetGuest();
+  forgetClubDraft();
+  forgetClubWaitsForEmail(userId);
+}
+export const logoutAccount = () => apiPost<{ ok: true }>('/auth/logout').then(done => { forgetSignedOutDrafts(); return done; });
 export const loadNotificationPreferences = () => api<NotificationPreferences>('/me/notifications/preferences');
 export const saveNotificationPreferences = (values: NotificationPreferences) => api<NotificationPreferences>('/me/notifications/preferences', { method: 'PUT', body: JSON.stringify(values) });
 export const verifyAccountEmail = (token: string) =>
@@ -31,12 +38,12 @@ export async function isAccountEmailAvailable(): Promise<boolean> {
 export const requestPasswordReset = (email: string) =>
   api<{ ok: true }>('/auth/password-reset/request', { method: 'POST', body: JSON.stringify({ email }) });
 export const resetAccountPassword = (token: string, newPassword: string) =>
-  api<{ ok: true }>('/auth/password-reset/confirm', { method: 'POST', body: JSON.stringify({ token, password: newPassword }) }).then(done => { forgetGuest(); return done; });
+  api<{ ok: true }>('/auth/password-reset/confirm', { method: 'POST', body: JSON.stringify({ token, password: newPassword }) }).then(done => { forgetSignedOutDrafts(); return done; });
 export const completeMfaLogin = (challengeId: string, method: MfaMethod, code: string) => apiPost<Me>('/auth/mfa/challenge', { challengeId, method, code });
 export const confirmAccountEmailChange = (token: string) =>
   api<{ ok: true; email: string }>('/auth/email-change/confirm', {
     method: 'POST', body: JSON.stringify({ token }),
-  }).then(done => { forgetGuest(); return done; });
+  }).then(done => { forgetSignedOutDrafts(); return done; });
 type AccountSecuritySummaryWire = Omit<AccountSecurity, 'sessions' | 'recentAuth'> & {
   sessions?: AccountSecuritySession[] | number; currentSessionId?: string; recentAuth?: RecentAuthentication; recentAuthUntil?: string | null;
   mfa: AccountSecurity['mfa'] & { enabledAt?: string | null };

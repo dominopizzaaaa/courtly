@@ -97,7 +97,7 @@ function Calendar({ options }: { options: BookingOptions }) {
         <Agenda options={options} dates={dates.filter(day => data.cancelled.some(booking => isOnDate(booking, day, timezone)))} bookings={data.cancelled} onOpen={id => go({ booking: id })} /></details>}
     </>}
     {draft && <BookingDialog options={options} start={draft} onClose={() => { setDraft(null); closeDraft(); }} onBooked={booked => { setDraft(null); closeDraft(); show(booked[0].startAt); void reload(); }} />}
-    {dropped && <MoveConfirm options={options} change={dropped} onClose={() => setDropped(null)} onFailed={() => void reload()} onMoved={() => { setDropped(null); void reload(); }} />}
+    {dropped && <MoveConfirm options={options} change={dropped} onClose={() => setDropped(null)} onSettled={() => { setDropped(current => current === dropped ? null : current); void reload(); }} />}
     {openId && <BookingDrawer key={openId} bookingId={openId} options={options} onClose={() => go({ booking: null })} onChanged={(now, before) => { if (now.startAt !== before.startAt) show(now.startAt); void reload(); }} />}
   </>;
 }

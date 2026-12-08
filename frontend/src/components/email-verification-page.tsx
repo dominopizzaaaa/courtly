@@ -11,7 +11,7 @@ import { resendAccountEmailVerification, verifyAccountEmail } from '@/lib/accoun
 import {
   clubWaitsForEmail, consumeWindowVerificationToken, forgetLinkForSignIn, keepLinkForSignIn, releaseWindowVerificationToken, takeLinkAfterSignIn,
 } from '@/lib/email-verification';
-import { CLUB_LOGIN_PATH, CLUB_SIGNUP_PATH } from '@/lib/club-paths';
+import { CLUB_SIGNUP_PATH } from '@/lib/club-paths';
 import { COURTLY_CONTACT_EMAIL } from '@/lib/policies';
 import { useSession } from '@/lib/session';
 
@@ -29,14 +29,13 @@ export function EmailVerificationPage() {
   // Null until the link has been read from the address, or kept from before signing in.
   const [token, setToken] = useState<string | null>(null);
   const [state, setState] = useState<'loading' | 'sign-in' | 'verified' | 'failed'>('loading');
-  const [forClub, setForClub] = useState(false);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState('');
 
   const verify = useCallback(async (value: string) => {
     setState('loading');
-    try { await verifyAccountEmail(value); forgetLinkForSignIn(); setForClub(clubWaitsForEmail()); setState('verified'); void refresh(); }
+    try { await verifyAccountEmail(value); forgetLinkForSignIn(); setState('verified'); void refresh(); }
     catch (cause) {
       // The link proves the mailbox; the account's own session proves the rest.
       if (cause instanceof ApiError && cause.status === 401) { keepLinkForSignIn(PAGE, value); setState('sign-in'); return; }
@@ -64,10 +63,9 @@ export function EmailVerificationPage() {
   }
   // Opening the link a second time fails, but there is nothing left to do.
   const confirmed = state === 'verified' || (state === 'failed' && me?.user.emailVerified);
-  // The club sign-up keeps what was typed in its own tab; here they finish it with one press.
-  if (confirmed && forClub) return <AuthShell title="Your email is confirmed" description="Now you can finish setting up your club."><div className="grid gap-2">
-    <Button asChild size="lg" className="w-full"><Link href={me ? CLUB_SIGNUP_PATH : CLUB_LOGIN_PATH}>{me ? 'Finish setting up your club' : 'Sign in to set up your club'}</Link></Button>
-    {me && <Button asChild size="lg" variant="outline" className="w-full"><Link href="/">Not now</Link></Button>}</div></AuthShell>;
+  if (confirmed && me && clubWaitsForEmail(me.user.id)) return <AuthShell title="Your email is confirmed" description="Now you can finish setting up your club."><div className="grid gap-2">
+    <Button asChild size="lg" className="w-full"><Link href={CLUB_SIGNUP_PATH}>Finish setting up your club</Link></Button>
+    <Button asChild size="lg" variant="outline" className="w-full"><Link href="/">Not now</Link></Button></div></AuthShell>;
   if (confirmed) return <AuthShell title="Your email is confirmed" description="Thanks. That’s all we needed."><Button asChild size="lg" className="w-full"><Link href={me ? '/' : '/login'}>{me ? 'Go to Courtly' : 'Sign in'}</Link></Button></AuthShell>;
   if (state === 'sign-in') return <AuthShell title="Sign in to confirm your email" description="The link shows the email is yours. Signing in shows the account is yours too. Then we confirm it straight away.">
     <div className="grid gap-2">

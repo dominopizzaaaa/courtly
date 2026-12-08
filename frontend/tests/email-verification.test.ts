@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clubWaitsForEmail, consumeVerificationToken, setClubWaitsForEmail } from '../src/lib/email-verification';
+import { clubWaitsForEmail, consumeVerificationToken, forgetClubWaitsForEmail, setClubWaitsForEmail } from '../src/lib/email-verification';
 
 describe('email verification fragment', () => {
   it('extracts the bearer and removes the entire fragment before callers can send it', () => {
@@ -26,19 +26,25 @@ describe('email verification fragment', () => {
 
 describe('a club waiting for a confirmed email', () => {
   afterEach(() => vi.unstubAllGlobals());
-  it('is remembered in this browser until it is created', () => {
+  it('is remembered in this browser for the same account until it is created', () => {
     const stored = new Map<string, string>();
     vi.stubGlobal('window', { localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) } });
-    expect(clubWaitsForEmail()).toBe(false);
-    setClubWaitsForEmail(true);
-    expect(clubWaitsForEmail()).toBe(true);
-    setClubWaitsForEmail(false);
-    expect(clubWaitsForEmail()).toBe(false);
+    expect(clubWaitsForEmail('u1')).toBe(false);
+    stored.set('courtly:club-waits-for-email', '1');
+    expect(clubWaitsForEmail('u1')).toBe(false);
+    setClubWaitsForEmail('u1');
+    expect(clubWaitsForEmail('u1')).toBe(true);
+    expect(clubWaitsForEmail('u2')).toBe(false);
+    forgetClubWaitsForEmail('u2');
+    expect(clubWaitsForEmail('u1')).toBe(true);
+    forgetClubWaitsForEmail('u1');
+    expect(clubWaitsForEmail('u1')).toBe(false);
   });
   it('is simply forgotten where nothing can be stored', () => {
     vi.stubGlobal('window', { get localStorage() { throw new Error('SecurityError'); } });
-    expect(() => setClubWaitsForEmail(true)).not.toThrow();
-    expect(clubWaitsForEmail()).toBe(false);
+    expect(() => setClubWaitsForEmail('u1')).not.toThrow();
+    expect(() => forgetClubWaitsForEmail()).not.toThrow();
+    expect(clubWaitsForEmail('u1')).toBe(false);
   });
 });
 
