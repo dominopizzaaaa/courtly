@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { expect, test, type Page } from '@playwright/test';
 import { CLUB_SLUG } from './fixtures/club';
-import type { FakeApi } from './fixtures/fake-api';
+import { hourlyClubSlug, type FakeApi } from './fixtures/fake-api';
 import { ensureClassDates, installFakeApi, serveRenderedPages, usesFixtures } from './fixtures';
 import { clubDay, expectGoodPage, fillSignIn, signIn } from './fixtures/pages';
 
@@ -319,6 +319,27 @@ test('1-1: buy a coaching bundle, use a session, then get it back', async ({ pag
   await page.goto('/wallet');
   await expect(page.getByText('Tier 1 · 3 sessions left')).toBeVisible();
   await expect(page.getByText('22 credits', { exact: true })).toBeVisible();
+});
+
+test('hourly 1-1: buy prepaid hours, use 90 minutes, then get them back', async ({ page }) => {
+  test.skip(!usesFixtures, 'needs a club that sells prepaid hours');
+  await signIn(page, `/c/${hourlyClubSlug}/confirm?${new URLSearchParams({ kind: 'coaching', date: day, minutes: '90', coach: 'coach-chen', outlet: 'outlet-bm', start: `${day}T02:00:00.000Z` })}`);
+
+  // 3 hours at S$100 an hour cost 300 credits one by one.
+  await expect(page.getByRole('region', { name: 'Coaching bundle' })).toContainText('for 210 credits, saving 90 credits.');
+  await page.getByRole('button', { name: 'Buy bundle' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Buy for 210 credits' }).click();
+
+  await expect(page.getByRole('radio', { name: /^Use .+ from your Tier 1 bundle/u })).toBeChecked();
+  await page.getByRole('button', { name: 'Send request with bundle' }).click();
+  await expect(page.getByText(/from your coaching bundle$/u)).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByRole('dialog')).toContainText('back in your coaching bundle.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel booking' }).click();
+  await expect(page.getByText(/came back to your bundle/u)).toBeVisible();
+
+  await page.goto('/wallet');
+  await expect(page.getByText(/^Tier 1 · .+ left$/u)).toBeVisible();
 });
 
 test.describe('when something changes while booking', () => {

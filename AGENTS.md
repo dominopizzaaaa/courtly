@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.18.2** · Last updated 2026-12-08
+**Version 5.19.0** · Last updated 2026-12-08
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -34,8 +34,8 @@ Pages in `frontend/src/app` are thin and only place a component.
 | Staff or coach calendar, live tables | `bookings/staff.ts`, `places.ts`, `today.ts` | `calendar/` | 4–6 | `bookings-staff` |
 | Credits and memberships | `money/credits.ts`, `passes.ts` | `money/` | 3 | `database-rules`, `money`, `owner-decisions` |
 | Buying, refunds, receipts, Stripe | `money/orders.ts`, `payments/` | `money/order-page.tsx`, `manage-money/` | 3 | `money`, `payment-*` |
-| Coach tiers, pricing and bundles | `clubs/coach-tiers.ts`, `money/coaching-bundles.ts`, `pricing.ts` | `setup/classes/`, `booking/confirm-booking.tsx` | 3, 6, 8 | `coaching-bundles` |
-| Coach pay | `money/coach-pay.ts` | `manage-money/coach-pay-*` | 7 | `coach-pay` |
+| Coach tiers, hourly 1-1 and prepaid hours | `clubs/coach-tiers.ts`, `money/coaching-bundles.ts`, `pricing.ts`, `coachingPlan()` in `bookings/target.ts` | `setup/classes/`, `booking/coaching-chooser.tsx`, `booking/confirm-booking.tsx` | 3, 6, 8 | `coaching-bundles`, `hourly-coaching` |
+| Coach pay and coaches' hourly rates | `money/coach-pay.ts` | `manage-money/coach-pay-*` | 7 | `coach-pay` |
 | Table map and its editor | `clubs/map.ts` | `map/floor-map.tsx`, `setup/map/` | 4 | `clubs-map` |
 | Prices, classes, packages, outlets | `clubs/catalogue.ts`, `outlets.ts`, `changes.ts` | `setup/` | 3–6 | `clubs-setup`, `clubs-changes` |
 | Club page and public club list | `clubs/site.ts`, `settings.ts` | `club/`, `home/` | 1 | `clubs-setup` |
@@ -424,6 +424,15 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.19.0 — 2026-12-08
+
+1-1 coaching is priced by the hour. Each coach tier has an hourly price, players
+choose how long to book, and tiers can sell prepaid hours (for example 10 hours
+for 900 credits); a booking uses its own length from the bundle. Club setup no
+longer has 1-1 session types; older types, bundles and bookings keep working.
+Coach pay sets each coach's hourly rate for 1-1 and for group classes, records the
+rate on each booking, and shows the hours owed.
 
 ### 5.18.2 — 2026-12-08
 

@@ -14,8 +14,13 @@ export const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Please choose a val
   return Number.isFinite(at.getTime()) && at.toISOString().startsWith(value) && value >= '2000-01-01' && value < '2200-01-01';
 }, 'Please choose a valid date.');
 export const minutes = z.coerce.number().int().min(SLOT_MINUTES).max(DAY / MINUTE).multipleOf(SLOT_MINUTES, 'Lengths go in half hours.');
+export const coachingLength = { coachingTypeId: id.optional(), minutes: minutes.optional() };
+export const oneCoachingLength = (choice: { coachingTypeId?: string; minutes?: number }) =>
+  (choice.coachingTypeId === undefined) !== (choice.minutes === undefined);
 export const longMinutes = z.number().int().min(SLOT_MINUTES).max(LONGEST_BOOKING / MINUTE).multipleOf(SLOT_MINUTES, 'Lengths go in half hours.');
 export const cents = z.number().int().min(0).max(10_000_000);
+/** A booking can use a whole day at the highest hourly rate. */
+export const bookingCents = z.number().int().min(0).max(240_000_000);
 export const reason = z.string().trim().max(500).default('');
 export const days = z.coerce.number().int().min(1).max(42).default(14);
 export const guest = z.object({ name: z.string().trim().min(1, 'Enter the player’s name.').max(120), age: z.number().int().min(1).max(120).nullable() }).strict();

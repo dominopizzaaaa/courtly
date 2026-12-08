@@ -18,7 +18,7 @@ import { approvalText, freeCancelText, refusedPassText, tableName } from '@/lib/
 import type { BookingTarget, ClassSession, ClubSite, CreateBookingInput, MyBooking, Quote, TableSlots } from '@/lib/contract';
 import { useSession } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
-import { dateKey, money } from '@/lib/utils';
+import { dateKey, duration, money } from '@/lib/utils';
 
 /** `title` fits the reason. `placeId` when they already have this themselves.
  * `retry` when the very same choice may work in a moment. */
@@ -107,10 +107,13 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
 
   const startAt = quote?.startAt ?? known.startAt;
   const endAt = quote?.endAt ?? known.endAt;
+  const minutes = Math.round((Date.parse(endAt) - Date.parse(startAt)) / 60_000);
   const price = quote?.price ?? any?.price ?? known.price;
   const tierName = (table: { tierId: string }) => club.tiers.find(tier => tier.id === table.tierId)?.name;
   const methods = quote?.methods ?? [];
   const method = methods.find(item => methodKey(item) === picked && usable(item)) ?? methods.find(usable) ?? null;
+  const bundleMinutes = method?.method === 'BUNDLE' && method.remainingMinutes !== undefined ? minutes : undefined;
+  const bundleUse = method?.method === 'BUNDLE' ? bundleMinutes === undefined ? '1 bundle session' : `${duration(bundleMinutes)} from your bundle` : null;
   const creditsMethod = methods.find(item => item.method === 'CREDITS');
 
   async function bundleBought(purchaseId: string) {
@@ -118,7 +121,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
     const bundle = next?.methods.find(item => item.method === 'BUNDLE' && item.purchaseId === purchaseId);
     void refresh();
     if (bundle) setPicked(methodKey(bundle));
-    toast.success(bundle ? 'Bundle purchased. You can now use a session for this request.' : 'Bundle purchased. Your sessions are in your wallet.');
+    toast.success(bundle ? 'Bundle purchased. You can use it for this request.' : 'Bundle purchased. See your balance in your wallet.');
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -167,7 +170,7 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
   const overlap = !carriedOn && quote?.overlapping;
   return <div className="grid items-start gap-6 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] md:gap-10">
     <Summary club={club} title={quote?.table ? tableName(quote.table, tierName(quote.table)) : known.title} what={{ label: target.kind === 'TABLE' ? 'Length' : 'What', lines: known.lines, about: known.about }}
-      startAt={startAt} endAt={endAt} outlet={outlet} price={method?.method === 'BUNDLE' ? '1 bundle session' : price !== null ? money(price, club.currency) : !stopped && slots.error ? 'Shown before you book' : null} change={stopped ? null : again} />
+      startAt={startAt} endAt={endAt} outlet={outlet} price={bundleUse ?? (price !== null ? money(price, club.currency) : !stopped && slots.error ? 'Shown before you book' : null)} change={stopped ? null : again} />
     {stopped ? <div ref={said} tabIndex={-1} className="outline-none" role="status"><Notice tone="warning" title={stopped.title}>
       <p>{stopped.message}</p><div className="mt-4 flex flex-wrap gap-2">{stopped.placeId && <Button asChild><Link href={`/bookings/${stopped.placeId}`}>See your booking</Link></Button>}
         <Button asChild variant={stopped.placeId || stopped.retry ? 'outline' : 'default'}><Link href={again}>{target.kind === 'CLASS' ? 'See other dates' : 'Pick another time'}</Link></Button>{stopped.retry && <Button onClick={() => void loadQuote()}>Try again</Button>}</div>
@@ -185,15 +188,15 @@ function Confirm({ club, date, target, session }: { club: ClubSite; date: string
                 </div><p className="text-sm text-muted">{!hasPlace && 'You still pay and get the messages. '}The club and coach see this. By booking, you confirm that you may share it and, for a child, that you are their parent or guardian or have that person’s permission.</p></div>}
               </section>
               <fieldset><legend className="mb-3 text-lg font-semibold tracking-tight">How to pay</legend><div className="space-y-2">
-                {methods.map(item => <MethodRow key={methodKey(item)} method={item} club={club} price={quote.price} needsApproval={quote.needsApproval !== null} checked={item === method} onPick={() => setPicked(methodKey(item))} />)}
+                {methods.map(item => <MethodRow key={methodKey(item)} method={item} club={club} price={quote.price} minutes={minutes} needsApproval={quote.needsApproval !== null} checked={item === method} onPick={() => setPicked(methodKey(item))} />)}
               </div>
                 {!methods.some(item => item.method === 'PASS') && quote.refusedPasses.map(item => <p key={item.pass.id} className="mt-3 text-sm text-muted">{refusedPassText(item, quote, club)}</p>)}
                 {creditsMethod && !creditsMethod.enough && method?.method !== 'BUNDLE' && <BuyCredits club={club} kind={target.kind} short={quote.price - creditsMethod.balance} here={here} />}
               </fieldset>
-              {target.kind === 'COACHING' && quote.bundleOffer && <BuyCoachingBundle club={club} coachingTypeId={target.coachingTypeId} sessionName={known.title} offer={quote.bundleOffer} singlePrice={quote.price} disabled={busy} onBought={bundleBought} reload={loadQuote} />}
+              {target.kind === 'COACHING' && quote.bundleOffer && <BuyCoachingBundle club={club} coachingTypeId={target.coachingTypeId} sessionName={known.title} offer={quote.bundleOffer} singlePrice={quote.price} hourlyPrice={'hourlyPrice' in known ? known.hourlyPrice : undefined} disabled={busy} onBought={bundleBought} reload={loadQuote} />}
               {quote.needsApproval && <Notice title="This is a request">{approvalText(quote.needsApproval, known.coachName, method?.method ?? null)}</Notice>}
               <div className="border-t border-line pt-5">
-                <p className="mb-4 text-sm text-muted">{freeCancelText(quote.freeCancelUntil, club.timezone, undefined, method ? { method: method.method, price: quote.price } : undefined)}</p>
+                <p className="mb-4 text-sm text-muted">{freeCancelText(quote.freeCancelUntil, club.timezone, undefined, method ? { method: method.method, price: quote.price, bundleMinutes } : undefined)}</p>
                 <div ref={said} tabIndex={-1} aria-live="polite" className="outline-none">{notice && <Notice tone="warning" className="mb-4">{notice}</Notice>}</div>
                 <Button type="submit" size="lg" className="w-full sm:w-auto" busy={busy} disabled={!method}>{submitLabel(quote, method, club.currency)}</Button>
               </div>

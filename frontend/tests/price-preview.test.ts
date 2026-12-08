@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 // The rule itself. Only its type-free maths is loaded, never by the app.
-import { tablePrice } from '../../backend/src/pricing';
+import { hourlyAmount, tablePrice } from '../../backend/src/pricing';
 import { club } from '../e2e/fixtures/club';
-import { cheapestTable, previewTablePrice } from '../src/lib/booking/price-preview';
+import { cheapestTable, previewHourlyPrice, previewTablePrice } from '../src/lib/booking/price-preview';
 
 const tiers = [
   { hourlyPrice: 1200, peakPrices: [] },
@@ -19,6 +19,12 @@ describe('the price shown while choosing', () => {
       }
     }
   });
+  it('prices hourly 1-1 coaching like the server for every length', () => {
+    for (const rate of [0, 1, 999, 8333, 10_000, 12_345]) for (let minutes = 30; minutes <= 24 * 60; minutes += 30) {
+      expect(previewHourlyPrice(rate, minutes)).toBe(hourlyAmount(rate, minutes));
+    }
+  });
+
   it('charges peak only for the part inside it', () => {
     // Friday 5 pm to 7 pm in Singapore, peak from 6 pm.
     expect(previewTablePrice(tiers[1]!, '2026-12-04T09:00:00Z', 120, 'Asia/Singapore')).toBe(1250 + 1575);

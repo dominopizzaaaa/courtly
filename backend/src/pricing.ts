@@ -21,6 +21,9 @@ export function tablePrice(club: ClubClock, tier: TierPricing, startAt: Date, mi
   return Math.round(doubled / 2);
 }
 
+/** Hourly prices and pay are rounded once, to the nearest cent. */
+export const hourlyAmount = (rate: number, minutes: number) => Math.round(rate * minutes / 60);
+
 export type CoachRateRow = { memberId: string; price: number | null; coachPay: number | null };
 
 /** What a player pays for a 1-1, and what the club owes the coach for it. */

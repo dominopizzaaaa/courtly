@@ -21,7 +21,7 @@ const settingsInclude = {
   images: { select: imageFields, orderBy: byOrder },
   outlets: { where: { active: true }, select: { id: true, name: true, address: true, _count: { select: { openingHours: true, tables: { where: { active: true } } } } } },
   paymentAccount: true,
-  _count: { select: { packages: { where: { active: true } }, passPlans: { where: { active: true } }, classTypes: { where: { active: true } }, coachingTypes: { where: { active: true } } } },
+  _count: { select: { packages: { where: { active: true } }, passPlans: { where: { active: true } }, classTypes: { where: { active: true } }, coachingTypes: { where: { active: true } }, coachTiers: { where: { hourlyPrice: { not: null }, members: { some: { active: true, isCoach: true } } } } } },
 } satisfies Prisma.BusinessInclude;
 type SettingsRow = Prisma.BusinessGetPayload<{ include: typeof settingsInclude }>;
 
@@ -76,7 +76,7 @@ export async function keepsWhatApprovalRequired(tx: Prisma.TransactionClient, bu
       tx.pass.count({ where: { businessId, cancelledAt: null, endsAt: { gt: now } } }),
       tx.order.count({ where: { businessId, status: 'PENDING' } }),
       tx.paymentRefund.count({ where: { businessId, status: 'PENDING' } }),
-      tx.coachingBundlePurchase.count({ where: { businessId, remaining: { gt: 0 } } }),
+      tx.coachingBundlePurchase.count({ where: { businessId, OR: [{ remaining: { gt: 0 } }, { remainingMinutes: { gt: 0 } }] } }),
     ]);
     const held = bookings ? `still has ${plural(bookings, 'booking')} to come` : credits ? 'players still hold credits' : passes ? 'a membership is still running or about to start' : bundles ? 'players still have sessions in their coaching bundles' : orders || refunds ? 'a purchase or refund is still on its way' : null;
     if (!held) return;
@@ -101,7 +101,7 @@ function checklist(club: SettingsRow): ClubSettings['checklist'] {
     { key: 'PROFILE', label: club.description && !contact ? 'Add a WhatsApp number, phone or email players can reach you on' : 'Describe your club and say how to contact it', required: true, done: Boolean(club.description) && contact },
     { key: 'BUSINESS_DETAILS', label: 'Fill in your business details', required: true, done: !merchantMissingFields(club).length },
     { key: 'PACKAGES', label: 'Set up credit top-ups', required: false, done: selling.packages > 0 },
-    { key: 'SELLING', label: 'Add memberships, classes or coaching', required: false, done: selling.passPlans + selling.classTypes + selling.coachingTypes > 0 },
+    { key: 'SELLING', label: 'Add memberships, classes or coaching', required: false, done: selling.passPlans + selling.classTypes + selling.coachingTypes + selling.coachTiers > 0 },
     // The club's own part only. Whether players may pay now also needs it live.
     { key: 'PAYMENTS', label: 'Take card and PayNow payments online', required: false, done: acceptsOnlinePayments(club.paymentAccount, club.currency) },
   ];

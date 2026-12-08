@@ -37,8 +37,9 @@ export function bookingStatus(booking: MyBooking, now = Date.now()): { label: st
 const dailyBookings = (limit: number) => limit === 1 ? 'your one membership booking' : `one of your ${limit} membership bookings`;
 /** What someone got back for a booking that was cancelled: the amounts
  * themselves, however it was paid and whenever they came back. */
-export function cameBackText(booking: Pick<MyBooking, 'method' | 'price' | 'lateCancel' | 'creditsReturned' | 'moneyReturned' | 'passDailyLimit' | 'bundleSessionReturned'>, currency = 'SGD') {
+export function cameBackText(booking: Pick<MyBooking, 'method' | 'price' | 'lateCancel' | 'creditsReturned' | 'moneyReturned' | 'passDailyLimit' | 'bundleSessionReturned' | 'bundleMinutes'>, currency = 'SGD') {
   const late = 'It was after the free cancellation time, so';
+  if (booking.method === 'BUNDLE' && booking.bundleMinutes !== undefined) return booking.bundleSessionReturned ? `${duration(booking.bundleMinutes)} came back to your bundle.` : booking.lateCancel ? `${late} the coaching time still counts as used.` : null;
   if (booking.method === 'BUNDLE') return booking.bundleSessionReturned ? 'One session came back to your bundle.' : booking.lateCancel ? `${late} the session still counts as used.` : null;
   if (booking.method === 'PASS') {
     if (booking.passDailyLimit === null) return 'Nothing was charged.';
@@ -72,8 +73,8 @@ export function tableText(tables: MyBooking['tables']) {
   return new Intl.ListFormat('en-SG').format([...tables].sort((a, b) => a.number - b.number).map(table => tableName(table, table.tierName)));
 }
 
-export function paidText(booking: Pick<MyBooking, 'method' | 'price' | 'status'>, currency = 'SGD') {
-  if (booking.method === 'BUNDLE') return '1 session from your coaching bundle';
+export function paidText(booking: Pick<MyBooking, 'method' | 'price' | 'status' | 'bundleMinutes'>, currency = 'SGD') {
+  if (booking.method === 'BUNDLE') return `${booking.bundleMinutes === undefined ? '1 session' : duration(booking.bundleMinutes)} from your coaching bundle`;
   if (booking.method === 'PASS') return 'Covered by your membership';
   if (booking.method === 'FREE') return 'Free';
   if (booking.method === 'CREDITS') return credits(booking.price);
@@ -97,8 +98,8 @@ export function cancelOutcome(booking: MyBooking, now = Date.now()): { losesMone
   };
   const tooLate = expected.expectedLateCancel ? `Free cancellation ended ${moment(booking.freeCancelUntil, booking.club.timezone)}. ` : '';
   if (booking.method === 'BUNDLE') return expected.expectedLateCancel
-    ? { losesMoney: true, text: `${tooLate}The session still counts as used.` }
-    : { losesMoney: false, text: 'One session goes back to your coaching bundle.' };
+    ? { losesMoney: true, text: `${tooLate}${booking.bundleMinutes === undefined ? 'The session' : 'The coaching time'} still counts as used.` }
+    : { losesMoney: false, text: booking.bundleMinutes === undefined ? 'One session goes back to your coaching bundle.' : `You get ${duration(booking.bundleMinutes)} back in your coaching bundle.` };
   if (booking.method === 'PASS') return tooLate && booking.status === 'CONFIRMED' && booking.passDailyLimit !== null
     ? { losesMoney: true, text: `${tooLate}Nothing was charged, but this still counts as ${dailyBookings(booking.passDailyLimit)} that day.` }
     : { losesMoney: false, text: 'Nothing was charged for this booking. Your table is released.' };
@@ -111,10 +112,13 @@ export function cancelOutcome(booking: MyBooking, now = Date.now()): { losesMone
 }
 
 /** The free-cancellation promise. How it is paid decides what comes back. */
-export function freeCancelText(until: string, timezone: string, now = Date.now(), paid?: Pick<MyBooking, 'method' | 'price'> & Partial<Pick<MyBooking, 'creditsBackNow'>>) {
-  if (paid?.method === 'BUNDLE') return Date.parse(until) <= now
-    ? 'If you cancel after the coach accepts, the session still counts as used.'
-    : `The session goes back to your bundle if you cancel by ${moment(until, timezone)}. After that, an accepted session still counts as used.`;
+export function freeCancelText(until: string, timezone: string, now = Date.now(), paid?: Pick<MyBooking, 'method' | 'price' | 'bundleMinutes'> & Partial<Pick<MyBooking, 'creditsBackNow'>>) {
+  if (paid?.method === 'BUNDLE') {
+    const what = paid.bundleMinutes === undefined ? 'the session' : 'the coaching time';
+    return Date.parse(until) <= now
+      ? `If you cancel after the coach accepts, ${what} still counts as used.`
+      : `Cancel by ${moment(until, timezone)} to get ${what} back in your bundle. After that, an accepted booking still uses your bundle.`;
+  }
   const nothing = paid?.method === 'PASS' ? 'it can still count as one of your membership bookings that day.' : 'you get nothing back.';
   if (Date.parse(until) <= now) return `It’s too close to the start to cancel for free. If you cancel, ${nothing}`;
   // Before it is booked there is only a price. Afterwards the club may have refunded some or all of it.

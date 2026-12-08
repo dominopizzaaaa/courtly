@@ -50,7 +50,7 @@ const siteInclude = {
   coachingTypes: { ...active, include: coachingTypeInclude },
   packages: active,
   passPlans: { ...active, include: passPlanInclude },
-  members: { where: { active: true, isCoach: true }, orderBy: byOrder, include: { coachTier: { select: { price: true, name: true } }, user: { select: { name: true } } } },
+  members: { where: { active: true, isCoach: true }, orderBy: byOrder, include: { coachTier: { select: { price: true, name: true, hourlyPrice: true } }, user: { select: { name: true } } } },
   paymentAccount: true,
 } satisfies Prisma.BusinessInclude;
 
@@ -76,7 +76,7 @@ siteRouter.get('/clubs/:slug', optionalAuth, asyncRoute<Partial<AuthRequest> & A
     outlets: club.outlets.map(outletJson), tiers: club.tiers.map(tierJson),
     classTypes: club.classTypes.map(classTypeJson), coachingTypes: club.coachingTypes.map(type => coachingTypeJson(type, club.members)),
     coaches: club.members.map(member => ({
-      memberId: member.id, ...(member.coachTier && { tierName: member.coachTier.name }), name: member.user.name, title: member.coachTitle, bio: member.coachBio, photoUrl: images.find(image => image.memberId === member.id)?.url ?? null,
+      memberId: member.id, ...(member.coachTier && { tierName: member.coachTier.name, ...(member.coachTier.hourlyPrice !== null && { hourlyPrice: member.coachTier.hourlyPrice }) }), name: member.user.name, title: member.coachTitle, bio: member.coachBio, photoUrl: images.find(image => image.memberId === member.id)?.url ?? null,
     })),
     packages: club.packages.map(packageJson), passPlans: club.passPlans.map(passPlanJson),
     onlinePayment: onlinePaymentAvailable(club),

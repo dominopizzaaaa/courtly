@@ -7,28 +7,24 @@ import { Button } from '@/components/ui/button';
 import { CheckRow, Field } from '@/components/ui/form';
 import { Badge, Card, LoadError, Loading, Notice, PageHeader } from '@/components/ui/surface';
 import { apiDelete, apiPatch } from '@/lib/api';
-import type { ClassTypeInput, ClubMember, CoachingTypeInput, ManageClassType, ManageCoachingType, MemberInput, MyClubRole } from '@/lib/contract';
+import type { ClubMember, MemberInput, MyClubRole } from '@/lib/contract';
 import { useSession } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { initials } from '@/lib/utils';
 import { ArchivedList, Section } from '../catalogue-ui';
-import { CoachRatesDialog } from '../classes/coach-rates';
 import { ConfirmDialog, FormDialog } from '../form-dialog';
 import { ImagePicker } from '../image-picker';
-import { useCatalogue } from '../use-catalogue';
 import { asTyped, useItemForm } from '../use-item-form';
 import { useSave } from '../use-save';
 import { Invitations } from './invites';
 import { permissionLabel, RoleFields } from './permissions';
 
-type Editing = { member: ClubMember; part: 'role' | 'card' | 'rates' | 'remove' };
+type Editing = { member: ClubMember; part: 'role' | 'card' | 'remove' };
 
 export function TeamPage() {
   const role = useClubRole(); const { slug } = role;
   const { refresh } = useSession();
   const members = useApi<ClubMember[]>(`/clubs/${slug}/manage/members`);
-  const classes = useCatalogue<ManageClassType, ClassTypeInput>(slug, 'classes');
-  const coaching = useCatalogue<ManageCoachingType, CoachingTypeInput>(slug, 'coaching');
   const [inviting, setInviting] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const base = `/clubs/${slug}/manage/members`;
@@ -52,7 +48,6 @@ export function TeamPage() {
     </div>
     {editing?.part === 'role' && <RoleDialog base={base} me={role} member={editing.member} reload={members.reload} onSaved={change} onClose={close} />}
     {editing?.part === 'card' && <CardDialog slug={slug} base={base} member={editing.member} reload={members.reload} onSaved={change} onClose={close} />}
-    {editing?.part === 'rates' && <CoachRatesDialog slug={slug} member={editing.member} classes={classes.items ?? []} coaching={coaching.items ?? []} reload={members.reload} onSaved={change} onClose={close} />}
     {editing?.part === 'remove' && <RemoveDialog base={base} member={editing.member} onSaved={change} onClose={close} />}
   </>;
 }
@@ -70,7 +65,6 @@ function MemberCard({ member, me, onEdit }: { member: ClubMember; me: MyClubRole
     <div className="mt-4 flex flex-wrap gap-2">
       {mayChangeRole && <Button size="sm" variant="outline" onClick={() => onEdit('role')}>{member.isOwner ? 'Do you coach?' : 'What they can do'}<span className="sr-only"> for {member.name}</span></Button>}
       {member.isCoach && mayEditCard && <Button size="sm" variant="outline" onClick={() => onEdit('card')}>Coach card<span className="sr-only"> of {member.name}</span></Button>}
-      {member.isCoach && <Button size="sm" variant="outline" onClick={() => onEdit('rates')}>Prices and pay<span className="sr-only"> of {member.name}</span></Button>}
       {!member.isOwner && !self && mayChangeRole && <Button size="sm" variant="ghost" onClick={() => onEdit('remove')}>Remove<span className="sr-only"> {member.name}</span></Button>}
     </div>
   </Card>;

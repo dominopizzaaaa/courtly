@@ -6,11 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { apiPost, errorCode, errorMessage, unknownWriteMessage } from '@/lib/api';
 import type { BuyCoachingBundleInput, ClubSite, Quote } from '@/lib/contract';
-import { credits } from '@/lib/utils';
+import { previewHourlyPrice } from '@/lib/booking/price-preview';
+import { credits, duration } from '@/lib/utils';
 
-export function BuyCoachingBundle({ club, coachingTypeId, sessionName, offer, singlePrice, disabled, onBought, reload }: {
-  club: ClubSite; coachingTypeId: string; sessionName: string; offer: NonNullable<Quote['bundleOffer']>;
-  singlePrice: number; disabled: boolean; onBought: (purchaseId: string) => Promise<void>; reload: () => Promise<unknown>;
+export function BuyCoachingBundle({ club, coachingTypeId, sessionName, offer, singlePrice, hourlyPrice, disabled, onBought, reload }: {
+  club: ClubSite; coachingTypeId?: string; sessionName: string; offer: NonNullable<Quote['bundleOffer']>;
+  singlePrice: number; /** The coach's hourly price, for an hours bundle. */ hourlyPrice?: number; disabled: boolean; onBought: (purchaseId: string) => Promise<void>; reload: () => Promise<unknown>;
 }) {
   const heading = useId();
   const [open, setOpen] = useState(false);
@@ -18,12 +19,17 @@ export function BuyCoachingBundle({ club, coachingTypeId, sessionName, offer, si
   const [stale, setStale] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const attempt = useRef<{ body: string; key: string } | null>(null);
-  const savings = singlePrice * offer.sessions - offer.credits;
+  const hourly = offer.minutes !== undefined;
+  const amount = hourly ? duration(offer.minutes!) : `${offer.sessions} sessions`;
+  const savings = hourly ? (hourlyPrice === undefined ? 0 : previewHourlyPrice(hourlyPrice, offer.minutes!) - offer.credits) : singlePrice * offer.sessions - offer.credits;
   const short = offer.credits - offer.balance;
 
   async function buy() {
     if (busy || short > 0) return;
-    const request = { tierId: offer.tierId, coachingTypeId, expectedSessions: offer.sessions, expectedCredits: offer.credits };
+    const request = {
+      tierId: offer.tierId, expectedCredits: offer.credits,
+      ...(hourly ? { expectedMinutes: offer.minutes } : { coachingTypeId, expectedSessions: offer.sessions }),
+    };
     const body = JSON.stringify(request);
     if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() };
     setBusy(true);
@@ -50,16 +56,18 @@ export function BuyCoachingBundle({ club, coachingTypeId, sessionName, offer, si
 
   return <section aria-labelledby={heading} className="rounded-2xl border border-line bg-surface p-4">
     <h2 id={heading} className="font-semibold">Coaching bundle</h2>
-    <p className="mt-1">{offer.sessions} sessions for {credits(offer.credits)}{savings > 0 && `, saving ${credits(savings)}`}.</p>
-    <p className="mt-1 text-sm text-muted">Use one session each time you book {sessionName} with a {offer.tierName} coach. Sessions do not expire.</p>
+    <p className="mt-1">{amount} for {credits(offer.credits)}{savings > 0 && `, saving ${credits(savings)}`}.</p>
+    <p className="mt-1 text-sm text-muted">{hourly
+      ? `Use the time for 1-1 coaching with any ${offer.tierName} coach. Unused time does not expire.`
+      : `Use one session each time you book ${sessionName} with a ${offer.tierName} coach. Sessions do not expire.`}</p>
     {short > 0 ? <p className="mt-2 text-sm text-muted">
       You need {credits(short)} more to buy this bundle.{' '}
       {club.onlinePayment && <Link href={`/c/${club.slug}/pricing`} className="tap-around font-semibold underline underline-offset-4">Buy credits</Link>}
     </p> : <Button variant="outline" className="mt-3" disabled={disabled} onClick={() => { setError(null); setStale(false); setOpen(true); }}>Buy bundle</Button>}
     <Dialog open={open} onOpenChange={next => { if (!busy) setOpen(next); }}>
       <DialogContent>
-        <DialogTitle className="text-xl font-semibold tracking-tight">Buy {offer.sessions} coaching sessions?</DialogTitle>
-        <DialogDescription className="mt-2 text-muted">You’ll spend {credits(offer.credits)} from your balance at {club.name}. After buying, you can use a session to send this booking request.</DialogDescription>
+        <DialogTitle className="text-xl font-semibold tracking-tight">Buy {hourly ? `${amount} of coaching` : `${offer.sessions} coaching sessions`}?</DialogTitle>
+        <DialogDescription className="mt-2 text-muted">You’ll spend {credits(offer.credits)} from your balance at {club.name}. {hourly ? 'Your prepaid time appears in your wallet.' : 'After buying, you can use a session to send this booking request.'}</DialogDescription>
         {error && <p role="alert" className="mt-4 text-sm text-danger">{error}</p>}
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>

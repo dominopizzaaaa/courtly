@@ -12,7 +12,7 @@ import type { CreditHistoryItem, OrderDetail, Wallet } from '@/lib/contract';
 import { longDate, orderState, purchaseName } from '@/lib/money-text';
 import { useApi } from '@/lib/use-api';
 import { usePages } from '@/lib/use-pages';
-import { cn, credits, money } from '@/lib/utils';
+import { cn, credits, duration, money } from '@/lib/utils';
 
 export function WalletPage() {
   const wallets = useApi<Wallet[]>('/me/wallets');
@@ -28,7 +28,7 @@ export function WalletPage() {
 function WalletCard({ wallet, onChanged }: { wallet: Wallet; onChanged: () => Promise<void> }) {
   const { club } = wallet;
   const [open, setOpen] = useState(false);
-  const bundles = wallet.coachingBundles?.filter(bundle => bundle.remaining > 0) ?? [];
+  const bundles = wallet.coachingBundles?.filter(bundle => (bundle.remainingMinutes ?? bundle.remaining) > 0) ?? [];
   return <Card>
     <section aria-labelledby={`wallet-${club.slug}`}>
       <h2 id={`wallet-${club.slug}`} className="mb-3 flex items-center gap-3 font-semibold">{club.logoUrl && <img src={club.logoUrl} alt="" className="h-9 w-9 rounded-lg object-cover" />}{club.name}</h2>
@@ -41,7 +41,9 @@ function WalletCard({ wallet, onChanged }: { wallet: Wallet; onChanged: () => Pr
           {bundles.map(bundle => <li key={bundle.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 text-sm">
             <div className="min-w-0">
               <p className="font-semibold wrap-anywhere">{bundle.coachingTypeName}</p>
-              <p className="text-muted wrap-anywhere">{bundle.tierName} · {bundle.remaining} {bundle.remaining === 1 ? 'session' : 'sessions'} left</p>
+              <p className="text-muted wrap-anywhere">{bundle.tierName} · {bundle.remainingMinutes === undefined
+                ? `${bundle.remaining} ${bundle.remaining === 1 ? 'session' : 'sessions'}`
+                : duration(bundle.remainingMinutes)} left</p>
             </div>
           </li>)}
         </ul>

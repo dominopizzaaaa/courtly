@@ -96,7 +96,7 @@ async function acceptMove(tx: Tx, actor: Actor, booking: FullBooking, place: Ful
   if (!until || until <= now) throw new HttpError(409, 'There was no answer in time, so this move request has ended. The original time stays booked.');
   if (startAt <= now) throw new HttpError(409, 'The time they asked for has already passed. Please decline the move.');
   const minutes = (booking.endAt.getTime() - booking.startAt.getTime()) / MINUTE;
-  const session = { outletId: booking.outletId, coachUserId: booking.coachUserId!, coachName: booking.coachMember!.user.name, startAt, endAt: plus(startAt, minutes), minutes, tierId: booking.coachingType!.tierId };
+  const session = { outletId: booking.outletId, coachUserId: booking.coachUserId!, coachName: booking.coachMember!.user.name, startAt, endAt: plus(startAt, minutes), minutes, tierId: booking.coachingType?.tierId ?? null };
   // Google Calendar only hides times from players; the coach saying yes decides.
   const table = await freeCoachingTable(tx, booking.business, session, { now: swept, ignoreBookingIds: [booking.id], preferTableId: booking.tables[0]?.tableId, google: false })
     .catch(error => { throw error instanceof HttpError && error.status === 409 ? slotTaken('That time is no longer free, so this can’t be moved there. Please decline the move, or move it yourself.') : error; });
@@ -169,7 +169,7 @@ export async function cancelPlaceByStaff(actor: Actor, placeId: string, input: {
       const returned = await giveBack(tx, booking, place, actor.user.id, now);
       await tx.place.update({ where: { id: place.id }, data: { lateCancel: false, bundleReturned: place.bundleReturned } });
       if (returned || place.bundleReturned) await tellGivenBack(tx, booking, place, returned);
-      return audit(tx, actor, booking, 'PLACE_GIVEN_BACK', `Gave back ${place.bundleReturned ? 'one coaching session' : `${returned / 100} credits`} for ${who}`);
+      return audit(tx, actor, booking, 'PLACE_GIVEN_BACK', `Gave back ${place.bundleReturned ? (place.bundleMinutesUsed ? 'coaching time' : 'one coaching session') : `${returned / 100} credits`} for ${who}`);
     }
     if (input.byClub) {
       if (booking.kind !== 'CLASS') throw new HttpError(409, 'Cancel the whole booking instead. The player then gets everything back.');

@@ -50,7 +50,7 @@ export const movePending = (booking: Pick<Booking, 'startAt'>, place: Pick<Place
 export const isWaiting = (booking: Pick<Booking, 'startAt'>, place: Pick<Place, 'status' | 'holdExpiresAt' | 'moveToStartAt' | 'moveRequestedAt'>, now: Date) =>
   (place.status === 'REQUESTED' && place.holdExpiresAt !== null && place.holdExpiresAt > now) || movePending(booking, place, now);
 export const kindName = (booking: Pick<CalendarRow, 'kind' | 'title' | 'classType' | 'coachingType'>) =>
-  booking.kind === 'CLASS' ? booking.classType!.name : booking.kind === 'COACHING' ? booking.coachingType!.name
+  booking.kind === 'CLASS' ? booking.classType!.name : booking.kind === 'COACHING' ? (booking.coachingType?.name ?? '1-1 coaching')
     : booking.title || (booking.kind === 'BLOCK' ? 'Blocked' : 'Table booking');
 
 /** In time, or not yet agreed to by the coach or club. */
@@ -84,12 +84,13 @@ export function myBookingJson(booking: FullBooking, place: FullPlace, worth: num
     revision: bookingRevision(booking, place),
     club: { slug: club.slug, name: club.name, logoUrl: clubImageUrl(club.images[0]?.id), whatsapp: club.whatsapp, timezone: club.timezone, live: club.status === 'LIVE' },
     outlet: booking.outlet,
-    coaching: booking.coachingTypeId && booking.coachMemberId ? { coachingTypeId: booking.coachingTypeId, memberId: booking.coachMemberId } : null,
+    coaching: booking.kind === 'COACHING' && booking.coachMemberId ? { coachingTypeId: booking.coachingTypeId, memberId: booking.coachMemberId } : null,
     method: place.method, price: place.price, holdExpiresAt: iso(place.holdExpiresAt),
     orderId: place.status === 'AWAITING_PAYMENT' && !ranOut(place, now) ? place.orders.find(order => order.status === 'PENDING')?.id ?? null : null,
     moveToStartAt: movePending(booking, place, now) ? iso(place.moveToStartAt) : null, canCancel, canMove: canMove(booking, place, now),
     freeCancelUntil: freeCancelUntil(club, booking.kind, booking.startAt, place.cancelHours).toISOString(),
     ...(place.method === 'BUNDLE' && {
+      ...(place.bundleMinutesUsed !== null && { bundleMinutes: place.bundleMinutesUsed }),
       bundleSessionBack: canCancel && comesBack(booking, place, now), bundleSessionReturned: place.bundleReturned,
     }),
     creditsBackNow: canCancel && comesBack(booking, place, now) ? worth : 0, creditsReturned: returned.credits, moneyReturned: returned.money,

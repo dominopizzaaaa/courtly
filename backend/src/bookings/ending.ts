@@ -68,7 +68,7 @@ export async function placeReturned(db: Db, place: Pick<FullPlace, 'id' | 'userI
  * it the place ends and everything goes. Answers how much came back. */
 export async function giveBack(tx: Tx, booking: FullBooking, place: FullPlace, actorId: string | null, now: Date, part?: number) {
   if (part === undefined && place.bundlePurchaseId && !place.bundleReturned) {
-    await tx.coachingBundlePurchase.update({ where: { id: place.bundlePurchaseId }, data: { remaining: { increment: 1 } } });
+    await tx.coachingBundlePurchase.update({ where: { id: place.bundlePurchaseId }, data: place.bundleMinutesUsed === null ? { remaining: { increment: 1 } } : { remainingMinutes: { increment: place.bundleMinutesUsed } } });
     place.bundleReturned = true;
   }
   const amount = part ?? await placeValue(tx, place);

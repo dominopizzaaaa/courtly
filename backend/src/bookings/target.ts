@@ -6,9 +6,9 @@ import { availableBundles, currentBundleOffer } from '../money/coaching-bundles.
 import { creditBalance } from '../money/credits.js';
 import { judgePasses } from '../money/passes.js';
 import { passJson } from '../money/wallet.js';
-import { coachedTerms, SLOT_MINUTES, tablePrice } from '../pricing.js';
+import { coachedTerms, hourlyAmount, SLOT_MINUTES, tablePrice } from '../pricing.js';
 import {
-  ANSWER_LEAD, ANSWER_TIME, during, earliestStart, HOUR, isBookableTime, isOnGrid, livePlace, loadCommitments, loadOutletTimes, overlaps, plus, type Db, type PricedTable,
+  ANSWER_LEAD, ANSWER_TIME, during, earliestStart, HOUR, MINUTE, isBookableTime, isOnGrid, livePlace, loadCommitments, loadOutletTimes, overlaps, plus, type Db, type PricedTable,
 } from './availability.js';
 import { bookingBrief } from './json.js';
 import { takesCards } from './online-payment.js';
@@ -20,7 +20,7 @@ export type Decision = {
 } & (
   | { kind: 'TABLE'; table: PricedTable; minutes: number }
   | { kind: 'CLASS'; bookingId: string; classType: ClassType }
-  | { kind: 'COACHING'; table: PricedTable; coachingType: CoachingType; coach: { memberId: string; userId: string; name: string; tier: CoachTier | null }; coachPay: number });
+  | { kind: 'COACHING'; table: PricedTable; coachingType: CoachingType | null; minutes: number; coachHourlyPay: number | null; coach: { memberId: string; userId: string; name: string; tier: CoachTier | null }; coachPay: number });
 
 const CANCEL_HOURS = { TABLE: 'tableCancelHours', CLASS: 'classCancelHours', COACHING: 'coachingCancelHours' } as const;
 type CancelRules = Pick<Business, (typeof CANCEL_HOURS)[keyof typeof CANCEL_HOURS]>;
@@ -72,15 +72,24 @@ export async function decide(db: Db, club: Business, user: Pick<User, 'id'>, tar
 /** The booking a person is moving. It does not stand in its own way. `keepTier`
  * is set for one the club made free: its player may take it to any free time,
  * but only on that kind of table. Staff move it anywhere. */
-export type Moving = { placeId: string; bookingId: string; tableIds: string[]; cancelHours: number | null; keepTier: { id: string; name: string } | null };
+export type Moving = { placeId: string; bookingId: string; tableIds: string[]; cancelHours: number | null; keepTier: { id: string; name: string } | null;
+  coaching?: { typeId: string | null; outletId: string; memberId: string; userId: string; minutes: number; tierId: string | null; price: number };
+};
 export async function movingPlace(db: Db, club: Business, userId: string | undefined, placeId: string | null | undefined): Promise<Moving | undefined> {
   const place = userId && placeId ? await db.place.findFirst({
     where: { id: placeId, userId, businessId: club.id, status: 'CONFIRMED' },
-    select: { id: true, bookingId: true, cancelHours: true, method: true, booking: { select: { kind: true, tables: { select: { tableId: true, table: { select: { tier: { select: { id: true, name: true } } } } }, orderBy: { table: { number: 'asc' } } } } } },
+    select: { id: true, bookingId: true, cancelHours: true, method: true, price: true, booking: { select: {
+      kind: true, startAt: true, endAt: true, outletId: true, coachMemberId: true, coachUserId: true, coachingTypeId: true,
+      coachingType: { select: { tierId: true } }, tables: { select: { tableId: true, table: { select: { tier: { select: { id: true, name: true } } } } }, orderBy: { table: { number: 'asc' } } } } } },
   }) : null;
   return place ? {
     placeId: place.id, bookingId: place.bookingId, tableIds: place.booking.tables.map(row => row.tableId), cancelHours: place.cancelHours,
     keepTier: keptTier(place.method, place.booking.kind, place.booking.tables[0]?.table.tier),
+    ...(place.booking.kind === 'COACHING' && place.booking.coachMemberId && place.booking.coachUserId && { coaching: {
+      typeId: place.booking.coachingTypeId, outletId: place.booking.outletId, memberId: place.booking.coachMemberId, userId: place.booking.coachUserId,
+      minutes: (place.booking.endAt.getTime() - place.booking.startAt.getTime()) / MINUTE,
+      tierId: place.booking.coachingType?.tierId ?? null, price: place.price,
+    } }),
   } : undefined;
 }
 /** The one owner of "a free booking keeps to its kind of table". */
@@ -135,12 +144,15 @@ async function decideTarget(db: Db, club: Business, user: Pick<User, 'id'>, targ
     }
     return { kind: 'TABLE', price: listPrice(club, [table], startAt, minutes), startAt, endAt, outletId: target.outletId, needsApproval: null, table, minutes };
   }
-  const { type, coach } = await coachedType(db, club, target.coachingTypeId, target.memberId);
+  if (target.minutes !== undefined && target.minutes > club.maxBookingMinutes) {
+    throw new HttpError(400, 'Choose a shorter coaching session.');
+  }
+  const { type, coach, minutes, tierId, price, coachPay, coachHourlyPay } = await coachingPlan(db, club, target);
   if (coach.userId === user.id) throw new HttpError(400, 'You can’t book a session with yourself.');
   assertBookableTime(club, startAt, now, true);
-  const endAt = plus(startAt, type.minutes);
-  const table = await freeCoachingTable(db, club, { outletId: target.outletId, coachUserId: coach.userId, coachName: coach.name, startAt, endAt, minutes: type.minutes, tierId: type.tierId }, { ...options, google: true });
-  return { kind: 'COACHING', ...coachedTerms(type, coach.memberId, coach.tier?.price), startAt, endAt, outletId: target.outletId, needsApproval: 'COACH', table, coachingType: type, coach };
+  const endAt = plus(startAt, minutes);
+  const table = await freeCoachingTable(db, club, { outletId: target.outletId, coachUserId: coach.userId, coachName: coach.name, startAt, endAt, minutes, tierId }, { ...options, google: true });
+  return { kind: 'COACHING', price, coachPay, coachHourlyPay, minutes, startAt, endAt, outletId: target.outletId, needsApproval: 'COACH', table, coachingType: type, coach };
 }
 
 /** What "any free table" means. A move keeps the table it has when that is free
@@ -151,15 +163,36 @@ export const anyFreeTable = (club: Business, free: PricedTable[], startAt: Date,
 const cheapest = (club: Business, tables: PricedTable[], startAt: Date, minutes: number) =>
   tables.map(table => ({ table, price: listPrice(club, [table], startAt, minutes) })).sort((a, b) => a.price - b.price || a.table.number - b.table.number)[0]?.table;
 
-/** One of the club's coaches with the coaching type they would teach. */
-export async function coachedType(db: Db, club: Business, coachingTypeId: string, memberId: string) {
-  const [type, member] = await Promise.all([
-    db.coachingType.findFirst({ where: { id: coachingTypeId, businessId: club.id, active: true }, include: { coachRates: true } }),
-    db.clubMember.findFirst({ where: { id: memberId, businessId: club.id, active: true, isCoach: true }, include: { coachTier: true, user: { select: { name: true } } } }),
-  ]);
-  if (!type) throw new HttpError(404, 'That kind of session is no longer offered.');
+export async function coachById(db: Db, club: Business, memberId: string) {
+  const member = await db.clubMember.findFirst({
+    where: { id: memberId, businessId: club.id, active: true, isCoach: true },
+    include: { coachTier: true, user: { select: { name: true } } },
+  });
   if (!member) throw new HttpError(404, 'Coach not found');
-  return { type, coach: { memberId: member.id, userId: member.userId, name: member.user.name, tier: member.coachTier } };
+  return { memberId: member.id, userId: member.userId, name: member.user.name, tier: member.coachTier,
+    oneToOneHourlyPay: member.oneToOneHourlyPay, groupHourlyPay: member.groupHourlyPay };
+}
+
+/** Flexible hourly bookings and existing fixed-length options share availability and pricing. */
+export async function coachingPlan(db: Db, club: Business, choice: { memberId: string; coachingTypeId?: string; minutes?: number }) {
+  const typeId = choice.coachingTypeId;
+  const [type, coach] = await Promise.all([
+    typeId ? db.coachingType.findFirst({ where: { id: typeId, businessId: club.id, active: true }, include: { coachRates: true } }) : null,
+    coachById(db, club, choice.memberId),
+  ]);
+  if (typeId && !type) throw new HttpError(404, 'That kind of session is no longer offered.');
+  const minutes = type?.minutes ?? choice.minutes;
+  const hourlyPrice = coach.tier?.hourlyPrice ?? null;
+  if (!minutes || (!type && hourlyPrice === null)) throw new HttpError(409, 'This coach doesn’t have an hourly price yet.');
+  const legacy = type ? coachedTerms(type, coach.memberId, coach.tier?.price) : null;
+  // Without the coach's 1-1 rate an hourly session pays nothing for now; setting the
+  // rate later pays it (setCoachHourlyRates). An old session type keeps its own pay.
+  const coachHourlyPay = coach.oneToOneHourlyPay;
+  return {
+    type, coach, minutes, tierId: type?.tierId ?? null, coachHourlyPay,
+    price: hourlyPrice === null ? legacy!.price : hourlyAmount(hourlyPrice, minutes),
+    coachPay: coachHourlyPay !== null ? hourlyAmount(coachHourlyPay, minutes) : legacy ? legacy.coachPay : 0,
+  };
 }
 
 /** A table or 1-1 this person has at the same time. Two tables for friends are
@@ -221,15 +254,15 @@ export async function quote(db: Db, club: Business, user: Pick<User, 'id'>, targ
     takesCards(db, club, price),
     decision.kind === 'TABLE' ? judgePasses(db as Parameters<typeof judgePasses>[0], club, user.id, { tierId: decision.table.tierId, startAt: decision.startAt, minutes: decision.minutes }, { from: now, ignorePlaceId: moving?.placeId }) : [],
     overlappingPlace(db, club, user.id, decision, now, moving),
-    decision.kind === 'COACHING' && tier && !moving ? availableBundles(db, holder, tier.id, decision.coachingType.id) : [],
+    decision.kind === 'COACHING' && tier && !moving ? availableBundles(db, holder, tier.id, decision.coachingType?.id ?? null, decision.minutes) : [],
   ]);
-  const offer = decision.kind === 'COACHING' && tier && !moving && !bundles.length ? currentBundleOffer(tier, decision.coachingType.id) : null;
+  const offer = decision.kind === 'COACHING' && tier && !moving && !bundles.length ? currentBundleOffer(tier, decision.coachingType?.id ?? null) : null;
   const enough = balance >= price;
   const byCredits = { method: 'CREDITS' as const, balance, enough };
   return {
     price, startAt: decision.startAt.toISOString(), endAt: decision.endAt.toISOString(),
     table: decision.kind === 'TABLE' ? { id: decision.table.id, number: decision.table.number, tierId: decision.table.tierId } : null,
-    ...(offer && tier && { bundleOffer: { ...offer, tierId: tier.id, tierName: tier.name, balance } }),
+    ...(offer && tier && (offer.minutes === undefined || (decision.kind === 'COACHING' && offer.minutes >= decision.minutes)) && { bundleOffer: { ...offer, tierId: tier.id, tierName: tier.name, balance } }),
     methods: [
       ...bundles,
       ...passes.filter(item => !item.refusal).map(({ pass }) => ({ method: 'PASS' as const, passId: pass.id, name: pass.name })),

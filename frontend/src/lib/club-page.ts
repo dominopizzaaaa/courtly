@@ -5,7 +5,7 @@ import { clockTime, weekdayNames } from './utils';
 export const clubOffers = (club: ClubSite) => ({
   tables: club.outlets.some(outlet => outlet.floors.some(floor => floor.tables.length)) && club.tiers.length > 0,
   classes: club.classTypes.length > 0,
-  coaching: club.coachingTypes.length > 0 && club.coaches.length > 0,
+  coaching: club.coaches.some(coach => coach.hourlyPrice !== undefined) || (club.coachingTypes.length > 0 && club.coaches.length > 0),
   pricing: club.packages.length > 0 || club.passPlans.length > 0 || club.tiers.length > 0,
 });
 

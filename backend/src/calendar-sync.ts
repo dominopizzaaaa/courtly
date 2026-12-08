@@ -317,7 +317,7 @@ function desiredUsers(booking: BookingGraph) {
 }
 /** Never names another person: the event lands in a calendar others may read. */
 function eventSummary(booking: BookingGraph) {
-  const what = booking.classType?.name ?? booking.coachingType?.name ?? tablesName(booking.tables.map(({ table }) => table));
+  const what = booking.classType?.name ?? booking.coachingType?.name ?? (booking.kind === 'COACHING' ? '1-1 coaching' : tablesName(booking.tables.map(({ table }) => table)));
   return `${what} at ${booking.business.name}`;
 }
 

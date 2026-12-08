@@ -9,7 +9,7 @@ export const REQUIRED_RULES = {
     'BookingTable_no_overlap', 'Booking_coach_no_overlap', 'Booking_shape_check', 'Place_shape_check', 'Place_move_request_check', 'CreditLot_balance_check', 'Package_active_general_credits_check', 'CreditEntry_shape_check',
     'Order_shape_check', 'CoachPayout_amount_check', 'PaymentIntent_shape_check', 'PaymentRefund_shape_check', 'ClubMember_owner_active_check', 'User_email_check', 'StaffWrite_pkey', 'StaffWrite_receipt_shape_check', 'OperatorSession_pkey', 'OperatorSession_idHash_check',
     'ClubImage_shape_check', 'Business_rules_check',
-    'CoachTier_offer_check', 'CoachingBundlePurchase_balance_check', 'Place_bundle_check', 'CreditEntry_bundle_check',
+    'CoachTier_offer_check', 'CoachingBundlePurchase_balance_check', 'Place_bundle_check', 'CreditEntry_bundle_check', 'ClubMember_hourly_pay_check', 'CoachTier_hour_bundle_check', 'Place_bundle_minutes_check',
   ],
   triggers: [
     'BookingTable_fill', 'Booking_sync_tables', 'CreditLot_history_matches', 'CreditEntry_matches_lot', 'CreditEntry_append_only',

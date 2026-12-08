@@ -1,7 +1,7 @@
 import type {
-  ApiError, BookingTarget, ClassSession, ClubCard, CoachingSlots, CreateBookingInput, MoveBookingInput, MyBooking, OpenDates, OrderDetail, Page, Quote, TableSlots, Wallet,
+  ApiError, BookingTarget, BuyCoachingBundleInput, ClassSession, ClubCard, ClubSite, CoachingSlots, CreateBookingInput, MoveBookingInput, MyBooking, OpenDates, OrderDetail, Page, Quote, TableSlots, Wallet,
 } from '../../src/lib/contract';
-import { previewTablePrice } from '../../src/lib/booking/price-preview';
+import { previewHourlyPrice, previewTablePrice } from '../../src/lib/booking/price-preview';
 import { addDaysKey, atClubMinute, dateKey } from '../../src/lib/utils';
 import { CLUB_SLUG, club, sampleBooking } from './club';
 
@@ -18,6 +18,13 @@ const fail = (status: number, body: ApiError): FakeAnswer => ({ status, body });
 const tables = club.outlets[0]!.floors.flatMap(floor => floor.tables);
 const taken = () => fail(409, { error: 'That time was just taken. Please pick another.', code: 'SLOT_TAKEN' });
 const coachingBundle = { tierId: 'coach-tier-1', tierName: 'Tier 1', sessions: 3, credits: 21_000 };
+const coachingHoursBundle = { ...coachingBundle, sessions: 0, minutes: 180 };
+export const hourlyClubSlug = 'hourly-coaching-club';
+const hourlyRate = 10_000;
+const hourlyClub: ClubSite = {
+  ...club, slug: hourlyClubSlug, coachingTypes: [],
+  coaches: [{ ...club.coaches[0]!, tierName: 'Tier 1', hourlyPrice: hourlyRate }],
+};
 const bundlePurchaseId = 'coaching-bundle-1';
 
 export class FakeApi {
@@ -25,6 +32,7 @@ export class FakeApi {
   balance = 23_200;
   offersCoachingBundle = false;
   private bundleRemaining = 0;
+  private bundleHourly = false;
   private bundleKey: string | null = null;
   /** Make the next booking or quote go wrong the way a busy club does. */
   nextBooking: 'ok' | 'taken' | 'price' | 'credits' | 'lost' = 'ok';
@@ -42,30 +50,34 @@ export class FakeApi {
     const inClub = path.match(/^\/(?:public\/)?clubs\/([^/]+)(\/.*)?$/u);
     if (path === '/public/clubs') return ok(this.directory(url.searchParams.get('search') ?? ''));
     if (inClub) {
-      if (inClub[1] !== CLUB_SLUG) return fail(404, { error: 'Club not found' });
+      const hourly = inClub[1] === hourlyClubSlug;
+      if (inClub[1] !== CLUB_SLUG && !hourly) return fail(404, { error: 'Club not found' });
       const rest = inClub[2] ?? '';
-      if (!rest) return ok(club);
+      if (!rest) return ok(hourly ? hourlyClub : club);
       if (rest === '/open-dates') return ok(this.openDates(url.searchParams));
       if (rest === `/outlets/outlet-bm/table-slots`) return ok(this.tableSlots(url.searchParams));
       if (rest === '/classes') return ok(this.classes(url.searchParams.get('from')!, Number(url.searchParams.get('days'))));
       if (rest === '/coaching-slots') return ok(this.coachingSlots(url.searchParams));
-      if (rest === '/wallet') return ok(this.wallet());
-      if (rest === '/quote' && method === 'POST') return this.quote((input as { target: BookingTarget }).target, (input as { moving?: string }).moving);
-      if (rest === '/bookings' && method === 'POST') return this.book(input as CreateBookingInput);
-      if (rest === '/coaching-bundles' && method === 'POST' && this.offersCoachingBundle) {
-        const purchase = input as { tierId: string; coachingTypeId: string; expectedSessions: number; expectedCredits: number; idempotencyKey: string };
-        if (purchase.tierId !== coachingBundle.tierId || purchase.coachingTypeId !== 'coaching-1' || purchase.expectedSessions !== coachingBundle.sessions || purchase.expectedCredits !== coachingBundle.credits || !purchase.idempotencyKey) return fail(400, { error: 'Check the bundle details.' });
+      if (rest === '/wallet') return ok(this.wallet(hourly));
+      if (rest === '/quote' && method === 'POST') return this.quote((input as { target: BookingTarget }).target, (input as { moving?: string }).moving, hourly);
+      if (rest === '/bookings' && method === 'POST') return this.book(input as CreateBookingInput, hourly);
+      if (rest === '/coaching-bundles' && method === 'POST' && (this.offersCoachingBundle || hourly)) {
+        const purchase = input as BuyCoachingBundleInput;
+        const sameTime = hourly ? purchase.expectedMinutes === coachingHoursBundle.minutes
+          : purchase.coachingTypeId === 'coaching-1' && purchase.expectedSessions === coachingBundle.sessions;
+        if (purchase.tierId !== coachingBundle.tierId || !sameTime || purchase.expectedCredits !== coachingBundle.credits || !purchase.idempotencyKey) return fail(400, { error: 'Check the bundle details.' });
         if (purchase.idempotencyKey !== this.bundleKey) {
           if (this.balance < coachingBundle.credits) return fail(409, { error: 'There are not enough credits for this.', code: 'NOT_ENOUGH_CREDITS' });
           this.balance -= coachingBundle.credits;
-          this.bundleRemaining += coachingBundle.sessions;
+          this.bundleRemaining += hourly ? coachingHoursBundle.minutes : coachingBundle.sessions;
+          this.bundleHourly = hourly;
           this.bundleKey = purchase.idempotencyKey;
         }
         return ok({ id: bundlePurchaseId }, 201);
       }
       if (rest === '/orders' && method === 'POST') return ok(this.order(), 201);
     }
-    if (path === '/me/wallets') return ok([this.wallet()]);
+    if (path === '/me/wallets') return ok([this.wallet(this.bundleHourly)]);
     if (path === '/me/bookings') {
       const past = url.searchParams.get('when') === 'past';
       const over = (booking: MyBooking) => booking.status === 'CANCELLED' || Date.parse(booking.endAt) < Date.now();
@@ -113,19 +125,23 @@ export class FakeApi {
       };
     });
   }
-  private coachingPrice(memberId: string) { return memberId === 'coach-lin' ? 9000 : 8000; }
+  private coachingPrice(memberId: string, minutes?: number) {
+    return minutes !== undefined ? previewHourlyPrice(hourlyRate, minutes) : memberId === 'coach-lin' ? 9000 : 8000;
+  }
   private coachingSlots(params: URLSearchParams): CoachingSlots {
     const date = params.get('date')!;
-    return { date, minutes: 60, price: this.coachingPrice(params.get('memberId')!), nextDate: this.closed(date) ? addDaysKey(date, 1) : null, slots: this.closed(date) ? [] : [600, 660, 900, 1080].map(minute => ({ startAt: atClubMinute(date, minute, zone).toISOString() })).filter(slot => Date.parse(slot.startAt) > Date.now()) };
+    const minutes = params.has('minutes') ? Number(params.get('minutes')) : undefined;
+    return { date, minutes: minutes ?? 60, price: this.coachingPrice(params.get('memberId')!, minutes), nextDate: this.closed(date) ? addDaysKey(date, 1) : null, slots: this.closed(date) ? [] : [600, 660, 900, 1080].map(minute => ({ startAt: atClubMinute(date, minute, zone).toISOString() })).filter(slot => Date.parse(slot.startAt) > Date.now()) };
   }
-  private wallet(): Wallet {
+  private wallet(hourly: boolean): Wallet {
     return {
-      club: { slug: club.slug, name: club.name, logoUrl: null, live: true }, balance: this.balance, usable: { TABLE: this.balance, CLASS: this.balance, COACHING: this.balance },
+      club: { slug: hourly ? hourlyClubSlug : club.slug, name: club.name, logoUrl: null, live: true }, balance: this.balance, usable: { TABLE: this.balance, CLASS: this.balance, COACHING: this.balance },
       lots: [{ id: 'lot-1', label: 'Welcome credits', usableFor: [], remaining: this.balance, granted: 23_200, expiresAt: null }], passes: [],
-      coachingBundles: this.bundleRemaining ? [{ id: bundlePurchaseId, tierName: coachingBundle.tierName, coachingTypeName: '1-1 coaching', remaining: this.bundleRemaining }] : [],
+      coachingBundles: this.bundleRemaining && this.bundleHourly === hourly ? [{ id: bundlePurchaseId, tierName: coachingBundle.tierName, coachingTypeName: '1-1 coaching',
+        remaining: hourly ? 0 : this.bundleRemaining, ...(hourly && { remainingMinutes: this.bundleRemaining }) }] : [],
     };
   }
-  private quote(target: BookingTarget, moving?: string): FakeAnswer {
+  private quote(target: BookingTarget, moving?: string, hourly = false): FakeAnswer {
     let price: number, startAt: string, minutes: number, table: Quote['table'] = null, cancelHours: number;
     if (target.kind === 'TABLE') {
       const free = tables.filter(item => this.freeAt(target.startAt).includes(item.id) && (!target.tierId || item.tierId === target.tierId));
@@ -140,20 +156,26 @@ export class FakeApi {
     } else if (target.kind === 'CLASS') {
       const session = this.classes(target.bookingId.replace('session-', ''), 1)[0]!;
       ({ startAt, price } = session); minutes = 120; cancelHours = club.rules.classCancelHours;
-    } else { startAt = target.startAt; price = this.coachingPrice(target.memberId); minutes = 60; cancelHours = club.rules.coachingCancelHours; }
+    } else { startAt = target.startAt; price = this.coachingPrice(target.memberId, target.minutes); minutes = target.minutes ?? 60; cancelHours = club.rules.coachingCancelHours; }
     const balance = this.balance;
     const endAt = new Date(Date.parse(startAt) + minutes * 60_000).toISOString();
     const overlapping = this.bookings.find(item => item.placeId !== moving && item.status !== 'CANCELLED' && item.kind !== 'CLASS' && item.startAt < endAt && item.endAt > startAt) ?? null;
     const methods: Quote['methods'] = [{ method: 'CREDITS', balance, enough: balance >= price }, { method: 'CARD' }];
-    const hasBundle = this.offersCoachingBundle && target.kind === 'COACHING' && target.memberId === 'coach-chen';
-    if (hasBundle && this.bundleRemaining) methods.unshift({ method: 'BUNDLE', purchaseId: bundlePurchaseId, tierName: coachingBundle.tierName, remaining: this.bundleRemaining });
+    const hasBundle = (this.offersCoachingBundle || hourly) && target.kind === 'COACHING' && target.memberId === 'coach-chen';
+    // Like the API: a bundle is a way to pay only when it covers this booking, and the
+    // offer to buy one shows only then not, and only when it would cover it.
+    const covers = hasBundle && this.bundleHourly === hourly && this.bundleRemaining >= (hourly ? minutes : 1);
+    if (covers) {
+      methods.unshift({ method: 'BUNDLE', purchaseId: bundlePurchaseId, tierName: coachingBundle.tierName,
+        remaining: hourly ? 0 : this.bundleRemaining, ...(hourly && { remainingMinutes: this.bundleRemaining }) });
+    }
     return ok<Quote>({
       price, startAt, endAt, table, refusedPasses: [], overlapping,
       methods, needsApproval: target.kind === 'COACHING' ? 'COACH' : null, freeCancelUntil: new Date(Date.parse(startAt) - cancelHours * HOUR).toISOString(),
-      ...(hasBundle && !this.bundleRemaining && { bundleOffer: { ...coachingBundle, balance } }),
+      ...(hasBundle && !covers && (!hourly || coachingHoursBundle.minutes >= minutes) && { bundleOffer: { ...(hourly ? coachingHoursBundle : coachingBundle), balance } }),
     });
   }
-  private book(input: CreateBookingInput): FakeAnswer {
+  private book(input: CreateBookingInput, hourly: boolean): FakeAnswer {
     const before = this.keys.get(input.idempotencyKey);
     if (before) return ok(before);
     const trouble = this.nextBooking;
@@ -161,16 +183,17 @@ export class FakeApi {
     if (trouble === 'taken') { if (input.target.kind === 'TABLE') this.busy.add(`${input.target.tableId}@${input.target.startAt}`); return taken(); }
     if (trouble === 'price') return fail(409, { error: 'The price changed.', code: 'QUOTE_CHANGED' });
     if (trouble === 'credits') { this.balance = 0; return fail(409, { error: 'You don’t have enough credits.', code: 'NOT_ENOUGH_CREDITS' }); }
-    const answer = this.quote(input.target);
+    const answer = this.quote(input.target, undefined, hourly);
     if (answer.status !== 200) return answer;
     const quote = answer.body as Quote;
     const { target } = input;
-    const coached = target.kind === 'COACHING' ? { coachingTypeId: target.coachingTypeId, memberId: target.memberId } : null;
+    const coached = target.kind === 'COACHING' ? { coachingTypeId: target.coachingTypeId ?? null, memberId: target.memberId } : null;
     const card = input.method === 'CARD';
     const bundle = input.method === 'BUNDLE';
+    const bundleMinutes = bundle && hourly && target.kind === 'COACHING' ? target.minutes : undefined;
     if (bundle) {
       if (!quote.methods.some(item => item.method === 'BUNDLE' && item.purchaseId === input.bundlePurchaseId)) return fail(409, { error: 'This bundle does not cover this session.', code: 'QUOTE_CHANGED' });
-      this.bundleRemaining--;
+      this.bundleRemaining -= bundleMinutes ?? 1;
     } else if (!card) this.balance -= quote.price;
     if (quote.table) this.busy.add(`${quote.table.id}@${quote.startAt}`);
     const booking = sampleBooking({
@@ -181,6 +204,7 @@ export class FakeApi {
       method: input.method, price: bundle ? 0 : quote.price, holdExpiresAt: card || coached ? new Date(Date.now() + (coached ? 24 * HOUR : 15 * 60_000)).toISOString() : null, orderId: card && !coached ? 'order-1' : null,
       canMove: target.kind !== 'CLASS', freeCancelUntil: quote.freeCancelUntil, creditsBackNow: card || bundle ? 0 : Date.parse(quote.freeCancelUntil) > Date.now() ? quote.price : 0,
       ...(bundle && { bundleSessionBack: true }),
+      ...(bundleMinutes !== undefined && { bundleMinutes, club: { ...sampleBooking().club, slug: hourlyClubSlug } }),
     });
     this.bookings.push(booking); this.keys.set(input.idempotencyKey, booking);
     // Saved, but the answer never arrives.
@@ -190,7 +214,7 @@ export class FakeApi {
   private replace(booking: MyBooking) { this.bookings = this.bookings.map(item => item.placeId === booking.placeId ? booking : item); return booking; }
   private cancel(booking: MyBooking) {
     this.balance += booking.creditsBackNow;
-    if (booking.bundleSessionBack) this.bundleRemaining++;
+    if (booking.bundleSessionBack) this.bundleRemaining += booking.bundleMinutes ?? 1;
     return this.replace({ ...booking, status: 'CANCELLED', canCancel: false, canMove: false, lateCancel: booking.creditsBackNow === 0 && booking.method === 'CREDITS', creditsReturned: booking.creditsBackNow, cancelledBy: 'PLAYER', creditsBackNow: 0, ...(booking.bundleSessionBack && { bundleSessionBack: false, bundleSessionReturned: true }) });
   }
   private move(booking: MyBooking, input: MoveBookingInput) {

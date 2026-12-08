@@ -8,18 +8,19 @@ import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockCoaches, lockOutlets, lockWallet } from '../locks.js';
+import { lockCoachingCatalogue } from '../money/coaching-bundles.js';
 import { creditBalance, spendCredits } from '../money/credits.js';
 import { tablesName } from '../money/format.js';
 import { claimStaffWrite, recordCounterPlaceOrder } from '../money/orders.js';
 import { usablePasses } from '../money/passes.js';
-import { coachedTerms, SLOT_MINUTES } from '../pricing.js';
+import { coachedTerms, hourlyAmount, SLOT_MINUTES } from '../pricing.js';
 import { clashText, DAY, isOnGrid, loadCommitments, loadOutletTimes, MINUTE, overlaps, plus, type Commitment, type Db, type Interval, type OutletTimes, type PricedTable } from './availability.js';
 import { endBooking, endPlace, lockBooking, lockBookings, placeIn, releaseExpiredHolds, reload } from './ending.js';
 import { moveBooking, reminderFor, rememberPlayer } from './engine.js';
 import { bookingInclude, type FullBooking, type FullPlace } from './json.js';
 import { bookingName, bookingWhen, playerName, tellCancelledByClub, tellCoachAssigned, tellCoachCancelled, tellCoachMoved, tellConfirmed, tellMoved } from './news.js';
 import { assertRunsSession, audit, COACH_PAY_CHANGED, paidOut, type Actor } from './places.js';
-import { cancelHoursNow, coachedType, listPrice, named } from './target.js';
+import { cancelHoursNow, coachById, coachingPlan, listPrice, named } from './target.js';
 
 type Tx = Prisma.TransactionClient;
 type Method = 'FREE' | 'CREDITS' | 'COUNTER' | 'PASS';
@@ -108,6 +109,7 @@ export async function createByStaff(actor: Actor, input: StaffBookingInput): Pro
   const { plan: { coach }, player, window } = await prepare(prisma, actor, input, now);
   await releaseExpiredHolds({ outletId: input.outletId, coachUserId: coach?.userId, window }, now);
   return retryingTransaction(async tx => {
+    if (input.kind === 'COACHING' || input.kind === 'CLASS') await lockCoachingCatalogue(tx, club.id);
     await lockOutlets(tx, input.outletId);
     if (coach) await lockCoaches(tx, coach.userId);
     if (player?.userId) await lockWallet(tx, club.id, player.userId);
@@ -122,8 +124,8 @@ export async function createByStaff(actor: Actor, input: StaffBookingInput): Pro
     for (const [index, slot] of slots.entries()) {
       const booking = await tx.booking.create({ data: {
         businessId: club.id, outletId: input.outletId, kind: input.kind, ...slot, title: input.kind === 'BLOCK' ? input.title : '', notes: input.notes,
-        classTypeId: input.kind === 'CLASS' ? input.classTypeId : null, capacity: plan.capacity, coachingTypeId: input.kind === 'COACHING' ? input.coachingTypeId : null,
-        coachMemberId: plan.coach?.memberId ?? null, coachUserId: plan.coach?.userId ?? null, coachPay: plan.coachPay, seriesId, createdById: user.id, reminderSentAt: reminderFor(slot.startAt, now),
+        classTypeId: input.kind === 'CLASS' ? input.classTypeId : null, capacity: plan.capacity, coachingTypeId: input.kind === 'COACHING' ? input.coachingTypeId ?? null : null,
+        coachMemberId: plan.coach?.memberId ?? null, coachUserId: plan.coach?.userId ?? null, coachPay: plan.coachPay, coachHourlyPay: plan.coachHourlyPay, seriesId, createdById: user.id, reminderSentAt: reminderFor(slot.startAt, now),
         tables: { create: tablesAt[index]!.map(table => ({ tableId: table.id, ...slot })) },
       } });
       ids.push(booking.id);
@@ -138,23 +140,20 @@ export async function createByStaff(actor: Actor, input: StaffBookingInput): Pro
   });
 }
 
-type Plan = { minutes: number; price: number; coachPay: number; capacity: number | null; tierId: string | null; coach: { memberId: string; userId: string; name: string } | null };
+type Plan = { minutes: number; price: number; coachPay: number; coachHourlyPay: number | null; capacity: number | null; tierId: string | null; coach: { memberId: string; userId: string; name: string } | null };
 async function planFor(db: Db, club: Business, input: StaffBookingInput): Promise<Plan> {
-  const plain = { price: 0, coachPay: 0, capacity: null, tierId: null, coach: null };
+  const plain = { price: 0, coachPay: 0, coachHourlyPay: null, capacity: null, tierId: null, coach: null };
   if (input.kind === 'TABLE' || input.kind === 'BLOCK') return { ...plain, minutes: input.minutes };
   if (input.kind === 'COACHING') {
-    const { type, coach } = await coachedType(db, club, input.coachingTypeId, input.memberId);
-    return { ...plain, ...coachedTerms(type, coach.memberId, coach.tier?.price), minutes: type.minutes, tierId: type.tierId, coach };
+    const { price, coachPay, coachHourlyPay, minutes, tierId, coach } = await coachingPlan(db, club, input);
+    return { ...plain, price, coachPay, coachHourlyPay, minutes, tierId, coach };
   }
   const type = await db.classType.findFirst({ where: { id: input.classTypeId, businessId: club.id, active: true }, include: { coachRates: true } });
   if (!type) throw new HttpError(404, 'That kind of class is no longer offered.');
   const coach = input.memberId ? await coachById(db, club, input.memberId) : null;
-  return { ...plain, minutes: type.minutes, capacity: type.capacity, coachPay: coachedTerms(type, coach?.memberId ?? null).coachPay, coach };
-}
-async function coachById(db: Db, club: Business, memberId: string) {
-  const member = await db.clubMember.findFirst({ where: { id: memberId, businessId: club.id, active: true, isCoach: true }, include: { user: { select: { name: true } } } });
-  if (!member) throw new HttpError(404, 'Coach not found');
-  return { memberId: member.id, userId: member.userId, name: member.user.name };
+  const coachHourlyPay = coach?.groupHourlyPay ?? null;
+  const coachPay = coachHourlyPay === null ? coachedTerms(type, coach?.memberId ?? null).coachPay : hourlyAmount(coachHourlyPay, type.minutes);
+  return { ...plain, minutes: type.minutes, capacity: type.capacity, coachPay, coachHourlyPay, coach };
 }
 
 type Player = { userId: string | null; guestName: string; guestAge: number | null };
@@ -258,9 +257,10 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
 
   await retryingTransaction(async tx => {
     const now = new Date();
+    if (found.kind === 'CLASS' || found.kind === 'COACHING') await lockCoachingCatalogue(tx, club.id);
     const bookings = await lockBookings(tx, ids, { coachUserIds: newCoach ? [newCoach.userId] : [] });
     // Still on the team, now that they cannot leave until this is done.
-    if (newCoach) await coachById(tx, club, newCoach.memberId);
+    const replacement = newCoach ? await coachById(tx, club, newCoach.memberId) : null;
     const first = bookings[0]!;
     assertMayChange(actor, bookings);
     if (first.status === 'CANCELLED') throw new HttpError(409, 'This booking was cancelled.');
@@ -298,8 +298,17 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
     const order = moving.map((booking, index) => ({ booking, slot: slots[index]! }));
     if (to > first.startAt) order.reverse();
     for (const { booking, slot } of order) {
-      const coach = coachOf(booking)?.memberId === (booking.coachMemberId ?? undefined) ? undefined : { memberId: newCoach?.memberId ?? null, userId: newCoach?.userId ?? null, coachPay: await coachPayFor(tx, booking, newCoach?.memberId ?? null) };
-      await moveBooking(tx, booking, { ...slot, tableIds, ...(coach ? { coach } : {}) }, now);
+      const duration = (slot.endAt.getTime() - slot.startAt.getTime()) / MINUTE;
+      const reassigned = (coachOf(booking)?.memberId ?? null) !== booking.coachMemberId;
+      const changesLength = duration !== (booking.endAt.getTime() - booking.startAt.getTime()) / MINUTE;
+      const coach = reassigned ? {
+        memberId: replacement?.memberId ?? null, userId: replacement?.userId ?? null,
+        ...await replacementPay(tx, booking, replacement, duration),
+      } : changesLength && booking.coachHourlyPay !== null ? {
+        memberId: booking.coachMemberId, userId: booking.coachUserId,
+        coachHourlyPay: booking.coachHourlyPay, coachPay: hourlyAmount(booking.coachHourlyPay, duration),
+      } : undefined;
+      await moveBooking(tx, booking, { ...slot, tableIds, coach }, now);
       for (const place of booking.places) {
         if (place.status === 'CANCELLED') continue;
         // Staff settled it, so an open question about moving is answered. A hold
@@ -357,10 +366,15 @@ function shiftBetween(club: Business, from: Date, to: Date) {
     return atClubMinute(club, date, total - extraDays * 1440);
   };
 }
-async function coachPayFor(tx: Tx, booking: FullBooking, memberId: string | null) {
+async function replacementPay(tx: Tx, booking: FullBooking, coach: Awaited<ReturnType<typeof coachById>> | null, minutes: number) {
+  if (!coach) return { coachPay: 0, coachHourlyPay: null };
+  const coachHourlyPay = booking.kind === 'CLASS' ? coach.groupHourlyPay : coach.oneToOneHourlyPay;
+  if (coachHourlyPay !== null) return { coachPay: hourlyAmount(coachHourlyPay, minutes), coachHourlyPay };
+  // An hourly 1-1 for a coach without a rate yet: paid once the rate is set.
+  if (booking.kind === 'COACHING' && !booking.coachingTypeId) return { coachPay: 0, coachHourlyPay: null };
   const type = booking.classTypeId ? await tx.classType.findUniqueOrThrow({ where: { id: booking.classTypeId }, include: { coachRates: true } })
     : await tx.coachingType.findUniqueOrThrow({ where: { id: booking.coachingTypeId! }, include: { coachRates: true } });
-  return coachedTerms(type, memberId).coachPay;
+  return { coachPay: coachedTerms(type, coach.memberId).coachPay, coachHourlyPay: null };
 }
 
 /** Who cancelling would affect, before anyone presses it. Counted the way

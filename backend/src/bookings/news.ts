@@ -76,7 +76,7 @@ export const tellAccepted = (tx: Tx, booking: FullBooking, place: FullPlace) => 
     email: { key: `confirmed:${place.id}` }, onlyWhile: { placeId: place.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
   });
 
-const backText = (returned: number, place: FullPlace) => place.bundleReturned ? ' One session is back in your coaching bundle.' : returned ? ` ${formatCredits(returned)} ${returned === 100 ? 'is' : 'are'} back in your balance.` : '';
+const backText = (returned: number, place: FullPlace) => place.bundleReturned ? (place.bundleMinutesUsed ? ' Your coaching time is back in your bundle.' : ' One session is back in your coaching bundle.') : returned ? ` ${formatCredits(returned)} ${returned === 100 ? 'is' : 'are'} back in your balance.` : '';
 export const tellDeclined = (tx: Tx, booking: FullBooking, place: FullPlace, reason: string, returned: number) => toPlayer(tx, booking, place, {
   type: 'REQUEST_DECLINED', title: `Declined: ${bookingName(booking)}`, body: `${where(booking)}.${because(reason)}${backText(returned, place)}`, email: { key: `declined:${place.id}` },
 });

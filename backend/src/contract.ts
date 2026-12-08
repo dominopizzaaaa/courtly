@@ -161,14 +161,16 @@ export type CoachingType = {
 export type CoachTierInput = {
   name: string;
   price: number;
+  hourlyPrice?: number;
+  hourBundle?: { minutes: number; credits: number } | null;
   memberIds: string[];
   offer: { coachingTypeId: string; sessions: number; credits: number } | null;
 };
 export type CoachTier = CoachTierInput & { id: string };
 export type BuyCoachingBundleInput = {
-  tierId: string; coachingTypeId: string; expectedSessions: number; expectedCredits: number; idempotencyKey: string;
+  tierId: string; coachingTypeId?: string; expectedSessions?: number; expectedMinutes?: number; expectedCredits: number; idempotencyKey: string;
 };
-export type CoachCard = { tierName?: string; memberId: string; name: string; title: string; bio: string; photoUrl: string | null };
+export type CoachCard = { tierName?: string; hourlyPrice?: number; memberId: string; name: string; title: string; bio: string; photoUrl: string | null };
 export type PackageOffer = {
   id: string; name: string; description: string; category: string;
   price: number; credits: number; validityDays: number | null;
@@ -216,7 +218,7 @@ export type CoachingSlots = {
 export type BookingTarget =
   | { kind: 'TABLE'; outletId: string; startAt: string; minutes: number; tableId: string | null; tierId: string | null }
   | { kind: 'CLASS'; bookingId: string }
-  | { kind: 'COACHING'; coachingTypeId: string; memberId: string; outletId: string; startAt: string };
+  | { kind: 'COACHING'; coachingTypeId?: string; minutes?: number; memberId: string; outletId: string; startAt: string };
 
 /** POST /api/clubs/:slug/quote { target, moving? } -> Quote. `moving` is the place
  *  being moved: here and in the slot lists, its own time then counts as free. */
@@ -231,8 +233,8 @@ export type Quote = {
     | { method: 'CREDITS'; balance: number; enough: boolean }
     | { method: 'PASS'; passId: string; name: string }
     | { method: 'CARD' }
-    | { method: 'BUNDLE'; purchaseId: string; tierName: string; remaining: number }>;
-  bundleOffer?: { tierId: string; tierName: string; sessions: number; credits: number; balance: number };
+    | { method: 'BUNDLE'; purchaseId: string; tierName: string; remaining: number; remainingMinutes?: number }>;
+  bundleOffer?: { tierId: string; tierName: string; sessions: number; minutes?: number; credits: number; balance: number };
   needsApproval: 'COACH' | 'CLUB' | null;
   /** Last moment to cancel or move without losing anything. */
   freeCancelUntil: string;
@@ -273,7 +275,7 @@ export type MyBooking = {
   tables: Array<{ id: string; number: number; tierName: string }>;
   coachName: string | null;
   /** 1-1 only: what the browser asks `coaching-slots` for when moving it. */
-  coaching: { coachingTypeId: string; memberId: string } | null;
+  coaching: { coachingTypeId: string | null; memberId: string } | null;
   guestName: string;
   method: PaymentMethod; price: number;
   holdExpiresAt: string | null;
@@ -283,6 +285,7 @@ export type MyBooking = {
   canCancel: boolean; canMove: boolean; freeCancelUntil: string;
   /** What cancelling now would give back, in credit cents. */
   creditsBackNow: number;
+  bundleMinutes?: number;
   bundleSessionBack?: boolean;
   bundleSessionReturned?: boolean;
   /** Credits that did come back when it was cancelled, whenever that was. */
@@ -305,7 +308,7 @@ export type MoveBookingInput = { revision: string; startAt: string; tableId?: st
 
 /** GET /api/me/wallets -> Wallet[] (one per club), GET /api/clubs/:slug/wallet -> Wallet */
 export type Wallet = {
-  coachingBundles?: Array<{ id: string; tierName: string; coachingTypeName: string; remaining: number }>;
+  coachingBundles?: Array<{ id: string; tierName: string; coachingTypeName: string; remaining: number; remainingMinutes?: number }>;
   /** `live` is false when the club is hidden: nothing can be bought or booked there. */
   club: { slug: string; name: string; logoUrl: string | null; live: boolean };
   /** Everything, limited credits included. */
@@ -512,7 +515,7 @@ export type ManagePlace = {
 export type BookingOptions = {
   timezone: string; currency: string; rules: BookingRules;
   outlets: OutletSite[]; tiers: Tier[]; classTypes: ClassType[]; coachingTypes: CoachingType[];
-  coaches: Array<{ memberId: string; name: string }>;
+  coaches: Array<{ memberId: string; name: string; hourlyPrice?: number }>;
 };
 
 /** Who an admin or coach is booking for. */
@@ -532,7 +535,7 @@ export type StaffBookingInput = {
   | { kind: 'TABLE'; minutes: number; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER' | 'PASS'; /** COUNTER only: what was taken for each date. */ price?: number }
   | { kind: 'BLOCK'; minutes: number; title: string }
   | { kind: 'CLASS'; classTypeId: string; memberId: string | null }
-  | { kind: 'COACHING'; coachingTypeId: string; memberId: string; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; price?: number });
+  | { kind: 'COACHING'; coachingTypeId?: string; minutes?: number; memberId: string; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; price?: number });
 /** POST /manage/bookings/preview takes the same input and books nothing: what it
  *  would cost, every clash, and whether the player's credits are enough (null
  *  when credits are not used). */
@@ -628,14 +631,16 @@ export type ManageOrder = OrderDetail & {
 export type RefundInput = { idempotencyKey: string; amount: number; reason: string };
 export type RefundOrderInput = RefundInput;
 /** GET /manage/coach-pay -> CoachPaySummary[] */
-export type CoachPaySummary = { memberId: string; name: string; active: boolean; owed: number; sessionCount: number; paidThisYear: number };
+export type CoachHourlyRates = { oneToOneHourlyPay: number | null; groupHourlyPay: number | null };
+export type CoachPaySummary = { hourlyRates?: CoachHourlyRates; owedMinutes?: { oneToOne: number; group: number }; memberId: string; name: string; active: boolean; owed: number; sessionCount: number; paidThisYear: number };
 /** GET /manage/coach-pay/:memberId (MONEY, or the coach themselves) */
 export type CoachPayDetail = {
+  hourlyRates?: CoachHourlyRates; owedMinutes?: { oneToOne: number; group: number };
   memberId: string; name: string; owed: number;
   unpaid: CoachPaySession[];
   payouts: Array<{ id: string; amount: number; note: string; paidAt: string; reversedAt: string | null; sessionCount: number }>;
 };
-export type CoachPaySession = { bookingId: string; title: string; startAt: string; pay: number; due: boolean };
+export type CoachPaySession = { minutes?: number; hourlyPay?: number | null; bookingId: string; title: string; startAt: string; pay: number; due: boolean };
 /** POST /manage/coach-pay/:memberId/payouts { bookingIds, paidAt, note }; POST /manage/payouts/:id/reverse {} */
 
 /** GET /manage/stripe -> StripeStatus (?refresh=true asks Stripe first); POST /manage/stripe/connect { startOver?, email? } -> { url };

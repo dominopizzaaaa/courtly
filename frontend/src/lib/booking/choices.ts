@@ -30,6 +30,8 @@ export function bookingLengths(rules: ClubSite['rules']) {
   for (let minutes = rules.minBookingMinutes; minutes <= rules.maxBookingMinutes; minutes += 30) lengths.push(minutes);
   return lengths.length ? lengths : [rules.minBookingMinutes];
 }
+/** A player can use the last half hour in a coaching bundle. */
+export const coachingLengths = (rules: ClubSite['rules']) => bookingLengths({ ...rules, minBookingMinutes: 30 });
 export const outletsWithTables = (club: ClubSite) => club.outlets.filter(outlet => outlet.floors.some(floor => floor.tables.length));
 
 export type TableChoices = { outletId: string; minutes: number; date: string; tierId: string | null; startAt: string | null; tableId: string | null };
@@ -46,16 +48,25 @@ export function readTableChoices(params: Params, club: ClubSite, today: string):
   };
 }
 
-export type CoachingChoices = { coachingTypeId: string; memberId: string | null; outletId: string; date: string; startAt: string | null };
+export type CoachingChoices = { coachingTypeId: string | null; minutes: number; memberId: string | null; outletId: string; date: string; startAt: string | null };
 export function readCoachingChoices(params: Params, club: ClubSite, today: string): CoachingChoices {
   const outlets = outletsWithTables(club);
+  const coaches = club.coaches.filter(coach => coach.hourlyPrice !== undefined || club.coachingTypes.length > 0);
+  const coach = coaches.find(item => item.memberId === params.get('coach')) ?? (coaches.length === 1 ? coaches[0] : undefined);
+  const type = club.coachingTypes.find(item => item.id === params.get('session')) ?? (coach?.hourlyPrice === undefined ? club.coachingTypes[0] : undefined);
+  const lengths = coachingLengths(club.rules);
+  const minutes = Number(params.get('minutes'));
   return {
-    coachingTypeId: (club.coachingTypes.find(type => type.id === params.get('session')) ?? club.coachingTypes[0])?.id ?? '',
-    memberId: club.coaches.find(coach => coach.memberId === params.get('coach'))?.memberId ?? (club.coaches.length === 1 ? club.coaches[0]!.memberId : null),
+    coachingTypeId: type?.id ?? null,
+    minutes: type?.minutes ?? (lengths.includes(minutes) ? minutes : lengths.includes(60) ? 60 : lengths[0]!),
+    memberId: coach?.memberId ?? null,
     outletId: (outlets.find(outlet => outlet.id === params.get('outlet')) ?? outlets[0])?.id ?? '',
     date: dateFrom(params, club, today), startAt: instant(params.get('start')),
   };
 }
+
+const coachingLength = (target: Extract<BookingTarget, { kind: 'COACHING' }>): Record<string, string> =>
+  target.coachingTypeId ? { session: target.coachingTypeId } : { minutes: String(target.minutes) };
 
 /** The address of the confirm step for one exact choice. `date` finds a class again. */
 export function confirmHref(slug: string, target: BookingTarget, date: string) {
@@ -64,7 +75,7 @@ export function confirmHref(slug: string, target: BookingTarget, date: string) {
       kind: 'table', date, outlet: target.outletId, start: target.startAt, minutes: String(target.minutes),
       ...(target.tierId && { tier: target.tierId }), ...(target.tableId && { table: target.tableId }),
     } : target.kind === 'CLASS' ? { kind: 'class', date, class: target.bookingId }
-      : { kind: 'coaching', date, session: target.coachingTypeId, coach: target.memberId, outlet: target.outletId, start: target.startAt });
+      : { kind: 'coaching', date, ...coachingLength(target), coach: target.memberId, outlet: target.outletId, start: target.startAt });
   return `/c/${slug}/confirm?${params}`;
 }
 /** The choice an address describes, or null when it is incomplete or no longer makes sense. */
@@ -82,15 +93,22 @@ export function readConfirmTarget(params: Params, club: ClubSite): { target: Boo
     const choices = readTableChoices(params, club, date);
     return choices.minutes === Number(params.get('minutes')) ? { date, target: { kind: 'TABLE', outletId: outlet.id, startAt, minutes: choices.minutes, tableId: choices.tableId, tierId: choices.tierId } } : null;
   }
-  const type = club.coachingTypes.find(item => item.id === params.get('session'));
   const coach = club.coaches.find(item => item.memberId === params.get('coach'));
-  return params.get('kind') === 'coaching' && type && coach
-    ? { date, target: { kind: 'COACHING', coachingTypeId: type.id, memberId: coach.memberId, outletId: outlet.id, startAt } } : null;
+  if (params.get('kind') !== 'coaching' || !coach) return null;
+  const target = { kind: 'COACHING' as const, memberId: coach.memberId, outletId: outlet.id, startAt };
+  const session = params.get('session');
+  if (session !== null) {
+    return !params.get('minutes') && club.coachingTypes.some(item => item.id === session)
+      ? { date, target: { ...target, coachingTypeId: session } } : null;
+  }
+  const minutes = Number(params.get('minutes'));
+  return coach.hourlyPrice !== undefined && coachingLengths(club.rules).includes(minutes)
+    ? { date, target: { ...target, minutes } } : null;
 }
 /** Back to the page where this was chosen, with everything but the part that went wrong. */
 export function chooseAgainHref(slug: string, target: BookingTarget, date: string) {
   if (target.kind === 'CLASS') return `/c/${slug}/classes?${new URLSearchParams({ from: date })}`;
-  if (target.kind === 'COACHING') return `/c/${slug}/coaching?${new URLSearchParams({ session: target.coachingTypeId, coach: target.memberId, outlet: target.outletId, date })}`;
+  if (target.kind === 'COACHING') return `/c/${slug}/coaching?${new URLSearchParams({ ...coachingLength(target), coach: target.memberId, outlet: target.outletId, date })}`;
   return `/c/${slug}/tables?${new URLSearchParams({ outlet: target.outletId, date, minutes: String(target.minutes), start: target.startAt, ...(target.tierId && { tier: target.tierId }) })}`;
 }
 

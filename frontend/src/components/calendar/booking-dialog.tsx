@@ -56,8 +56,11 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
   const { guard } = useKeepTyped();
 
   const classType = options.classTypes.find(type => type.id === classTypeId);
+  const coach = options.coaches.find(item => item.memberId === memberId);
+  const hourly = kind === 'COACHING' && coach?.hourlyPrice !== undefined;
+  const coachChoices = options.coachingTypes.length ? options.coaches : options.coaches.filter(item => item.hourlyPrice !== undefined);
   const coachingType = options.coachingTypes.find(type => type.id === coachingTypeId);
-  const length = kind === 'CLASS' ? classType?.minutes ?? 60 : kind === 'COACHING' ? coachingType?.minutes ?? 60 : minutes;
+  const length = kind === 'CLASS' ? classType?.minutes ?? 60 : kind === 'COACHING' && !hourly ? coachingType?.minutes ?? 60 : minutes;
   const startAt = atClubMinute(date, minute, timezone);
   const endAt = new Date(startAt.getTime() + length * 60_000);
 
@@ -74,12 +77,12 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
     if (kind !== 'COACHING' && !tableIds.length) return { missing: 'Choose at least one table.' };
     if (kind === 'BLOCK') return { ...common, kind, minutes, title: title.trim() };
     if (kind === 'CLASS') return classTypeId ? { ...common, kind, classTypeId, memberId: memberId || null } : { missing: 'Choose a class.' };
-    if (kind === 'COACHING' && !coachingTypeId) return { missing: 'Choose a kind of session.' };
     if (kind === 'COACHING' && !memberId) return { missing: 'Choose a coach.' };
+    if (kind === 'COACHING' && !hourly && !coachingTypeId) return { missing: 'Set an hourly tier price for this coach.' };
     if ('missing' in person) return person;
     if (kind === 'TABLE') return { ...common, kind, minutes, ...person };
     const session = whoInput(withoutPass(who));
-    return 'missing' in session ? session : { ...common, kind, coachingTypeId, memberId, ...session };
+    return 'missing' in session ? session : { ...common, kind, ...(hourly ? { minutes } : { coachingTypeId }), memberId, ...session };
   })();
   const complete = 'missing' in input ? null : input;
   const { preview, error: previewError, checking } = usePreview(role.slug, complete);
@@ -105,7 +108,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
     } finally { setBusy(false); }
   }
 
-  const noSessions = kind === 'CLASS' ? !options.classTypes.length && 'Add a class under “Classes and 1-1” first.' : kind === 'COACHING' ? !options.coachingTypes.length && 'Add a 1-1 session under “Classes and 1-1” first.' : false;
+  const noSessions = kind === 'CLASS' ? !options.classTypes.length && 'Add a class under “Classes and 1-1” first.' : kind === 'COACHING' ? (desk ? coachChoices.length === 0 : coach?.hourlyPrice === undefined && !options.coachingTypes.length) && 'Assign a coach to a priced tier under “Classes and 1-1” first.' : false;
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="sm:max-w-xl" {...guard}>
     <DialogTitle className="text-xl font-semibold">{desk ? 'New booking' : 'Book a 1-1 session'}</DialogTitle>
     <DialogDescription className="mt-1 text-sm text-muted">{desk ? 'You can book outside opening hours and any time ahead.' : 'You can book outside opening hours. The table is included.'}</DialogDescription>
@@ -114,10 +117,10 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
       {options.outlets.length > 1 && <Field label="Outlet"><select value={outletId} onChange={event => { setOutletId(event.target.value); setTableIds([]); }}>{options.outlets.map(outlet => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</select></Field>}
       {noSessions ? <Notice tone="warning">{noSessions}</Notice> : <>
         {kind === 'CLASS' && <Field label="Class"><select value={classTypeId} onChange={event => setClassTypeId(event.target.value)}>{options.classTypes.map(type => <option key={type.id} value={type.id}>{type.name} ({duration(type.minutes)}, {type.capacity} places)</option>)}</select></Field>}
-        {kind === 'COACHING' && <Field label="Session"><select value={coachingTypeId} onChange={event => setCoachingTypeId(event.target.value)}>{options.coachingTypes.map(type => <option key={type.id} value={type.id}>{type.name} ({duration(type.minutes)})</option>)}</select></Field>}
+        {kind === 'COACHING' && coach && !hourly && options.coachingTypes.length > 0 && <Field label="Session"><select value={coachingTypeId} onChange={event => setCoachingTypeId(event.target.value)}>{options.coachingTypes.map(type => <option key={type.id} value={type.id}>{type.name} ({duration(type.minutes)})</option>)}</select></Field>}
         {desk && (kind === 'CLASS' || kind === 'COACHING') && <Field label="Coach" optional={kind === 'CLASS'}><select value={memberId} onChange={event => setMemberId(event.target.value)}>
-          <option value="">{kind === 'CLASS' ? 'No coach yet' : 'Choose a coach'}</option>{options.coaches.map(coach => <option key={coach.memberId} value={coach.memberId}>{coach.name}</option>)}</select></Field>}
-        <WhenFields date={date} minute={minute} minutes={length} onDate={setDate} onMinute={setMinute} onMinutes={kind === 'TABLE' || kind === 'BLOCK' ? setMinutes : undefined} />
+          <option value="">{kind === 'CLASS' ? 'No coach yet' : 'Choose a coach'}</option>{(kind === 'COACHING' ? coachChoices : options.coaches).map(coach => <option key={coach.memberId} value={coach.memberId}>{coach.name}</option>)}</select></Field>}
+        <WhenFields date={date} minute={minute} minutes={length} onDate={setDate} onMinute={setMinute} onMinutes={kind === 'TABLE' || kind === 'BLOCK' || hourly ? setMinutes : undefined} />
         <TablePicker key={outletId} options={options} outletId={outletId} value={tableIds} taken={taken} onChange={setTableIds} hint={kind === 'COACHING' ? 'Leave it empty for any free table.' : undefined} />
         {(kind === 'TABLE' || kind === 'COACHING') && <WhoFields slug={role.slug} desk={desk} membership={kind === 'TABLE'} value={payer} onChange={setWho} each={weekly} />}
         {kind === 'BLOCK' && <Field label="Reason" hint="Only your team sees this." optional><input value={title} maxLength={120} placeholder="Repairs, private event…" onChange={event => setTitle(event.target.value)} /></Field>}

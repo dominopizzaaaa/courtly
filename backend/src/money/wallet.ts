@@ -33,14 +33,14 @@ export async function walletJson(tx: Tx, club: WalletClub, userId: string, now =
     }),
     tx.pass.findMany({ where: heldPasses(holder, now), orderBy: { startsAt: 'asc' } }),
     tx.coachingBundlePurchase.findMany({
-      where: { ...holder, remaining: { gt: 0 } }, orderBy: { createdAt: 'asc' },
-      select: { id: true, remaining: true, tier: { select: { name: true } }, coachingType: { select: { name: true } } },
+      where: { ...holder, OR: [{ remaining: { gt: 0 } }, { remainingMinutes: { gt: 0 } }] }, orderBy: { createdAt: 'asc' },
+      select: { id: true, remaining: true, remainingMinutes: true, tier: { select: { name: true } }, coachingType: { select: { name: true } } },
     }),
   ]);
   const balance = lots.reduce((sum, lot) => sum + lot.remaining, 0);
   return {
     club: { slug: club.slug, name: club.name, logoUrl: clubImageUrl(club.images[0]?.id ?? null), live: club.status === 'LIVE' },
-    ...(bundles.length > 0 && { coachingBundles: bundles.map(({ id, remaining, tier, coachingType }) => ({ id, remaining, tierName: tier.name, coachingTypeName: coachingType.name })) }),
+    ...(bundles.length > 0 && { coachingBundles: bundles.map(({ id, remaining, remainingMinutes, tier, coachingType }) => ({ id, remaining, tierName: tier.name, coachingTypeName: coachingType?.name ?? '1-1 coaching', ...(remainingMinutes !== null && { remainingMinutes }) })) }),
     balance, usable: { TABLE: balance, CLASS: balance, COACHING: balance },
     lots: lots.map(lot => ({ id: lot.id, label: lot.label, usableFor: [], remaining: lot.remaining, granted: lot.granted, expiresAt: lot.expiresAt?.toISOString() ?? null })),
     // Nothing can be booked at a hidden club, so starting early would only lose days.

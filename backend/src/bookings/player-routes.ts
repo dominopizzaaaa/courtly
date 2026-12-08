@@ -10,7 +10,7 @@ import { purchaseBundle } from '../money/coaching-bundles.js';
 import { personRateLimit } from '../rate-limit.js';
 import { placeReturned, placeValue } from './ending.js';
 import { bookForPlayer, cancelMyPlace, moveMyPlace, myPlace } from './engine.js';
-import { cents, guest, id, instant, minutes } from './input.js';
+import { bookingCents, cents, coachingLength, guest, id, instant, minutes, oneCoachingLength } from './input.js';
 import { bookingInclude, myBookingJson } from './json.js';
 import { movingPlace, quote } from './target.js';
 
@@ -20,15 +20,15 @@ export const bookingsAccountRouter = Router();
 const target = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('TABLE'), outletId: id, startAt: instant, minutes, tableId: id.nullable(), tierId: id.nullable() }).strict(),
   z.object({ kind: z.literal('CLASS'), bookingId: id }).strict(),
-  z.object({ kind: z.literal('COACHING'), coachingTypeId: id, memberId: id, outletId: id, startAt: instant }).strict(),
-]) satisfies z.ZodType<BookingTarget, unknown>;
+  z.object({ kind: z.literal('COACHING'), ...coachingLength, memberId: id, outletId: id, startAt: instant }).strict(),
+]).refine(value => value.kind !== 'COACHING' || oneCoachingLength(value), 'Choose one coaching length.') satisfies z.ZodType<BookingTarget, unknown>;
 
 const create = z.object({
-  target, method: z.enum(['CREDITS', 'CARD', 'PASS', 'BUNDLE']), passId: id.optional(), bundlePurchaseId: id.optional(), expectedPrice: cents, guest: guest.optional(), idempotencyKey: z.string().min(8).max(100),
+  target, method: z.enum(['CREDITS', 'CARD', 'PASS', 'BUNDLE']), passId: id.optional(), bundlePurchaseId: id.optional(), expectedPrice: bookingCents, guest: guest.optional(), idempotencyKey: z.string().min(8).max(100),
 }).strict() satisfies z.ZodType<CreateBookingInput, unknown>;
 const revision = z.string().min(1).max(128);
 const cancel = z.object({ revision, expectedCreditsBack: cents, expectedLateCancel: z.boolean() }).strict() satisfies z.ZodType<CancelBookingInput, unknown>;
-const move = z.object({ revision, startAt: instant, tableId: id.nullable().optional(), expectedPrice: cents }).strict() satisfies z.ZodType<MoveBookingInput, unknown>;
+const move = z.object({ revision, startAt: instant, tableId: id.nullable().optional(), expectedPrice: bookingCents }).strict() satisfies z.ZodType<MoveBookingInput, unknown>;
 
 const mine = async (userId: string, placeId: string): Promise<MyBooking> => {
   const { booking, place } = await myPlace(userId, placeId);
@@ -49,9 +49,12 @@ bookingsAccountRouter.post('/clubs/:slug/bookings', bookingLimit, requireLiveClu
 }));
 
 const buyBundle = z.object({
-  tierId: id, coachingTypeId: id, expectedSessions: z.number().int().min(2).max(1000),
+  tierId: id, coachingTypeId: id.optional(), expectedSessions: z.number().int().min(2).max(1000).optional(),
+  expectedMinutes: z.number().int().min(30).max(60_000).multipleOf(30).optional(),
   expectedCredits: cents.min(1), idempotencyKey: z.string().min(8).max(100),
-}).strict() satisfies z.ZodType<BuyCoachingBundleInput, unknown>;
+}).strict().refine(input => input.coachingTypeId === undefined
+  ? input.expectedSessions === undefined && input.expectedMinutes !== undefined
+  : input.expectedSessions !== undefined && input.expectedMinutes === undefined, 'Check the length of the coaching bundle.') satisfies z.ZodType<BuyCoachingBundleInput, unknown>;
 bookingsAccountRouter.post('/clubs/:slug/coaching-bundles', requireLiveClub, asyncRoute<ClubRequest>(async (req, res) => {
   res.status(201).json(await purchaseBundle({ businessId: req.club.id, userId: req.auth.user.id }, buyBundle.parse(req.body)));
 }));

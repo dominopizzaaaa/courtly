@@ -89,7 +89,7 @@ tennis. Do not bring them back without an owner decision.
 - All money is integer cents. **One credit is S$1 of list price**, so credits
   are also integer cents and every bookable thing has one `price`. Discounts
   come from top-ups granting more credits than they cost, such as 100 for S$80,
-  and bundles that cost fewer credits than the individual coaching sessions.
+  and prepaid coaching hours that cost fewer credits than booking those hours one by one.
 - Credits belong to one player at one club and cover any booking there. A top-up
   shows its price, credit amount and expiry. At checkout players can use their
   club balance or pay for the individual booking if online payment is available.
@@ -104,7 +104,7 @@ tennis. Do not bring them back without an owner decision.
   either table in normal operation.
 - Ways to pay: `CREDITS`, `CARD` (card or PayNow through the club's own Stripe
   account), `PASS` (a membership covers the table), `COUNTER` (an admin took
-  cash or a transfer), `FREE` (admin only) and `BUNDLE` (one prepaid 1-1 session).
+  cash or a transfer), `FREE` (admin only) and `BUNDLE` (prepaid 1-1 time, or one session of an older bundle).
 - Players can buy credits and memberships online through Stripe. Staff can also
   record a top-up or membership sale after payment at the counter.
 - A club that takes no online payment says so, with its contact buttons, before
@@ -202,20 +202,23 @@ tennis. Do not bring them back without an owner decision.
 
 ## 6. 1-1 coaching
 
-- A coaching type has a length, a price that **includes the table**, and the
-  tier its table comes from. Clubs can make any number of named coach tiers
-  and assign each coach to one. A tier sets a single player price across
-  the 1-1 types for those coaches. A coach with no tier uses their own override
-  when set, or the session type's usual price. Coach pay follows its existing rules.
-- A tier can offer one optional bundle for a chosen 1-1 session type, such as
-  ten S$100 sessions for 900 credits. The total must cost less than buying the
-  sessions individually. The player spends club credits up front at checkout
-  and can use one session per booking with any coach in that tier for that type.
-  Unused sessions do not expire and appear in the account's wallet. Changes to
-  the offer affect future sales. The club keeps a coach in the tier and keeps
-  the session type available at the promised length and table type while
-  purchased sessions can still be used or restored.
-- The production API reports `capabilities.coachTiers` in `/api/health` so
+- 1-1 coaching is priced by the hour (owner decision, 2026-12-08). Clubs make any
+  number of named coach tiers, assign each coach to at most one, and give each tier
+  an hourly price that **includes the table**. A player picks a coach and how long
+  (half hours, up to the club's longest booking) and pays the hourly price for that
+  length, rounded once to the cent (`hourlyAmount()` in `pricing.ts`). Only coaches
+  in a tier with an hourly price can be booked for hourly 1-1; any free table is used.
+- Club setup no longer has 1-1 session types. Types created before keep working
+  for the bookings and bundles that use them, and a coach without an hourly tier
+  can still be booked on an active old type at its old price.
+- A tier can sell one optional bundle of prepaid hours, such as 10 hours for 900
+  credits. It must cost less than those hours at the tier's hourly price. The player
+  spends club credits up front, and each booking with any coach in that tier uses
+  its own length from the bundle (`Place.bundleMinutesUsed`). A bundle only pays a
+  booking it fully covers. Unused time does not expire and shows in the wallet.
+  Changes to the offer affect future sales only. Older session bundles keep working
+  until used; setting an hourly price on their tier ends their sale.
+- The production API reports `capabilities.coachTiers` and `capabilities.hourlyCoaching` in `/api/health` so
   a release can verify coach-tier support through the website as well as
   directly. While editing a tier, staff see how many coaches are selected
   and the savings on an optional bundle before saving. If the website
@@ -241,9 +244,17 @@ tennis. Do not bring them back without an owner decision.
 
 ## 7. Paying coaches
 
-Players never pay coaches. Each coaching or class type has a default coach pay
-per session, which a club can override per coach. It is snapshotted on the
-booking. The club dashboard shows what is owed to each coach: sessions that have
+Players never pay coaches. In Coach pay, someone with MONEY sets two hourly rates
+for each coach (owner decision, 2026-12-08): one for 1-1 coaching and one for group
+classes. The group rate is the same for every class, whatever players pay for it.
+A booking's pay is the coach's rate for its length, rounded once to the cent, and is
+snapshotted on the booking with the rate used (`Booking.coachHourlyPay`), so a new
+rate only affects bookings made or reassigned afterwards; staff changing a booking's
+length recalculates its pay at the rate it was booked with. A session booked while
+its coach has no rate for that kind is recorded without pay, and setting the rate
+later gives it that rate unless it was already paid out. Without a group rate, a class
+with a per-session pay of its own, and an old 1-1 type, keep that pay. Coach pay shows each coach's rates and the 1-1 and
+group hours owed. The club dashboard shows what is owed to each coach: sessions that have
 ended, were not cancelled, and are not yet in a payout. An admin pays outside
 Courtly and records the payout. The club chooses whether a late cancellation or
 no-show still pays the coach (default: yes). That rule is applied when it
@@ -260,7 +271,7 @@ Before the limit: credits return to where they came from; a card payment
 becomes club credits that do not expire; a pass booking is simply released.
 After it: nothing is returned, and a pass booking still counts for that day.
 Admins can always return credits or refund a card.
-A coaching bundle session comes back to the same bundle when a cancellation
+Bundle time (or an older bundle's session) comes back to the same bundle when a cancellation
 normally gives everything back, when a coach declines, or when a request expires.
 The desk can also give it back after a late cancellation. Moving a session keeps
 the same redemption and length.

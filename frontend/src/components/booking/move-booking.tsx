@@ -76,7 +76,8 @@ function MoveTableConfirm({ booking, club, startAt, minutes, tableId, tierId, on
 function MoveCoaching({ booking, club, onChanged }: { booking: MyBooking; club: ClubSite; onChanged: () => Promise<void> }) {
   const [params, set] = useChoices();
   const today = dateKey(new Date(), club.timezone);
-  const choices = { ...readCoachingChoices(params, club, today), ...booking.coaching!, outletId: booking.outlet.id };
+  const minutes = Math.round((Date.parse(booking.endAt) - Date.parse(booking.startAt)) / 60_000);
+  const choices = { ...readCoachingChoices(params, club, today), ...booking.coaching!, outletId: booking.outlet.id, minutes };
   if (!params.get('date')) { const date = dateKey(booking.startAt, club.timezone); if (date >= today) choices.date = date; }
   return <CoachingChooser moving={booking.placeId} club={club} today={today} choices={choices} onChange={set}>{choice => choice && choice.startAt !== booking.startAt
     ? <MoveSubmit key={choice.startAt} booking={booking} to={`${moment(choice.startAt, club.timezone)}, ${booking.coachName ?? ''}`} note={`${booking.coachName ?? 'The coach'} has to say yes. The price stays the same.`} action="Ask to move"

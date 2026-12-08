@@ -15,7 +15,7 @@ import { bookingInclude, canMove, comesBack, movePending, type FullBooking, type
 import { tellCoachPlayerLeft, tellConfirmed, tellDeskPlayerLeft, tellMoved, tellMoveRequested, tellRequested } from './news.js';
 import { takesCards } from './online-payment.js';
 import { bookingRevision } from './review.js';
-import { answerBy, anyFreeTable, assertBookableTime, cancelHoursNow, closedThen, coachedType, decide, freeCoachingTable, freeKeepsKind, keptTier, listPrice, named, type Decision } from './target.js';
+import { answerBy, anyFreeTable, assertBookableTime, cancelHoursNow, closedThen, coachById, decide, freeCoachingTable, freeKeepsKind, keptTier, listPrice, named, type Decision } from './target.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -46,12 +46,12 @@ export async function bookForPlayer(club: Business, user: User, input: CreateBoo
   const session = target.kind === 'CLASS' ? await prisma.booking.findFirst({ where: { id: target.bookingId, businessId: club.id }, select: { outletId: true } }) : null;
   const outletId = target.kind === 'CLASS' ? session?.outletId : target.outletId;
   if (!outletId) throw new HttpError(404, 'That class is no longer on.');
-  const coachUserId = target.kind === 'COACHING' ? (await coachedType(prisma, club, target.coachingTypeId, target.memberId)).coach.userId : undefined;
+  const coachUserId = target.kind === 'COACHING' ? (await coachById(prisma, club, target.memberId)).userId : undefined;
   await releaseExpiredHolds(target.kind === 'CLASS' ? { bookingId: target.bookingId } : { outletId, coachUserId, window: { startAt: new Date(target.startAt), endAt: new Date(Date.parse(target.startAt) + DAY) } }, now);
 
   try {
     return await retryingTransaction(async tx => {
-      if (input.method === 'BUNDLE') await lockCoachingCatalogue(tx, club.id);
+      if (target.kind === 'COACHING') await lockCoachingCatalogue(tx, club.id);
       await lockOutlets(tx, outletId);
       if (coachUserId) await lockCoaches(tx, coachUserId);
       await lockWallet(tx, club.id, user.id);
@@ -79,7 +79,7 @@ async function createBooking(tx: Tx, club: Business, user: User, decision: Exclu
   const { startAt, endAt, outletId, kind } = decision;
   const booking = await tx.booking.create({ data: {
     businessId: club.id, outletId, kind, startAt, endAt, createdById: user.id, reminderSentAt: reminderFor(startAt, now),
-    ...(decision.kind === 'COACHING' ? { coachingTypeId: decision.coachingType.id, coachMemberId: decision.coach.memberId, coachUserId: decision.coach.userId, coachPay: decision.coachPay } : {}),
+    ...(decision.kind === 'COACHING' ? { coachingTypeId: decision.coachingType?.id ?? null, coachHourlyPay: decision.coachHourlyPay, coachMemberId: decision.coach.memberId, coachUserId: decision.coach.userId, coachPay: decision.coachPay } : {}),
     tables: { create: [{ tableId: decision.table.id, startAt, endAt }] },
   } });
   return booking.id;
@@ -103,14 +103,14 @@ async function takePlace(tx: Tx, club: Business, user: User, bookingId: string, 
     const unpaid = await tx.place.count({ where: { businessId: club.id, userId: user.id, method: 'CARD', status: { in: ['REQUESTED', 'AWAITING_PAYMENT'] }, holdExpiresAt: { gt: now } } });
     if (unpaid >= MAX_UNPAID_HOLDS) throw new HttpError(409, 'You have several bookings waiting for payment. Please pay for or cancel those first.');
   }
-  let bundlePurchaseId: string | null = null;
+  let bundle = { bundlePurchaseId: null as string | null, bundleMinutesUsed: null as number | null };
   if (method === 'BUNDLE') {
     if (decision.kind !== 'COACHING') throw new HttpError(400, 'A coaching bundle only pays for 1-to-1 coaching.');
-    bundlePurchaseId = await redeemBundle(tx, { businessId: club.id, userId: user.id }, input.bundlePurchaseId, decision.coach.tier?.id, decision.coachingType.id);
+    bundle = await redeemBundle(tx, { businessId: club.id, userId: user.id }, input.bundlePurchaseId, decision.coach.tier?.id, decision.coachingType?.id ?? null, decision.minutes);
   }
   const status = decision.needsApproval ? 'REQUESTED' : method === 'CARD' ? 'AWAITING_PAYMENT' : 'CONFIRMED';
   const place = await tx.place.create({ data: {
-    businessId: club.id, bookingId, userId: user.id, guestName, guestAge: input.guest?.age ?? null, status, method, passId, bundlePurchaseId,
+    businessId: club.id, bookingId, userId: user.id, guestName, guestAge: input.guest?.age ?? null, status, method, passId, ...bundle,
     price: method === 'PASS' || method === 'BUNDLE' ? 0 : decision.price, cancelHours: cancelHoursNow(club, decision.kind), idempotencyKey: input.idempotencyKey,
     holdExpiresAt: status === 'REQUESTED' ? answerBy(decision.startAt, now) : status === 'AWAITING_PAYMENT' ? new Date(now.getTime() + CARD_HOLD) : null,
   } });
@@ -120,7 +120,7 @@ async function takePlace(tx: Tx, club: Business, user: User, bookingId: string, 
   if (status === 'AWAITING_PAYMENT') await openPlaceOrder(tx, place, named(club, describe(decision), decision.startAt));
   return place;
 }
-const describe = (decision: Decision) => decision.kind === 'TABLE' ? tableName(decision.table) : decision.kind === 'CLASS' ? decision.classType.name : `${decision.coachingType.name} with ${decision.coach.name}`;
+const describe = (decision: Decision) => decision.kind === 'TABLE' ? tableName(decision.table) : decision.kind === 'CLASS' ? decision.classType.name : `${decision.coachingType?.name ?? '1-1 coaching'} with ${decision.coach.name}`;
 
 async function announce(tx: Tx, bookingId: string, placeId: string) {
   const booking = await reload(tx, bookingId);
@@ -224,13 +224,13 @@ async function moveTable(tx: Tx, booking: FullBooking, place: FullPlace, startAt
 
 /** Change when and where. Tables that go are released first, because the new
  * time may be taken on them; the rest follow the booking by themselves. */
-export async function moveBooking(tx: Tx, booking: FullBooking, to: { startAt: Date; endAt: Date; tableIds: string[]; coach?: { memberId: string | null; userId: string | null; coachPay: number } }, now: Date) {
+export async function moveBooking(tx: Tx, booking: FullBooking, to: { startAt: Date; endAt: Date; tableIds: string[]; coach?: { memberId: string | null; userId: string | null; coachPay: number; coachHourlyPay: number | null } }, now: Date) {
   const has = booking.tables.map(row => row.tableId);
   await tx.bookingTable.deleteMany({ where: { bookingId: booking.id, tableId: { notIn: to.tableIds } } });
   await tx.booking.update({ where: { id: booking.id }, data: {
     startAt: to.startAt, endAt: to.endAt,
     ...(to.startAt.getTime() === booking.startAt.getTime() ? {} : { reminderSentAt: reminderFor(to.startAt, now) }),
-    ...(to.coach ? { coachMemberId: to.coach.memberId, coachUserId: to.coach.userId, coachPay: to.coach.coachPay } : {}),
+    ...(to.coach ? { coachMemberId: to.coach.memberId, coachUserId: to.coach.userId, coachPay: to.coach.coachPay, coachHourlyPay: to.coach.coachHourlyPay } : {}),
   } });
   const added = to.tableIds.filter(id => !has.includes(id));
   if (added.length) await tx.bookingTable.createMany({ data: added.map(tableId => ({ bookingId: booking.id, tableId, startAt: to.startAt, endAt: to.endAt })) });
@@ -250,7 +250,7 @@ async function askToMove(tx: Tx, booking: FullBooking, place: FullPlace, startAt
   assertBookableTime(club, startAt, now, true);
   // Nothing is held for the new time: the coach's yes looks for a table again.
   await freeCoachingTable(tx, club, {
-    outletId: booking.outletId, coachUserId: booking.coachUserId!, coachName: booking.coachMember!.user.name, startAt, endAt: plus(startAt, minutes), minutes, tierId: booking.coachingType!.tierId,
+    outletId: booking.outletId, coachUserId: booking.coachUserId!, coachName: booking.coachMember!.user.name, startAt, endAt: plus(startAt, minutes), minutes, tierId: booking.coachingType?.tierId ?? null,
   }, { now: swept, ignoreBookingIds: [booking.id], google: true });
   await tx.place.update({ where: { id: place.id }, data: { moveToStartAt: startAt, moveRequestedAt: now } });
   const after = await reload(tx, booking.id);

@@ -1,5 +1,14 @@
 import { formatInTimeZone } from 'date-fns-tz';
-import type { ClubSite, MapTable, Tier } from '../contract';
+import type { ClubSite, CoachCard, CoachingType, MapTable, Tier } from '../contract';
+
+/** Preview of the API's hourly price, rounded to cents for the whole booking. */
+export const previewHourlyPrice = (rate: number, minutes: number) => Math.round(rate * minutes / 60);
+
+/** Fixed-length entries can still be booked after a coach moves to hourly pricing. */
+export const previewCoachingPrice = (type: CoachingType, coach: Pick<CoachCard, 'memberId' | 'hourlyPrice'>) =>
+  coach.hourlyPrice === undefined
+    ? type.coachPrices.find(item => item.memberId === coach.memberId)?.price ?? type.price
+    : previewHourlyPrice(coach.hourlyPrice, type.minutes);
 
 /**
  * What a table will cost, shown while someone is still choosing. The API's

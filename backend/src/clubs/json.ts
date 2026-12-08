@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { coachedTerms } from '../pricing.js';
+import { coachedTerms, hourlyAmount } from '../pricing.js';
 import type { Closure as ClosureRow, Prisma } from '@prisma/client';
 import type {
   ClassType, Closure, ClubImage, CoachingType, FloorMap, ManageOutlet, MapDecoration, OutletSite, PackageOffer, PassPlan, Tier, TimeWindow,
@@ -60,7 +60,7 @@ export const classTypeJson = (type: Prisma.ClassTypeGetPayload<object>): ClassTy
 export const coachingTypeInclude = {
   coachRates: { where: { price: { not: null }, member: { active: true, isCoach: true } }, select: { memberId: true, price: true }, orderBy: { memberId: 'asc' } },
 } satisfies Prisma.CoachingTypeInclude;
-export const coachingTypeJson = (type: Prisma.CoachingTypeGetPayload<{ include: typeof coachingTypeInclude }>, members?: Array<{ id: string; coachTier: { price: number } | null }>): CoachingType => ({
+export const coachingTypeJson = (type: Prisma.CoachingTypeGetPayload<{ include: typeof coachingTypeInclude }>, members?: Array<{ id: string; coachTier: { price: number; hourlyPrice: number | null } | null }>): CoachingType => ({
   id: type.id, name: type.name, description: type.description, minutes: type.minutes, price: type.price, tierId: type.tierId,
   coachPrices: members ? effectiveCoachPrices(type, members) : type.coachRates.map(rate => ({ memberId: rate.memberId, price: rate.price! })),
 });
@@ -68,7 +68,8 @@ export const coachingTypeJson = (type: Prisma.CoachingTypeGetPayload<{ include: 
 function effectiveCoachPrices(type: Parameters<typeof coachingTypeJson>[0], members: NonNullable<Parameters<typeof coachingTypeJson>[1]>) {
   const terms = { ...type, coachRates: type.coachRates.map(rate => ({ ...rate, coachPay: null })) };
   return members.flatMap(member => {
-    const { price } = coachedTerms(terms, member.id, member.coachTier?.price);
+    const hourly = member.coachTier?.hourlyPrice ?? null;
+    const price = hourly === null ? coachedTerms(terms, member.id, member.coachTier?.price).price : hourlyAmount(hourly, type.minutes);
     return price === type.price ? [] : [{ memberId: member.id, price }];
   });
 }

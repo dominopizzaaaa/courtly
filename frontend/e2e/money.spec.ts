@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import type { CheckoutReview, Me, OrderDetail, StripeStatus, Wallet } from '../src/lib/contract';
+import type { CheckoutReview, CoachPayDetail, Me, OrderDetail, StripeStatus, Wallet } from '../src/lib/contract';
 
 // The seeded sample club. Its logins are printed by `npm run db:seed`.
 const CLUB = 'sample-club';
@@ -77,7 +77,7 @@ test('staff sell a top-up, add credits and refund; the player sees all of it', a
   await expect(page.getByRole('heading', { name: 'This was refunded' })).toBeVisible();
 });
 
-test('a coach sees their own pay and the owner sees every coach', async ({ page }) => {
+test('a coach sees their own pay and the owner sets separate hourly rates', async ({ page }) => {
   await signIn(page, 'coach');
   await page.goto(`/manage/${CLUB}/my-pay`);
   await expect(page.getByRole('heading', { name: 'My pay' })).toBeVisible();
@@ -90,6 +90,23 @@ test('a coach sees their own pay and the owner sees every coach', async ({ page 
   await page.getByRole('link', { name: /Chen Coach/ }).click();
   await expect(page.getByRole('heading', { name: 'Chen Coach' })).toBeVisible();
   await expectReadable(page);
+  const endpoint = `/api${new URL(page.url()).pathname.replace(`/manage/${CLUB}`, `/clubs/${CLUB}/manage`)}`;
+  const initial = (await (await page.request.get(endpoint)).json()) as CoachPayDetail;
+  try {
+    await page.getByRole('button', { name: 'Edit rates' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit hourly rates' });
+    await dialog.getByLabel('1-1 coaching per hour').fill('80.25');
+    await dialog.getByLabel('Group classes per hour').fill('70.50');
+    await expectReadable(page);
+    await dialog.getByRole('button', { name: 'Save rates' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText('S$80.25/hr', { exact: true })).toBeVisible();
+    await expect(page.getByText('S$70.50/hr', { exact: true })).toBeVisible();
+    await page.goto(`/manage/${CLUB}/coach-pay`);
+    await expect(page.getByRole('link', { name: /Chen Coach/ })).toContainText('S$80.25/hr');
+  } finally {
+    expect((await page.request.patch(`${endpoint}/rates`, { data: initial.hourlyRates })).ok()).toBeTruthy();
+  }
 });
 
 // Stripe is never called: the API's answers are supplied here.

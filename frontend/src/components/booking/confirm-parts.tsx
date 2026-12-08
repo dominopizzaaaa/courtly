@@ -2,13 +2,12 @@
 
 import Link from 'next/link';
 import { BadgeCheck, Coins, CreditCard } from 'lucide-react';
-import { coachingPrice } from './coaching-chooser';
 import { PayAtClub } from '@/components/club/pay-at-club';
 import { BuyButton } from '@/components/money/buy-button';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/surface';
 import { signInHref } from '@/lib/account-security';
-import { previewTablePrice } from '@/lib/booking/price-preview';
+import { previewCoachingPrice, previewHourlyPrice, previewTablePrice } from '@/lib/booking/price-preview';
 import { freeCancelText, moment, tableName, tableText } from '@/lib/booking/words';
 import type { BookingTarget, ClassSession, ClubSite, Quote } from '@/lib/contract';
 import { topUpValidity } from '@/lib/money-text';
@@ -29,12 +28,19 @@ export function describe(club: ClubSite, target: BookingTarget, session: ClassSe
     const type = club.classTypes.find(item => item.id === session!.classTypeId);
     return { title: type?.name ?? 'Class', lines: [[type?.level, type?.ageGroup].filter(Boolean).join(', '), session!.coach && `With ${session!.coach.name}`].filter(Boolean) as string[], startAt: session!.startAt, endAt: session!.endAt, outletId: session!.outletId, price: session!.price, about: type?.description ?? '', coachName: session!.coach?.name ?? null };
   }
-  const type = target.kind === 'COACHING' ? club.coachingTypes.find(item => item.id === target.coachingTypeId)! : null;
-  const coach = target.kind === 'COACHING' ? club.coaches.find(item => item.memberId === target.memberId)! : null;
-  const minutes = type?.minutes ?? (target as Extract<BookingTarget, { kind: 'TABLE' }>).minutes;
+  const type = target.kind === 'COACHING' ? club.coachingTypes.find(item => item.id === target.coachingTypeId) : null;
+  const minutes = type?.minutes ?? target.minutes ?? 60;
   const shared = { about: '', startAt: target.startAt, endAt: new Date(Date.parse(target.startAt) + minutes * 60_000).toISOString(), outletId: target.outletId };
-  if (type && coach) return { ...shared, title: type.name, lines: [`With ${coach.name}`, 'Table included'], price: coachingPrice(type, coach.memberId), coachName: coach.name };
-  const { tableId, tierId } = target as Extract<BookingTarget, { kind: 'TABLE' }>;
+  if (target.kind === 'COACHING') {
+    const coach = club.coaches.find(item => item.memberId === target.memberId)!;
+    const hourlyPrice = coach.hourlyPrice;
+    const price = type ? previewCoachingPrice(type, coach) : hourlyPrice !== undefined ? previewHourlyPrice(hourlyPrice, minutes) : null;
+    return {
+      ...shared, title: type?.name ?? '1-1 coaching', lines: [`With ${coach.name}`, duration(minutes), 'Table included'],
+      price, hourlyPrice, about: type?.description ?? '', coachName: coach.name,
+    };
+  }
+  const { tableId, tierId } = target;
   const table = club.outlets.flatMap(outlet => outlet.floors).flatMap(floor => floor.tables).find(item => item.id === tableId);
   const tier = club.tiers.find(item => item.id === (table?.tierId ?? tierId));
   // Which table "any" becomes, and so its price, depends on what is free.
@@ -99,12 +105,17 @@ export function BuyCredits({ club, kind, short, here }: { club: ClubSite; kind: 
   </section>;
 }
 
-export function MethodRow({ method, club, price, needsApproval, checked, onPick }: { method: Method; club: ClubSite; price: number; needsApproval: boolean; checked: boolean; onPick: () => void }) {
+export function MethodRow({ method, club, price, minutes, needsApproval, checked, onPick }: { method: Method; club: ClubSite; price: number; minutes: number; needsApproval: boolean; checked: boolean; onPick: () => void }) {
   const enough = usable(method);
   const { icon: Icon, label, detail } = method.method === 'CREDITS' ? {
     icon: Coins, label: `Use ${credits(price)}`, detail: `${credits(method.balance)} available. ${enough ? `${credits(method.balance - price)} left after booking.` : 'That doesn’t cover this booking.'}`,
   } : method.method === 'PASS' ? { icon: BadgeCheck, label: method.name, detail: 'Your membership covers this. Nothing to pay.' }
-    : method.method === 'BUNDLE' ? { icon: BadgeCheck, label: `Use 1 session from your ${method.tierName} bundle`, detail: `${method.remaining} ${method.remaining === 1 ? 'session' : 'sessions'} available. The request uses one.` }
+    : method.method === 'BUNDLE' ? {
+      icon: BadgeCheck,
+      label: `Use ${method.remainingMinutes === undefined ? '1 session' : duration(minutes)} from your ${method.tierName} bundle`,
+      detail: method.remainingMinutes === undefined ? `${method.remaining} ${method.remaining === 1 ? 'session' : 'sessions'} available. The request uses one.`
+        : `${duration(method.remainingMinutes)} available. ${method.remainingMinutes === minutes ? 'This booking uses the remaining time.' : `${duration(method.remainingMinutes - minutes)} left after booking.`}`,
+    }
     : { icon: CreditCard, label: `Pay ${money(price, club.currency)} for this booking`, detail: needsApproval ? 'Pay by card or PayNow after approval.' : 'Pay by card or PayNow on the next page.' };
   return <label className={cn('flex items-center gap-3.5 rounded-2xl border p-4 font-normal transition-colors', checked ? 'border-brand bg-brand-soft' : enough ? 'border-line bg-surface hover:bg-sunken' : 'cursor-not-allowed border-line bg-sunken')}>
     <input type="radio" name="method" checked={checked} disabled={!enough} onChange={onPick} />

@@ -8,9 +8,9 @@ import { closureJson } from '../clubs/json.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
 import { creditBalance } from '../money/credits.js';
-import { coachedTerms } from '../pricing.js';
-import { addDays, dayWindow, during, holdsItsTime } from './availability.js';
-import { cents, date, guest, id, instant, longMinutes, minutes, nothing, reason } from './input.js';
+import { coachedTerms, hourlyAmount, SLOT_MINUTES } from '../pricing.js';
+import { addDays, DAY, dayWindow, during, holdsItsTime, MINUTE } from './availability.js';
+import { bookingCents, cents, coachingLength, date, guest, id, instant, longMinutes, minutes, nothing, oneCoachingLength, reason } from './input.js';
 import { calendarBookingJson, calendarInclude, seesDetails } from './json.js';
 import { acceptPlace, cancelPlaceByStaff, declinePlace, markAttendance, type Actor } from './places.js';
 import { addPlace, cancelByStaff, createByStaff, moveByStaff, previewByStaff, previewCancelByStaff, updateBooking } from './staff.js';
@@ -91,7 +91,7 @@ bookingsTeamRouter.get('/player-search', asyncRoute<TeamRequest>(async (req, res
     where: { businessId: club.id, user: can(member, 'BOOKINGS') ? { OR: [byName, { email: emailSearch(member, query.q) }, ...(digits.length >= 4 ? [{ phone: { contains: digits } }] : [])] } : byName },
     include: { user: { select: { id: true, name: true, phone: true } } }, orderBy: { user: { name: 'asc' } }, take: 12,
   });
-  const mayAsk = query.price !== undefined && query.use && (can(member, 'BOOKINGS') || (query.use === 'COACHING' && await isOwnPrice(club.id, member.id, query.price)));
+  const mayAsk = query.price !== undefined && query.use && (can(member, 'BOOKINGS') || (query.use === 'COACHING' && await isOwnPrice(club, member.id, query.price)));
   res.json(await Promise.all(players.map(async ({ user }) => ({
     userId: user.id, name: user.name, enoughFor: mayAsk ? await creditBalance(prisma, { businessId: club.id, userId: user.id }) >= query.price! : null,
     ...(user.phone.replace(/\D/g, '').length >= 4 ? { hint: `ends ${user.phone.replace(/\D/g, '').slice(-4)}` } : {}),
@@ -99,9 +99,15 @@ bookingsTeamRouter.get('/player-search', asyncRoute<TeamRequest>(async (req, res
 }));
 /** Coaches may learn only "enough" or "not enough" for a real session. Any other
  * amount could be used to work out someone's balance. */
-async function isOwnPrice(businessId: string, memberId: string, price: number) {
+async function isOwnPrice({ id: businessId, maxBookingMinutes }: { id: string; maxBookingMinutes: number }, memberId: string, price: number) {
   const types = await prisma.coachingType.findMany({ where: { businessId, active: true }, include: { coachRates: { where: { memberId } } } });
   const member = await prisma.clubMember.findFirst({ where: { id: memberId, businessId }, include: { coachTier: true } });
+  const hourlyPrice = member?.coachTier?.hourlyPrice ?? null;
+  if (hourlyPrice !== null) {
+    // Only lengths a player could book: the staff preview already answers for those.
+    const lengths = Array.from({ length: Math.min(DAY / MINUTE, maxBookingMinutes) / SLOT_MINUTES }, (_, index) => (index + 1) * SLOT_MINUTES);
+    return lengths.some(length => hourlyAmount(hourlyPrice, length) === price);
+  }
   return types.some(type => coachedTerms(type, memberId, member?.coachTier?.price).price === price);
 }
 
@@ -117,8 +123,8 @@ const create = z.discriminatedUnion('kind', [
   z.object({ ...common, kind: z.literal('TABLE'), minutes, for: bookFor, method: z.enum([...staffMethod.options, 'PASS']), price: cents.optional() }).strict(),
   z.object({ ...common, kind: z.literal('BLOCK'), minutes: longMinutes, title: z.string().trim().max(120) }).strict(),
   z.object({ ...common, kind: z.literal('CLASS'), classTypeId: id, memberId: id.nullable() }).strict(),
-  z.object({ ...common, kind: z.literal('COACHING'), coachingTypeId: id, memberId: id, for: bookFor, method: staffMethod, price: cents.optional() }).strict(),
-]) satisfies z.ZodType<StaffBookingInput, unknown>;
+  z.object({ ...common, kind: z.literal('COACHING'), ...coachingLength, memberId: id, for: bookFor, method: staffMethod, price: bookingCents.optional() }).strict(),
+]).refine(value => value.kind !== 'COACHING' || oneCoachingLength(value), 'Choose one coaching length.') satisfies z.ZodType<StaffBookingInput, unknown>;
 const move = z.object({ startAt: instant, minutes: longMinutes.optional(), tableIds, memberId: id.nullable().optional(), series: z.boolean(), was: z.object({ startAt: instant, endAt: instant, tableIds, memberId: id.nullable() }).strict().optional() }).strict() satisfies z.ZodType<StaffMoveInput, unknown>;
 const cancel = z.object({ reason, series: z.boolean() }).strict() satisfies z.ZodType<StaffCancelInput, unknown>;
 const placeInput = z.object({ idempotencyKey: z.string().min(8).max(100), for: bookFor, method: staffMethod, price: cents.optional() }).strict() satisfies z.ZodType<AddPlaceInput, unknown>;

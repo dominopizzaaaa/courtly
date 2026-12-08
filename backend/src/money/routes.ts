@@ -4,8 +4,9 @@ import { z } from 'zod';
 import { can, emailSearch, requireLiveClub, requireOwner, requirePermission, type ClubRequest, type TeamRequest } from '../access.js';
 import { date, id } from '../bookings/input.js';
 import { atClubMinute, clubDate } from '../club-time.js';
+import { cents } from '../clubs/input.js';
 import { config } from '../config.js';
-import type { CheckoutSession, ManageOrders, OrderDetail, Page, RefundOrderInput } from '../contract.js';
+import type { CheckoutSession, CoachHourlyRates, EditInput, ManageOrders, OrderDetail, Page, RefundOrderInput } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError, requireRecentAuth, type AuthRequest } from '../http.js';
 import { emptyPage, pageFrom, pageOf, pageQuery } from '../paging.js';
@@ -16,7 +17,7 @@ import { receiptJson } from '../payments/receipts.js';
 import { refundOrder } from '../payments/refunds.js';
 import { paymentRuntime, providerHttpError } from '../payments/runtime.js';
 import { personRateLimit } from '../rate-limit.js';
-import { coachPayDetail, coachPaySummary, recordPayout, reversePayout } from './coach-pay.js';
+import { coachPayDetail, coachPaySummary, recordPayout, reversePayout, setCoachHourlyRates } from './coach-pay.js';
 import { manageOrderJson, orderInclude, orderJson, ordersCsv, type OrderRow } from './order-json.js';
 import { moneyTaken, openOrder, recordCounterSale, sellable } from './orders.js';
 import { startPassToday } from './passes.js';
@@ -220,6 +221,14 @@ moneyTeamRouter.get('/coach-pay', money, asyncRoute<TeamRequest>(async (req, res
 moneyTeamRouter.get('/coach-pay/:memberId', asyncRoute<TeamRequest>(async (req, res) => {
   if (req.member.id !== req.params.memberId && !can(req.member, 'MONEY')) throw new HttpError(403, 'You can only see your own pay.');
   res.json(await coachPayDetail(req.club, req.params.memberId!));
+}));
+const hourlyCents = cents.nullable();
+const hourlyRates = z.object({ oneToOneHourlyPay: hourlyCents, groupHourlyPay: hourlyCents }).partial().strict();
+const hourlyRatesEdit = hourlyRates.extend({ was: hourlyRates.optional() }) satisfies z.ZodType<EditInput<CoachHourlyRates>, unknown>;
+moneyTeamRouter.patch('/coach-pay/:memberId/rates', money, requireRecentAuth, asyncRoute<TeamRequest>(async (req, res) => {
+  const memberId = id.parse(req.params.memberId);
+  await setCoachHourlyRates(req.club, memberId, hourlyRatesEdit.parse(req.body), req.auth.user);
+  res.json(await coachPayDetail(req.club, memberId));
 }));
 /** Recording or undoing a payment emails the coach. */
 const payoutLimit = personRateLimit({ name: 'coach-payout', windowMs: 60 * 60_000, limit: 60, message: { error: 'That is a lot of coach payments for one hour. Please wait a while before the next.' } });

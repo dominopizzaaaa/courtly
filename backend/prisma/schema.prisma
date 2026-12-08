@@ -678,6 +678,8 @@ model ClubMember {
   bookings     Booking[]
   coachPayouts CoachPayout[]
 
+  oneToOneHourlyPay Int?
+  groupHourlyPay    Int?
   coachTierId String?
   coachTier CoachTier? @relation(fields: [coachTierId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
 
@@ -995,6 +997,7 @@ model Booking {
   coachUser           User?                     @relation("BookingCoach", fields: [coachUserId], references: [id], onDelete: Restrict)
   /// Cents owed to the coach once the session has ended. Snapshotted.
   coachPay            Int                       @default(0)
+  coachHourlyPay      Int?
   /// False when this session pays nothing. Cancelling sets it to false, except
   /// a late cancellation at a club that still pays for those, so it alone says
   /// whether the pay is owed, whatever the booking's status.
@@ -1113,6 +1116,7 @@ model Place {
   orders          Order[]
   bundlePurchaseId String?
   bundlePurchase CoachingBundlePurchase? @relation(fields: [bundlePurchaseId, businessId, userId], references: [id, businessId, userId], onDelete: Restrict, onUpdate: NoAction)
+  bundleMinutesUsed Int?
   bundleReturned Boolean @default(false)
 
   @@unique([id, businessId])
@@ -1560,6 +1564,9 @@ model CoachTier {
   business       Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   name           String
   price          Int
+  hourlyPrice    Int?
+  hourBundleMinutes Int?
+  hourBundleCredits Int?
   bundleTypeId   String?
   bundleType     CoachingType? @relation(fields: [bundleTypeId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
   bundleSessions Int?
@@ -1580,10 +1587,12 @@ model CoachingBundlePurchase {
   user           User @relation(fields: [userId], references: [id], onDelete: Restrict)
   tierId         String
   tier           CoachTier @relation(fields: [tierId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
-  coachingTypeId String
-  coachingType   CoachingType @relation(fields: [coachingTypeId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  coachingTypeId String?
+  coachingType   CoachingType? @relation(fields: [coachingTypeId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
   sessions       Int
   remaining      Int
+  minutes        Int?
+  remainingMinutes Int?
   credits        Int
   idempotencyKey String
   createdAt      DateTime @default(now())

@@ -1,11 +1,13 @@
 import type { Business, Prisma, User } from '@prisma/client';
 import { recordAudit } from '../audit.js';
 import { clubDate, localTime } from '../club-time.js';
-import type { CoachPayDetail, CoachPaySummary } from '../contract.js';
+import { changesTo } from '../clubs/changes.js';
+import type { CoachHourlyRates, CoachPayDetail, CoachPaySummary, EditInput } from '../contract.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockOutlets } from '../locks.js';
 import { notify } from '../notify.js';
+import { lockCoachingCatalogue } from './coaching-bundles.js';
 import { formatMoney } from './format.js';
 
 type Tx = Prisma.TransactionClient;
@@ -40,21 +42,45 @@ export async function owedToCoaches(businessId: string) {
   return total._sum.coachPay ?? 0;
 }
 
+const payDuration = ({ startAt, endAt }: { startAt: Date; endAt: Date }) => Math.round((endAt.getTime() - startAt.getTime()) / 60_000);
+const emptyMinutes = () => ({ oneToOne: 0, group: 0 });
+function addMinutes(total: ReturnType<typeof emptyMinutes>, kind: string, minutes: number) {
+  if (kind === 'COACHING') total.oneToOne += minutes;
+  if (kind === 'CLASS') total.group += minutes;
+}
+
+function hourlyRates({ oneToOneHourlyPay, groupHourlyPay }: CoachHourlyRates): CoachHourlyRates {
+  return { oneToOneHourlyPay, groupHourlyPay };
+}
+
 export async function coachPaySummary(club: Business): Promise<CoachPaySummary[]> {
   const yearStart = localTime(club, new Date()).startOf('year').toJSDate();
   const [due, paid] = await Promise.all([
-    prisma.booking.groupBy({ by: ['coachMemberId'], where: owed(club.id), _sum: { coachPay: true }, _count: true }),
+    prisma.booking.findMany({
+      where: owed(club.id),
+      select: { coachMemberId: true, coachPay: true, kind: true, startAt: true, endAt: true },
+    }),
     prisma.coachPayout.groupBy({ by: ['memberId'], where: { businessId: club.id, reversedAt: null, paidAt: { gte: yearStart } }, _sum: { amount: true } }),
   ]);
-  const dueBy = new Map(due.map(row => [row.coachMemberId, row]));
+  const dueBy = new Map<string, { owed: number; sessionCount: number; owedMinutes: ReturnType<typeof emptyMinutes> }>();
+  for (const row of due) {
+    if (!row.coachMemberId) continue;
+    const totals = dueBy.get(row.coachMemberId) ?? { owed: 0, sessionCount: 0, owedMinutes: emptyMinutes() };
+    totals.owed += row.coachPay;
+    totals.sessionCount += 1;
+    addMinutes(totals.owedMinutes, row.kind, payDuration(row));
+    dueBy.set(row.coachMemberId, totals);
+  }
   const paidBy = new Map(paid.map(row => [row.memberId, row._sum.amount ?? 0]));
   const members = await prisma.clubMember.findMany({
-    where: { businessId: club.id, OR: [{ isCoach: true }, { id: { in: [...dueBy.keys(), ...paidBy.keys()].filter(id => id !== null) } }] },
+    where: { businessId: club.id, OR: [{ isCoach: true }, { id: { in: [...dueBy.keys(), ...paidBy.keys()] } }] },
     include: { user: { select: { name: true } } }, orderBy: [{ active: 'desc' }, { user: { name: 'asc' } }],
   });
   return members.map(member => ({
-    memberId: member.id, name: member.user.name, active: member.active, owed: dueBy.get(member.id)?._sum.coachPay ?? 0,
-    sessionCount: dueBy.get(member.id)?._count ?? 0, paidThisYear: paidBy.get(member.id) ?? 0,
+    memberId: member.id, name: member.user.name, active: member.active,
+    hourlyRates: hourlyRates(member),
+    ...(dueBy.get(member.id) ?? { owed: 0, sessionCount: 0, owedMinutes: emptyMinutes() }),
+    paidThisYear: paidBy.get(member.id) ?? 0,
   }));
 }
 
@@ -77,19 +103,60 @@ export async function coachPayDetail(club: Business, memberId: string): Promise<
     }),
     prisma.coachPayout.findMany({ where: { businessId: club.id, memberId }, orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }], take: 100 }),
   ]);
+  const owedMinutes = emptyMinutes();
   const unpaid = sessions.map(session => {
     const place = session.kind === 'COACHING' ? session.places[0] : undefined;
     const extra = place ? `${place.guestName || place.user?.name || ''}${place.lateCancel ? ' (cancelled late)' : place.attendance === 'ABSENT' ? ' (did not come)' : ''}` : '';
-    const name = session.classType?.name ?? session.coachingType?.name ?? 'Session';
+    const name = session.classType?.name ?? session.coachingType?.name ?? (session.kind === 'COACHING' ? '1-1 coaching' : 'Session');
     const called = session.status === 'CANCELLED' && !place?.lateCancel ? ' (cancelled)' : '';
-    return { bookingId: session.id, title: `${extra ? `${name}, ${extra}` : name}${called}`, startAt: session.startAt.toISOString(), pay: session.coachPay, due: session.coachPayDue };
+    const minutes = payDuration(session);
+    if (session.coachPayDue) addMinutes(owedMinutes, session.kind, minutes);
+    return { bookingId: session.id, title: `${extra ? `${name}, ${extra}` : name}${called}`, startAt: session.startAt.toISOString(), pay: session.coachPay, due: session.coachPayDue, minutes, hourlyPay: session.coachHourlyPay };
   });
   return {
     memberId: member.id, name: member.user.name, owed: unpaid.reduce((sum, session) => sum + (session.due ? session.pay : 0), 0), unpaid,
+    owedMinutes,
+    ...(member.isCoach && member.active ? { hourlyRates: hourlyRates(member) } : {}),
     payouts: payouts.map(payout => ({
       id: payout.id, amount: payout.amount, note: payout.note, paidAt: payout.paidAt.toISOString(), reversedAt: payout.reversedAt?.toISOString() ?? null, sessionCount: payout.sessionCount,
     })),
   };
+}
+
+/** Rate changes apply to new bookings. The amount already on a booking stays with it. */
+export async function setCoachHourlyRates(club: Business, memberId: string, { was, ...input }: EditInput<CoachHourlyRates>, actor: User) {
+  await retryingTransaction(async tx => {
+    await lockCoachingCatalogue(tx, club.id);
+    const member = await memberOf(tx, club, memberId);
+    if (!member.active || !member.isCoach) throw new HttpError(409, 'Only a coach on the team can have their hourly rates changed.');
+    const before = hourlyRates(member);
+    const changes = changesTo(`The hourly rates for ${member.user.name}`, before, input, was);
+    if (!Object.keys(changes).length) return;
+    await tx.clubMember.update({ where: { id: member.id }, data: changes });
+    const settled = { oneToOne: 0, group: 0 };
+    for (const [field, kind] of [['oneToOneHourlyPay', 'COACHING'], ['groupHourlyPay', 'CLASS']] as const) {
+      const rate = changes[field];
+      if (rate === undefined || rate === null) continue;
+      // Sessions this coach has without any pay, because no rate was set when they
+      // were booked, take the new rate. Anything with pay of its own keeps it.
+      const unpriced: Prisma.BookingWhereInput = {
+        businessId: club.id, coachMemberId: member.id, kind, coachHourlyPay: null, coachPay: 0, coachPayoutId: null,
+        ...(kind === 'COACHING' && { coachingTypeId: null }),
+      };
+      await lockSessions(tx, unpriced);
+      const count = await tx.$executeRaw`
+        UPDATE "Booking" SET "coachHourlyPay" = ${rate},
+          "coachPay" = ROUND(${rate}::numeric * EXTRACT(EPOCH FROM ("endAt" - "startAt")) / 3600)::int
+        WHERE "businessId" = ${club.id} AND "coachMemberId" = ${member.id} AND "kind" = ${kind}::"BookingKind"
+          AND "coachHourlyPay" IS NULL AND "coachPay" = 0 AND "coachPayoutId" IS NULL
+          AND (${kind} = 'CLASS' OR "coachingTypeId" IS NULL)`;
+      settled[kind === 'COACHING' ? 'oneToOne' : 'group'] = count;
+    }
+    await recordAudit(tx, actor, {
+      businessId: club.id, action: 'COACH_HOURLY_RATES_CHANGED', resourceType: 'CoachPay', resourceId: member.id,
+      summary: `Changed hourly pay for ${member.user.name}`, metadata: { before, after: { ...before, ...changes }, sessionsGivenTheRate: settled },
+    });
+  });
 }
 
 /** Sessions are paid under the lock every change to a booking holds. Otherwise

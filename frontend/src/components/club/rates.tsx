@@ -1,4 +1,5 @@
 import { TierDot } from '@/components/booking/tier-dot';
+import { previewCoachingPrice } from '@/lib/booking/price-preview';
 import type { ClubSite } from '@/lib/contract';
 import { windowText } from '@/lib/money-text';
 import { duration, money } from '@/lib/utils';
@@ -18,12 +19,28 @@ export const ClassRates = ({ club }: { club: ClubSite }) => <ul className="divid
   </li>)}</ul>;
 
 export function CoachingRates({ club }: { club: ClubSite }) {
-  return <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">{club.coachingTypes.map(type => {
-    const prices = club.coaches.map(coach => type.coachPrices.find(item => item.memberId === coach.memberId)?.price ?? type.price);
+  const hourly = new Map<string, { title: string; rate: number; names: string[] }>();
+  for (const coach of club.coaches) {
+    if (coach.hourlyPrice === undefined) continue;
+    const title = coach.tierName ?? coach.name;
+    const key = `${title}:${coach.hourlyPrice}`;
+    const tier = hourly.get(key) ?? { title, rate: coach.hourlyPrice, names: [] };
+    if (coach.tierName) tier.names.push(coach.name);
+    hourly.set(key, tier);
+  }
+  const fixedPriceCoaches = club.coaches.filter(coach => coach.hourlyPrice === undefined);
+  return <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
+    {[...hourly].map(([key, tier]) => <li key={key} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-5 py-4">
+      <div className="min-w-0 flex-1 basis-56"><p className="font-semibold">{tier.title}</p><p className="text-sm text-muted">{[tier.names.join(', '), 'table included'].filter(Boolean).join(' · ')}</p></div>
+      <p><span className="text-lg font-semibold">{money(tier.rate, club.currency)}</span> <span className="text-sm text-muted">an hour</span></p>
+    </li>)}
+    {fixedPriceCoaches.length > 0 && club.coachingTypes.map(type => {
+    const prices = fixedPriceCoaches.map(coach => previewCoachingPrice(type, coach));
     const lowest = prices.length ? Math.min(...prices) : type.price;
     return <li key={type.id} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-5 py-4">
       <div className="min-w-0 flex-1 basis-56"><p className="font-semibold">{type.name}</p><p className="text-sm text-muted">{duration(type.minutes)} · table included</p>{type.description && <p className="mt-1 whitespace-pre-line text-sm">{type.description}</p>}</div>
       <p>{prices.some(price => price !== lowest) && <span className="text-sm text-muted">from </span>}<span className="text-lg font-semibold">{money(lowest, club.currency)}</span> <span className="text-sm text-muted">a session</span></p>
     </li>;
-  })}</ul>;
+    })}
+  </ul>;
 }

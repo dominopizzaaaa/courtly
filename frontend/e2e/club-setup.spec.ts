@@ -350,22 +350,31 @@ test('a suspended club has no self-publish control', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Publish club' })).toHaveCount(0);
 });
 
-test('a club sets a coach tier price and offers a session bundle', async ({ page }, info) => {
+test('a club sets an hourly tier price and sells prepaid hours', async ({ page }, info) => {
   const root = '/api/clubs/sample-club/manage/coach-tiers';
   const name = `Tier 1 ${info.project.name} ${Date.now()}`;
   await signIn(page, '/manage/sample-club/classes', sampleOwner);
+  await expect(page.getByRole('heading', { name: 'Group classes' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '1-1 coaching' }).getByRole('heading', { name: 'Coach tiers' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add a 1-1 session' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Add coach tier' }).click();
   const dialog = page.getByRole('dialog');
   const create = dialog.getByRole('button', { name: 'Create tier' });
-  const bundle = dialog.getByRole('checkbox', { name: /Sell a session bundle/u });
+  const bundle = dialog.getByRole('checkbox', { name: /Sell prepaid hours/u });
+  const hours = dialog.getByLabel('Coaching hours');
   const total = dialog.getByLabel('Total credits');
   await expect(dialog.getByRole('heading', { name: 'Add coach tier' })).toBeFocused();
   await expect(total).toHaveCount(0);
   await dialog.getByLabel('Tier name').fill(name);
-  await dialog.getByLabel('Price per 1-1 session').fill('100');
+  await dialog.getByLabel('Price per hour').fill('100');
   await dialog.getByRole('checkbox', { name: /Chen Coach/u }).check();
   await expect(dialog.getByText('1 selected', { exact: true })).toBeVisible();
   await bundle.check();
+  await hours.fill('9.75');
+  await expect(hours).toHaveAttribute('aria-invalid', 'true');
+  await hours.fill('9.5');
+  await expect(hours).not.toHaveAttribute('aria-invalid', 'true');
+  await hours.fill('10');
   await total.fill('1000');
   await expect(total).toHaveAttribute('aria-invalid', 'true');
   await expect(dialog.getByText('Set a price below 1,000 credits to offer a saving.')).toBeVisible();
@@ -385,13 +394,13 @@ test('a club sets a coach tier price and offers a session bundle', async ({ page
   const tier = await saved.json();
   try {
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-    await expect(page.getByText(/10 sessions for 900 credits/u)).toBeVisible();
-    expect(tier).toMatchObject({ name, price: 10_000, offer: { sessions: 10, credits: 90_000 } });
+    await expect(page.getByText('10 hours for 900 credits', { exact: true })).toBeVisible();
+    expect(tier).toMatchObject({ name, hourlyPrice: 10_000, hourBundle: { minutes: 600, credits: 90_000 }, offer: null });
     expect(tier.memberIds).toHaveLength(1);
   } finally {
     // Leave the sample coach available for other projects and journeys.
     expect((await page.request.put(`${root}/${tier.id}`, {
-      data: { was: { name: tier.name, price: tier.price, memberIds: tier.memberIds, offer: tier.offer }, memberIds: [], offer: null },
+      data: { was: { name: tier.name, price: tier.price, memberIds: tier.memberIds, offer: tier.offer, hourlyPrice: tier.hourlyPrice, hourBundle: tier.hourBundle }, memberIds: [], hourBundle: null },
     })).ok()).toBe(true);
   }
 });

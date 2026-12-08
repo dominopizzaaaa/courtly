@@ -6,11 +6,10 @@ import { clubDate } from '../club-time.js';
 import type { ClassSession, CoachingSlots, OpenDates, TableSlots } from '../contract.js';
 import { prisma } from '../db.js';
 import { asyncRoute, HttpError } from '../http.js';
-import { coachedTerms } from '../pricing.js';
 import { addDays, coachingStarts, dayWindow, hasTableStart, isBookableDate, livePlace, loadCommitments, loadOutletTimes, plus, tableStarts } from './availability.js';
 import { classSessionInclude, classSessionJson } from './json.js';
-import { date, days, id, minutes, optionalId } from './input.js';
-import { assertBookableLength, coachedType, movingPlace } from './target.js';
+import { coachingLength, date, days, id, minutes, oneCoachingLength, optionalId } from './input.js';
+import { assertBookableLength, coachingPlan, movingPlace } from './target.js';
 
 /** Live times on a club's page. Nothing here needs a sign-in. */
 export const bookingsPublicRouter = Router();
@@ -70,25 +69,31 @@ bookingsPublicRouter.get('/clubs/:slug/classes', requireLiveClub, optionalAuth, 
 
 bookingsPublicRouter.get('/clubs/:slug/coaching-slots', requireLiveClub, optionalAuth, asyncRoute<ClubRequest>(async (req, res) => {
   const { club } = req;
-  const query = z.object({ coachingTypeId: id, memberId: id, outletId: id, date, moving: optionalId }).parse(req.query);
+  const query = z.object({ ...coachingLength, memberId: id, outletId: id, date, moving: optionalId })
+    .refine(oneCoachingLength, 'Choose one coaching length.').parse(req.query);
   const now = new Date();
-  const { type, coach } = await coachedType(prisma, club, query.coachingTypeId, query.memberId);
-  const options = await timesFor(req, query.moving, now);
+  const own = await movingPlace(prisma, club, viewerOf(req), query.moving);
+  const booked = own?.coaching;
+  const matches = booked && booked.memberId === query.memberId && booked.outletId === query.outletId
+    && booked.typeId === (query.coachingTypeId ?? null) && (query.minutes === undefined || booked.minutes === query.minutes);
+  if (!matches && query.minutes !== undefined && query.minutes > club.maxBookingMinutes) throw new HttpError(400, 'Choose a shorter coaching session.');
+  const plan = matches ? { ...booked, coach: { userId: booked.userId } } : await coachingPlan(prisma, club, query);
+  const options = { now, ignoreBookingIds: matches && own ? [own.bookingId] : [] };
   /** Free starts for each date, from one load of the whole stretch. */
   const startsOn = async (dates: string[]) => {
-    const window = { startAt: dayWindow(club, dates[0]!).startAt, endAt: plus(dayWindow(club, dates.at(-1)!).endAt, type.minutes) };
+    const window = { startAt: dayWindow(club, dates[0]!).startAt, endAt: plus(dayWindow(club, dates.at(-1)!).endAt, plan.minutes) };
     const [times, commitments] = await Promise.all([
-      loadOutletTimes(prisma, club, query.outletId, window, options), loadCommitments(prisma, coach.userId, window, { ...options, google: true }),
+      loadOutletTimes(prisma, club, query.outletId, window, options), loadCommitments(prisma, plan.coach.userId, window, { ...options, google: true }),
     ]);
     if (!times) throw noOutlet();
-    return (day: string) => coachingStarts(club, times, commitments, day, type, now);
+    return (day: string) => coachingStarts(club, times, commitments, day, plan, now);
   };
   const slots = (await startsOn([query.date]))(query.date);
   const today = clubDate(club, now);
   const after = Array.from({ length: 28 }, (_, index) => addDays(query.date < today ? today : query.date, index + (query.date < today ? 0 : 1))).filter(day => isBookableDate(club, day, now));
   const laterStarts = !slots.length && after.length ? await startsOn(after) : null;
   res.json({
-    date: query.date, minutes: type.minutes, price: coachedTerms(type, coach.memberId, coach.tier?.price).price, slots: slots.map(startAt => ({ startAt: startAt.toISOString() })),
+    date: query.date, minutes: plan.minutes, price: plan.price, slots: slots.map(startAt => ({ startAt: startAt.toISOString() })),
     nextDate: laterStarts ? after.find(day => laterStarts(day).length) ?? null : null,
   } satisfies CoachingSlots);
 }));

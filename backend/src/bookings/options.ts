@@ -15,7 +15,7 @@ export async function bookingOptions(club: Business): Promise<BookingOptions> {
     prisma.tableTier.findMany({ where: active, orderBy: order, include: { peakPrices: true } }),
     prisma.classType.findMany({ where: active, orderBy: order }),
     prisma.coachingType.findMany({ where: active, orderBy: order, include: coachingTypeInclude }),
-    prisma.clubMember.findMany({ where: { ...active, isCoach: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], include: { coachTier: { select: { price: true } }, user: { select: { name: true } } } }),
+    prisma.clubMember.findMany({ where: { ...active, isCoach: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], include: { coachTier: { select: { price: true, hourlyPrice: true } }, user: { select: { name: true } } } }),
   ]);
   return {
     timezone: club.timezone, currency: club.currency,
@@ -37,6 +37,6 @@ export async function bookingOptions(club: Business): Promise<BookingOptions> {
     })),
     classTypes: classTypes.map(({ id, name, description, level, ageGroup, minutes, capacity, price, requiresApproval }) => ({ id, name, description, level, ageGroup, minutes, capacity, price, requiresApproval })),
     coachingTypes: coachingTypes.map(type => coachingTypeJson(type, coaches)),
-    coaches: coaches.map(coach => ({ memberId: coach.id, name: coach.user.name })),
+    coaches: coaches.map(coach => ({ memberId: coach.id, name: coach.user.name, ...(coach.coachTier && coach.coachTier.hourlyPrice !== null && { hourlyPrice: coach.coachTier.hourlyPrice }) })),
   };
 }

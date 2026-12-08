@@ -3,6 +3,7 @@ import { prisma } from '../src/db.js';
 import type { CoachPayDetail, CoachPaySummary } from '../src/contract.js';
 import { owedToCoaches } from '../src/money/coach-pay.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
+import { clubHour } from './helpers/bookings.js';
 import { signIn } from './helpers/session.js';
 
 type Agent = Awaited<ReturnType<typeof signIn>>;
@@ -51,7 +52,8 @@ describe('what a club owes a coach', () => {
     expect(all.unpaid.find(row => row.bookingId === off.id)).toMatchObject({ due: false });
     expect(all.unpaid.map(row => row.title)).toEqual(expect.arrayContaining(['1-1 coaching, Pat Player (cancelled late)', '1-1 coaching, Pat Player (did not come)', 'Beginner class']));
     expect(all.owed).toBe(2 * 8000 + 3 * 5000);
-    expect(await summary()).toMatchObject({ owed: all.owed, sessionCount: 5, paidThisYear: 0 });
+    expect(all.owedMinutes).toEqual({ oneToOne: 180, group: 120 });
+    expect(await summary()).toMatchObject({ owed: all.owed, sessionCount: 5, paidThisYear: 0, owedMinutes: all.owedMinutes });
     expect(await owedToCoaches(sample.club.id)).toBe(all.owed);
 
     // Staff can still decide to pay for a class that was called off.
@@ -108,5 +110,44 @@ describe('what a club owes a coach', () => {
     expect((await coach.get(manage(`/coach-pay/${sample.ownerMember.id}`))).status).toBe(403);
     expect((await coach.get(manage('/coach-pay'))).status).toBe(403);
     expect((await coach.post(manage(`/coach-pay/${sample.coachMember.id}/payouts`)).send({})).status).toBe(403);
+  });
+
+  it('records separate hourly rates without changing existing pay or overwriting concurrent edits', async () => {
+    const path = manage(`/coach-pay/${sample.coachMember.id}/rates`);
+    const before = await detail();
+    const rates = { oneToOneHourlyPay: 8000, groupHourlyPay: 7000 };
+    expect(before.hourlyRates).toEqual({ oneToOneHourlyPay: null, groupHourlyPay: null });
+    await coach.patch(path).send(rates).expect(403);
+    await owner.patch(path).send({ groupHourlyPay: 1.25 }).expect(400);
+    await owner.patch(path).send({ ...rates, unauthorized: true }).expect(400);
+    const saved = (await owner.patch(path).send({ ...rates, was: before.hourlyRates }).expect(200)).body as CoachPayDetail;
+    expect(saved.hourlyRates).toEqual(rates);
+    expect(saved.unpaid).toEqual(before.unpaid);
+    expect(saved.owed).toBe(before.owed);
+    expect((await summary()).hourlyRates).toEqual(rates);
+    expect((await detail(coach)).hourlyRates).toEqual(rates);
+
+    const anotherClass = await prisma.classType.create({ data: {
+      businessId: sample.club.id, name: 'Weekend class', minutes: 90, capacity: 6, price: 3000, coachPay: 100,
+    } });
+    const bookings = await Promise.all([sample.classType, anotherClass].map(async (type, index) => {
+      const result = await owner.post(manage('/bookings')).send({
+        kind: 'CLASS', classTypeId: type.id, memberId: sample.coachMember.id,
+        startAt: clubHour(sample, index + 2, 10).at, outletId: sample.outlet.id, tableIds: [sample.tables[0]!.id], notes: '', weeks: 1,
+      }).expect(201);
+      return prisma.booking.findUniqueOrThrow({ where: { id: result.body.bookings[0].id } });
+    }));
+    expect(bookings.map(row => [row.coachHourlyPay, row.coachPay])).toEqual([[7000, 14000], [7000, 10500]]);
+
+    const changedMeanwhile = await owner.patch(path).send({ groupHourlyPay: 6000, was: before.hourlyRates }).expect(409);
+    expect(changedMeanwhile.body).toMatchObject({ code: 'CHANGED_SINCE', latest: rates });
+    await owner.patch(path).send({ groupHourlyPay: 0, was: rates }).expect(200);
+    await owner.patch(path).send({ groupHourlyPay: 0, was: rates }).expect(200);
+    expect((await detail()).hourlyRates).toEqual({ ...rates, groupHourlyPay: 0 });
+    const stored = await prisma.booking.findMany({ where: { id: { in: bookings.map(row => row.id) } } });
+    expect(stored.map(row => row.coachPay).sort((a, b) => a - b)).toEqual([10500, 14000]);
+    expect(await prisma.businessAuditEvent.count({ where: {
+      businessId: sample.club.id, resourceId: sample.coachMember.id, action: 'COACH_HOURLY_RATES_CHANGED',
+    } })).toBe(2);
   });
 });

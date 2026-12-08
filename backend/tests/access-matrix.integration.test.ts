@@ -54,7 +54,7 @@ const manage: Record<string, Audience> = {
   'GET /players': ['PLAYERS'], 'POST /players': ['PLAYERS'], 'GET /players/:userId': ['PLAYERS'], 'PATCH /players/:userId': ['PLAYERS'],
   'POST /players/:userId/credits': ['PLAYERS'], 'PATCH /credit-lots/:id': ['PLAYERS'], 'GET /sellable': ['PLAYERS'], 'POST /players/:userId/sales': ['PLAYERS'],
   'GET /orders': ['MONEY'], 'GET /orders.csv': ['MONEY'], 'POST /orders/:id/refund': ['MONEY'],
-  'GET /coach-pay': ['MONEY'], 'GET /coach-pay/:memberId': ['MONEY'], 'POST /coach-pay/:memberId/payouts': ['MONEY'], 'POST /payouts/:id/reverse': ['MONEY'],
+  'GET /coach-pay': ['MONEY'], 'GET /coach-pay/:memberId': ['MONEY'], 'PATCH /coach-pay/:memberId/rates': ['MONEY'], 'POST /coach-pay/:memberId/payouts': ['MONEY'], 'POST /payouts/:id/reverse': ['MONEY'],
   // Connecting is the owner's alone: no permission opens it, which payment-connect tests.
   'GET /stripe': ['MONEY'], 'POST /stripe/connect': [], 'POST /stripe/switch': ['MONEY'],
 };
