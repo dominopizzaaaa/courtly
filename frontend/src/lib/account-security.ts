@@ -24,7 +24,7 @@ export function safeLocalReturnPath(value: string | null | undefined) {
 
 /** Pages that make no sense once someone is signed in. Confirming an email does:
  * it needs the account's session, so its page sends people to sign in and back. */
-const signInPages = /^\/(?:login|signup|forgot-password|reset-password|auth\/mfa|account\/reset-password)\/?$/u;
+const signInPages = /^\/(?:login|signup|for-clubs\/login|for-clubs\/signup|forgot-password|reset-password|auth\/mfa|account\/reset-password)\/?$/u;
 /** Where someone was going before they had to sign in, or null. */
 export function signInReturnPath(requested: string | null | undefined) {
   const path = safeLocalReturnPath(requested);

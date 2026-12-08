@@ -106,6 +106,15 @@ export function useSession() {
 /** Whether this role opens the club tools. Someone who only coaches has the Coaching page
  * (`/coaching`) instead, which holds everything a coach does. */
 export const usesClubTools = (role: MyClubRole) => role.isOwner || role.permissions.length > 0;
+/** A club account: someone who runs at least one club, as its owner or staff. They work in the
+ * club workspace and never see the player site's menus (owner decision, 2026-12-08). Someone who
+ * only coaches is a player with a Coaching page. */
+export const runsAClub = (me: Me | null | undefined) => me?.clubs.some(usesClubTools) ?? false;
+/** Where a club account starts: its one club's tools, or the list of its clubs. */
+export function clubWorkspaceHref(me: Me) {
+  const clubs = me.clubs.filter(usesClubTools);
+  return clubs.length === 1 ? `/manage/${clubs[0]!.slug}` : '/manage';
+}
 /** Where a coach's club-tools address lives on the Coaching page, so old links and emails still land. */
 export function coachingHref(slug: string, path: string, search = '') {
   const tab = ({ '/calendar': 'calendar', '/my-pay': 'pay', '/my-coach-page': 'card' } as Record<string, string>)[path];
