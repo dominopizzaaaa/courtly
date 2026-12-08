@@ -30,24 +30,24 @@ export function AskToCoach({ slug, clubName }: { slug: string; clubName: string 
   const withdraw = useSave();
 
   if (me === undefined || (me && role && !role.isCoach) || (asks && request.loading)) return null;
-  const box = (body: ReactNode) => <section aria-labelledby="coach-here" className="mt-14 rounded-2xl border border-line bg-surface p-5 sm:mt-20 sm:p-6">
-    <h2 id="coach-here" className="text-lg font-semibold">Coach table tennis?</h2>{body}</section>;
+  const box = (body: ReactNode) => <section aria-labelledby="coach-here" className="rounded-2xl border border-line bg-surface p-5">
+    <h2 id="coach-here" className="font-semibold">Coach table tennis?</h2>{body}</section>;
 
-  if (me === null) return box(<p className="mt-1 text-muted"><Link href={signInHref(pathname)} className="font-semibold text-ink underline tap-around">Sign in</Link> to ask {clubName} to add you as a coach.</p>);
-  if (role?.isCoach) return box(<p className="mt-1 text-muted">You coach here. <Link href={`/coaching?club=${slug}&tab=card`} className="font-semibold text-ink underline tap-around">Edit your coach card</Link></p>);
+  if (me === null) return box(<p className="mt-1 text-sm text-muted"><Link href={signInHref(pathname)} className="font-semibold text-ink underline tap-around">Sign in</Link> to ask {clubName} to add you as a coach.</p>);
+  if (role?.isCoach) return box(<p className="mt-1 text-sm text-muted">You coach here. <Link href={`/coaching?club=${slug}&tab=card`} className="font-semibold text-ink underline tap-around">Edit your coach card</Link></p>);
   // A page the club's team previews before it is live has nothing to ask yet.
   if (request.error) return null;
   const mine = request.data;
   if (mine?.status === 'PENDING') {
-    return box(<><p className="mt-1 text-muted">You asked {clubName} on {shortDate(mine.createdAt)}. They’ll let you know, here and by email.</p>
+    return box(<><p className="mt-1 text-sm text-muted">You asked {clubName} on {shortDate(mine.createdAt)}. They’ll let you know, here and by email.</p>
       {withdraw.error && <p role="alert" className="mt-2 text-sm text-danger">{withdraw.error}</p>}
       <Button variant="outline" size="sm" className="mt-4" busy={withdraw.busy} onClick={() => void withdraw.run(async () => request.setData(await apiDelete<MyCoachRequest>(path)), 'Request taken back')}>Take back my request</Button></>);
   }
   if (mine?.status === 'DECLINED' && mine.askAgainFrom) {
-    return box(<p className="mt-1 text-muted">{clubName} isn’t taking on coaches from your request right now. You can ask again from {shortDate(mine.askAgainFrom)}.</p>);
+    return box(<p className="mt-1 text-sm text-muted">{clubName} isn’t taking on coaches from your request right now. You can ask again from {shortDate(mine.askAgainFrom)}.</p>);
   }
   return box(<>
-    <p className="mt-1 text-muted">Ask {clubName} to add you as a coach. If they accept, players can book you once the club sets your price, and you get your own coach card and pay.</p>
+    <p className="mt-1 text-sm text-muted">Ask {clubName} to add you as a coach. If they accept, players can book you once the club sets your price, and you get your own coach card and pay.</p>
     {!me.user.emailVerified && <p className="mt-2 text-sm text-muted">First confirm your email address from your <Link href="/account" className="font-semibold text-ink underline tap-around">account</Link>, so the club can reach you.</p>}
     <Button className="mt-4" disabled={!me.user.emailVerified} onClick={() => setAsking(true)}>Ask to coach here</Button>
     {asking && <AskDialog path={path} clubName={clubName} onClose={() => setAsking(false)} onAsked={asked => { setAsking(false); request.setData(asked); }} />}

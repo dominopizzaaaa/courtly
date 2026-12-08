@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.25.0** · Last updated 2026-12-08
+**Version 5.25.1** · Last updated 2026-12-08
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -440,6 +440,13 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.25.1 — 2026-12-08
+
+A club's home page is compact, after a player found it too spread out: a shorter hero,
+tighter sections, and on wide screens prices, classes and coaches beside a column with
+where to find the club, how to ask it and coaching there. Price rows keep the name and
+price on one line on phones.
 
 ### 5.25.0 — 2026-12-08
 
