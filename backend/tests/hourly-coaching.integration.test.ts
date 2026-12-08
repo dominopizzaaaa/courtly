@@ -4,7 +4,7 @@ import { grantCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
 import { reviewedCancellation, reviewedMove } from './helpers/booking-review.js';
 import { balanceOf, clubHour, newPerson, noticesTo, retryKey } from './helpers/bookings.js';
-import { signIn } from './helpers/session.js';
+import { signIn, signedOut } from './helpers/session.js';
 
 type Agent = Awaited<ReturnType<typeof signIn>>;
 let sample: SampleClub; let owner: Agent; let player: Agent; let otherBrowser: Agent;
@@ -54,6 +54,20 @@ describe('hourly 1-1 coaching', () => {
     const { body: tier } = await owner.post(`${manage}/coach-tiers`).send({ ...base, hourBundle: BUNDLE }).expect(201);
     expect(tier).toMatchObject({ hourlyPrice: HOURLY_PRICE, hourBundle: BUNDLE, memberIds: [sample.coachMember.id], offer: null });
     tierId = tier.id;
+  });
+
+  it('lists prepaid hours for live tiers with coaches on the public club page', async () => {
+    const { body: unassigned } = await owner.post(`${manage}/coach-tiers`).send({
+      name: 'Unassigned tier', price: 0, hourlyPrice: HOURLY_PRICE, memberIds: [], offer: null, hourBundle: BUNDLE,
+    }).expect(201);
+    try {
+      const { body: page } = await signedOut.get(`/api/public/clubs/${sample.club.slug}`).expect(200);
+      expect(page.coachingHourOffers).toEqual([{
+        tierId, tierName: 'Hourly tier', hourlyPrice: HOURLY_PRICE, ...BUNDLE, memberIds: [sample.coachMember.id],
+      }]);
+    } finally {
+      await prisma.coachTier.delete({ where: { id: unassigned.id } });
+    }
   });
 
   it('offers times and quotes the price for 90 minutes', async () => {

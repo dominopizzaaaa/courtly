@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.26.0** · Last updated 2026-12-08
+**Version 5.26.1** · Last updated 2026-12-08
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -454,6 +454,11 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.26.1 — 2026-12-08
+
+Club pages link to prepaid 1-1 hours. Players can see what each coach tier
+sells and buy it with club credits before picking a lesson time.
 
 ### 5.26.0 — 2026-12-08
 
