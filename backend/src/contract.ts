@@ -483,6 +483,14 @@ export type Invite = InviteInput & { id: string; expiresAt: string; link?: strin
  *  in with the invited, verified address. */
 export type InvitePreview = { clubName: string; email: string; isCoach: boolean; permissions: ClubPermission[]; expiresAt: string };
 
+/** Someone asking to coach at a club. GET|POST|DELETE /api/clubs/:slug/coach-request is the
+ *  asker's side: their latest request, or null (POST with CoachRequestInput asks, DELETE
+ *  withdraws a waiting one). GET /manage/coach-requests lists waiting ones (TEAM);
+ *  POST /manage/coach-requests/:id/accept|decline answers one -> { ok: true }. */
+export type CoachRequestInput = { message: string };
+export type MyCoachRequest = { id: string; status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'WITHDRAWN'; createdAt: string; answeredAt: string | null; askAgainFrom: string | null };
+export type CoachRequest = { id: string; name: string; email: string; emailVerified: boolean; message: string; createdAt: string };
+
 /** GET /manage/calendar?from=&to=&outletId=&memberId= -> CalendarRange.
  *  Both dates are included, at most 14 days. `cancelled` are the ones the club or a player
  *  called off, which no longer hold their time but can still be opened to give credits back. BOOKINGS sees everything; a coach

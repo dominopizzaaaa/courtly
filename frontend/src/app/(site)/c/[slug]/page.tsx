@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { ArrowRight, Clock, MapPin } from 'lucide-react';
 import { CoachPhoto } from '@/components/booking/coaching-chooser';
+import { AskToCoach } from '@/components/club/ask-to-coach';
 import { canContact, ContactButtons } from '@/components/club/contact-buttons';
 import { FloorPreview } from '@/components/club/floor-preview';
 import { ClassRates, TableRates } from '@/components/club/rates';
@@ -54,6 +55,7 @@ export default async function ClubHome({ params }: Props) {
       </li>)}</ul></Part>}
 
     {canContact(club) && <Part id="ask-the-club" title="Ask the club"><ContactButtons club={club} size="lg" first="default" /></Part>}
+    <AskToCoach slug={club.slug} clubName={club.name} />
   </>;
 }
 

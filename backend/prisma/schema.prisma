@@ -504,6 +504,7 @@ model User {
   clubMemberships              ClubMember[]
   clubPlayers                  ClubPlayer[]
   acceptedInvites              ClubInvite[]
+  coachRequests                CoachRequest[]
   places                       Place[]                   @relation("PlacePlayer")
   coachedBookings              Booking[]                 @relation("BookingCoach")
   creditLots                   CreditLot[]
@@ -568,46 +569,47 @@ enum ClubStatus {
 
 /// A club. Booking rules and limits live here; prices live on what is sold.
 model Business {
-  id                    String                  @id @default(cuid())
+  id                    String                   @id @default(cuid())
   name                  String
-  slug                  String                  @unique
-  status                ClubStatus              @default(DRAFT)
+  slug                  String                   @unique
+  status                ClubStatus               @default(DRAFT)
   submittedAt           DateTime?
   approvedAt            DateTime?
   /// What the operator told the club when it was sent back or suspended.
-  statusNote            String                  @default("")
-  timezone              String                  @default("Asia/Singapore")
-  currency              String                  @default("SGD")
-  tagline               String                  @default("")
-  description           String                  @default("")
+  statusNote            String                   @default("")
+  timezone              String                   @default("Asia/Singapore")
+  currency              String                   @default("SGD")
+  tagline               String                   @default("")
+  description           String                   @default("")
   /// "#rrggbb". The site picks readable text for it.
-  brandColor            String                  @default("#1f6f5c")
-  publicEmail           String                  @default("")
-  publicPhone           String                  @default("")
+  brandColor            String                   @default("#1f6f5c")
+  publicEmail           String                   @default("")
+  publicPhone           String                   @default("")
   /// Digits with country code, for a wa.me link. Empty hides the button.
-  whatsapp              String                  @default("")
-  websiteUrl            String                  @default("")
+  whatsapp              String                   @default("")
+  websiteUrl            String                   @default("")
   /// Player booking rules. Admins may ignore all of them.
-  minBookingMinutes     Int                     @default(60)
-  maxBookingMinutes     Int                     @default(180)
-  noticeMinutes         Int                     @default(0)
-  advanceDays           Int                     @default(60)
+  minBookingMinutes     Int                      @default(60)
+  maxBookingMinutes     Int                      @default(180)
+  noticeMinutes         Int                      @default(0)
+  advanceDays           Int                      @default(60)
   /// Hours before the start when a player can still cancel or move for free.
-  tableCancelHours      Int                     @default(72)
-  classCancelHours      Int                     @default(24)
-  coachingCancelHours   Int                     @default(24)
-  payCoachForLateCancel Boolean                 @default(true)
+  tableCancelHours      Int                      @default(72)
+  classCancelHours      Int                      @default(24)
+  coachingCancelHours   Int                      @default(24)
+  payCoachForLateCancel Boolean                  @default(true)
   /// Commercial identity shown before checkout and kept on receipts.
-  legalName             String                  @default("")
+  legalName             String                   @default("")
   registrationNumber    String?
-  supportEmail          String                  @default("")
-  supportAddress        String                  @default("")
-  gstRegistrationStatus String                  @default("NOT_DECLARED")
+  supportEmail          String                   @default("")
+  supportAddress        String                   @default("")
+  gstRegistrationStatus String                   @default("NOT_DECLARED")
   gstRegistrationNumber String?
   pricesIncludeGst      Boolean?
-  createdAt             DateTime                @default(now())
+  createdAt             DateTime                 @default(now())
   members               ClubMember[]
   invites               ClubInvite[]
+  coachRequests         CoachRequest[]
   players               ClubPlayer[]
   images                ClubImage[]
   outlets               Outlet[]
@@ -680,8 +682,8 @@ model ClubMember {
 
   oneToOneHourlyPay Int?
   groupHourlyPay    Int?
-  coachTierId String?
-  coachTier CoachTier? @relation(fields: [coachTierId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  coachTierId       String?
+  coachTier         CoachTier? @relation(fields: [coachTierId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
 
   @@unique([businessId, userId])
   @@unique([id, businessId])
@@ -708,6 +710,32 @@ model ClubInvite {
 
   @@index([businessId, createdAt])
   @@index([email, expiresAt])
+}
+
+enum CoachRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+}
+
+/// A person asking to coach at a club. Someone with TEAM accepts (they join as a
+/// coach) or declines. At most one is waiting per person and club
+/// (CoachRequest_one_pending, in the migration).
+model CoachRequest {
+  id           String             @id @default(cuid())
+  businessId   String
+  business     Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message      String             @default("")
+  status       CoachRequestStatus @default(PENDING)
+  createdAt    DateTime           @default(now())
+  answeredAt   DateTime?
+  answeredById String?
+
+  @@index([businessId, status, createdAt])
+  @@index([userId, businessId, createdAt])
 }
 
 /// A person this club knows as a player. Created by their first booking or
@@ -906,22 +934,22 @@ model ClassType {
 }
 
 model CoachingType {
-  id          String      @id @default(cuid())
-  businessId  String
-  business    Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  name        String
-  description String      @default("")
-  minutes     Int
+  id              String                   @id @default(cuid())
+  businessId      String
+  business        Business                 @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name            String
+  description     String                   @default("")
+  minutes         Int
   /// Includes the table.
-  price       Int
-  coachPay    Int         @default(0)
+  price           Int
+  coachPay        Int                      @default(0)
   /// The table comes from this tier. Null means any tier.
-  tierId      String?
-  tier        TableTier?  @relation(fields: [tierId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
-  active      Boolean     @default(true)
-  sortOrder   Int         @default(0)
-  bookings    Booking[]
-  coachRates  CoachRate[]
+  tierId          String?
+  tier            TableTier?               @relation(fields: [tierId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  active          Boolean                  @default(true)
+  sortOrder       Int                      @default(0)
+  bookings        Booking[]
+  coachRates      CoachRate[]
   bundleOffers    CoachTier[]
   bundlePurchases CoachingBundlePurchase[]
 
@@ -1076,48 +1104,48 @@ enum CancelledBy {
 
 /// One person in a booking, and how it was paid.
 model Place {
-  id              String        @id @default(cuid())
-  businessId      String
-  business        Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  bookingId       String
-  booking         Booking       @relation(fields: [bookingId, businessId], references: [id, businessId], onDelete: Cascade, onUpdate: NoAction)
+  id                String                  @id @default(cuid())
+  businessId        String
+  business          Business                @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookingId         String
+  booking           Booking                 @relation(fields: [bookingId, businessId], references: [id, businessId], onDelete: Cascade, onUpdate: NoAction)
   /// The account that booked and pays. Null for a walk-in typed by an admin.
-  userId          String?
-  user            User?         @relation("PlacePlayer", fields: [userId], references: [id], onDelete: Restrict)
+  userId            String?
+  user              User?                   @relation("PlacePlayer", fields: [userId], references: [id], onDelete: Restrict)
   /// Who plays when it is not the account holder: a child or a walk-in.
-  guestName       String        @default("")
-  guestAge        Int?
-  status          PlaceStatus
+  guestName         String                  @default("")
+  guestAge          Int?
+  status            PlaceStatus
   /// Coaching only: a move the coach has not accepted yet. Null when none.
-  moveToStartAt   DateTime?
+  moveToStartAt     DateTime?
   /// When that move was asked for, so an unanswered one can lapse.
-  moveRequestedAt DateTime?
-  method          PaymentMethod
+  moveRequestedAt   DateTime?
+  method            PaymentMethod
   /// Cents. What was paid, or is being paid, for this place.
-  price           Int
-  passId          String?
-  pass            Pass?         @relation(fields: [passId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  price             Int
+  passId            String?
+  pass              Pass?                   @relation(fields: [passId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
   /// When REQUESTED or AWAITING_PAYMENT ends by itself.
-  holdExpiresAt   DateTime?
-  attendance      Attendance    @default(UNMARKED)
-  cancelledAt     DateTime?
-  cancelledBy     CancelledBy?
+  holdExpiresAt     DateTime?
+  attendance        Attendance              @default(UNMARKED)
+  cancelledAt       DateTime?
+  cancelledBy       CancelledBy?
   /// Cancelled after the limit: nothing was returned automatically.
-  lateCancel      Boolean       @default(false)
-  cancelReason    String        @default("")
+  lateCancel        Boolean                 @default(false)
+  cancelReason      String                  @default("")
   /// The club's limit in hours when this was booked, which is what the player
   /// was promised. Null only for a place made while this was being added.
-  cancelHours     Int?
+  cancelHours       Int?
   /// Sent by the browser, so retrying a booking finds it instead of making two.
-  idempotencyKey  String?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
-  creditEntries   CreditEntry[]
-  orders          Order[]
-  bundlePurchaseId String?
-  bundlePurchase CoachingBundlePurchase? @relation(fields: [bundlePurchaseId, businessId, userId], references: [id, businessId, userId], onDelete: Restrict, onUpdate: NoAction)
+  idempotencyKey    String?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  creditEntries     CreditEntry[]
+  orders            Order[]
+  bundlePurchaseId  String?
+  bundlePurchase    CoachingBundlePurchase? @relation(fields: [bundlePurchaseId, businessId, userId], references: [id, businessId, userId], onDelete: Restrict, onUpdate: NoAction)
   bundleMinutesUsed Int?
-  bundleReturned Boolean @default(false)
+  bundleReturned    Boolean                 @default(false)
 
   @@unique([id, businessId])
   @@unique([businessId, userId, idempotencyKey])
@@ -1288,23 +1316,23 @@ enum CreditReason {
 
 /// Append-only history. A lot's remaining always equals the sum of its entries.
 model CreditEntry {
-  id         String       @id @default(cuid())
-  businessId String
-  business   Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  userId     String
-  user       User         @relation(fields: [userId], references: [id], onDelete: Restrict)
-  lotId      String
-  lot        CreditLot    @relation(fields: [lotId], references: [id], onDelete: Cascade)
-  delta      Int
-  reason     CreditReason
-  placeId    String?
-  place      Place?       @relation(fields: [placeId], references: [id], onDelete: Restrict)
+  id               String                  @id @default(cuid())
+  businessId       String
+  business         Business                @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  lotId            String
+  lot              CreditLot               @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  delta            Int
+  reason           CreditReason
+  placeId          String?
+  place            Place?                  @relation(fields: [placeId], references: [id], onDelete: Restrict)
   /// Who did it, when it was not the player or the system.
-  actorId    String?
-  note       String       @default("")
-  createdAt  DateTime     @default(now())
+  actorId          String?
+  note             String                  @default("")
+  createdAt        DateTime                @default(now())
   bundlePurchaseId String?
-  bundlePurchase CoachingBundlePurchase? @relation(fields: [bundlePurchaseId, businessId, userId], references: [id, businessId, userId], onDelete: Restrict, onUpdate: NoAction)
+  bundlePurchase   CoachingBundlePurchase? @relation(fields: [bundlePurchaseId, businessId, userId], references: [id, businessId, userId], onDelete: Restrict, onUpdate: NoAction)
 
   @@index([businessId, userId, createdAt])
   @@index([lotId])
@@ -1559,20 +1587,20 @@ model BusinessAuditEvent {
 
 /// A club's shared price for all 1-1 types, with one optional bundle offer.
 model CoachTier {
-  id             String @id @default(cuid())
-  businessId     String
-  business       Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  name           String
-  price          Int
-  hourlyPrice    Int?
+  id                String                   @id @default(cuid())
+  businessId        String
+  business          Business                 @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name              String
+  price             Int
+  hourlyPrice       Int?
   hourBundleMinutes Int?
   hourBundleCredits Int?
-  bundleTypeId   String?
-  bundleType     CoachingType? @relation(fields: [bundleTypeId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
-  bundleSessions Int?
-  bundleCredits  Int?
-  members        ClubMember[]
-  purchases      CoachingBundlePurchase[]
+  bundleTypeId      String?
+  bundleType        CoachingType?            @relation(fields: [bundleTypeId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  bundleSessions    Int?
+  bundleCredits     Int?
+  members           ClubMember[]
+  purchases         CoachingBundlePurchase[]
 
   @@unique([id, businessId])
   @@unique([businessId, name])
@@ -1580,24 +1608,24 @@ model CoachTier {
 
 /// Terms sold to one player. A place keeps its link even when its unit is returned.
 model CoachingBundlePurchase {
-  id             String @id @default(cuid())
-  businessId     String
-  business       Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  userId         String
-  user           User @relation(fields: [userId], references: [id], onDelete: Restrict)
-  tierId         String
-  tier           CoachTier @relation(fields: [tierId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
-  coachingTypeId String?
-  coachingType   CoachingType? @relation(fields: [coachingTypeId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
-  sessions       Int
-  remaining      Int
-  minutes        Int?
+  id               String        @id @default(cuid())
+  businessId       String
+  business         Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  tierId           String
+  tier             CoachTier     @relation(fields: [tierId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  coachingTypeId   String?
+  coachingType     CoachingType? @relation(fields: [coachingTypeId, businessId], references: [id, businessId], onDelete: Restrict, onUpdate: NoAction)
+  sessions         Int
+  remaining        Int
+  minutes          Int?
   remainingMinutes Int?
-  credits        Int
-  idempotencyKey String
-  createdAt      DateTime @default(now())
-  places         Place[]
-  creditEntries  CreditEntry[]
+  credits          Int
+  idempotencyKey   String
+  createdAt        DateTime      @default(now())
+  places           Place[]
+  creditEntries    CreditEntry[]
 
   @@unique([id, businessId, userId])
   @@unique([businessId, userId, idempotencyKey])

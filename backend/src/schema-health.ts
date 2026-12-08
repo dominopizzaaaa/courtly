@@ -20,7 +20,7 @@ export const REQUIRED_RULES = {
   indexes: [
     'Order_one_live_per_place', 'PaymentIntent_one_open_per_order', 'PaymentIntent_userId_idempotencyKey_key', 'Place_businessId_userId_idempotencyKey_key', 'CoachingBundlePurchase_businessId_userId_idempotencyKey_key', 'CreditLot_orderId_key', 'Pass_orderId_key',
     'PaymentReceipt_orderId_key', 'PaymentRefund_providerRefundId_key', 'PaymentProviderEvent_provider_providerAccountReference_prov_key', 'BusinessPaymentAccount_providerAccountId_key',
-    'PlayTable_number_per_outlet', 'ClubMember_one_owner', 'ClubMember_businessId_userId_key', 'ClubInvite_one_live_per_email', 'PasswordResetClaim_one_live_per_user', 'User_email_key', 'Business_slug_key',
+    'PlayTable_number_per_outlet', 'ClubMember_one_owner', 'ClubMember_businessId_userId_key', 'ClubInvite_one_live_per_email', 'CoachRequest_one_pending', 'PasswordResetClaim_one_live_per_user', 'User_email_key', 'Business_slug_key',
     // An email, a calendar copy or a club player that exists once; one logo, cover and coach photo; one price of a name.
     'OutboundDelivery_channel_dedupeKey_recipientKey_key', 'CalendarSyncJob_bookingId_key', 'CalendarEventProjection_connectionId_bookingId_key',
     'ClubPlayer_businessId_userId_key', 'ClubImage_one_logo', 'ClubImage_one_cover', 'ClubImage_one_per_coach', 'TableTier_businessId_name_key',

@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.20.0** · Last updated 2026-12-08
+**Version 5.21.0** · Last updated 2026-12-08
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -39,7 +39,7 @@ Pages in `frontend/src/app` are thin and only place a component.
 | Table map and its editor | `clubs/map.ts` | `map/floor-map.tsx`, `setup/map/` | 4 | `clubs-map` |
 | Prices, classes, packages, outlets | `clubs/catalogue.ts`, `outlets.ts`, `changes.ts` | `setup/` | 3–6 | `clubs-setup`, `clubs-changes` |
 | Club page and public club list | `clubs/site.ts`, `settings.ts` | `club/`, `home/` | 1 | `clubs-setup` |
-| Coaches, staff, invitations, roles | `access.ts`, `clubs/team*.ts`, `invites.ts` | `setup/team/` | 2 | `clubs-team`, `clubs-changes` |
+| Coaches, staff, invitations, roles | `access.ts`, `clubs/team*.ts`, `invites.ts`, `coach-requests.ts` | `setup/team/`, `club/ask-to-coach.tsx` | 2 | `clubs-team`, `clubs-changes`, `coach-requests` |
 | Sign-up, sign-in, security | `auth.ts`, `account-security.ts` | `auth/`, `account-security/` | 2 | `register`, `account-security` |
 | Approving clubs | `admin.ts`, sign-in in `admin-session.ts` | `admin/` | 2 | `admin-*` |
 | Alerts and emails | `notify.ts`, then the sender (`bookings/news.ts`, `money/`) | `account/notifications.tsx` | | `outbound-*` |
@@ -426,6 +426,13 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.21.0 — 2026-12-08
+
+Players can press "Ask to coach here" on a club's page, with a note. The club's
+team accepts or declines under Coach requests on Coaches and staff; accepting
+makes them a coach with no other access. A declined person can ask again after
+30 days, and anyone can take a waiting request back.
 
 ### 5.20.0 — 2026-12-08
 

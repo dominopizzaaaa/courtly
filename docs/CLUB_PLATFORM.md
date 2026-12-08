@@ -57,12 +57,18 @@ tennis. Do not bring them back without an owner decision.
   owner's access. Others can only give access they have. The owner can also be a
   coach. Someone with sessions ahead cannot stop coaching until those are given
   to another coach or cancelled.
-- Nobody declares themselves a coach. The club invites a person by email as a
-  coach (Coaches and staff), they accept with their own account, and the club then
-  puts them in a coach tier (what players pay) and sets their hourly pay (Coach
-  pay). The team page says which of those a coach still lacks. Until a coach is
-  in an hourly tier, players cannot book them for 1-1. The account page tells a
-  player who coaches to ask their club for an invitation.
+- A person becomes a club's coach in one of two ways, and the club decides both.
+  The club invites them by email as a coach (Coaches and staff) and they accept;
+  or, signed in with a confirmed email, they press "Ask to coach here" on the
+  club's page with an optional note (up to 500 characters), and someone with TEAM
+  accepts or declines it under Coach requests (owner decision, 2026-12-08).
+  Accepting gives exactly what an invitation as a coach gives: coach, no other
+  access. One request waits per person and club; the asker can take it back; a
+  declined person may ask again after 30 days. The team is told of a new request,
+  and the asker of the answer. Someone already on the team cannot ask.
+- Then the club puts the coach in a coach tier (what players pay) and sets their
+  hourly pay (Coach pay). The team page says which of those a coach still lacks.
+  Until a coach is in an hourly tier, players cannot book them for 1-1.
 - Every page, player side and club tools, has the same account menu (the
   person's initials): their clubs' tools, their bookings, credits, account
   settings and signing out.

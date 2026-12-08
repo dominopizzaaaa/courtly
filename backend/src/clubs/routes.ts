@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { accountCoachRequestsRouter, teamCoachRequestsRouter } from './coach-requests.js';
 import { coachTiersRouter } from './coach-tiers.js';
 import { catalogueRouter } from './catalogue.js';
 import { createClubRouter } from './create.js';
@@ -14,6 +15,6 @@ import { teamRouter } from './team.js';
 /** Under /api/public. No sign-in; use optionalAuth where a signed-in person sees more. */
 export const clubsPublicRouter = Router().use(siteRouter, publicImagesRouter, publicInvitesRouter);
 /** Under /api. Always signed in. Use requireLiveClub on player routes with :slug. */
-export const clubsAccountRouter = Router().use(createClubRouter, accountInvitesRouter);
+export const clubsAccountRouter = Router().use(createClubRouter, accountInvitesRouter, accountCoachRequestsRouter);
 /** Under /api/clubs/:slug/manage, after requireTeam. Add requirePermission per route. */
-export const clubsTeamRouter = Router({ mergeParams: true }).use(settingsRouter, imagesRouter, outletsRouter, catalogueRouter, coachTiersRouter, teamRouter, teamInvitesRouter);
+export const clubsTeamRouter = Router({ mergeParams: true }).use(settingsRouter, imagesRouter, outletsRouter, catalogueRouter, coachTiersRouter, teamRouter, teamInvitesRouter, teamCoachRequestsRouter);

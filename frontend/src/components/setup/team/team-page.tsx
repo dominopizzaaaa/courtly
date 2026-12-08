@@ -17,6 +17,7 @@ import { ConfirmDialog, FormDialog } from '../form-dialog';
 import { ImagePicker } from '../image-picker';
 import { asTyped, useItemForm } from '../use-item-form';
 import { useSave } from '../use-save';
+import { CoachRequests } from './coach-requests';
 import { Invitations } from './invites';
 import { permissionLabel, RoleFields } from './permissions';
 
@@ -45,6 +46,7 @@ export function TeamPage() {
             {list.filter(member => member.active).length === 1 && <Notice className="mt-4" title="It’s only you so far">Invite your coaches so players can book them, or front desk staff so they can take bookings.</Notice>}</>}
         <ArchivedList label="No longer on the team" items={list?.filter(member => !member.active) ?? []} restore={async id => change(await apiPatch<ClubMember>(`${base}/${id}`, { active: true }))} />
       </Section>
+      <CoachRequests role={role} onJoined={() => void members.reload()} />
       <Invitations role={role} adding={inviting} onAdd={() => setInviting(true)} onDone={() => setInviting(false)} />
     </div>
     {editing?.part === 'role' && <RoleDialog base={base} me={role} member={editing.member} reload={members.reload} onSaved={change} onClose={close} />}
