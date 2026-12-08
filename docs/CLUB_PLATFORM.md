@@ -217,7 +217,9 @@ tennis. Do not bring them back without an owner decision.
   purchased sessions can still be used or restored.
 - The production API reports `capabilities.coachTiers` in `/api/health` so
   a release can verify coach-tier support through the website as well as
-  directly. If the website temporarily reaches an older API, club setup
+  directly. While editing a tier, staff see how many coaches are selected
+  and the savings on an optional bundle before saving. If the website
+  temporarily reaches an older API, club setup
   explains that coach tiers are unavailable and lets the club retry.
 - A player picks a coach and any time the club is open, the coach is free at
   every club, and a suitable table is free. The table and coach are held.

@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Plus, Ticket } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { CheckRow, Field, MoneyInput } from '@/components/ui/form';
+import { Field, MoneyInput } from '@/components/ui/form';
 import { EmptyState, LoadError, Loading } from '@/components/ui/surface';
 import { api, ApiError, apiPost, apiPut } from '@/lib/api';
 import type { ClubMember, CoachTier, CoachTierInput, EditInput, ManageCoachingType } from '@/lib/contract';
@@ -40,12 +40,12 @@ export function CoachTiers({ slug, coaches, coachesError, reloadCoaches, session
   const coachNames = new Map(coaches?.map(coach => [coach.id, coach.name]));
   const add = (label: string) => <Button variant="outline" onClick={() => setEditing('new')}><Plus size={17} aria-hidden />{label}</Button>;
 
-  return <Section title="Coach tiers" description="Group your coaches by price and offer prepaid 1-1 session bundles."
-    action={!!list.data?.length && coaches !== null && add('Add a coach tier')}>
+  return <Section title="Coach tiers" description="Set what players pay for a 1-1 session with each group of coaches."
+    action={!!list.data?.length && coaches !== null && add('Add coach tier')}>
     {list.error && !list.data ? <LoadError message={list.error} retry={list.reload} />
       : coachesError && !coaches ? <LoadError message={coachesError} retry={reloadCoaches} /> : !list.data || !coaches ? <Loading />
-      : !list.data.length ? <EmptyState title="Set your coaching prices by tier" action={add('Add your first coach tier')}>
-        For example, charge S$100 per session with a Tier 1 coach, or offer 10 sessions for 900 credits.
+      : !list.data.length ? <EmptyState title="No coach tiers yet" action={<Button onClick={() => setEditing('new')}><Plus size={17} aria-hidden />Add coach tier</Button>}>
+        Give coaches a shared price and optionally sell sessions in advance.
       </EmptyState>
         : <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {list.data.map(tier => {
@@ -92,6 +92,18 @@ function CoachTierDialog({ tier, tiers, coaches, sessions, sessionNames, reload,
     reload,
   });
   const { price, memberIds, offer } = value;
+  const lastOffer = useRef<OfferForm | null>(null);
+  const availableCoaches = coaches.filter(coach => !otherTiers.has(coach.id));
+  const assignedElsewhere = coaches.filter(coach => otherTiers.has(coach.id));
+  const sessionsInBundle = offer?.sessions ?? 0;
+  const bundlePrice = offer?.credits ?? 0;
+  const validQuantity = sessionsInBundle >= 2 && sessionsInBundle <= 1000;
+  const separatePrice = price !== null && price <= 10_000_000 && validQuantity ? price * sessionsInBundle : null;
+  const bundlePriceError = bundlePrice > 10_000_000 ? 'Enter at most 100,000 credits.'
+    : offer?.credits === 0 ? 'Enter a price above 0 credits.'
+      : bundlePrice > 0 && separatePrice !== null && bundlePrice >= separatePrice
+        ? `Set a price below ${credits(separatePrice)} to offer a saving.` : undefined;
+  const savings = separatePrice !== null && bundlePrice > 0 && !bundlePriceError ? separatePrice - bundlePrice : null;
   function changeOffer(changes: Partial<OfferForm>) {
     if (offer) edit({ offer: { ...offer, ...changes } });
   }
@@ -100,46 +112,83 @@ function CoachTierDialog({ tier, tiers, coaches, sessions, sessionNames, reload,
     if (offer) {
       if (!offer.coachingTypeId) return save.setError('Choose which 1-1 session the bundle covers.');
       if (!offer.sessions || offer.sessions < 2 || offer.sessions > 1000) return save.setError('Enter between 2 and 1,000 sessions.');
-      if (!offer.credits || offer.credits > 10_000_000) return save.setError('Enter a bundle price between 0.01 and 100,000 credits.');
-      if (offer.credits >= price * offer.sessions) return save.setError('Set a bundle price below the cost of booking those sessions individually.');
+      if (!offer.credits || bundlePriceError) return save.setError(bundlePriceError ?? 'Enter the total bundle price in credits.');
     }
     if (await store(input => onSave(tier?.id ?? null, input), tier ? 'Coach tier saved' : 'Coach tier added')) onClose();
   }
-  return <FormDialog open wide onClose={onClose} title={tier ? `Edit ${tier.name}` : 'Add a coach tier'} save={save} news={news} onSave={() => void submit()}>
-    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-      <Field label="Name"><input value={value.name} onChange={event => edit({ name: event.target.value })} placeholder="Tier 1" maxLength={80} required /></Field>
-      <Field label="Single-session price" hint="Applies to every 1-1 session type with these coaches and includes the table.">
-        <MoneyInput value={price} onChange={next => edit({ price: next })} required />
-      </Field>
+  return <FormDialog open wide pinnedActions onClose={onClose} title={tier ? 'Edit coach tier' : 'Add coach tier'}
+    description="Players pay this rate for any 1-1 session with these coaches. The table is included."
+    saveLabel={tier ? 'Save changes' : 'Create tier'} save={save} news={news} onSave={() => void submit()}>
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
+      <Field label="Tier name"><input value={value.name} onChange={event => edit({ name: event.target.value })} placeholder="e.g. Tier 1" maxLength={80} required /></Field>
+      <Field label="Price per 1-1 session"><MoneyInput value={price} onChange={next => edit({ price: next })} placeholder="0.00" required /></Field>
     </div>
-    <fieldset><legend className="mb-2 font-medium">Coaches in this tier</legend>
-      {coaches.length === 0 && <p className="text-sm text-muted">Add a coach to your team before assigning them to a tier.</p>}
-      <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        {coaches.map(coach => {
-          const assigned = otherTiers.get(coach.id);
-          return <CheckRow key={coach.id} label={<span className="wrap-anywhere">{coach.name}</span>}
-            hint={assigned ? `In ${assigned}` : undefined} disabled={!!assigned} checked={memberIds.includes(coach.id)}
-            onChange={event => edit({ memberIds: event.target.checked ? [...memberIds, coach.id].sort() : memberIds.filter(id => id !== coach.id) })} />;
-        })}
+
+    <fieldset className="min-w-0 border-t border-line pt-4">
+      <legend className="sr-only">Coaches</legend>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 className="font-semibold">Coaches</h3>
+        {availableCoaches.length > 0 && <p className="text-sm tabular-nums text-muted" role="status">{memberIds.length} selected</p>}
       </div>
+      <p className="mt-1 text-sm text-muted">Choose who charges this rate. You can assign coaches later.</p>
+      {availableCoaches.length > 0 && <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2">
+        {availableCoaches.map(coach => <label key={coach.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-line px-3 py-2 font-medium transition-colors hover:bg-sunken has-checked:border-brand has-checked:bg-brand-soft">
+          <input type="checkbox" checked={memberIds.includes(coach.id)} onChange={event => edit({
+            memberIds: event.target.checked ? [...memberIds, coach.id].sort() : memberIds.filter(id => id !== coach.id),
+          })} />
+          <span className="min-w-0 wrap-anywhere">{coach.name}</span>
+        </label>)}
+      </div>}
+      {coaches.length === 0 && <p className="mt-3 rounded-xl bg-sunken px-3 py-2 text-sm text-muted">There are no coaches on your team yet.</p>}
+      {assignedElsewhere.length > 0 && <details className="mt-2">
+        <summary className="tap w-fit text-sm font-medium text-muted">Already in another tier ({assignedElsewhere.length})</summary>
+        <ul className="divide-y divide-line rounded-xl border border-line px-3 text-sm">
+          {assignedElsewhere.map(coach => <li key={coach.id} className="flex flex-wrap justify-between gap-x-4 gap-y-0.5 py-2.5 wrap-anywhere">
+            <span className="font-medium">{coach.name}</span><span className="text-muted">{otherTiers.get(coach.id)}</span>
+          </li>)}
+        </ul>
+        <p className="mt-2 text-sm text-muted">Remove a coach from their current tier before assigning them here.</p>
+      </details>}
     </fieldset>
-    <div className="space-y-4 border-t border-line pt-4">
-      <CheckRow label="Sell a session bundle" checked={offer !== null} disabled={!offer && !sessions.length}
-        hint={sessions.length || offer ? 'Players buy the bundle with club credits. Turning off sales preserves sessions already bought.' : 'Add a 1-1 session type before setting up a bundle.'}
-        onChange={event => edit({ offer: event.target.checked ? { coachingTypeId: sessions[0]?.id ?? '', sessions: 10, credits: null } : null })} />
-      {offer && <>
-        <Field label="Session type" hint="Each bundle session covers this type with a coach in this tier.">
+
+    <div className="rounded-2xl border border-line bg-canvas">
+      <label className="flex min-h-11 cursor-pointer items-start gap-3 px-4 py-3.5 has-disabled:cursor-default">
+        <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-ink"><Ticket size={18} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Sell a session bundle</span>
+          <span className="mt-0.5 block text-sm text-muted">{sessions.length || offer ? 'Optional · Players pay up front with club credits.' : 'Add a 1-1 session type to enable bundles.'}</span>
+        </span>
+        <span className="relative mt-1 shrink-0">
+          <input type="checkbox" className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0 disabled:cursor-default" checked={offer !== null} disabled={!offer && !sessions.length}
+            onChange={event => {
+              if (offer) lastOffer.current = offer;
+              edit({ offer: event.target.checked ? lastOffer.current ?? { coachingTypeId: sessions.length === 1 ? sessions[0]!.id : '', sessions: 10, credits: null } : null });
+            }} />
+          <span aria-hidden className="block h-6 w-11 rounded-full border border-muted bg-sunken transition-colors before:absolute before:left-1 before:top-1 before:size-4 before:rounded-full before:bg-muted before:transition-transform peer-checked:border-brand peer-checked:bg-brand peer-checked:before:translate-x-5 peer-checked:before:bg-brand-ink peer-disabled:opacity-50 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand" />
+        </span>
+      </label>
+      {offer && <div className="space-y-4 border-t border-line p-4">
+        <Field label="Session type covered">
           <select value={offer.coachingTypeId} onChange={event => changeOffer({ coachingTypeId: event.target.value })} required>
-            <option value="" disabled>Choose a session type</option>
+            <option value="" disabled>Choose a 1-1 session</option>
             {!sessions.some(session => session.id === offer.coachingTypeId) && offer.coachingTypeId && <option value={offer.coachingTypeId}>{sessionNames.get(offer.coachingTypeId) ?? 'Previous session type'} (archived)</option>}
             {sessions.map(session => <option key={session.id} value={session.id}>{session.name} · {duration(session.minutes)}</option>)}
           </select>
         </Field>
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <Field label="Sessions in bundle"><WholeNumber value={offer.sessions} onChange={sessions => changeOffer({ sessions })} required /></Field>
-          <Field label="Bundle price in credits"><MoneyInput prefix="" value={offer.credits} onChange={credits => changeOffer({ credits })} required /></Field>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-4">
+          <Field label="Sessions" error={offer.sessions !== null && !validQuantity ? 'Enter 2 to 1,000 sessions.' : undefined}><WholeNumber value={offer.sessions} onChange={sessions => changeOffer({ sessions })} required /></Field>
+          <Field label="Total credits" error={bundlePriceError}><MoneyInput prefix="" value={offer.credits} onChange={credits => changeOffer({ credits })} placeholder="0.00" required /></Field>
         </div>
-      </>}
+        <div aria-live="polite" aria-atomic="true" className="rounded-xl border border-line bg-surface px-3.5 py-3 text-sm">
+          {savings === null ? <p className="text-muted">{separatePrice !== null && separatePrice > 0
+            ? `These sessions cost ${credits(separatePrice)} when booked separately.`
+            : separatePrice === 0 ? 'Set a price above S$0 per session to offer a discount.' : 'Enter a session price and quantity to see the bundle savings.'}</p>
+            : <><p className="font-semibold text-ink">Players save {credits(savings)}</p>
+              <p className="mt-0.5 text-muted">{credits(Math.round(bundlePrice / sessionsInBundle))} per session on average. {credits(separatePrice!)} for all {sessionsInBundle} when booked separately.</p></>}
+        </div>
+        {!memberIds.length && <p className="text-sm text-muted">Players can buy this bundle once you assign a coach to the tier.</p>}
+      </div>}
+      {tier?.offer && !offer && <p className="border-t border-line px-4 py-3 text-sm text-muted">Players can still use the sessions they already bought.</p>}
     </div>
   </FormDialog>;
 }

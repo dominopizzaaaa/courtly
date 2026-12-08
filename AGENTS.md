@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.18.1** · Last updated 2026-12-08
+**Version 5.18.2** · Last updated 2026-12-08
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -424,6 +424,11 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.18.2 — 2026-12-08
+
+The coach-tier form keeps its save action visible, groups available coaches
+and shows the player's savings as staff enter a bundle price.
 
 ### 5.18.1 — 2026-12-08
 
