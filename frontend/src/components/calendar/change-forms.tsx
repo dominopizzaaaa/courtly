@@ -11,8 +11,8 @@ import type { AddPlaceInput, BookingOptions, CalendarBooking, CalendarRange, Can
 import { moment } from '@/lib/booking/words';
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
-import { atClubMinute, credits, dateKey, money, shortDate } from '@/lib/utils';
-import { minuteOn, minutesLong, personName } from './shared';
+import { atClubMinute, credits, dateKey, duration, money, shortDate } from '@/lib/utils';
+import { agreeLabel, mayResize, minuteOn, minutesLong, personName } from './shared';
 import { TablePicker } from './table-picker';
 import { WhenFields } from './when-fields';
 import { nobody, whoInput, WhoFields, withoutPass } from './who-fields';
@@ -49,6 +49,7 @@ export function MoveForm({ booking, options, onDone, onFailed, onBack }: Props) 
   const [tableIds, setTableIds] = useState(booking.tables.map(table => table.id));
   const [memberId, setMemberId] = useState(booking.coach?.memberId ?? '');
   const [series, setSeries] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const { busy, failure, send } = useWrite({ onDone, onFailed });
   // As it was when this form opened, so nobody's change in the meantime is undone.
   const [was] = useState({ startAt: booking.startAt, endAt: booking.endAt, tableIds: booking.tables.map(table => table.id), memberId: booking.coach?.memberId ?? null });
@@ -58,15 +59,21 @@ export function MoveForm({ booking, options, onDone, onFailed, onBack }: Props) 
   const taken = new Set((day.data?.bookings ?? []).filter(other => other.id !== booking.id && Date.parse(other.startAt) < endAt.getTime() && Date.parse(other.endAt) > startAt.getTime()).flatMap(other => other.tables.map(table => table.id)));
   const coached = booking.kind === 'CLASS' || booking.kind === 'COACHING';
   const differs = startAt.getTime() !== Date.parse(was.startAt) || endAt.getTime() !== Date.parse(was.endAt) || (memberId || null) !== was.memberId || tableIds.length !== was.tableIds.length || tableIds.some(id => !was.tableIds.includes(id));
-  const ends = booking.kind === 'TABLE' || booking.kind === 'BLOCK';
+  // The same choices as dragging it on the calendar, for the keyboard and screen readers.
+  const resizable = mayResize(booking);
+  const bundled = booking.kind === 'COACHING' && !resizable;
+  const longer = minutes !== minutesLong(booking);
+  // A 1-1 changes only once its player agrees (owner decision, 2026-12-08).
+  const needsTick = booking.kind === 'COACHING';
   return <form className="space-y-4" onSubmit={event => {
     event.preventDefault();
     void send(`/clubs/${role.slug}/manage/bookings/${booking.id}/move`, {
-      startAt: startAt.toISOString(), tableIds, series, was, ...(ends ? { minutes } : {}), ...(coached && may(role, 'BOOKINGS') ? { memberId: memberId || null } : {}),
+      startAt: startAt.toISOString(), tableIds, series, was, ...(longer ? { minutes } : {}), ...(coached && may(role, 'BOOKINGS') ? { memberId: memberId || null } : {}),
     }, booking.coach || booking.places.some(place => place.userId) ? 'Moved. Everyone has been told.' : 'Moved');
   }}>
     <h3 className="text-lg font-semibold">Move or change</h3>
-    <WhenFields date={date} minute={minute} minutes={minutes} onDate={setDate} onMinute={setMinute} onMinutes={ends ? setMinutes : undefined} />
+    <WhenFields date={date} minute={minute} minutes={minutes} onDate={setDate} onMinute={setMinute} onMinutes={resizable ? setMinutes : undefined}
+      fixedLength={bundled ? `${duration(minutes)}, paid from prepaid hours, so it keeps its length` : undefined} />
     <TablePicker options={options} outletId={booking.outletId} value={tableIds} taken={taken} onChange={setTableIds} />
     {coached && may(role, 'BOOKINGS') && <Field label="Coach" optional={booking.kind === 'CLASS'}><select value={memberId} onChange={event => setMemberId(event.target.value)}>
       {booking.kind === 'CLASS' && <option value="">No coach yet</option>}
@@ -74,8 +81,9 @@ export function MoveForm({ booking, options, onDone, onFailed, onBack }: Props) 
       {options.coaches.map(coach => <option key={coach.memberId} value={coach.memberId}>{coach.name}</option>)}</select></Field>}
     {booking.seriesId && <CheckRow label="Move every later date too" hint="They all shift by the same amount." checked={series} onChange={event => setSeries(event.target.checked)} />}
     {booking.places.some(place => place.price > 0) && <p className="text-sm text-muted">Moving never changes what was paid.</p>}
+    {needsTick && <CheckRow label={agreeLabel(booking, may(role, 'BOOKINGS'), 'change')} checked={agreed} required onChange={event => setAgreed(event.target.checked)} />}
     {failure && <Notice tone="danger">{failure}</Notice>}
-    <Buttons busy={busy} label={series ? 'Move all' : 'Save changes'} disabled={!tableIds.length || (!differs && !series)} onBack={onBack} />
+    <Buttons busy={busy} label={series ? 'Move all' : 'Save changes'} disabled={!tableIds.length || (!differs && !series) || (needsTick && !agreed)} onBack={onBack} />
   </form>;
 }
 
