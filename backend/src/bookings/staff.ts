@@ -231,7 +231,7 @@ function assertMayChange(actor: Actor, bookings: FullBooking[]) {
   if (!mayChange(actor, bookings)) throw new HttpError(403, 'Coaches can only change their own 1-1 sessions. Ask the booking desk for anything else.');
 }
 
-/** Moving never changes what anyone paid. */
+/** Moving never changes what anyone paid, also when the length changes. */
 export async function moveByStaff(actor: Actor, bookingId: string, input: StaffMoveInput) {
   const { club } = actor;
   const to = new Date(input.startAt);
@@ -244,7 +244,10 @@ export async function moveByStaff(actor: Actor, bookingId: string, input: StaffM
   if (newCoach && !['CLASS', 'COACHING'].includes(found.kind)) throw new HttpError(400, 'Only classes and 1-1 sessions have a coach.');
   if (!can(actor.member, 'BOOKINGS')) {
     if (newCoach) throw new HttpError(403, 'Ask the booking desk to change the coach.');
-    if (input.minutes) throw new HttpError(403, 'Ask the booking desk to change how long this is.');
+    // A coach may also make their own 1-1 longer or shorter (owner decision,
+    // 2026-12-08); assertMayChange() below keeps it to their own.
+    // Up to the club's longest booking, as players may book; anything longer is the desk's.
+    if (input.minutes && (found.kind !== 'COACHING' || input.minutes > club.maxBookingMinutes)) throw new HttpError(403, 'Ask the booking desk to change how long this is.');
     assertOneTable(tableIds);
   }
   if (to.getTime() !== found.startAt.getTime()) assertNotLongAgo(to, new Date());

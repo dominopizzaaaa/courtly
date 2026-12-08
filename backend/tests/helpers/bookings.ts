@@ -30,3 +30,32 @@ export async function payFor(placeId: string) {
     return result;
   });
 }
+
+/** A 1-1 request as players made them before 2026-12-08, when a 1-1 waited for
+ * its coach. Nothing makes these now, but ones already stored are still answered,
+ * declined or let go, so tests write them straight into the database. */
+export async function storedRequest(sample: SampleClub, userId: string, startAt: string, method: 'CREDITS' | 'CARD' = 'CREDITS', options: { price?: number; holdExpiresAt?: Date; tableIndex?: number; coach?: { memberId: string; userId: string } } = {}) {
+  const { answerBy } = await import('../../src/bookings/target.js');
+  const { spendCredits } = await import('../../src/money/credits.js');
+  const price = options.price ?? sample.coachingType.price;
+  const start = new Date(startAt);
+  const end = new Date(start.getTime() + sample.coachingType.minutes * 60_000);
+  const now = new Date();
+  return prisma.$transaction(async tx => {
+    const booking = await tx.booking.create({ data: {
+      businessId: sample.club.id, outletId: sample.outlet.id, kind: 'COACHING', startAt: start, endAt: end, createdById: userId,
+      coachingTypeId: sample.coachingType.id, coachMemberId: options.coach?.memberId ?? sample.coachMember.id, coachUserId: options.coach?.userId ?? sample.coach.id, coachPay: sample.coachingType.coachPay,
+      tables: { create: [{ tableId: sample.tables[options.tableIndex ?? 0]!.id, startAt: start, endAt: end }] },
+    } });
+    const place = await tx.place.create({ data: {
+      businessId: sample.club.id, bookingId: booking.id, userId, status: 'REQUESTED', method, price, cancelHours: sample.club.coachingCancelHours,
+      holdExpiresAt: options.holdExpiresAt ?? answerBy(start, now),
+    } });
+    await tx.clubPlayer.createMany({ data: [{ businessId: sample.club.id, userId }], skipDuplicates: true });
+    if (method === 'CREDITS') await spendCredits(tx, { businessId: sample.club.id, userId }, price, place.id, null, now);
+    return { placeId: place.id, bookingId: booking.id };
+  });
+}
+/** A move a player asked their coach for before 2026-12-08, written straight in. */
+export const storedMoveRequest = (placeId: string, to: string, askedAt = new Date()) =>
+  prisma.place.update({ where: { id: placeId }, data: { moveToStartAt: new Date(to), moveRequestedAt: askedAt } });

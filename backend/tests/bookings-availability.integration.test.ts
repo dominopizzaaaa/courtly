@@ -109,7 +109,7 @@ describe('coach times', () => {
     expect(await has(date, at)).toBe(true);
     await prisma.calendarConnection.delete({ where: { id: connection.id } });
   });
-  it('needs a suitable table and time for the coach to answer', async () => {
+  it('needs a suitable table, and only the club’s own notice: nobody waits for the coach to answer', async () => {
     await prisma.coachingType.update({ where: { id: sample.coachingType.id }, data: { tierId: sample.tiers.private.id } });
     const { date, at } = clubHour(sample, 11, 10);
     expect(await has(date, at)).toBe(true);
@@ -117,7 +117,7 @@ describe('coach times', () => {
     expect(await has(date, at)).toBe(false);
     await prisma.coachingType.update({ where: { id: sample.coachingType.id }, data: { tierId: null } });
     const today = (await coachSlots(clubHour(sample, 0, 0).date)).slots;
-    expect(today.every(slot => Date.parse(slot.startAt) > Date.now() + 2 * 3_600_000)).toBe(true);
+    expect(today.every(slot => Date.parse(slot.startAt) > Date.now())).toBe(true);
   });
 });
 
@@ -131,7 +131,7 @@ describe('quotes', () => {
     });
     // "Any free table" takes the cheapest.
     expect(await quote(tableTarget(sample, at, null))).toMatchObject({ price: 1200, table: { number: 1 } });
-    expect(await quote(coachingTarget(sample, at))).toMatchObject({ price: 8000, table: null, needsApproval: 'COACH' });
+    expect(await quote(coachingTarget(sample, at))).toMatchObject({ price: 8000, table: null, needsApproval: null });
     const newcomer = await signIn(await newPerson('New Comer'));
     expect((await newcomer.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: tableTarget(sample, at) })).body.methods).toEqual([{ method: 'CREDITS', balance: 0, enough: false }]);
   });

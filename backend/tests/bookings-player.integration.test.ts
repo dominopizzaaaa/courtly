@@ -5,7 +5,7 @@ import { releaseExpiredHolds } from '../src/bookings/ending.js';
 import { prisma } from '../src/db.js';
 import { grantCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
-import { balanceOf, clubHour, coachingTarget, newPerson, noticesTo, payFor, retryKey, tableTarget } from './helpers/bookings.js';
+import { balanceOf, clubHour, coachingTarget, newPerson, noticesTo, payFor, retryKey, storedMoveRequest, storedRequest, tableTarget } from './helpers/bookings.js';
 import { acceptCards, useFakeStripe } from './helpers/payments.js';
 import { signIn } from './helpers/session.js';
 
@@ -21,7 +21,7 @@ beforeAll(async () => {
 afterAll(() => prisma.$disconnect());
 
 const book = (agent: Agent, input: Partial<CreateBookingInput> & Pick<CreateBookingInput, 'target' | 'expectedPrice'>, slug = sample.club.slug) =>
-  agent.post(`/api/clubs/${slug}/bookings`).send({ method: 'CREDITS', idempotencyKey: retryKey(), ...input });
+  agent.post(`/api/clubs/${slug}/bookings`).send({ method: 'CREDITS', idempotencyKey: retryKey(), agreed: true, ...input });
 const booked = async (...args: Parameters<typeof book>) => {
   const response = await book(...args);
   if (response.status !== 201) throw new Error(`${response.status} ${JSON.stringify(response.body)}`);
@@ -281,72 +281,112 @@ describe('moving a table', () => {
 describe('1-1 coaching', () => {
   const ask = (at: string, method: 'CREDITS' | 'CARD' = 'CREDITS', agent = player) => booked(agent, { target: coachingTarget(sample, at), expectedPrice: 8000, method });
   const answer = (placeId: string, what: 'accept' | 'decline', body: object = {}) => coach.post(manage(`/places/${placeId}/${what}`)).send(body);
+  const coachHeard = async (title: string) => (await noticesTo(sample.coach.id)).filter(notice => notice.title === title).length;
   beforeEach(() => topUp(sample.player.id, 20_000));
 
-  it('holds table, coach and credits until the coach accepts', async () => {
+  it('is booked at once when the player has checked with the coach, and the coach is told', async () => {
     const before = await balanceOf(sample, sample.player.id);
     const { at } = clubHour(sample, day, 10);
-    const request = await ask(at);
-    expect(request).toMatchObject({ status: 'REQUESTED', coachName: 'Chen Coach', canMove: false, creditsBackNow: 8000, tables: [{ number: 1 }] });
+    // Owner decision, 2026-12-08: the tick replaces the coach's answer.
+    const unticked = await book(player, { target: coachingTarget(sample, at), expectedPrice: 8000, agreed: undefined });
+    expect([unticked.status, unticked.body.error]).toEqual([400, 'Please confirm you have checked this with your coach.']);
+    expect(await prisma.booking.count({ where: { businessId: sample.club.id, kind: 'COACHING', startAt: new Date(at) } })).toBe(0);
+    expect(await balanceOf(sample, sample.player.id)).toBe(before);
+
+    const quote = await player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: coachingTarget(sample, at) });
+    expect(quote.body.needsApproval).toBeNull();
+    const heard = await coachHeard('Pat Player booked 1-1 coaching with you');
+    const session = await ask(at);
+    expect(session).toMatchObject({ status: 'CONFIRMED', coachName: 'Chen Coach', canMove: true, creditsBackNow: 8000, tables: [{ number: 1 }], holdExpiresAt: null });
     expect(await balanceOf(sample, sample.player.id)).toBe(before - 8000);
     expect((await book(player, { target: coachingTarget(sample, at), expectedPrice: 8000 })).body.code).toBe('ALREADY_YOURS');
-    expect((await noticesTo(sample.coach.id)).at(-1)).toMatchObject({ type: 'REQUEST_RECEIVED', title: 'Pat Player asked for 1-1 coaching' });
-    const accepted = await answer(request.placeId, 'accept');
-    expect(accepted.body).toMatchObject({ places: [{ status: 'CONFIRMED' }], detailsHidden: false });
+    expect(await coachHeard('Pat Player booked 1-1 coaching with you')).toBe(heard + 1);
+    expect((await noticesTo(sample.player.id)).at(-1)).toMatchObject({ type: 'BOOKING_CONFIRMED' });
+    expect(await prisma.booking.findFirstOrThrow({ where: { places: { some: { id: session.placeId } } } })).toMatchObject({ coachPay: 5000, coachPayDue: true });
+  });
+  it('can start sooner than a coach used to need to answer', async () => {
+    // Within the two hours a coach once needed. Closed hours may still refuse it, never "too soon".
+    const soon = new Date(Date.now() + 60 * 60_000);
+    soon.setUTCMinutes(soon.getUTCMinutes() < 30 ? 30 : 60, 0, 0);
+    const answer = await player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: coachingTarget(sample, soon.toISOString()) });
+    expect(String(answer.body.error ?? '')).not.toMatch(/too soon/u);
+  });
+  it('by card reaches the coach once paid, and only once', async () => {
+    const title = 'Pat Player booked 1-1 coaching with you';
+    const heard = await coachHeard(title);
+    const held = await ask(clubHour(sample, day, 10).at, 'CARD');
+    expect(held).toMatchObject({ status: 'AWAITING_PAYMENT', orderId: expect.any(String) });
+    expect(await coachHeard(title)).toBe(heard);
+    expect(await payFor(held.placeId)).toBe('CONFIRMED');
+    expect(await payFor(held.placeId)).toBe('CONFIRMED');
+    expect(await coachHeard(title)).toBe(heard + 1);
+    // One never paid for is not news to a coach who never heard of it.
+    const unpaid = await ask(clubHour(sample, day, 12).at, 'CARD');
+    await prisma.place.update({ where: { id: unpaid.placeId }, data: { holdExpiresAt: new Date(Date.now() - 1) } });
+    await releaseExpiredHolds();
+    expect(await mine(player, unpaid.placeId)).toMatchObject({ status: 'CANCELLED' });
+    expect(await coachHeard('Pat Player did not pay in time')).toBe(0);
+  });
+  it('still answers requests made before 1-1s were booked at once', async () => {
+    const before = await balanceOf(sample, sample.player.id);
+    const request = await storedRequest(sample, sample.player.id, clubHour(sample, day, 10).at);
+    expect(await mine(player, request.placeId)).toMatchObject({ status: 'REQUESTED', canMove: false, creditsBackNow: 8000 });
+    expect((await answer(request.placeId, 'accept')).body).toMatchObject({ places: [{ status: 'CONFIRMED' }], detailsHidden: false });
     expect((await answer(request.placeId, 'accept')).status).toBe(409);
     expect((await noticesTo(sample.player.id)).at(-1)).toMatchObject({ type: 'REQUEST_ACCEPTED' });
-    expect(await prisma.booking.findFirstOrThrow({ where: { places: { some: { id: request.placeId } } } })).toMatchObject({ coachPay: 5000, coachPayDue: true });
-  });
-  it('gives everything back when declined or not answered', async () => {
-    const before = await balanceOf(sample, sample.player.id);
-    const declined = await ask(clubHour(sample, day, 10).at);
+    const declined = await storedRequest(sample, sample.player.id, clubHour(sample, day, 12).at);
     await answer(declined.placeId, 'decline', { reason: 'On leave' });
     expect(await mine(player, declined.placeId)).toMatchObject({ status: 'CANCELLED', cancelReason: 'On leave', lateCancel: false });
-    expect(await balanceOf(sample, sample.player.id)).toBe(before);
-    const ignored = await ask(clubHour(sample, day, 12).at);
-    expect(Date.parse(ignored.holdExpiresAt!) - Date.now()).toBeGreaterThan(23.9 * 3_600_000);
-    await prisma.place.update({ where: { id: ignored.placeId }, data: { holdExpiresAt: new Date(Date.now() - 1) } });
+    const ignored = await storedRequest(sample, sample.player.id, clubHour(sample, day, 14).at, 'CREDITS', { holdExpiresAt: new Date(Date.now() - 1) });
     expect((await answer(ignored.placeId, 'accept')).status).toBe(409);
     // Two sweeps at once return the credits once.
     await Promise.all([releaseExpiredHolds(), releaseExpiredHolds()]);
     expect(await mine(player, ignored.placeId)).toMatchObject({ status: 'CANCELLED' });
-    expect(await balanceOf(sample, sample.player.id)).toBe(before);
+    expect(await balanceOf(sample, sample.player.id)).toBe(before - 8000);
     expect((await noticesTo(sample.player.id)).map(notice => notice.type).slice(-2)).toEqual(['REQUEST_DECLINED', 'REQUEST_EXPIRED']);
   });
-  it('by card is paid after the coach accepts', async () => {
-    const before = await balanceOf(sample, sample.player.id);
-    const request = await ask(clubHour(sample, day, 10).at, 'CARD');
-    expect(request).toMatchObject({ status: 'REQUESTED', orderId: null, creditsBackNow: 0 });
+  it('by card, from before, is paid after the coach accepts, and the coach hears it was paid', async () => {
+    const request = await storedRequest(sample, sample.player.id, clubHour(sample, day, 10).at, 'CARD');
     await answer(request.placeId, 'accept');
-    const waiting = await mine(player, request.placeId);
-    expect(waiting).toMatchObject({ status: 'AWAITING_PAYMENT', orderId: expect.any(String) });
+    expect(await mine(player, request.placeId)).toMatchObject({ status: 'AWAITING_PAYMENT', orderId: expect.any(String) });
     expect((await noticesTo(sample.player.id)).at(-1)).toMatchObject({ type: 'PAYMENT_NEEDED' });
     expect(await payFor(request.placeId)).toBe('CONFIRMED');
     expect((await noticesTo(sample.coach.id)).at(-1)).toMatchObject({ title: 'Pat Player has paid' });
-    const unpaid = await ask(clubHour(sample, day, 12).at, 'CARD');
+    const unpaid = await storedRequest(sample, sample.player.id, clubHour(sample, day, 12).at, 'CARD');
     await answer(unpaid.placeId, 'accept');
     await prisma.place.update({ where: { id: unpaid.placeId }, data: { holdExpiresAt: new Date(Date.now() - 1) } });
     await releaseExpiredHolds();
     expect(await mine(player, unpaid.placeId)).toMatchObject({ status: 'CANCELLED' });
-    expect(await balanceOf(sample, sample.player.id)).toBe(before);
+    expect((await noticesTo(sample.coach.id)).at(-1)).toMatchObject({ title: 'Pat Player did not pay in time' });
   });
-  it('moves only when the coach accepts again', async () => {
+  it('moves at once when the player has checked with the coach, and the coach is told', async () => {
     const from = clubHour(sample, day, 10).at; const to = clubHour(sample, day, 15).at;
     const session = await ask(from);
-    await answer(session.placeId, 'accept');
-    const move = async () => player.post(`/api/me/bookings/${session.placeId}/move`).send(await reviewedMove(player, session.placeId, { startAt: to, expectedPrice: 8000 }));
-    expect((await move()).body).toMatchObject({ status: 'CONFIRMED', startAt: from, moveToStartAt: to, canMove: false });
-    expect((await move()).status).toBe(409);
+    const move = async (startAt: string, extra: object = { agreed: true }) => player.post(`/api/me/bookings/${session.placeId}/move`).send(await reviewedMove(player, session.placeId, { startAt, expectedPrice: 8000, ...extra }));
+    const unticked = await move(to, {});
+    expect([unticked.status, unticked.body.error]).toEqual([400, 'Please confirm you have checked this with your coach.']);
+    expect(await mine(player, session.placeId)).toMatchObject({ startAt: from });
+    const balance = await balanceOf(sample, sample.player.id);
+    expect((await move(to)).body).toMatchObject({ status: 'CONFIRMED', startAt: to, moveToStartAt: null, canMove: true, price: 8000 });
+    expect(await balanceOf(sample, sample.player.id)).toBe(balance);
+    expect((await noticesTo(sample.coach.id)).at(-1)).toMatchObject({ type: 'BOOKING_MOVED', title: 'Moved: 1-1 coaching' });
+    // A time that is gone is refused, and the session stays where it is.
+    await prisma.closure.create({ data: { outletId: sample.outlet.id, startAt: from, endAt: new Date(Date.parse(from) + 3_600_000) } });
+    expect((await move(from)).body.code).toBe('TIME_NOT_BOOKABLE');
+    await prisma.closure.deleteMany({ where: { outletId: sample.outlet.id } });
+    expect(await mine(player, session.placeId)).toMatchObject({ startAt: to });
+  });
+  it('still answers a move asked for before moves were at once', async () => {
+    const from = clubHour(sample, day, 10).at; const to = clubHour(sample, day, 15).at;
+    const session = await ask(from);
+    await storedMoveRequest(session.placeId, to);
+    expect(await mine(player, session.placeId)).toMatchObject({ startAt: from, moveToStartAt: to, canMove: false });
+    expect((await player.post(`/api/me/bookings/${session.placeId}/move`).send(await reviewedMove(player, session.placeId, { startAt: to, expectedPrice: 8000, agreed: true }))).status).toBe(409);
     await answer(session.placeId, 'decline', { reason: '' });
-    expect(await mine(player, session.placeId)).toMatchObject({ status: 'CONFIRMED', startAt: from, moveToStartAt: null });
-    await move();
+    expect(await mine(player, session.placeId)).toMatchObject({ startAt: from, moveToStartAt: null });
+    await storedMoveRequest(session.placeId, to);
     expect((await answer(session.placeId, 'accept')).body).toMatchObject({ startAt: to });
     expect(await mine(player, session.placeId)).toMatchObject({ status: 'CONFIRMED', startAt: to, moveToStartAt: null });
-    // The new time may be gone by the time the coach answers.
-    await player.post(`/api/me/bookings/${session.placeId}/move`).send(await reviewedMove(player, session.placeId, { startAt: from, expectedPrice: 8000 }));
-    await prisma.closure.create({ data: { outletId: sample.outlet.id, startAt: from, endAt: new Date(Date.parse(from) + 3_600_000) } });
-    expect((await answer(session.placeId, 'accept')).body.code).toBe('SLOT_TAKEN');
-    await prisma.closure.deleteMany({ where: { outletId: sample.outlet.id } });
   });
   it('never books one coach twice, even through two clubs at once', async () => {
     const other = await prisma.$transaction(tx => createSampleClub(tx));
@@ -362,7 +402,6 @@ describe('1-1 coaching', () => {
   it('pays the coach for a late cancellation unless the club says otherwise', async () => {
     const dueAfterLateCancel = async (hour: number) => {
       const session = await ask(clubHour(sample, day, hour).at);
-      await answer(session.placeId, 'accept');
       const booking = await prisma.booking.findFirstOrThrow({ where: { places: { some: { id: session.placeId } } } });
       await prisma.booking.update({ where: { id: booking.id }, data: { startAt: clubHour(sample, 1, hour).at, endAt: clubHour(sample, 1, hour + 1).at } });
       // One hour of notice is always too late for a limit of 48 hours.
@@ -376,6 +415,41 @@ describe('1-1 coaching', () => {
     await prisma.business.update({ where: { id: sample.club.id }, data: { payCoachForLateCancel: false } });
     expect(await dueAfterLateCancel(12)).toMatchObject({ status: 'CANCELLED', coachPayDue: false });
     await prisma.business.update({ where: { id: sample.club.id }, data: { payCoachForLateCancel: true } });
+  });
+});
+
+describe('a longer or shorter table', () => {
+  const moveTo = async (placeId: string, body: object) => player.post(`/api/me/bookings/${placeId}/move`).send(await reviewedMove(player, placeId, body));
+  const quoteMoving = async (placeId: string, target: object) => (await player.post(`/api/clubs/${sample.club.slug}/quote`).send({ target, moving: placeId })).body;
+  it('takes more credits for more time and gives some back for less, at the price the quote showed', async () => {
+    const person = await newPerson('Longer Table'); await topUp(person.id, 3000); const agent = await signIn(person);
+    const { at } = clubHour(sample, day, 10);
+    const table = await booked(agent, { target: tableTarget(sample, at), expectedPrice: 1200 });
+    const quoteFor = async (minutes: number) => (await agent.post(`/api/clubs/${sample.club.slug}/quote`).send({ target: tableTarget(sample, at, 0, minutes), moving: table.placeId })).body.price as number;
+    const move = async (body: object) => agent.post(`/api/me/bookings/${table.placeId}/move`).send(await reviewedMove(agent, table.placeId, body));
+    const longer = await quoteFor(120);
+    expect(longer).toBe(2400);
+    expect((await move({ startAt: at, minutes: 120, expectedPrice: 1200 })).body.code).toBe('QUOTE_CHANGED');
+    expect((await move({ startAt: at, minutes: 120, expectedPrice: longer })).body).toMatchObject({ startAt: at, endAt: clubHour(sample, day, 12).at, price: longer });
+    expect(await balanceOf(sample, person.id)).toBe(3000 - longer);
+    const shorter = await quoteFor(60);
+    expect((await move({ startAt: at, minutes: 60, expectedPrice: shorter })).body).toMatchObject({ endAt: clubHour(sample, day, 11).at, price: shorter });
+    expect(await balanceOf(sample, person.id)).toBe(3000 - shorter);
+    // Not enough credits for the longest one: nothing changes.
+    const longest = await quoteFor(180);
+    expect(longest - shorter).toBeGreaterThan(3000 - shorter);
+    expect((await move({ startAt: at, minutes: 180, expectedPrice: longest })).body.code).toBe('NOT_ENOUGH_CREDITS');
+    expect(await mine(agent, table.placeId)).toMatchObject({ endAt: clubHour(sample, day, 11).at, price: shorter });
+  });
+  it('keeps to the club’s longest booking and its table’s free time', async () => {
+    await topUp(sample.player.id, 5000);
+    const { at } = clubHour(sample, day, 10);
+    const table = await booked(player, { target: tableTarget(sample, at, 4), expectedPrice: 1400 });
+    expect((await moveTo(table.placeId, { startAt: at, minutes: sample.club.maxBookingMinutes + 30, tableId: sample.tables[4]!.id, expectedPrice: 0 })).status).toBe(400);
+    const neighbour = await newPerson('Next Hour'); await topUp(neighbour.id, 5000);
+    await booked(await signIn(neighbour), { target: tableTarget(sample, clubHour(sample, day, 11).at, 4), expectedPrice: 1400 });
+    expect((await quoteMoving(table.placeId, tableTarget(sample, at, 4, 120))).code).toBe('SLOT_TAKEN');
+    expect((await moveTo(table.placeId, { startAt: at, minutes: 120, tableId: sample.tables[4]!.id, expectedPrice: 2800 })).body.code).toBe('SLOT_TAKEN');
   });
 });
 
@@ -454,7 +528,6 @@ describe('what a person already has', () => {
     const slots = async (moving?: string) => (await player.get(`/api/public/clubs/${sample.club.slug}/coaching-slots`)
       .query({ coachingTypeId: sample.coachingType.id, memberId: sample.coachMember.id, outletId: sample.outlet.id, date, ...(moving && { moving }) })).body.slots.map((slot: { startAt: string }) => slot.startAt);
     const session = await booked(player, { target: coachingTarget(sample, at), expectedPrice: 8000 });
-    await coach.post(manage(`/places/${session.placeId}/accept`)).send({});
     expect(await slots()).not.toContain(later);
     expect(await slots(session.placeId)).toContain(later);
     // Only the person whose booking it is.

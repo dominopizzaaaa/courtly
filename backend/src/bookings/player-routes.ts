@@ -24,11 +24,11 @@ const target = z.discriminatedUnion('kind', [
 ]).refine(value => value.kind !== 'COACHING' || oneCoachingLength(value), 'Choose one coaching length.') satisfies z.ZodType<BookingTarget, unknown>;
 
 const create = z.object({
-  target, method: z.enum(['CREDITS', 'CARD', 'PASS', 'BUNDLE']), passId: id.optional(), bundlePurchaseId: id.optional(), expectedPrice: bookingCents, guest: guest.optional(), idempotencyKey: z.string().min(8).max(100),
+  target, method: z.enum(['CREDITS', 'CARD', 'PASS', 'BUNDLE']), passId: id.optional(), bundlePurchaseId: id.optional(), expectedPrice: bookingCents, guest: guest.optional(), idempotencyKey: z.string().min(8).max(100), agreed: z.boolean().optional(),
 }).strict() satisfies z.ZodType<CreateBookingInput, unknown>;
 const revision = z.string().min(1).max(128);
 const cancel = z.object({ revision, expectedCreditsBack: cents, expectedLateCancel: z.boolean() }).strict() satisfies z.ZodType<CancelBookingInput, unknown>;
-const move = z.object({ revision, startAt: instant, tableId: id.nullable().optional(), expectedPrice: bookingCents }).strict() satisfies z.ZodType<MoveBookingInput, unknown>;
+const move = z.object({ revision, startAt: instant, tableId: id.nullable().optional(), minutes: minutes.optional(), expectedPrice: bookingCents, agreed: z.boolean().optional() }).strict() satisfies z.ZodType<MoveBookingInput, unknown>;
 
 const mine = async (userId: string, placeId: string): Promise<MyBooking> => {
   const { booking, place } = await myPlace(userId, placeId);

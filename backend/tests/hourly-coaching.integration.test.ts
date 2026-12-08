@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '../src/db.js';
 import { grantCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
-import { reviewedCancellation } from './helpers/booking-review.js';
-import { balanceOf, clubHour, retryKey } from './helpers/bookings.js';
+import { reviewedCancellation, reviewedMove } from './helpers/booking-review.js';
+import { balanceOf, clubHour, newPerson, noticesTo, retryKey } from './helpers/bookings.js';
 import { signIn } from './helpers/session.js';
 
 type Agent = Awaited<ReturnType<typeof signIn>>;
@@ -72,9 +72,9 @@ describe('hourly 1-1 coaching', () => {
   it('books 90 minutes at the hourly price and stores the coach’s hourly pay', async () => {
     const before = await balanceOf(sample, sample.player.id);
     const booked = (await player.post(`${club}/bookings`).send({
-      target: hourly(clubHour(sample, 6, 10).at), method: 'CREDITS', expectedPrice: 12_000, idempotencyKey: retryKey(),
+      target: hourly(clubHour(sample, 6, 10).at), method: 'CREDITS', expectedPrice: 12_000, idempotencyKey: retryKey(), agreed: true,
     }).expect(201)).body;
-    expect(booked).toMatchObject({ status: 'REQUESTED', method: 'CREDITS', price: 12_000 });
+    expect(booked).toMatchObject({ status: 'CONFIRMED', method: 'CREDITS', price: 12_000 });
     const place = await bookingOf(booked.placeId);
     expect(place.price).toBe(12_000);
     expect(lengthOf(place.booking)).toBe(90);
@@ -83,7 +83,7 @@ describe('hourly 1-1 coaching', () => {
 
     // A stale price is refused rather than charged.
     await player.post(`${club}/bookings`).send({
-      target: hourly(clubHour(sample, 9, 10).at), method: 'CREDITS', expectedPrice: 8000, idempotencyKey: retryKey(),
+      target: hourly(clubHour(sample, 9, 10).at), method: 'CREDITS', expectedPrice: 8000, idempotencyKey: retryKey(), agreed: true,
     }).expect(409);
   });
 
@@ -117,10 +117,10 @@ describe('hourly 1-1 coaching', () => {
     const before = await balanceOf(sample, sample.player.id);
     const key = retryKey();
     const book = () => player.post(`${club}/bookings`).send({
-      target: hourly(clubHour(sample, 7, 10).at), method: 'BUNDLE', bundlePurchaseId, expectedPrice: 12_000, idempotencyKey: key,
+      target: hourly(clubHour(sample, 7, 10).at), method: 'BUNDLE', bundlePurchaseId, expectedPrice: 12_000, idempotencyKey: key, agreed: true,
     }).expect(201);
     const booked = (await book()).body;
-    expect(booked).toMatchObject({ status: 'REQUESTED', method: 'BUNDLE', price: 0 });
+    expect(booked).toMatchObject({ status: 'CONFIRMED', method: 'BUNDLE', price: 0 });
     expect((await book()).body.placeId).toBe(booked.placeId);
     expect(await remainingMinutes()).toBe(BUNDLE.minutes - 90);
     const place = await bookingOf(booked.placeId);
@@ -143,14 +143,14 @@ describe('hourly 1-1 coaching', () => {
     expect((await quote(60)).body.methods).toContainEqual(expect.objectContaining({ method: 'BUNDLE', purchaseId: bundlePurchaseId, remainingMinutes: 60 }));
 
     const refused = await player.post(`${club}/bookings`).send({
-      target: hourly(startAt, 90), method: 'BUNDLE', bundlePurchaseId, expectedPrice: 12_000, idempotencyKey: retryKey(),
+      target: hourly(startAt, 90), method: 'BUNDLE', bundlePurchaseId, expectedPrice: 12_000, idempotencyKey: retryKey(), agreed: true,
     }).expect(409);
     expect(refused.body).toMatchObject({ code: 'QUOTE_CHANGED' });
     expect(await remainingMinutes()).toBe(60);
     expect(await prisma.place.count({ where: { bundlePurchaseId, status: { not: 'CANCELLED' } } })).toBe(0);
 
     const fits = (await player.post(`${club}/bookings`).send({
-      target: hourly(startAt, 60), method: 'BUNDLE', bundlePurchaseId, expectedPrice: 8000, idempotencyKey: retryKey(),
+      target: hourly(startAt, 60), method: 'BUNDLE', bundlePurchaseId, expectedPrice: 8000, idempotencyKey: retryKey(), agreed: true,
     }).expect(201)).body;
     expect(await remainingMinutes()).toBe(0);
     expect(await bookingOf(fits.placeId)).toMatchObject({ bundleMinutesUsed: 60, booking: { coachPay: 6000, coachHourlyPay: ONE_TO_ONE_PAY } });
@@ -229,5 +229,98 @@ describe('hourly 1-1 coaching', () => {
       coachTierName: 'Hourly tier', hourlyPay: { oneToOne: saved.oneToOneHourlyPay, group: GROUP_PAY },
     });
     expect(saved.oneToOneHourlyPay).not.toBeNull();
+  });
+});
+
+/** Owner decision, 2026-12-08: players move a 1-1 at once and may change its length;
+ * a coach may change the length of their own. */
+describe('moving an hourly 1-1', () => {
+  let coach: Agent;
+  const RATE = 5000;
+  beforeAll(async () => {
+    coach = await signIn(sample.coach);
+    await prisma.clubMember.update({ where: { id: sample.coachMember.id }, data: { oneToOneHourlyPay: RATE } });
+  });
+  const book = async (startAt: string, minutes: number, expectedPrice: number, extra: object = {}) => (await player.post(`${club}/bookings`).send({
+    target: hourly(startAt, minutes), method: 'CREDITS', expectedPrice, idempotencyKey: retryKey(), agreed: true, ...extra,
+  }).expect(201)).body as { placeId: string };
+  const quoteMoving = (placeId: string, startAt: string, minutes: number) => player.post(`${club}/quote`).send({ target: hourly(startAt, minutes), moving: placeId });
+  const move = async (placeId: string, body: object) => player.post(`/api/me/bookings/${placeId}/move`).send(await reviewedMove(player, placeId, { agreed: true, ...body }));
+
+  it('makes it longer or shorter at once, at the price its quote showed, and tells the coach', async () => {
+    const at = clubHour(sample, 10, 10).at; const later = clubHour(sample, 10, 14).at;
+    const session = await book(at, 60, 8000);
+    const before = await balanceOf(sample, sample.player.id);
+    const longer = (await quoteMoving(session.placeId, at, 120).expect(200)).body;
+    expect(longer.price).toBe(16_000);
+    const lengthened = await move(session.placeId, { startAt: at, minutes: 120, expectedPrice: longer.price });
+    expect(lengthened.status).toBe(200);
+    expect(lengthened.body).toMatchObject({ startAt: at, price: 16_000, status: 'CONFIRMED' });
+    expect(await balanceOf(sample, sample.player.id)).toBe(before - 8000);
+    const place = await bookingOf(session.placeId);
+    expect(lengthOf(place.booking)).toBe(120);
+    expect(place.booking).toMatchObject({ coachHourlyPay: RATE, coachPay: 10_000 });
+    expect((await noticesTo(sample.coach.id)).at(-1)).toMatchObject({ type: 'BOOKING_MOVED' });
+
+    // Shorter and later: the difference comes back as credits.
+    const shorter = (await quoteMoving(session.placeId, later, 60).expect(200)).body;
+    expect(shorter.price).toBe(8000);
+    expect((await move(session.placeId, { startAt: later, minutes: 60, expectedPrice: shorter.price })).body).toMatchObject({ startAt: later, price: 8000 });
+    expect(await balanceOf(sample, sample.player.id)).toBe(before);
+    expect((await bookingOf(session.placeId)).booking).toMatchObject({ coachPay: 5000 });
+  });
+  it('keeps its price when it keeps its length, and charges today’s price for a new one', async () => {
+    const at = clubHour(sample, 11, 10).at;
+    const session = await book(at, 60, 8000);
+    await prisma.coachTier.update({ where: { id: tierId }, data: { hourlyPrice: 9000 } });
+    try {
+      expect((await quoteMoving(session.placeId, clubHour(sample, 11, 12).at, 60).expect(200)).body.price).toBe(8000);
+      const resized = (await quoteMoving(session.placeId, at, 90).expect(200)).body;
+      expect(resized.price).toBe(13_500);
+      expect((await move(session.placeId, { startAt: at, minutes: 90, expectedPrice: 12_000 })).body).toMatchObject({ code: 'QUOTE_CHANGED', price: 13_500 });
+      expect((await move(session.placeId, { startAt: at, minutes: 90, expectedPrice: resized.price })).body).toMatchObject({ price: 13_500 });
+    } finally { await prisma.coachTier.update({ where: { id: tierId }, data: { hourlyPrice: HOURLY_PRICE } }); }
+  });
+  it('refuses a move the player has not checked with the coach', async () => {
+    const at = clubHour(sample, 12, 10).at;
+    const session = await book(at, 60, 8000);
+    const unticked = await move(session.placeId, { startAt: at, minutes: 90, expectedPrice: 12_000, agreed: false });
+    expect([unticked.status, unticked.body.error]).toEqual([400, 'Please confirm you have checked this with your coach.']);
+    expect(lengthOf((await bookingOf(session.placeId)).booking)).toBe(60);
+  });
+  it('keeps the length of a session paid from a bundle', async () => {
+    await prisma.coachingBundlePurchase.update({ where: { id: bundlePurchaseId }, data: { remainingMinutes: 600 } });
+    const at = clubHour(sample, 13, 10).at;
+    const session = await book(at, 60, 8000, { method: 'BUNDLE', bundlePurchaseId });
+    expect((await quoteMoving(session.placeId, at, 90)).status).toBe(409);
+    const refused = await move(session.placeId, { startAt: at, minutes: 90, expectedPrice: 0 });
+    expect([refused.status, refused.body.error]).toEqual([409, 'Keep the length of a session paid for with a coaching bundle.']);
+    const later = clubHour(sample, 13, 12).at;
+    expect((await quoteMoving(session.placeId, later, 60).expect(200)).body.price).toBe(0);
+    expect((await move(session.placeId, { startAt: later, expectedPrice: 0 })).body).toMatchObject({ startAt: later, price: 0 });
+    expect(await remainingMinutes()).toBe(600 - 60);
+  });
+  it('lets a coach change the length of their own 1-1, and nobody else’s', async () => {
+    const at = clubHour(sample, 14, 10).at;
+    const session = await book(at, 60, 8000);
+    const { booking } = await bookingOf(session.placeId);
+    const tableIds = [(await prisma.bookingTable.findFirstOrThrow({ where: { bookingId: booking.id } })).tableId];
+    await coach.post(`${manage}/bookings/${booking.id}/move`).send({ startAt: at, minutes: 90, tableIds, series: false }).expect(200);
+    const after = await bookingOf(session.placeId);
+    expect(lengthOf(after.booking)).toBe(90);
+    // A coach's or the desk's move leaves what the player paid as it was.
+    expect(after).toMatchObject({ price: 8000, booking: { coachHourlyPay: RATE, coachPay: 7500 } });
+    expect((await noticesTo(sample.player.id)).at(-1)).toMatchObject({ type: 'BOOKING_MOVED' });
+
+    const other = await newPerson('Olive Othercoach');
+    const otherMember = await prisma.clubMember.create({ data: { businessId: sample.club.id, userId: other.id, isCoach: true } });
+    const staffBook = async (input: object) => (await owner.post(`${manage}/bookings`).send({
+      outletId: sample.outlet.id, tableIds: [sample.tables[3]!.id], weeks: 1, notes: '', for: { userId: sample.player.id }, method: 'FREE', ...input,
+    }).expect(201)).body.bookings[0].id as string;
+    const theirs = await staffBook({ kind: 'COACHING', coachingTypeId: sample.coachingType.id, memberId: otherMember.id, startAt: clubHour(sample, 14, 14).at });
+    const table = await staffBook({ kind: 'TABLE', minutes: 60, startAt: clubHour(sample, 14, 16).at });
+    for (const [id, startAt] of [[theirs, clubHour(sample, 14, 14).at], [table, clubHour(sample, 14, 16).at]] as const) {
+      expect((await coach.post(`${manage}/bookings/${id}/move`).send({ startAt, minutes: 90, tableIds: [sample.tables[3]!.id], series: false })).status).toBe(403);
+    }
   });
 });

@@ -9,7 +9,7 @@ import { asyncRoute, HttpError } from '../http.js';
 import { addDays, coachingStarts, dayWindow, hasTableStart, isBookableDate, livePlace, loadCommitments, loadOutletTimes, plus, tableStarts } from './availability.js';
 import { classSessionInclude, classSessionJson } from './json.js';
 import { coachingLength, date, days, id, minutes, oneCoachingLength, optionalId } from './input.js';
-import { assertBookableLength, coachingPlan, movingPlace } from './target.js';
+import { assertBookableLength, coachingPlan, movedCoachingTerms, movingPlace } from './target.js';
 
 /** Live times on a club's page. Nothing here needs a sign-in. */
 export const bookingsPublicRouter = Router();
@@ -73,12 +73,13 @@ bookingsPublicRouter.get('/clubs/:slug/coaching-slots', requireLiveClub, optiona
     .refine(oneCoachingLength, 'Choose one coaching length.').parse(req.query);
   const now = new Date();
   const own = await movingPlace(prisma, club, viewerOf(req), query.moving);
-  const booked = own?.coaching;
-  const matches = booked && booked.memberId === query.memberId && booked.outletId === query.outletId
-    && booked.typeId === (query.coachingTypeId ?? null) && (query.minutes === undefined || booked.minutes === query.minutes);
-  if (!matches && query.minutes !== undefined && query.minutes > club.maxBookingMinutes) throw new HttpError(400, 'Choose a shorter coaching session.');
-  const plan = matches ? { ...booked, coach: { userId: booked.userId } } : await coachingPlan(prisma, club, query);
-  const options = { now, ignoreBookingIds: matches && own ? [own.bookingId] : [] };
+  // The session being moved keeps its coach and kind; its price is the one the move would take.
+  const booked = own?.coaching && own.coaching.memberId === query.memberId && own.coaching.outletId === query.outletId ? own.coaching : undefined;
+  if (!booked && query.minutes !== undefined && query.minutes > club.maxBookingMinutes) throw new HttpError(400, 'Choose a shorter coaching session.');
+  const plan = booked
+    ? { ...await movedCoachingTerms(prisma, club, booked, query.minutes ?? booked.minutes), tierId: booked.tierId, coach: { userId: booked.userId } }
+    : await coachingPlan(prisma, club, query);
+  const options = { now, ignoreBookingIds: own ? [own.bookingId] : [] };
   /** Free starts for each date, from one load of the whole stretch. */
   const startsOn = async (dates: string[]) => {
     const window = { startAt: dayWindow(club, dates[0]!).startAt, endAt: plus(dayWindow(club, dates.at(-1)!).endAt, plan.minutes) };

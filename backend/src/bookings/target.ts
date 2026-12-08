@@ -1,4 +1,4 @@
-import type { Business, ClassType, CoachTier, CoachingType, User } from '@prisma/client';
+import type { Business, ClassType, CoachTier, CoachingType, PaymentMethod, Place, Prisma, User } from '@prisma/client';
 import type { BookingTarget, Quote } from '../contract.js';
 import { clubWhen } from '../club-time.js';
 import { HttpError, slotTaken } from '../http.js';
@@ -41,13 +41,11 @@ export const notBookable = (message: string) => new HttpError(409, message, { co
 export const closedThen = () => notBookable('The club is closed then. Please pick another time.');
 
 /** Say why a player cannot start then. Staff skip this. */
-export function assertBookableTime(club: Business, startAt: Date, now: Date, needsAnswer = false) {
-  if (isBookableTime(club, startAt, now, needsAnswer)) return;
+export function assertBookableTime(club: Business, startAt: Date, now: Date) {
+  if (isBookableTime(club, startAt, now)) return;
   if (!isOnGrid(club, startAt)) throw new HttpError(400, `Start times are every ${SLOT_MINUTES} minutes.`);
   if (startAt <= now) throw notBookable('That time has already started. Please pick another.');
-  if (startAt < earliestStart(club, now, needsAnswer)) {
-    throw notBookable(needsAnswer ? 'That is too soon for the coach to answer. Please pick a later time, or contact the club.' : 'That is too soon to book online. Please pick a later time, or contact the club.');
-  }
+  if (startAt < earliestStart(club, now)) throw notBookable('That is too soon to book online. Please pick a later time, or contact the club.');
   throw notBookable(`You can book up to ${club.advanceDays} days ahead. Please pick an earlier date.`);
 }
 export function assertBookableLength(club: Business, minutes: number) {
@@ -64,39 +62,71 @@ export function assertBookableLength(club: Business, minutes: number) {
 export async function decide(db: Db, club: Business, user: Pick<User, 'id'>, target: BookingTarget, now: Date, moving?: Moving): Promise<Decision> {
   try { return await decideTarget(db, club, user, target, now, moving); }
   catch (error) {
-    if (error instanceof HttpError && (error.details.code === 'SLOT_TAKEN' || error.details.code === 'TIME_NOT_BOOKABLE')) await assertNotAlreadyTheirs(db, club, user, target, now);
+    // A move onto another booking of theirs is simply onto a taken time.
+    if (!moving && error instanceof HttpError && (error.details.code === 'SLOT_TAKEN' || error.details.code === 'TIME_NOT_BOOKABLE')) await assertNotAlreadyTheirs(db, club, user, target, now);
     throw error;
   }
 }
 
 /** The booking a person is moving. It does not stand in its own way. `keepTier`
  * is set for one the club made free: its player may take it to any free time,
- * but only on that kind of table. Staff move it anywhere. */
+ * but only on that kind of table. Staff move it anywhere. `method` and `price`
+ * are the place's, because what a move costs starts from them. */
 export type Moving = { placeId: string; bookingId: string; tableIds: string[]; cancelHours: number | null; keepTier: { id: string; name: string } | null;
-  coaching?: { typeId: string | null; outletId: string; memberId: string; userId: string; minutes: number; tierId: string | null; price: number };
+  method: PaymentMethod; price: number; minutes: number;
+  coaching?: { typeId: string | null; outletId: string; memberId: string; userId: string; minutes: number; tierId: string | null; price: number; coachPay: number; coachHourlyPay: number | null; bundle: boolean };
 };
+const movingBookingSelect = {
+  kind: true, startAt: true, endAt: true, outletId: true, coachMemberId: true, coachUserId: true, coachingTypeId: true, coachPay: true, coachHourlyPay: true,
+  coachingType: { select: { tierId: true } }, tables: { select: { tableId: true, table: { select: { tierId: true, tier: { select: { name: true } } } } }, orderBy: { table: { number: 'asc' } } },
+} satisfies Prisma.BookingSelect;
+type MovingBooking = Prisma.BookingGetPayload<{ select: typeof movingBookingSelect }>;
 export async function movingPlace(db: Db, club: Business, userId: string | undefined, placeId: string | null | undefined): Promise<Moving | undefined> {
   const place = userId && placeId ? await db.place.findFirst({
     where: { id: placeId, userId, businessId: club.id, status: 'CONFIRMED' },
-    select: { id: true, bookingId: true, cancelHours: true, method: true, price: true, booking: { select: {
-      kind: true, startAt: true, endAt: true, outletId: true, coachMemberId: true, coachUserId: true, coachingTypeId: true,
-      coachingType: { select: { tierId: true } }, tables: { select: { tableId: true, table: { select: { tier: { select: { id: true, name: true } } } } }, orderBy: { table: { number: 'asc' } } } } } },
+    select: { id: true, bookingId: true, cancelHours: true, method: true, price: true, booking: { select: movingBookingSelect } },
   }) : null;
-  return place ? {
-    placeId: place.id, bookingId: place.bookingId, tableIds: place.booking.tables.map(row => row.tableId), cancelHours: place.cancelHours,
-    keepTier: keptTier(place.method, place.booking.kind, place.booking.tables[0]?.table.tier),
-    ...(place.booking.kind === 'COACHING' && place.booking.coachMemberId && place.booking.coachUserId && { coaching: {
-      typeId: place.booking.coachingTypeId, outletId: place.booking.outletId, memberId: place.booking.coachMemberId, userId: place.booking.coachUserId,
-      minutes: (place.booking.endAt.getTime() - place.booking.startAt.getTime()) / MINUTE,
-      tierId: place.booking.coachingType?.tierId ?? null, price: place.price,
+  return place ? movingOf(place.booking, place) : undefined;
+}
+/** The same, from a booking already read under its locks. */
+export function movingOf(booking: MovingBooking, place: Pick<Place, 'id' | 'bookingId' | 'cancelHours' | 'method' | 'price'>): Moving {
+  const minutes = (booking.endAt.getTime() - booking.startAt.getTime()) / MINUTE;
+  const first = booking.tables[0]?.table;
+  return {
+    placeId: place.id, bookingId: place.bookingId, tableIds: booking.tables.map(row => row.tableId), cancelHours: place.cancelHours,
+    keepTier: keptTier(place.method, booking.kind, first && { id: first.tierId, name: first.tier.name }), method: place.method, price: place.price, minutes,
+    ...(booking.kind === 'COACHING' && booking.coachMemberId && booking.coachUserId && { coaching: {
+      typeId: booking.coachingTypeId, outletId: booking.outletId, memberId: booking.coachMemberId, userId: booking.coachUserId, minutes,
+      tierId: booking.coachingType?.tierId ?? null, price: place.price, coachPay: booking.coachPay, coachHourlyPay: booking.coachHourlyPay, bundle: place.method === 'BUNDLE',
     } }),
-  } : undefined;
+  };
 }
 /** The one owner of "a free booking keeps to its kind of table". */
 export const keptTier = (method: string, kind: string, tier: { id: string; name: string } | undefined) =>
   method === 'FREE' && kind === 'TABLE' && tier ? { id: tier.id, name: tier.name } : null;
 export const freeKeepsKind = (tier: { name: string }) =>
   new HttpError(409, `This booking was made free by the club, so it stays on a ${tier.name} table. Ask the club to move it to another kind.`, { code: 'FREE_KEEPS_KIND' });
+/** A membership or a booking the club made free stays free wherever it moves. */
+export const movesFree = (method: PaymentMethod) => method === 'PASS' || method === 'FREE';
+
+/**
+ * What a player's 1-1 costs and pays once moved (owner decision, 2026-12-08). The
+ * quote and the move both ask this, so the price shown is the price taken. Keeping
+ * its length keeps its price and pay. A new length costs what booking it would
+ * now, and the coach is paid the rate recorded on the booking for it. A bundle
+ * paid for its length, and an old session type is one length only.
+ */
+export async function movedCoachingTerms(db: Db, club: Business, booked: NonNullable<Moving['coaching']>, minutes: number) {
+  if (minutes === booked.minutes) return { minutes, price: booked.price, coachPay: booked.coachPay, coachHourlyPay: booked.coachHourlyPay };
+  if (booked.bundle) throw new HttpError(409, 'Keep the length of a session paid for with a coaching bundle.');
+  if (booked.typeId) throw new HttpError(409, 'This kind of session keeps its length. Cancel it and book a new one to change how long it is.');
+  if (minutes > club.maxBookingMinutes) throw new HttpError(400, 'Choose a shorter coaching session.');
+  const plan = await coachingPlan(db, club, { memberId: booked.memberId, minutes });
+  return {
+    minutes, price: plan.price, coachHourlyPay: booked.coachHourlyPay,
+    coachPay: booked.coachHourlyPay !== null ? hourlyAmount(booked.coachHourlyPay, minutes) : booked.coachPay,
+  };
+}
 
 /** Someone who goes back from the payment page must not read that a stranger
  * took their table: it is held for them. */
@@ -126,7 +156,8 @@ async function decideTarget(db: Db, club: Business, user: Pick<User, 'id'>, targ
   const startAt = new Date(target.startAt);
   if (target.kind === 'TABLE') {
     const { minutes } = target;
-    assertBookableLength(club, minutes);
+    // A length staff chose may stay as it is; a new one keeps to the club's limits.
+    if (minutes !== moving?.minutes) assertBookableLength(club, minutes);
     assertBookableTime(club, startAt, now);
     const endAt = plus(startAt, minutes);
     const times = await loadOutletTimes(db, club, target.outletId, { startAt, endAt }, options);
@@ -142,17 +173,31 @@ async function decideTarget(db: Db, club: Business, user: Pick<User, 'id'>, targ
       if (target.tableId && !times.tables.some(candidate => candidate.id === target.tableId)) throw new HttpError(404, 'Table not found');
       throw slotTaken(target.tableId ? 'That table was just taken. Please pick another.' : 'Every table is taken then. Please pick another time.');
     }
-    return { kind: 'TABLE', price: listPrice(club, [table], startAt, minutes), startAt, endAt, outletId: target.outletId, needsApproval: null, table, minutes };
+    // A move's price is what moving charges, so the quote shows what the move takes.
+    const price = moving && movesFree(moving.method) ? 0 : listPrice(club, [table], startAt, minutes);
+    return { kind: 'TABLE', price, startAt, endAt, outletId: target.outletId, needsApproval: null, table, minutes };
   }
-  if (target.minutes !== undefined && target.minutes > club.maxBookingMinutes) {
+  // The player has checked with the coach, so a 1-1 is booked at once (owner decision, 2026-12-08).
+  const booked = moving?.coaching && moving.coaching.memberId === target.memberId && moving.coaching.outletId === target.outletId ? moving.coaching : undefined;
+  if (!booked && target.minutes !== undefined && target.minutes > club.maxBookingMinutes) {
     throw new HttpError(400, 'Choose a shorter coaching session.');
   }
-  const { type, coach, minutes, tierId, price, coachPay, coachHourlyPay } = await coachingPlan(db, club, target);
+  const { type, coach, minutes, tierId, price, coachPay, coachHourlyPay } = booked ? await movedCoaching(db, club, booked, target.minutes ?? booked.minutes) : await coachingPlan(db, club, target);
   if (coach.userId === user.id) throw new HttpError(400, 'You can’t book a session with yourself.');
-  assertBookableTime(club, startAt, now, true);
+  assertBookableTime(club, startAt, now);
   const endAt = plus(startAt, minutes);
-  const table = await freeCoachingTable(db, club, { outletId: target.outletId, coachUserId: coach.userId, coachName: coach.name, startAt, endAt, minutes, tierId }, { ...options, google: true });
-  return { kind: 'COACHING', price, coachPay, coachHourlyPay, minutes, startAt, endAt, outletId: target.outletId, needsApproval: 'COACH', table, coachingType: type, coach };
+  const table = await freeCoachingTable(db, club, { outletId: target.outletId, coachUserId: coach.userId, coachName: coach.name, startAt, endAt, minutes, tierId }, { ...options, preferTableId: moving?.tableIds[0], google: true });
+  return { kind: 'COACHING', price, coachPay, coachHourlyPay, minutes, startAt, endAt, outletId: target.outletId, needsApproval: null, table, coachingType: type, coach };
+}
+/** A 1-1 being moved keeps its coach, its kind of table and, unless its length changes, its price. */
+async function movedCoaching(db: Db, club: Business, booked: NonNullable<Moving['coaching']>, minutes: number) {
+  const [terms, coach, type] = await Promise.all([
+    movedCoachingTerms(db, club, booked, minutes),
+    coachById(db, club, booked.memberId),
+    // An old session type may have been archived since; the booking still names it.
+    booked.typeId ? db.coachingType.findFirst({ where: { id: booked.typeId, businessId: club.id } }) : null,
+  ]);
+  return { ...terms, coach, type, tierId: booked.tierId };
 }
 
 /** What "any free table" means. A move keeps the table it has when that is free

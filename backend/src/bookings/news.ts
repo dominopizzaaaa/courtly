@@ -53,8 +53,20 @@ export const tellConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace, mo
 export const tellCoachConfirmed = (tx: Tx, booking: FullBooking, place: FullPlace) => toTeam(tx, booking, coachOf(booking, null), {
   type: 'BOOKING_CONFIRMED', title: `${playerName(place)} has paid`, body: `${kindName(booking)}, ${where(booking)}, is confirmed.`, email: { key: `coach-confirmed:${place.id}` },
 });
+/** A player booked a 1-1 after checking with the coach, so the coach only needs to
+ * know (owner decision, 2026-12-08). Sent once it is booked: at once with credits
+ * or a bundle, after payment by card. */
+export const tellCoachBooked = (tx: Tx, booking: FullBooking, place: FullPlace) => toTeam(tx, booking, coachOf(booking, place.userId), {
+  type: 'BOOKING_CONFIRMED', title: `${playerName(place)} booked ${kindName(booking)} with you`, body: `${where(booking)}.`,
+  email: { key: `coach-booked:${place.id}` }, onlyWhile: { placeId: place.id, status: ['CONFIRMED'], startAt: booking.startAt.toISOString() },
+});
+/** Whether the coach or the desk said yes to this booking as a request. Only
+ * requests made before 2026-12-08 were, and their coach already knows of them. */
+export const wasAccepted = async (tx: Tx, booking: FullBooking) =>
+  Boolean(await tx.businessAuditEvent.findFirst({ where: { businessId: booking.businessId, action: 'BOOKING_ACCEPTED', resourceType: 'Booking', resourceId: booking.id }, select: { id: true } }));
 
-/** Someone has to say yes: the coach for a 1-1, the booking desk for a class. */
+/** Someone has to say yes: the booking desk for a class that asks for it. (A 1-1
+ * asked its coach until 2026-12-08; nothing new does.) */
 export async function tellRequested(tx: Tx, booking: FullBooking, place: FullPlace) {
   const desk = await teamWith(tx, booking.businessId, 'BOOKINGS', place.userId);
   const coach = coachOf(booking, place.userId);
@@ -88,7 +100,8 @@ export async function tellUnpaid(tx: Tx, booking: FullBooking, place: FullPlace)
   await toPlayer(tx, booking, place, {
     type: 'BOOKING_CANCELLED', title: `Released: ${bookingName(booking)}`, body: `${where(booking)} was not paid for in time.`, email: booking.kind === 'COACHING' ? { key: `unpaid:${place.id}` } : null,
   });
-  if (booking.kind === 'COACHING') await toTeam(tx, booking, coachOf(booking, null), {
+  // A 1-1 paid by card reaches its coach only once paid, unless the coach accepted it as a request.
+  if (booking.kind === 'COACHING' && await wasAccepted(tx, booking)) await toTeam(tx, booking, coachOf(booking, null), {
     type: 'BOOKING_CANCELLED', title: `${playerName(place)} did not pay in time`, body: `${kindName(booking)}, ${where(booking)}, is released.`, email: { key: `coach-unpaid:${place.id}` },
   });
 }
@@ -128,10 +141,7 @@ export const tellMoved = (tx: Tx, booking: FullBooking, place: FullPlace, from: 
   type: 'BOOKING_MOVED', title: `Moved: ${bookingName(booking)}`, body: `Now ${where(booking)}. It was ${clubWhen(booking.business, from)}.${moreDates ? ` ${moreDates} later ${moreDates === 1 ? 'date' : 'dates'} moved too.` : ''}`,
   email: { key: `moved:${place.id}:${at.getTime()}` }, onlyWhile: { placeId: place.id, status: ['REQUESTED', 'AWAITING_PAYMENT', 'CONFIRMED'], startAt: booking.startAt.toISOString() },
 });
-export const tellMoveRequested = (tx: Tx, booking: FullBooking, place: FullPlace, at: Date) => toTeam(tx, booking, coachOf(booking, null), {
-  type: 'REQUEST_RECEIVED', title: `${playerName(place)} asked to move ${kindName(booking)}`,
-  body: `From ${where(booking)} to ${clubWhen(booking.business, place.moveToStartAt!)}. It stays as it is until you accept.`, email: { key: `move-request:${place.id}:${at.getTime()}`, actionNeeded: true, actionLabel: 'Answer' },
-});
+/** Only moves asked for before 2026-12-08 can still be refused or lapse. */
 export const tellMoveRefused = (tx: Tx, booking: FullBooking, place: FullPlace, asked: Date, reason: string, at: Date, expired = false) => toPlayer(tx, booking, place, {
   type: expired ? 'REQUEST_EXPIRED' : 'REQUEST_DECLINED', title: `Not moved: ${bookingName(booking)}`,
   body: `${clubWhen(booking.business, asked)} was ${expired ? 'not answered in time' : 'declined'}, so it stays ${where(booking)}.${because(reason)}`, email: { key: `move-refused:${place.id}:${at.getTime()}` },

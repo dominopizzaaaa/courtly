@@ -5,7 +5,7 @@ import type { MyBooking } from '../src/contract.js';
 import { moveAnswerUntil } from '../src/bookings/places.js';
 import { lockOutlets } from '../src/locks.js';
 import { grantCredits } from '../src/money/credits.js';
-import { balanceOf, clubHour, coachingTarget, retryKey, tableTarget } from './helpers/bookings.js';
+import { balanceOf, clubHour, coachingTarget, retryKey, storedMoveRequest, tableTarget } from './helpers/bookings.js';
 import { reviewedCancellation, reviewedMove } from './helpers/booking-review.js';
 import { signIn } from './helpers/session.js';
 
@@ -23,7 +23,7 @@ async function book(coaching = false) {
   const at = clubHour(sample, day++, 10).at;
   const answer = await player.post(`/api/clubs/${sample.club.slug}/bookings`).send({
     target: coaching ? coachingTarget(sample, at) : tableTarget(sample, at),
-    method: 'CREDITS', expectedPrice: coaching ? 8000 : 1200, idempotencyKey: retryKey(),
+    method: 'CREDITS', expectedPrice: coaching ? 8000 : 1200, idempotencyKey: retryKey(), agreed: coaching,
   }).expect(201);
   return answer.body as MyBooking;
 }
@@ -109,15 +109,14 @@ describe('reviewed player changes', () => {
   });
 });
 
+/** Moves asked for before 2026-12-08, which still stored ones follow. */
 describe('move request deadlines', () => {
   it('checks a move-answer deadline after waiting for its booking lock', async () => {
     const booking = await book(true);
     const accept = () => coach.post(`/api/clubs/${sample.club.slug}/manage/places/${booking.placeId}/accept`).send({});
-    await accept().expect(200);
     const startAt = new Date(Date.parse(booking.startAt) + 3 * 3600000).toISOString();
-    await player.post(`/api/me/bookings/${booking.placeId}/move`).send(await reviewedMove(player, booking.placeId, { startAt, expectedPrice: 8000 })).expect(200);
     const before = Date.now();
-    await prisma.place.update({ where: { id: booking.placeId }, data: { moveRequestedAt: new Date(before - 23 * 3600000) } });
+    await storedMoveRequest(booking.placeId, startAt, new Date(before - 23 * 3600000));
     const answer = await acrossLockedDeadline(accept, before, before + 3600000 + 1);
     expect(answer.status).toBe(409);
     expect((await mine(booking.placeId)).startAt).toBe(booking.startAt);
@@ -133,10 +132,8 @@ describe('move request deadlines', () => {
   it('refuses an unswept expired move and preserves the old booking', async () => {
     const booking = await book(true);
     const accept = () => coach.post(`/api/clubs/${sample.club.slug}/manage/places/${booking.placeId}/accept`).send({});
-    await accept().expect(200);
     const target = new Date(Date.parse(booking.startAt) + 3 * 3600000).toISOString();
-    await player.post(`/api/me/bookings/${booking.placeId}/move`).send(await reviewedMove(player, booking.placeId, { startAt: target, expectedPrice: 8000 })).expect(200);
-    await prisma.place.update({ where: { id: booking.placeId }, data: { moveRequestedAt: new Date(Date.now() - 25 * 3600000) } });
+    await storedMoveRequest(booking.placeId, target, new Date(Date.now() - 25 * 3600000));
     await accept().expect(409);
     expect((await mine(booking.placeId)).startAt).toBe(booking.startAt);
   });

@@ -4,7 +4,7 @@ import { prisma } from '../src/db.js';
 import { lockOutlets } from '../src/locks.js';
 import { grantCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
-import { balanceOf, clubHour, newPerson, retryKey, tableTarget } from './helpers/bookings.js';
+import { balanceOf, clubHour, newPerson, retryKey, storedRequest, tableTarget } from './helpers/bookings.js';
 import { acceptCards, useFakeStripe } from './helpers/payments.js';
 import { signIn } from './helpers/session.js';
 
@@ -22,7 +22,7 @@ afterEach(() => vi.useRealTimers());
 afterAll(() => prisma.$disconnect());
 
 const book = (agent: Agent, input: Partial<CreateBookingInput> & Pick<CreateBookingInput, 'target' | 'expectedPrice'>, club = sample) =>
-  agent.post(`/api/clubs/${club.club.slug}/bookings`).send({ method: 'CREDITS', idempotencyKey: retryKey(), ...input });
+  agent.post(`/api/clubs/${club.club.slug}/bookings`).send({ method: 'CREDITS', idempotencyKey: retryKey(), agreed: true, ...input });
 const booked = async (...args: Parameters<typeof book>) => {
   const response = await book(...args);
   if (response.status !== 201) throw new Error(`${response.status} ${JSON.stringify(response.body)}`);
@@ -84,8 +84,8 @@ describe('moving the later dates of a series', () => {
     const later = (at: string) => new Date(Date.parse(at) + 3 * 3_600_000).toISOString();
     const asker = await newPerson('Ann Asker');
     await topUp(asker.id, 8000, elsewhere);
-    const request = await booked(await signIn(asker), { expectedPrice: 8000, target: { kind: 'COACHING', coachingTypeId: elsewhere.coachingType.id, memberId: there.id, outletId: elsewhere.outlet.id, startAt: later(second!.startAt) } }, elsewhere);
-    await prisma.place.update({ where: { id: request.placeId }, data: { holdExpiresAt: new Date(Date.now() - 1000) } });
+    // Requests like it were made before 1-1s were booked at once (2026-12-08); stored ones still run out.
+    const request = await storedRequest(elsewhere, asker.id, later(second!.startAt), 'CREDITS', { holdExpiresAt: new Date(Date.now() - 1000), coach: { memberId: there.id, userId: standIn.id } });
 
     await owner.post(manage(`/bookings/${first!.id}/move`)).send({ startAt: later(first!.startAt), tableIds: [sample.tables[0]!.id], series: true }).expect(200);
     const moved = await prisma.booking.findMany({ where: { id: { in: [first!.id, second!.id] } }, orderBy: { startAt: 'asc' } });

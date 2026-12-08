@@ -13,7 +13,7 @@ import { config } from '../src/config.js';
 import { prisma } from '../src/db.js';
 import { grantCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
-import { clubHour, coachingTarget, newPerson, retryKey } from './helpers/bookings.js';
+import { clubHour, coachingTarget, newPerson, retryKey, storedRequest } from './helpers/bookings.js';
 import { signIn } from './helpers/session.js';
 
 type EventPayload = {
@@ -180,15 +180,16 @@ describe.sequential('Calendar projection worker', () => {
   let google: FakeGoogle;
   let day = 0;
 
-  /** Ask for a 1-1 and, unless told not to, have the coach accept it. */
-  async function coachingBooking(user: { id: string; email: string }, options: { accept?: boolean } = {}) {
+  /** Book a 1-1, which is confirmed at once. `request` stores one asked for before
+   * 2026-12-08 instead, which waits for the coach to accept it. */
+  async function coachingBooking(user: { id: string; email: string }, options: { request?: boolean } = {}) {
     day += 1;
     await prisma.$transaction(tx => grantCredits(tx, { businessId: sample.club.id, userId: user.id }, { amount: 8000, source: 'ADMIN', label: 'Test', expiresAt: null }));
+    const at = clubHour(sample, 5 + day, 10).at;
+    if (options.request) return (await storedRequest(sample, user.id, at)).bookingId;
     const { body } = await (await signIn(user)).post(`/api/clubs/${sample.club.slug}/bookings`)
-      .send({ target: coachingTarget(sample, clubHour(sample, 5 + day, 10).at), method: 'CREDITS', expectedPrice: 8000, idempotencyKey: retryKey() }).expect(201);
-    const { bookingId } = await prisma.place.findUniqueOrThrow({ where: { id: body.placeId } });
-    if (options.accept !== false) await accept(bookingId);
-    return bookingId;
+      .send({ target: coachingTarget(sample, at), method: 'CREDITS', expectedPrice: 8000, idempotencyKey: retryKey(), agreed: true }).expect(201);
+    return (await prisma.place.findUniqueOrThrow({ where: { id: body.placeId } })).bookingId;
   }
   async function accept(bookingId: string) {
     const place = await prisma.place.findFirstOrThrow({ where: { bookingId } });
@@ -321,11 +322,11 @@ describe.sequential('Calendar projection worker', () => {
     expect(await prisma.calendarEventProjection.count({ where: { bookingId } })).toBe(2);
   });
 
-  it('does not project a request and creates both events once the coach accepts', async () => {
+  it('does not project a stored request and creates both events once the coach accepts', async () => {
     const player = await newPerson('Pending Calendar Player');
     await connection(sample.coach.id, 'pending-coach');
     await connection(player.id, 'pending-player');
-    const bookingId = await coachingBooking(player, { accept: false });
+    const bookingId = await coachingBooking(player, { request: true });
 
     await processCalendarSyncJobs();
     expect(google.writesFor(bookingId)).toHaveLength(0);

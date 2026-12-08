@@ -157,19 +157,18 @@ export const addDays = (date: string, days: number) => new Date(Date.parse(`${da
 export const dayWindow = (club: ClubClock, date: string, days = 1): Interval => ({ startAt: atClubMinute(club, date, 0), endAt: atClubMinute(club, addDays(date, days), 0) });
 
 /** Earliest start a player may ask for, and the last date. Staff may ignore both. */
-export const earliestStart = (club: Business, now: Date, needsAnswer = false) =>
-  new Date(Math.max(now.getTime() + club.noticeMinutes * MINUTE, needsAnswer ? now.getTime() + ANSWER_LEAD + 1 : now.getTime()));
+export const earliestStart = (club: Business, now: Date) => new Date(now.getTime() + club.noticeMinutes * MINUTE);
 export const lastDate = (club: Business, now: Date) => addDays(clubDate(club, now), club.advanceDays);
-export const isBookableTime = (club: Business, startAt: Date, now: Date, needsAnswer = false) =>
-  isOnGrid(club, startAt) && startAt >= earliestStart(club, now, needsAnswer) && clubDate(club, startAt) <= lastDate(club, now);
+export const isBookableTime = (club: Business, startAt: Date, now: Date) =>
+  isOnGrid(club, startAt) && startAt >= earliestStart(club, now) && clubDate(club, startAt) <= lastDate(club, now);
 
 /** Whether a player could book anything at all on this date. */
 export const isBookableDate = (club: Business, date: string, now: Date) => date >= clubDate(club, now) && date <= lastDate(club, now);
 /** Half hours of a date that a player may start at while the outlet is open.
  * They are on the grid by themselves, so only the two ends are checked. */
-function openStarts(club: Business, times: OutletTimes, date: string, minutes: number, now: Date, needsAnswer = false) {
+function openStarts(club: Business, times: OutletTimes, date: string, minutes: number, now: Date) {
   if (!isBookableDate(club, date, now)) return [];
-  const earliest = earliestStart(club, now, needsAnswer);
+  const earliest = earliestStart(club, now);
   return halfHoursOf(club, date).filter(startAt => startAt >= earliest && times.isOpen(startAt, minutes));
 }
 
@@ -181,7 +180,7 @@ export const hasTableStart = (club: Business, times: OutletTimes, date: string, 
   openStarts(club, times, date, minutes, now).some(startAt => times.hasFreeTable({ startAt, endAt: plus(startAt, minutes) }, tierId));
 /** Start times when this coach could take a 1-1 with a suitable table. */
 export function coachingStarts(club: Business, times: OutletTimes, commitments: Commitment[], date: string, type: { minutes: number; tierId: string | null }, now: Date) {
-  return openStarts(club, times, date, type.minutes, now, true).filter(startAt => {
+  return openStarts(club, times, date, type.minutes, now).filter(startAt => {
     const slot = { startAt, endAt: plus(startAt, type.minutes) };
     return !commitments.some(busy => overlaps(busy, slot)) && times.hasFreeTable(slot, type.tierId);
   });

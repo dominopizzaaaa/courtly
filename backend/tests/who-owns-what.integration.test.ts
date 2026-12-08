@@ -31,7 +31,7 @@ const STAFF_NOTE = 'Owes the desk a racket';
 const CLASS_NOTE = 'Bring the spare balls from the store';
 
 const book = (agent: Agent, input: Partial<CreateBookingInput> & Pick<CreateBookingInput, 'target' | 'expectedPrice'>, slug = x.club.slug) =>
-  agent.post(`/api/clubs/${slug}/bookings`).send({ method: 'CREDITS', idempotencyKey: retryKey(), ...input });
+  agent.post(`/api/clubs/${slug}/bookings`).send({ method: 'CREDITS', idempotencyKey: retryKey(), agreed: true, ...input });
 const booked = async (...args: Parameters<typeof book>) => {
   const response = await book(...args);
   if (response.status !== 201) throw new Error(`${response.status} ${JSON.stringify(response.body)}`);
@@ -204,7 +204,7 @@ describe('another person’s things', () => {
       await agent.get(`/api/me/orders/${her.paidOrder.id}`).expect(404);
       await agent.get(`/api/me/receipts/${her.receiptId}`).expect(404);
     }
-    expect((await prisma.place.findUniqueOrThrow({ where: { id: her.lesson.placeId } })).status).toBe('REQUESTED');
+    expect((await prisma.place.findUniqueOrThrow({ where: { id: her.lesson.placeId } })).status).toBe('CONFIRMED');
   });
 });
 

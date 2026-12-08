@@ -75,7 +75,7 @@ tennis. Do not bring them back without an owner decision.
 - Club tools (`/manage/<slug>`) are for owners and staff. Someone who only coaches
   at a club never sees them (owner decision, 2026-12-08): they work from
   **Coaching** (`/coaching`) in the main menu (on phones, at the top of Account),
-  with tabs Today (requests to answer, next sessions, Book a 1-1), Calendar, My pay
+  with tabs Today (any requests still to answer, next sessions, Book a 1-1), Calendar, My pay
   and Coach card, and a choice of club when they coach at several. Any club-tools
   address, as in emails and alerts, opens the same screen there. A coach who is
   also staff or the owner keeps club tools too.
@@ -220,7 +220,10 @@ tennis. Do not bring them back without an owner decision.
   deal is simply a credit top-up. Classes can be booked until they start: notice and
   advance limits are for tables and 1-1. One place per person, plus one for each
   named guest, so a parent with a place can still add a child. A class that needs
-  approval follows the 1-1 rules below.
+  approval holds the place until the club accepts or declines. An unanswered
+  request ends after 24 hours or 2 hours before the start, whichever is sooner.
+  Credits are taken with the request and come back in full on a decline or when it
+  ends; by card it is paid after acceptance, and released if unpaid.
 
 ## 6. 1-1 coaching
 
@@ -249,18 +252,28 @@ tennis. Do not bring them back without an owner decision.
   temporarily reaches an older API, club setup
   explains that coach tiers are unavailable and lets the club retry.
 - A player picks a coach and any time the club is open, the coach is free at
-  every club, and a suitable table is free. The table and coach are held.
-  The coach (or an admin) accepts or declines. Unanswered requests end after 24
-  hours or 2 hours before the start, whichever is sooner.
-- With credits: taken at the request, returned in full on decline or expiry.
-  By card: paid after acceptance, within 24 hours and before the start; the
-  place is released if unpaid.
+  every club, and a suitable table is free. A 1-1 no longer waits for the coach's
+  answer (owner decision, 2026-12-08): before booking, the player ticks "I have
+  checked with my coach and they agree", and without that tick nothing is booked.
+  Notice and advance limits are the club's, as for tables.
+- With credits or a bundle it is booked at once. By card the table and coach are
+  held for 15 minutes while the player pays, as for tables, and released if unpaid.
+  The coach gets an alert and an email once it is booked ("Pat Player booked 1-1
+  coaching with you"): at once, or when the card payment arrives. A card booking
+  never paid is no news to the coach.
+- Requests made before 2026-12-08 still work as they did: the coach (or an admin)
+  accepts or declines; unanswered ones end after 24 hours or 2 hours before the
+  start; credits come back in full on a decline or expiry; by card they are paid
+  after acceptance, and the coach hears when it is paid. Nothing new makes them.
 - A coach or admin can book a session for a player directly, outside opening
   hours too. A coach may only do this when the player has enough credits; the
   coach sees only "enough" or "not enough". The table costs the coach nothing.
   A coach's own practice is an ordinary paid table booking.
-- Without the booking desk's access a coach's own session uses one table and keeps
-  its length. Nobody moves a session to more than a day ago.
+- Without the booking desk's access a coach's own session uses one table. A coach
+  may make their own 1-1 longer or shorter, up to the club's longest booking, when
+  the player agrees (owner decision, 2026-12-08); what the player paid stays as it
+  was, and the coach's pay follows the new length at the rate the session was booked
+  with. Nobody moves a session to more than a day ago.
 - A coach with a clashing commitment cannot be booked, and the clash is shown.
   Their own play counts, a booking for their guest does not. Another club's clash
   shows only as "busy elsewhere". Google Calendar times, when fresh, hide times
@@ -297,12 +310,20 @@ After it: nothing is returned, and a pass booking still counts for that day.
 Admins can always return credits or refund a card.
 Bundle time (or an older bundle's session) comes back to the same bundle when a cancellation
 normally gives everything back, when a coach declines, or when a request expires.
-The desk can also give it back after a late cancellation. Moving a session keeps
-the same redemption and length.
+The desk can also give it back after a late cancellation. Moving a session paid from
+a bundle keeps the same redemption and length.
 Returned credits whose lot has expired get 30 more days.
-Before the limit a player can move a table booking (the price difference is
-taken or returned in credits) or ask to move a 1-1, which the coach must accept
-again. Classes are cancelled and rebooked. If the club or coach cancels, the
+Before the limit a player can move a table booking or a 1-1 at once (owner
+decision, 2026-12-08). A 1-1 moves only after the player ticks "I have checked with
+my coach and they agree"; the coach must be free at every club (Google Calendar
+included) and a suitable table free, and the coach is told. A player can also make
+a table or an hourly 1-1 longer or shorter when moving it, in half hours, within the
+club's longest booking and its opening hours. A 1-1 that keeps its length keeps its
+price; a new length costs what booking it would now. A table costs its list price at
+the new time and length. The difference is taken from credits (refused when there
+are not enough) or comes back as credits, and the quote for the move shows exactly
+that price. Bundle sessions and older per-session 1-1 types keep their length.
+Classes are cancelled and rebooked. If the club or coach cancels, the
 player always gets everything back. That includes one person the club takes out of
 a class in its own name while the class goes on. Someone who asks staff to cancel counts as
 cancelling themselves: the usual limit decides, staff can give it back anyway, and
@@ -318,10 +339,11 @@ only those are offered. Staff can move it to another kind. A player who moves a
 booking staff sold at a special counter price pays the difference up to the list
 price of the new time.
 
-A 1-1 keeps its old time until the coach accepts the move; an unanswered move
-lapses like a request. A request nobody has accepted can always be withdrawn for
-everything back. A booking never blocks its own move, so it can shift by half an
-hour. When staff move a booking, what was paid stays the same.
+Moves a player asked a coach for before 2026-12-08 keep their old time until the
+coach accepts; an unanswered one lapses like a request, and a direct move settles
+it. A request nobody has accepted can always be withdrawn for everything back. A
+booking never blocks its own move, so it can shift by half an hour or grow into
+its own time. When staff move a booking, what was paid stays the same.
 Moving later dates too leaves each date its own coach, unless another is chosen. A
 change is refused when someone else changed the booking meanwhile. Staff
 can give a late cancellation back afterwards: the calendar lists what was

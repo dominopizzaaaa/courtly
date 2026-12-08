@@ -13,9 +13,7 @@ beforeAll(async () => { sample = await prisma.$transaction(tx => createSampleClu
 afterAll(() => prisma.$disconnect());
 
 it('sells a tier bundle once, applies tier pricing, and restores only refundable sessions', async () => {
-  const [owner, player, otherBrowser, coach] = await Promise.all([
-    signIn(sample.owner), signIn(sample.player), signIn(sample.player), signIn(sample.coach),
-  ]);
+  const [owner, player, otherBrowser] = await Promise.all([signIn(sample.owner), signIn(sample.player), signIn(sample.player)]);
   const club = `/api/clubs/${sample.club.slug}`;
   const manage = `${club}/manage`;
   const typeId = sample.coachingType.id;
@@ -51,11 +49,11 @@ it('sells a tier bundle once, applies tier pricing, and restores only refundable
   await owner.put(`${manage}/coach-tiers/${tier.id}`).send({ was: input, offer: null }).expect(200);
 
   const book = (at: string, idempotencyKey = retryKey()) => player.post(`${club}/bookings`).send({
-    target: coachingTarget(sample, at), expectedPrice: input.price, method: 'BUNDLE', bundlePurchaseId, idempotencyKey,
+    target: coachingTarget(sample, at), expectedPrice: input.price, method: 'BUNDLE', bundlePurchaseId, idempotencyKey, agreed: true,
   }).expect(201);
   const key = retryKey();
   const booking = (await book(start, key)).body;
-  expect(booking).toMatchObject({ status: 'REQUESTED', method: 'BUNDLE', price: 0, bundleSessionBack: true });
+  expect(booking).toMatchObject({ status: 'CONFIRMED', method: 'BUNDLE', price: 0, bundleSessionBack: true });
   expect((await book(start, key)).body.placeId).toBe(booking.placeId);
   const remaining = async () => (await prisma.coachingBundlePurchase.findUniqueOrThrow({ where: { id: bundlePurchaseId } })).remaining;
   expect(await remaining()).toBe(9);
@@ -64,7 +62,8 @@ it('sells a tier bundle once, applies tier pricing, and restores only refundable
   expect(await remaining()).toBe(10);
 
   const next = (await book(clubHour(sample, 7, 10).at)).body;
-  await coach.post(`${manage}/places/${next.placeId}/decline`).send({ reason: 'Unavailable' }).expect(200);
+  const nextBooking = await prisma.place.findUniqueOrThrow({ where: { id: next.placeId } });
+  await owner.post(`${manage}/bookings/${nextBooking.bookingId}/cancel`).send({ reason: 'Unavailable', series: false }).expect(200);
   expect(await remaining()).toBe(10);
   await player.post(`${club}/bookings`).send({
     target: tableTarget(sample, clubHour(sample, 8, 10).at), expectedPrice: 1200,
@@ -74,7 +73,6 @@ it('sells a tier bundle once, applies tier pricing, and restores only refundable
 
   await prisma.business.update({ where: { id: sample.club.id }, data: { coachingCancelHours: 240 } });
   const late = (await book(clubHour(sample, 9, 10).at)).body;
-  await coach.post(`${manage}/places/${late.placeId}/accept`).send({}).expect(200);
   const ended = await player.post(`/api/me/bookings/${late.placeId}/cancel`).send(await reviewedCancellation(player, late.placeId)).expect(200);
   expect(ended.body).toMatchObject({ lateCancel: true, bundleSessionReturned: false });
   expect(await remaining()).toBe(9);

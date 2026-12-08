@@ -28,7 +28,7 @@ async function ok<T>(request: PromiseLike<{ status: number; body: unknown }>) {
 }
 const manage = (path: string) => `/api/clubs/${sample.club.slug}/manage${path}`;
 const person = async () => { const user = await newPerson('Careful Player'); return { user, agent: await signIn(user) }; };
-const book = (agent: Agent, target: object, expectedPrice: number, method = 'CARD') => ok<MyBooking>(agent.post(`/api/clubs/${sample.club.slug}/bookings`).send({ target, method, expectedPrice, idempotencyKey: retryKey() }));
+const book = (agent: Agent, target: object, expectedPrice: number, method = 'CARD') => ok<MyBooking>(agent.post(`/api/clubs/${sample.club.slug}/bookings`).send({ target, method, expectedPrice, idempotencyKey: retryKey(), agreed: true }));
 async function pay(agent: Agent, orderId: string) {
   const review = await ok<CheckoutReview>(agent.get(`/api/me/orders/${orderId}/checkout`));
   const session = await ok<{ intentId: string }>(agent.post(`/api/me/orders/${orderId}/checkout`).send({ acceptance: acceptance(review), idempotencyKey: retryKey() }));
@@ -100,7 +100,6 @@ describe('coach pay', () => {
     const { user, agent } = await person();
     await ok(owner.post(manage('/players')).send({ email: user.email })); await credit(user.id, 8000);
     const request = await book(agent, coachingTarget(sample, clubHour(sample, day, hour).at), 8000, 'CREDITS');
-    await ok(coach.post(manage(`/places/${request.placeId}/accept`)).send({}));
     const { bookingId } = await prisma.place.findUniqueOrThrow({ where: { id: request.placeId } });
     return { user, agent, placeId: request.placeId, bookingId };
   }

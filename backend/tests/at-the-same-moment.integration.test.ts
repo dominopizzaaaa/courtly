@@ -22,7 +22,7 @@ afterAll(() => prisma.$disconnect());
 
 const manage = (path: string, at = sample) => `/api/clubs/${at.club.slug}/manage${path}`;
 const topUp = (userId: string, amount: number, at = sample) => prisma.$transaction(tx => grantCredits(tx, { businessId: at.club.id, userId }, { amount, source: 'ADMIN', label: 'Test', expiresAt: null }));
-const book = (agent: Agent, target: object, expectedPrice: number, method = 'CREDITS', at = sample) => agent.post(`/api/clubs/${at.club.slug}/bookings`).send({ target, method, expectedPrice, idempotencyKey: retryKey() });
+const book = (agent: Agent, target: object, expectedPrice: number, method = 'CREDITS', at = sample) => agent.post(`/api/clubs/${at.club.slug}/bookings`).send({ target, method, expectedPrice, idempotencyKey: retryKey(), agreed: true });
 /** The same person in several browsers. */
 const browsers = (person: { email: string }, count: number) => Promise.all(Array.from({ length: count }, () => signIn(person)));
 

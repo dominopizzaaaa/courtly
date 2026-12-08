@@ -14,7 +14,7 @@ import { comesBack, moveAnswerUntil, movePending, type FullBooking, type FullPla
 
 export { moveAnswerUntil };
 import {
-  bookingName, bookingWhen, playerName, tellAccepted, tellCancelledAsAsked, tellCoachConfirmed, tellCoachPlayerLeft, tellConfirmed, tellDeclined, tellGivenBack, tellMoveRefused, tellTakenOut,
+  bookingName, bookingWhen, playerName, tellAccepted, tellCancelledAsAsked, tellCoachBooked, tellCoachConfirmed, tellCoachPlayerLeft, tellConfirmed, tellDeclined, tellGivenBack, tellMoveRefused, tellTakenOut, wasAccepted,
 } from './news.js';
 import { freeCoachingTable, named } from './target.js';
 
@@ -44,7 +44,8 @@ export async function confirmPaidPlace(tx: Tx, placeId: string): Promise<'CONFIR
   const booking = await reload(tx, found.bookingId);
   const place = placeIn(booking, placeId);
   await tellConfirmed(tx, booking, place);
-  if (booking.kind === 'COACHING') await tellCoachConfirmed(tx, booking, place);
+  // A coach who accepted the request hears it is paid; otherwise this is the first they hear of it.
+  if (booking.kind === 'COACHING') await (await wasAccepted(tx, booking) ? tellCoachConfirmed : tellCoachBooked)(tx, booking, place);
   return 'CONFIRMED';
 }
 

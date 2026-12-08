@@ -3,7 +3,7 @@ import type { CalendarBooking, CalendarRange, MyBooking, StaffBookingInput, Staf
 import { prisma } from '../src/db.js';
 import { grantCredits } from '../src/money/credits.js';
 import { createSampleClub, type SampleClub } from '../src/sample-club.js';
-import { balanceOf, clubHour, coachingTarget, newPerson, noticesTo, retryKey } from './helpers/bookings.js';
+import { balanceOf, clubHour, coachingTarget, newPerson, noticesTo, retryKey, storedRequest } from './helpers/bookings.js';
 import { signIn } from './helpers/session.js';
 
 
@@ -372,7 +372,8 @@ describe('changing bookings', () => {
 describe('today', () => {
   it('shows requests and money to those who may see them', async () => {
     await topUp(sample.player.id, 8000);
-    const request = (await player.post(`/api/clubs/${sample.club.slug}/bookings`).send({ target: coachingTarget(sample, clubHour(sample, day, 15).at), method: 'CREDITS', expectedPrice: 8000, idempotencyKey: retryKey() })).body;
+    // A request from before 1-1s were booked at once (2026-12-08); stored ones still show here.
+    const request = await storedRequest(sample, sample.player.id, clubHour(sample, day, 15).at);
     const forOwner = (await owner.get(url('/today'))).body; const forCoach = (await coach.get(url('/today'))).body;
     for (const today of [forOwner, forCoach]) expect(today.requests).toEqual([expect.objectContaining({ places: [expect.objectContaining({ id: request.placeId, status: 'REQUESTED' })] })]);
     expect(forOwner).toMatchObject({ owedToCoaches: expect.any(Number), takenThisMonth: 15_000, mySessions: [] });

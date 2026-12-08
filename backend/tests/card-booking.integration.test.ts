@@ -21,7 +21,7 @@ async function ok<T>(request: PromiseLike<{ status: number; body: unknown }>) {
   if (response.status >= 300) throw new Error(`${response.status} ${JSON.stringify(response.body)}`);
   return response.body as T;
 }
-const book = (agent: Agent, target: object, expectedPrice: number) => ok<MyBooking>(agent.post(`/api/clubs/${sample.club.slug}/bookings`).send({ target, method: 'CARD', expectedPrice, idempotencyKey: retryKey() }));
+const book = (agent: Agent, target: object, expectedPrice: number) => ok<MyBooking>(agent.post(`/api/clubs/${sample.club.slug}/bookings`).send({ target, method: 'CARD', expectedPrice, idempotencyKey: retryKey(), agreed: true }));
 const detail = (agent: Agent, placeId: string) => ok<MyBooking>(agent.get(`/api/me/bookings/${placeId}`));
 /** Open the payment page and accept. Nothing is paid yet. */
 async function checkout(agent: Agent, orderId: string) {
@@ -45,15 +45,15 @@ it('a table is held, paid, confirmed, and cancelling in time gives credits', asy
   expect(stripe.refunds.size).toBe(0);
 });
 
-it('a 1-1 is paid only after the coach accepts', async () => {
-  const agent = await signIn(await newPerson('Card Student')); const coach = await signIn(sample.coach);
-  const request = await book(agent, coachingTarget(sample, clubHour(sample, day + 4, 11).at), 8000);
-  expect(request).toMatchObject({ status: 'REQUESTED', orderId: null });
-  await ok(coach.post(`/api/clubs/${sample.club.slug}/manage/places/${request.placeId}/accept`).send({}));
-  const accepted = await detail(agent, request.placeId);
-  expect(accepted).toMatchObject({ status: 'AWAITING_PAYMENT', orderId: expect.any(String) });
-  await payInStripe(await checkout(agent, accepted.orderId!));
-  expect((await detail(agent, request.placeId)).status).toBe('CONFIRMED');
+it('a 1-1 is held for payment at once, and its coach hears of it once paid', async () => {
+  const person = await newPerson('Card Student'); const agent = await signIn(person);
+  const held = await book(agent, coachingTarget(sample, clubHour(sample, day + 4, 11).at), 8000);
+  expect(held).toMatchObject({ status: 'AWAITING_PAYMENT', orderId: expect.any(String) });
+  const told = () => prisma.notification.count({ where: { userId: sample.coach.id, title: 'Card Student booked 1-1 coaching with you' } });
+  expect(await told()).toBe(0);
+  await payInStripe(await checkout(agent, held.orderId!));
+  expect((await detail(agent, held.placeId)).status).toBe('CONFIRMED');
+  expect(await told()).toBe(1);
 });
 
 it('money that arrives after the hold ended is refunded in full', async () => {

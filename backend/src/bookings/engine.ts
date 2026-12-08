@@ -1,21 +1,21 @@
 import { Prisma, type Business, type User } from '@prisma/client';
-import type { CancelBookingInput, CreateBookingInput, MoveBookingInput } from '../contract.js';
+import type { BookingTarget, CancelBookingInput, CreateBookingInput, MoveBookingInput } from '../contract.js';
 import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
-import { HttpError, slotTaken } from '../http.js';
+import { HttpError } from '../http.js';
 import { lockCoaches, lockOutlets, lockWallet } from '../locks.js';
 import { lockCoachingCatalogue, redeemBundle } from '../money/coaching-bundles.js';
 import { creditBalance, spendCredits } from '../money/credits.js';
 import { formatCredits, tableName } from '../money/format.js';
 import { openPlaceOrder } from '../money/orders.js';
 import { usablePasses } from '../money/passes.js';
-import { DAY, livePlace, loadOutletTimes, MINUTE, plus } from './availability.js';
+import { DAY, livePlace, MINUTE } from './availability.js';
 import { endPlace, giveBack, lockBooking, placeIn, placeValue, releaseExpiredHolds, reload } from './ending.js';
 import { bookingInclude, canMove, comesBack, movePending, type FullBooking, type FullPlace } from './json.js';
-import { tellCoachPlayerLeft, tellConfirmed, tellDeskPlayerLeft, tellMoved, tellMoveRequested, tellRequested } from './news.js';
+import { tellCoachBooked, tellCoachMoved, tellCoachPlayerLeft, tellConfirmed, tellDeskPlayerLeft, tellMoved, tellRequested } from './news.js';
 import { takesCards } from './online-payment.js';
 import { bookingRevision } from './review.js';
-import { answerBy, anyFreeTable, assertBookableTime, cancelHoursNow, closedThen, coachById, decide, freeCoachingTable, freeKeepsKind, keptTier, listPrice, named, type Decision } from './target.js';
+import { answerBy, assertBookableTime, cancelHoursNow, coachById, decide, listPrice, movesFree, movingOf, named, type Decision, type Moving } from './target.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -38,6 +38,7 @@ const placeByKey = (db: Tx | typeof prisma, businessId: string, userId: string, 
 
 export async function bookForPlayer(club: Business, user: User, input: CreateBookingInput): Promise<string> {
   const { target, idempotencyKey } = input;
+  if (target.kind === 'COACHING') assertAgreed(input.agreed);
   const earlier = await placeByKey(prisma, club.id, user.id, idempotencyKey);
   if (earlier) return earlier.id;
 
@@ -128,6 +129,13 @@ async function announce(tx: Tx, bookingId: string, placeId: string) {
   if (place.status === 'REQUESTED') await tellRequested(tx, booking, place);
   // The player's own record of what they booked, which they expect by email.
   if (place.status === 'CONFIRMED') { await tellConfirmed(tx, booking, place); await enqueueCalendarSync(tx, booking.id); }
+  // By card the coach hears once it is paid (confirmPaidPlace).
+  if (place.status === 'CONFIRMED' && booking.kind === 'COACHING') await tellCoachBooked(tx, booking, place);
+}
+/** A 1-1 no longer waits for the coach's answer: the player says they have
+ * checked with the coach instead (owner decision, 2026-12-08). */
+function assertAgreed(agreed: boolean | undefined) {
+  if (agreed !== true) throw new HttpError(400, 'Please confirm you have checked this with your coach.');
 }
 
 /* A player's own place ---------------------------------------------------- */
@@ -160,66 +168,78 @@ export async function cancelMyPlace(user: User, placeId: string, input: CancelBo
   });
 }
 
+/**
+ * A player moves their own table or 1-1 at once, and may make it longer or
+ * shorter (owner decision, 2026-12-08). decide() works out the new time and its
+ * price with the booking itself out of the way, exactly as the quote with
+ * `moving` does; the difference is taken from or returned as credits.
+ */
 export async function moveMyPlace(user: User, placeId: string, input: MoveBookingInput) {
   const { booking: found } = await myPlace(user.id, placeId);
   const startAt = new Date(input.startAt);
+  if (found.kind === 'COACHING') assertAgreed(input.agreed);
   // What is free is judged at the moment of this sweep, so a hold running out
   // after it still counts, as it still does in PostgreSQL.
   const swept = new Date();
   await releaseExpiredHolds({ outletId: found.outletId, coachUserId: found.coachUserId ?? undefined, window: { startAt, endAt: new Date(startAt.getTime() + DAY) } }, swept);
   await retryingTransaction(async tx => {
+    // A new length is priced from the coach's tier, which must not change meanwhile.
+    if (found.kind === 'COACHING') await lockCoachingCatalogue(tx, found.businessId);
     const booking = await lockBooking(tx, found.id);
     const now = new Date();
     const place = placeIn(booking, placeId);
     if (input.revision !== bookingRevision(booking, place)) throw new HttpError(409, 'This booking changed while you were choosing. Check its current time before moving it.', { code: 'CHANGED_SINCE' });
     if (place.status === 'CANCELLED') throw new HttpError(409, 'This booking was cancelled.');
     if (booking.kind === 'CLASS') throw new HttpError(409, 'Classes can’t be moved. Cancel this one and book another date.');
-    // A move nobody answered in time no longer stands in the way of asking again.
+    // Only a move asked for before moves became instant can still be waiting.
     if (movePending(booking, place, now)) throw new HttpError(409, 'You already asked to move this. Please wait for the coach to answer.');
     if (!canMove(booking, place, now)) throw new HttpError(409, 'It is too late to move this online. Please contact the club.');
-    if (startAt.getTime() === booking.startAt.getTime() && (booking.kind === 'COACHING' || !input.tableId || input.tableId === booking.tables[0]!.tableId)) throw new HttpError(400, 'Please choose a different time or table.');
-    if (booking.kind === 'COACHING') await askToMove(tx, booking, place, startAt, input.expectedPrice, now, swept);
-    else await moveTable(tx, booking, place, startAt, input, now, swept);
+    const moving = movingOf(booking, place);
+    const minutes = input.minutes ?? moving.minutes;
+    const sameTable = booking.kind === 'COACHING' || !input.tableId || input.tableId === booking.tables[0]!.tableId;
+    if (startAt.getTime() === booking.startAt.getTime() && minutes === moving.minutes && sameTable) throw new HttpError(400, 'Please choose a different time, length or table.');
+    await moveOwnPlace(tx, user, booking, place, moving, targetOf(booking, startAt, minutes, input.tableId ?? null), input.expectedPrice, now, swept);
   });
 }
 
-async function moveTable(tx: Tx, booking: FullBooking, place: FullPlace, startAt: Date, input: MoveBookingInput, now: Date, swept: Date) {
-  const club = booking.business;
-  const minutes = (booking.endAt.getTime() - booking.startAt.getTime()) / MINUTE;
-  const endAt = plus(startAt, minutes);
-  assertBookableTime(club, startAt, now);
-  const times = await loadOutletTimes(tx, club, booking.outletId, { startAt, endAt }, { now: swept, ignoreBookingIds: [booking.id] });
-  if (!times) throw new HttpError(409, 'This outlet is no longer open for bookings. Please contact the club.');
-  if (!times.isOpen(startAt, minutes)) throw closedThen();
-  const current = booking.tables[0]!.table;
-  const keep = keptTier(place.method, booking.kind, { id: current.tierId, name: current.tier.name });
-  if (keep && input.tableId && times.tables.some(candidate => candidate.id === input.tableId && candidate.tierId !== keep.id)) throw freeKeepsKind(keep);
-  // Without a table named, the same kind as now, picked as the quote picks it.
-  const table = input.tableId
-    ? times.freeTables({ startAt, endAt }).find(candidate => candidate.id === input.tableId)
-    : anyFreeTable(club, times.freeTables({ startAt, endAt }, current.tierId), startAt, minutes, [current.id]);
-  // A table that is not at this outlet was never anyone's to take, as decide() says too.
-  if (!table && input.tableId && !times.tables.some(candidate => candidate.id === input.tableId)) throw new HttpError(404, 'Table not found');
-  if (!table) throw slotTaken(input.tableId ?'That table was just taken. Please pick another.' : 'No table like yours is free then. Please pick another time.');
+/** Where the move asks to go. Without a table named, a table keeps its kind. */
+function targetOf(booking: FullBooking, startAt: Date, minutes: number, tableId: string | null): BookingTarget {
+  const at = startAt.toISOString();
+  if (booking.kind === 'COACHING') return { kind: 'COACHING', memberId: booking.coachMemberId!, outletId: booking.outletId, startAt: at, minutes };
+  return { kind: 'TABLE', outletId: booking.outletId, startAt: at, minutes, tableId, tierId: tableId ? null : booking.tables[0]!.table.tierId };
+}
 
-  const list = listPrice(club, [table], startAt, minutes);
-  const isFree = place.method === 'PASS' || place.method === 'FREE';
-  // Nothing is charged for these, whichever of the two the person was shown.
-  if (input.expectedPrice !== list && !(isFree && input.expectedPrice === 0)) throw priceChanged(list);
-  if (place.method === 'PASS' && !(await usablePasses(tx, club, place.userId!, { tierId: table.tierId, startAt, minutes }, place.id)).some(pass => pass.id === place.passId)) {
+async function moveOwnPlace(tx: Tx, user: User, booking: FullBooking, place: FullPlace, moving: Moving, target: BookingTarget, expectedPrice: number, now: Date, swept: Date) {
+  const club = booking.business;
+  // decide() judges what is free by the sweep's clock; how soon the new time is
+  // is judged by the clock read after the locks, so waiting cannot stretch it.
+  if (target.kind !== 'CLASS') assertBookableTime(club, new Date(target.startAt), now);
+  const decision = await decide(tx, club, user, target, swept, moving).catch(error => {
+    // The booking's own outlet exists, so a missing one was closed for bookings.
+    throw error instanceof HttpError && error.message === 'Outlet not found' ? new HttpError(409, 'This outlet is no longer open for bookings. Please contact the club.') : error;
+  });
+  if (decision.kind === 'CLASS') throw new HttpError(409, 'Classes can’t be moved.');
+  const { startAt, endAt, price } = decision;
+  // A membership or free booking costs nothing, whichever of the two the person was shown.
+  const freeShownAtList = decision.kind === 'TABLE' && movesFree(place.method) && expectedPrice === listPrice(club, [decision.table], startAt, decision.minutes);
+  if (expectedPrice !== price && !freeShownAtList) throw priceChanged(price);
+  if (decision.kind === 'TABLE' && place.method === 'PASS'
+    && !(await usablePasses(tx, club, place.userId!, { tierId: decision.table.tierId, startAt, minutes: decision.minutes }, place.id)).some(pass => pass.id === place.passId)) {
     throw new HttpError(409, 'Your membership does not cover that time or table. Pick another, or cancel and book again.');
   }
-  const price = isFree ? 0 : list;
   const holder = { businessId: club.id, userId: place.userId! };
   if (price > place.price) {
     const extra = price - place.price;
-    if (await creditBalance(tx, holder, now) < extra) throw new HttpError(409, `This time costs ${formatCredits(extra)} more than yours, and you don’t have enough credits.`, { code: 'NOT_ENOUGH_CREDITS' });
+    if (await creditBalance(tx, holder, now) < extra) throw new HttpError(409, `This costs ${formatCredits(extra)} more than yours, and you don’t have enough credits.`, { code: 'NOT_ENOUGH_CREDITS' });
     await spendCredits(tx, holder, extra, place.id, null, now);
   } else if (price < place.price) await giveBack(tx, booking, place, null, now, place.price - price);
 
-  await moveBooking(tx, booking, { startAt, endAt, tableIds: [table.id] }, now);
-  await tx.place.update({ where: { id: place.id }, data: { price } });
-  await announceMove(tx, booking, now, place.userId);
+  const coach = decision.kind === 'COACHING' ? { memberId: decision.coach.memberId, userId: decision.coach.userId, coachPay: decision.coachPay, coachHourlyPay: decision.coachHourlyPay } : undefined;
+  await moveBooking(tx, booking, { startAt, endAt, tableIds: [decision.table.id], coach }, now);
+  // A move asked for long ago that nobody answered is settled by this one.
+  await tx.place.update({ where: { id: place.id }, data: { price, moveToStartAt: null, moveRequestedAt: null } });
+  const after = await announceMove(tx, booking, now, place.userId);
+  if (booking.kind === 'COACHING') await tellCoachMoved(tx, after, booking.startAt, 1, user.id, now);
 }
 
 /** Change when and where. Tables that go are released first, because the new
@@ -243,16 +263,3 @@ export async function announceMove(tx: Tx, before: FullBooking, now: Date, mover
   return booking;
 }
 
-async function askToMove(tx: Tx, booking: FullBooking, place: FullPlace, startAt: Date, expectedPrice: number, now: Date, swept: Date) {
-  const club = booking.business;
-  const minutes = (booking.endAt.getTime() - booking.startAt.getTime()) / MINUTE;
-  if (expectedPrice !== place.price) throw priceChanged(place.price);
-  assertBookableTime(club, startAt, now, true);
-  // Nothing is held for the new time: the coach's yes looks for a table again.
-  await freeCoachingTable(tx, club, {
-    outletId: booking.outletId, coachUserId: booking.coachUserId!, coachName: booking.coachMember!.user.name, startAt, endAt: plus(startAt, minutes), minutes, tierId: booking.coachingType?.tierId ?? null,
-  }, { now: swept, ignoreBookingIds: [booking.id], google: true });
-  await tx.place.update({ where: { id: place.id }, data: { moveToStartAt: startAt, moveRequestedAt: now } });
-  const after = await reload(tx, booking.id);
-  await tellMoveRequested(tx, after, placeIn(after, place.id), now);
-}
