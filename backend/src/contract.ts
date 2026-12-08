@@ -36,7 +36,10 @@ export type ApiErrorCode =
    *  sale. It can no longer be paid: start again (OrderDetail.item) at today's terms. */
   | 'PRICE_CHANGED' | 'NO_LONGER_ON_SALE'
   /** A booking the club made free stays on its kind of table when its player moves it. */
-  | 'FREE_KEEPS_KIND';
+  | 'FREE_KEEPS_KIND'
+  /** The player's prepaid 1-1 hours for this coach's tier don't cover the whole session.
+   *  Nothing is split: use their credits for all of it, or nothing is booked. */
+  | 'NOT_ENOUGH_HOURS';
 
 export type ClubStatus = 'DRAFT' | 'PENDING' | 'LIVE' | 'SUSPENDED';
 export type ClubPermission = 'BOOKINGS' | 'PLAYERS' | 'CATALOGUE' | 'MONEY' | 'TEAM' | 'SETTINGS';
@@ -244,6 +247,10 @@ export type Quote = {
   /** A table or 1-1 this person already has here at an overlapping time, so they
    *  don't book twice by accident. Never the booking being moved. */
   overlapping: (Pick<MyBooking, 'placeId' | 'kind' | 'title' | 'startAt' | 'endAt' | 'tables' | 'coachName' | 'guestName'> & { status: PlaceStatus }) | null;
+  /** Moving a 1-1 paid with prepaid hours by the minute to another length: the same
+   *  package pays the difference. `extraMinutes` above 0 is taken from it, below 0 is
+   *  given back. `enough` false refuses the move (NOT_ENOUGH_HOURS). Absent otherwise. */
+  movingBundle?: { extraMinutes: number; remainingMinutes: number; enough: boolean };
 };
 /** TIER: another kind of table. DATES: before it starts or after it ends. TIME:
  *  outside its hours. IN_USE: it holds another table then. DAY_LIMIT: that day's
@@ -541,8 +548,11 @@ export type BookingOptions = {
 export type BookFor = { userId: string; guest?: { name: string; age: number | null } } | { walkIn: string };
 /** POST /manage/bookings -> { bookings: CalendarBooking[] }. All dates or none;
  *  a clash answers 409 SLOT_TAKEN and names every date that clashes. BOOKINGS,
- *  except a coach may create COACHING for themselves with method CREDITS. Empty
- *  `tableIds` picks a free table, for COACHING only. */
+ *  except a coach may create COACHING for themselves with method CREDITS or BUNDLE
+ *  (the form asks them to tick that the player agrees). Empty `tableIds` picks a free table, for COACHING only.
+ *  BUNDLE spends the player's prepaid hours for the coach's tier at this club: for each
+ *  date, their oldest package with time left for the whole session. Never split with
+ *  credits: one that doesn't cover every date answers 409 NOT_ENOUGH_HOURS. */
 export type StaffBookingInput = {
   outletId: string; startAt: string; tableIds: string[];
   /** Same weekday and time each week, this many times in all. 1 is a single booking. */
@@ -554,20 +564,26 @@ export type StaffBookingInput = {
   | { kind: 'TABLE'; minutes: number; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER' | 'PASS'; /** COUNTER only: what was taken for each date. */ price?: number }
   | { kind: 'BLOCK'; minutes: number; title: string }
   | { kind: 'CLASS'; classTypeId: string; memberId: string | null }
-  | { kind: 'COACHING'; coachingTypeId?: string; minutes?: number; memberId: string; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER'; price?: number });
+  | { kind: 'COACHING'; coachingTypeId?: string; minutes?: number; memberId: string; for: BookFor; method: 'FREE' | 'CREDITS' | 'COUNTER' | 'BUNDLE'; price?: number });
 /** POST /manage/bookings/preview takes the same input and books nothing: what it
  *  would cost, every clash, and whether the player's credits are enough (null
  *  when credits are not used). */
 export type StaffBookingPreview = {
   total: number; each: Array<{ startAt: string; endAt: string; price: number }>;
   clashes: Array<{ startAt: string; reason: string }>; enough: boolean | null;
+  /** For a 1-1 for a player the club knows: whether their prepaid hours for this coach's
+   *  tier cover every date in full (BUNDLE can be used). Only yes or no, like `enough`:
+   *  coaches may not know what is left. null for anything else. */
+  prepaidHours: boolean | null;
   /** Dates in one of the outlet's closures. Staff may book them, so these only warn. */
   closed: Array<{ startAt: string; reason: string }>;
 };
 /** POST /manage/bookings/:id/move. `series` also moves every later date by the same amount.
  *  `minutes` changes the length. A coach without BOOKINGS may move and resize their own 1-1
  *  on one table (the calendar asks them to tick that the player agrees); staff move anything.
- *  Players' prices stay as they were. */
+ *  Players' prices stay as they were, except a 1-1 paid with prepaid hours by the minute:
+ *  a new length takes the extra time from that package or gives it back (409
+ *  NOT_ENOUGH_HOURS when the package lacks it). */
 export type StaffMoveInput = {
   startAt: string; minutes?: number; tableIds: string[]; memberId?: string | null; series: boolean;
   /** The booking as it was on screen. Answers 409 when someone changed it since. */

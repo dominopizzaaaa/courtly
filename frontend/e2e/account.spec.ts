@@ -229,7 +229,8 @@ for (const invalidation of ['server revocation', 'cookie clearing'] as const) te
   await ask.getByLabel('Email').fill('player@sample.test');
   await ask.getByLabel('Password').fill('courtly-sample');
   await ask.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByText('player@sample.test').first()).toBeVisible();
+  // The account menu holds the address too, out of sight until opened.
+  await expect(page.getByText('player@sample.test').filter({ visible: true }).first()).toBeVisible();
   await expect(phone).not.toHaveValue('+65 8000 2222');
   expect(sent).toEqual([]);
   await expectGuest(page, false);
