@@ -574,9 +574,14 @@ export type StaffBookingPreview = {
   total: number; each: Array<{ startAt: string; endAt: string; price: number }>;
   clashes: Array<{ startAt: string; reason: string }>; enough: boolean | null;
   /** For a 1-1 for a player the club knows: whether their prepaid hours for this coach's
-   *  tier cover every date in full (BUNDLE can be used). Only yes or no, like `enough`:
-   *  coaches may not know what is left. null for anything else. */
+   *  tier cover every date in full (BUNDLE can be used). null for anything else. */
   prepaidHours: boolean | null;
+  /** What the player's prepaid 1-1 time for this coach's tier holds, shown to the coach
+   *  and the desk (owner decision, 2026-12-08: coaches see packages, never credits). null
+   *  when `prepaidHours` is null. SESSIONS for an older per-session bundle. `left` is all
+   *  their packages together, `largest` the most one package holds: a session never takes
+   *  from two. `need` is what one date takes, `dates` how many dates. */
+  prepaidStatus: { tierName: string; unit: 'MINUTES' | 'SESSIONS'; left: number; largest: number; need: number; dates: number; packages: number } | null;
   /** Dates in one of the outlet's closures. Staff may book them, so these only warn. */
   closed: Array<{ startAt: string; reason: string }>;
 };

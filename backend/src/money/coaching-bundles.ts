@@ -1,9 +1,10 @@
 import type { Prisma } from '@prisma/client';
-import type { BuyCoachingBundleInput, Quote } from '../contract.js';
+import type { BuyCoachingBundleInput, Quote, StaffBookingPreview } from '../contract.js';
 import { retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockWallet } from '../locks.js';
 import { buyBundleWithCredits, type Holder } from './credits.js';
+import { formatDuration } from './format.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -97,6 +98,29 @@ export async function allotBundles(db: Tx, holder: Holder, tierId: string | null
     left.set(found.id, left.get(found.id)! - need);
     return found.id;
   });
+}
+/** What a player's packages for one tier hold, for the coach and desk booking a 1-1
+ * for them. Coaches see this, never the player's credits (owner decision, 2026-12-08). */
+export async function bundleStatus(db: Tx, holder: Holder, tierId: string | null, coachingTypeId: string | null, minutes: number, dates: number): Promise<StaffBookingPreview['prepaidStatus']> {
+  if (!tierId) return null;
+  const tier = await db.coachTier.findFirst({ where: { id: tierId, businessId: holder.businessId }, select: { name: true } });
+  if (!tier) return null;
+  const purchases = await db.coachingBundlePurchase.findMany({
+    where: { ...holder, tierId, coachingTypeId, ...(coachingTypeId ? { remaining: { gt: 0 } } : { remainingMinutes: { gt: 0 } }) },
+    select: { remaining: true, remainingMinutes: true },
+  });
+  const amounts = purchases.map(purchase => coachingTypeId ? purchase.remaining : purchase.remainingMinutes ?? 0);
+  return {
+    tierName: tier.name, unit: coachingTypeId ? 'SESSIONS' : 'MINUTES', need: coachingTypeId ? 1 : minutes, dates, packages: amounts.length,
+    left: amounts.reduce((sum, amount) => sum + amount, 0), largest: Math.max(0, ...amounts),
+  };
+}
+/** The sentence for a booking its prepaid time doesn't cover, naming what is there. */
+export function shortOfHours(status: NonNullable<StaffBookingPreview['prepaidStatus']>) {
+  const amount = (value: number) => status.unit === 'SESSIONS' ? `${value} session${value === 1 ? '' : 's'}` : formatDuration(value);
+  const needs = status.dates > 1 ? `${amount(status.need)} on each of ${status.dates} dates` : amount(status.need);
+  const has = status.left === 0 ? `no ${status.tierName} prepaid time left` : `${amount(status.left)} of ${status.tierName} prepaid time left${status.packages > 1 ? `, at most ${amount(status.largest)} in one package` : ''}`;
+  return `The player has ${has}, and this needs ${needs}. Nothing was booked. Use their credits instead${status.dates > 1 ? ', or book fewer dates' : ''}.`;
 }
 export const notEnoughHours = (message = 'The player’s prepaid hours for this coach don’t cover the whole session. Use their credits instead.') =>
   new HttpError(409, message, { code: 'NOT_ENOUGH_HOURS' });

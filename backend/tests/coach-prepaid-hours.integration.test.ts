@@ -62,7 +62,7 @@ describe('a coach or the desk paying with prepaid hours', () => {
     const shown = await preview(coach, oneToOne(at, sample.player.id, { method: 'CREDITS' }));
     expect(shown).toMatchObject({ prepaidHours: false, enough: true });
     expect(Object.keys(shown)).not.toContain('remainingMinutes');
-    expect((await preview(owner, { ...oneToOne(at, sample.player.id), for: { walkIn: 'Wally Walkin' }, method: 'COUNTER', price: 8000 })).prepaidHours).toBeNull();
+    expect(await preview(owner, { ...oneToOne(at, sample.player.id), for: { walkIn: 'Wally Walkin' }, method: 'COUNTER', price: 8000 })).toMatchObject({ prepaidHours: null, prepaidStatus: null });
     expect((await preview(owner, { kind: 'TABLE', minutes: 60, outletId: sample.outlet.id, startAt: at, tableIds: [sample.tables[1]!.id], weeks: 1, notes: '', for: { userId: sample.player.id }, method: 'CREDITS' })).prepaidHours).toBeNull();
 
     const before = await balanceOf(sample, sample.player.id);
@@ -94,8 +94,11 @@ describe('a coach or the desk paying with prepaid hours', () => {
 
     // 30 minutes left never pays part of an hour: nothing is split with credits.
     const next = oneToOne(clubHour(sample, 4, 14).at, sample.player.id);
-    expect((await preview(coach, next)).prepaidHours).toBe(false);
-    expect((await coach.post(`${manage}/bookings`).send(next).expect(409)).body).toMatchObject({ code: 'NOT_ENOUGH_HOURS' });
+    // The coach sees what the package holds and what is needed (owner decision, 2026-12-08).
+    expect(await preview(coach, next)).toMatchObject({ prepaidHours: false, prepaidStatus: { tierName: 'Senior', unit: 'MINUTES', left: 30, largest: 30, need: 60, dates: 1, packages: 1 } });
+    const short = (await coach.post(`${manage}/bookings`).send(next).expect(409)).body;
+    expect(short).toMatchObject({ code: 'NOT_ENOUGH_HOURS' });
+    expect(short.error).toContain('The player has 30 minutes of Senior prepaid time left, and this needs 1 hour.');
     expect(await left(purchase)).toBe(30);
     expect(await balanceOf(sample, sample.player.id)).toBe(before);
     // So the coach uses their credits for the whole of it.
@@ -128,8 +131,10 @@ describe('a coach or the desk paying with prepaid hours', () => {
     const first = await pkg(sam.id, 90);
     const weekly = oneToOne(clubHour(sample, 6, 10).at, sam.id, { weeks: 2 });
     // 90 minutes covers one hour, then only 30 minutes are left for the second date.
-    expect((await preview(owner, weekly)).prepaidHours).toBe(false);
-    expect((await owner.post(`${manage}/bookings`).send(weekly).expect(409)).body).toMatchObject({ code: 'NOT_ENOUGH_HOURS' });
+    expect(await preview(owner, weekly)).toMatchObject({ prepaidHours: false, prepaidStatus: { left: 90, largest: 90, need: 60, dates: 2 } });
+    const refusedWeekly = (await owner.post(`${manage}/bookings`).send(weekly).expect(409)).body;
+    expect(refusedWeekly).toMatchObject({ code: 'NOT_ENOUGH_HOURS' });
+    expect(refusedWeekly.error).toContain('this needs 1 hour on each of 2 dates');
     expect(await placesOf(sam.id)).toEqual([]);
     expect(await left(first)).toBe(90);
 

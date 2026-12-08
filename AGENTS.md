@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.24.0** · Last updated 2026-12-08
+**Version 5.25.0** · Last updated 2026-12-08
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -423,7 +423,7 @@ schema `legacy_20261204`. Nothing reads it.
 ## 6. Legal and payment gates
 
 - Policies live in `frontend/src/content/policies.json`. The version names the
-  text (`2026-12-08.1` is the first set that day) and `effectiveDate` is the day.
+  text (`2026-12-08.2` is the second set that day) and `effectiveDate` is the day.
   Their version and
   content hash are repeated in `frontend/src/lib/policies.ts`,
   `backend/src/legal-policy.ts` and `backend/src/payments/compliance.ts`; tests
@@ -440,6 +440,13 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.25.0 — 2026-12-08
+
+Coaches and the desk booking a 1-1 for a player see what the player's prepaid 1-1 time
+for that coach's tier holds and what the booking needs, also when it isn't enough
+(owner decision: coaches see packages, never credits). Policy set `2026-12-08.2`, approved
+by the owner: the Privacy Notice says so.
 
 ### 5.24.0 — 2026-12-08
 

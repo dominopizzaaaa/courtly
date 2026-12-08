@@ -3,7 +3,7 @@
     "key": "privacy",
     "title": "Privacy Notice",
     "summary": "What Courtly knows about you, why, who sees it, and the choices you have. It includes a short version for anyone under 18.",
-    "version": "2026-12-08.1",
+    "version": "2026-12-08.2",
     "effectiveDate": "2026-12-08",
     "sections": [
       {
@@ -84,7 +84,7 @@
             "kind": "list",
             "items": [
               "The club you book with or buy from. Its owner and the staff it allows can see your name, email address, phone number, bookings, the person you booked for, purchases, and your credits and prepaid 1-1 hours at that club. They cannot see your credits or bookings at other clubs.",
-              "The coach of your session, who sees who is coming and the details needed to teach. A coach who books a session for you sees only whether you have enough credits, not your balance, and whether your prepaid 1-1 hours cover the session, not how many are left. A coach or the club may use your prepaid hours or credits to book a 1-1 for you after checking with you.",
+              "The coach of your session, who sees who is coming and the details needed to teach. A coach who books a session for you sees only whether you have enough credits, not your balance. They do see how much of your prepaid 1-1 time for their tier is left, and how much the session needs. A coach or the club may use your prepaid hours or credits to book a 1-1 for you after checking with you.",
               "A club you ask to add you as a coach, which sees your name, email address, and the note you write.",
               "Companies that run parts of Courtly for us, including Stripe for online payment, Google for optional Calendar sync, Resend for email, and our hosting and database providers.",
               "Professional advisers, regulators, courts, law enforcement, or another party where disclosure is lawfully required or reasonably necessary to protect rights, safety, and the service.",
@@ -209,7 +209,7 @@
     "key": "terms",
     "title": "Terms of Service",
     "summary": "The agreement for using Courtly: what Courtly provides, what clubs are responsible for, and the limits on Courtly’s liability.",
-    "version": "2026-12-08.1",
+    "version": "2026-12-08.2",
     "effectiveDate": "2026-12-08",
     "sections": [
       {
@@ -513,7 +513,7 @@
     "key": "acceptableUse",
     "title": "Acceptable Use & Safeguarding Policy",
     "summary": "Rules for respectful, lawful use of Courtly, and who is responsible for keeping children and vulnerable people safe.",
-    "version": "2026-12-08.1",
+    "version": "2026-12-08.2",
     "effectiveDate": "2026-12-08",
     "sections": [
       {
@@ -639,7 +639,7 @@
     "key": "cancellationRefunds",
     "title": "Cancellation & Refund Policy",
     "summary": "What you get back when you, the club, or the coach cancels or moves a booking. Refunds are the responsibility of the club that sold it.",
-    "version": "2026-12-08.1",
+    "version": "2026-12-08.2",
     "effectiveDate": "2026-12-08",
     "sections": [
       {
@@ -762,7 +762,7 @@
     "key": "packageTerms",
     "title": "Top-up & Membership Terms",
     "summary": "How credits, credit top-ups, prepaid 1-1 hours, and memberships at a club work: what you buy, where you can use it, and when it ends.",
-    "version": "2026-12-08.1",
+    "version": "2026-12-08.2",
     "effectiveDate": "2026-12-08",
     "sections": [
       {

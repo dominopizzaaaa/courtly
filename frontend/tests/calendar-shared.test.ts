@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tableList, tableShort, waitingPlaces } from '@/components/calendar/shared';
+import { prepaidStatusText, tableList, tableShort, waitingPlaces } from '@/components/calendar/shared';
 import type { CalendarBooking, ManagePlace } from '@/lib/contract';
 
 const place = (extra: Partial<ManagePlace>): ManagePlace => ({
@@ -24,5 +24,14 @@ describe('staff calendar words', () => {
     const lapsed = place({ id: 'lapsed', status: 'REQUESTED', holdExpiresAt: '2026-12-09T09:59:59.000Z' });
     const move = place({ id: 'move', moveToStartAt: '2026-12-11T10:00:00.000Z' });
     expect(waitingPlaces(booking({ places: [live, lapsed, move, place({ id: 'plain' })] }), now).map(item => item.id)).toEqual(['live', 'move']);
+  });
+});
+
+describe('prepaidStatusText', () => {
+  const status = { tierName: 'Senior', unit: 'MINUTES' as const, left: 90, largest: 60, need: 60, dates: 1, packages: 2 };
+  it('says what the player’s prepaid time holds and what the booking needs', () => {
+    expect(prepaidStatusText(status)).toBe('Senior prepaid time: 1.5 hours left in 2 packages, at most 1 hour in one. This needs 1 hour.');
+    expect(prepaidStatusText({ ...status, left: 0, largest: 0, packages: 0, dates: 3 })).toBe('No Senior prepaid time left. This needs 1 hour on each of 3 dates.');
+    expect(prepaidStatusText({ ...status, unit: 'SESSIONS', left: 1, largest: 1, need: 1, packages: 1 })).toBe('Senior prepaid time: 1 session left. This needs 1 session.');
   });
 });

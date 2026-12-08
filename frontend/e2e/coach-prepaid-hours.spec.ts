@@ -67,8 +67,9 @@ test('a coach’s 1-1 uses the player’s prepaid hours, else their credits, and
   const options = await (await page.request.get(`/api/clubs/${slug}/manage/booking-options`)).json() as BookingOptions;
   const outlet = options.outlets[0]!;
   const date = clubDay(5);
-  // Only yes or no comes back, never amounts: stand in for the player's packages here.
-  let answer: Pick<StaffBookingPreview, 'prepaidHours' | 'enough'> = { prepaidHours: true, enough: false };
+  // Stand in for the player's packages here. The coach sees what they hold, never credits.
+  const status = (left: number, packages = 1): StaffBookingPreview['prepaidStatus'] => ({ tierName: 'Senior', unit: 'MINUTES', left, largest: left, need: 60, dates: 1, packages });
+  let answer: Pick<StaffBookingPreview, 'prepaidHours' | 'prepaidStatus' | 'enough'> = { prepaidHours: true, prepaidStatus: status(180, 2), enough: false };
   await page.route(`**/api/clubs/${slug}/manage/bookings/preview`, async route => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json() as StaffBookingPreview, ...answer } });
@@ -78,7 +79,7 @@ test('a coach’s 1-1 uses the player’s prepaid hours, else their credits, and
     if (route.request().method() !== 'POST') return route.fallback();
     sent.push(route.request().postDataJSON() as StaffBookingInput);
     // The hours ran out between the preview and pressing Book.
-    await route.fulfill({ status: 409, json: { error: 'Their prepaid hours ran out.', code: 'NOT_ENOUGH_HOURS' } satisfies ApiError });
+    await route.fulfill({ status: 409, json: { error: 'The player has 30 minutes of Senior prepaid time left, and this needs 1 hour. Nothing was booked. Use their credits instead.', code: 'NOT_ENOUGH_HOURS' } satisfies ApiError });
   });
 
   await page.goto(`/coaching?${new URLSearchParams({ club: slug, tab: 'calendar', date, outlet: outlet.id, book: '1', start: ninePm(date), minutes: '60' })}`);
@@ -88,23 +89,26 @@ test('a coach’s 1-1 uses the player’s prepaid hours, else their credits, and
   await form.getByRole('button', { name: /^Pat Player/u }).click();
   await form.getByLabel('I have checked with my student and they agree to this booking').check();
 
-  // Their hours cover it: no credits needed, and no amounts shown.
+  // Their hours cover it: no credits needed, and what the hours hold is shown.
   await expect(form.getByText('Uses their prepaid 1-1 hours for this coach.')).toBeVisible();
+  await expect(form.getByText('Senior prepaid time: 3 hours left in 2 packages, at most 3 hours in one. This needs 1 hour.')).toBeVisible();
   await expect(form.getByText(/9:00 pm – 10:00 pm, from their prepaid hours/u)).toBeVisible();
   await expectGoodPage(page, 'coach 1-1 with prepaid hours');
 
   // Booked with the hours, which ran out meanwhile: said plainly, and asked again.
-  answer = { prepaidHours: false, enough: true };
+  answer = { prepaidHours: false, prepaidStatus: status(30), enough: true };
   await form.getByRole('button', { name: 'Book', exact: true }).click();
-  await expect(form.getByText('The player’s prepaid hours don’t cover this whole session any more, so nothing was booked. Check how it is paid now, then book again.')).toBeVisible();
+  await expect(form.getByText('The player has 30 minutes of Senior prepaid time left, and this needs 1 hour. Nothing was booked. Use their credits instead.')).toBeVisible();
+  await expect(form.getByText('Senior prepaid time: 30 min left. This needs 1 hour.')).toBeVisible();
   expect(sent.map(input => 'method' in input && input.method)).toEqual(['BUNDLE']);
   await expect(form.getByText('Their prepaid hours don’t cover this whole session, so it uses their credits. They have enough credits.')).toBeVisible();
   await expect(form.getByRole('button', { name: 'Book', exact: true })).toBeEnabled();
 
   // Neither the hours nor the credits: the coach can't book it.
-  answer = { prepaidHours: false, enough: false };
+  answer = { prepaidHours: false, prepaidStatus: status(0), enough: false };
   await form.getByLabel('Notes for your team').fill('Backhand practice');
   await expect(form.getByText('Their prepaid hours don’t cover this whole session, and they don’t have enough credits for it either. Ask them to top up, or pick a shorter time.')).toBeVisible();
+  await expect(form.getByText('No Senior prepaid time left. This needs 1 hour.')).toBeVisible();
   await expect(form.getByText('Not enough prepaid hours or credits')).toBeVisible();
   await expect(form.getByRole('button', { name: 'Book', exact: true })).toBeDisabled();
   await expectGoodPage(page, 'coach 1-1 without hours or credits');

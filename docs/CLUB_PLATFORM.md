@@ -279,7 +279,10 @@ tennis. Do not bring them back without an owner decision.
   are not enough either, nothing is booked (`NOT_ENOUGH_HOURS`, `NOT_ENOUGH_CREDITS`).
   A weekly booking that a package does not cover on every date is refused as a whole.
   The staff form's preview says whether the player's prepaid hours cover every date
-  (`prepaidHours`), so it can offer them first. Walk-ins have no prepaid hours. The
+  (`prepaidHours`), so it can offer them first, and shows the coach and the desk what
+  the player's packages for that tier hold and what the booking needs (`prepaidStatus`,
+  owner decision, 2026-12-08): coaches see packages, never the player's credits. A
+  refused booking says the same. Walk-ins have no prepaid hours. The
   player is told which hours paid ("Paid with 1 hour of your Senior prepaid hours"),
   and the club's history says prepaid hours were used.
   A coach's own practice is an ordinary paid table booking.

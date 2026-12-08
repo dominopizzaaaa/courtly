@@ -7,24 +7,24 @@ import { HttpError } from '../http.js';
 import { assertLegalAcceptanceEnabled } from '../legal-policy-gate.js';
 import { legalAcceptanceEnabled } from '../legal-policy.js';
 
-export const CHECKOUT_POLICY_VERSION = '2026-12-08.1' as const;
+export const CHECKOUT_POLICY_VERSION = '2026-12-08.2' as const;
 export const PAYMENT_COMMERCIAL_APPROVAL_VERSION = CHECKOUT_POLICY_VERSION;
 
 export const CHECKOUT_POLICIES = Object.freeze({
   terms: {
     kind: 'TERMS' as const, label: 'Terms of Service', version: CHECKOUT_POLICY_VERSION,
-    hash: '49c6232fa4c299c97aeb127e5cf7f26cd99fc9400a7488ab153e8f9174247444',
+    hash: 'c597935278d42310eb4fe1bc5a655b2004347ea2499a64f82c2a1d948e20f1f0',
     path: '/legal/terms',
   },
   cancellationRefunds: {
     kind: 'CANCELLATION_REFUNDS' as const, label: 'Cancellation & Refund Policy',
     version: CHECKOUT_POLICY_VERSION,
-    hash: 'b3cf6e12aea6724e95d13965396ea49efc2646b99baf707c0a0c5104c71be576',
+    hash: '3e33efce788a4733f1fc1bfc721cd1d18269aa09b34a93538834d006f12da2c4',
     path: '/legal/cancellation-refunds',
   },
   packageTerms: {
     kind: 'PACKAGE_TERMS' as const, label: 'Top-up & Membership Terms', version: CHECKOUT_POLICY_VERSION,
-    hash: 'c864e49247886048f03eacb81d215465927369c46f7cde1d3c4e848f0c903fe4',
+    hash: '9115199c89ac3486f7b876e7d5202644dfd245fdfc0bbac541ac948fc0a0a641',
     path: '/legal/top-up-terms',
   },
 });

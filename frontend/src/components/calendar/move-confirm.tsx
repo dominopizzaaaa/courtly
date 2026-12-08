@@ -51,7 +51,7 @@ export function MoveConfirm({ options, change, onClose, onMoved, onFailed }: {
       const updated = await apiPost<CalendarBooking>(`/clubs/${role.slug}/manage/bookings/${booking.id}/move`, body);
       toast.success(told.length ? 'Moved. Everyone has been told.' : 'Moved');
       onMoved(updated);
-    } catch (cause) { setFailure(errorCode(cause) === 'NOT_ENOUGH_HOURS' ? notEnoughHoursText('move') : errorMessage(cause)); onFailed(); } finally { setBusy(false); }
+    } catch (cause) { setFailure(errorCode(cause) === 'NOT_ENOUGH_HOURS' ? notEnoughHoursText() : errorMessage(cause)); onFailed(); } finally { setBusy(false); }
   };
 
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent>

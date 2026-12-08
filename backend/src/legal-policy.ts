@@ -1,8 +1,8 @@
 import { config, production } from './config.js';
 
-export const CURRENT_TERMS_VERSION = '2026-12-08.1' as const;
-export const CURRENT_PRIVACY_NOTICE_VERSION = '2026-12-08.1' as const;
-export const CURRENT_LEGAL_POLICY_SET_HASH = 'cd59164be848cdbf46d781dd5deedd5580570df7c4eb2d2bcf8f76ee9856565e' as const;
+export const CURRENT_TERMS_VERSION = '2026-12-08.2' as const;
+export const CURRENT_PRIVACY_NOTICE_VERSION = '2026-12-08.2' as const;
+export const CURRENT_LEGAL_POLICY_SET_HASH = '64a9f61ef65d9a168081b726160678a4d61d573e2eb9f16f6687949fcaf4c2c5' as const;
 
 export const LEGAL_ROUTES = Object.freeze({
   terms: '/legal/terms',

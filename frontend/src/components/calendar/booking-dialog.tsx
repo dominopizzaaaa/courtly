@@ -12,7 +12,7 @@ import type { BookingOptions, CalendarBooking, CalendarRange, StaffBookingInput,
 import { may } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { atClubMinute, credits, dateKey, duration, money, shortDate, time } from '@/lib/utils';
-import { agreeLabel, notEnoughHoursText, type NewBooking } from './shared';
+import { agreeLabel, prepaidStatusText, type NewBooking } from './shared';
 import { TablePicker } from './table-picker';
 import { useKeepTyped } from './use-keep-typed';
 import { usePreview } from './use-preview';
@@ -31,12 +31,13 @@ function Dates({ tone, title, dates, onLeaveOut }: { tone: 'danger' | 'warning';
 }
 
 /** How a 1-1 for a player is paid: their prepaid hours when they cover every date,
- * otherwise their credits. Only yes or no, never what is left: coaches may not know. */
-function Payment({ useHours, wantsHours, prepaid, enough }: { useHours: boolean; wantsHours: boolean; prepaid: boolean | null; enough: boolean | null }) {
-  if (useHours) return <Notice tone="success">Uses their prepaid 1-1 hours for this coach.</Notice>;
+ * otherwise their credits. What the hours hold is shown; the credits only as enough or not. */
+function Payment({ useHours, wantsHours, prepaid, enough, status }: { useHours: boolean; wantsHours: boolean; prepaid: boolean | null; enough: boolean | null; status: StaffBookingPreview['prepaidStatus'] }) {
+  const held = status && <span className="mt-1 block">{prepaidStatusText(status)}</span>;
+  if (useHours) return <Notice tone="success">Uses their prepaid 1-1 hours for this coach.{held}</Notice>;
   if (wantsHours && prepaid === false) {
-    return enough === false ? <Notice tone="warning">Their prepaid hours don’t cover this whole session, and they don’t have enough credits for it either. Ask them to top up, or pick a shorter time.</Notice>
-      : <Notice>Their prepaid hours don’t cover this whole session, so it uses their credits.{enough && ' They have enough credits.'}</Notice>;
+    return enough === false ? <Notice tone="warning">Their prepaid hours don’t cover this whole session, and they don’t have enough credits for it either. Ask them to top up, or pick a shorter time.{held}</Notice>
+      : <Notice>Their prepaid hours don’t cover this whole session, so it uses their credits.{enough && ' They have enough credits.'}{held}</Notice>;
   }
   if (enough === null) return null;
   return <Notice tone={enough ? 'success' : 'warning'}>{enough ? 'This player has enough credits.' : 'This player does not have enough credits for this.'}</Notice>;
@@ -136,7 +137,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
     } catch (cause) {
       const code = errorCode(cause);
       // The hours or credits ran out since the preview: say so, and ask again.
-      setFailed({ input: JSON.stringify(complete), reason: code === 'NOT_ENOUGH_HOURS' ? notEnoughHoursText('booking') : errorMessage(cause) });
+      setFailed({ input: JSON.stringify(complete), reason: errorMessage(cause) });
       if (code === 'NOT_ENOUGH_HOURS' || code === 'NOT_ENOUGH_CREDITS') { setKnown(null); refresh(); }
       void day.reload();
     } finally { setBusy(false); }
@@ -170,7 +171,7 @@ export function BookingDialog({ options, start, onClose, onBooked }: { options: 
         {preview && preview.clashes.length > 0 && <Dates tone="danger" title={!weekly ? 'This time clashes' : `${count(preview.clashes, 'date clashes', 'dates clash')}, so nothing can be booked yet`} dates={preview.clashes} onLeaveOut={weekly ? leaveOut : undefined} />}
         {preview && preview.closed.length > 0 && <Dates tone="warning" title={!weekly ? 'The club is closed then. You can still book it.' : `The club is closed on ${count(preview.closed, 'date', 'dates')}. You can still book.`} dates={preview.closed} onLeaveOut={weekly ? leaveOut : undefined} />}
         {skipped.length > 0 && <Notice><div className="flex flex-wrap items-center justify-between gap-2"><span>Left out: {skipped.map(at => shortDate(at, timezone)).join('; ')}</span><Button size="sm" variant="outline" onClick={() => setLeftOut([])}>Put back</Button></div></Notice>}
-        {preview && <Payment useHours={useHours} wantsHours={wantsHours} prepaid={prepaid} enough={preview.enough} />}
+        {preview && <Payment useHours={useHours} wantsHours={wantsHours} prepaid={prepaid} enough={preview.enough} status={coachingFor ? preview.prepaidStatus : null} />}
       </div>
       <div className="sticky -bottom-6 -mx-6 -mb-6 flex items-center justify-between gap-3 border-t border-line bg-surface px-6 py-4">
         <p className="text-sm">{'missing' in input ? <span className="text-muted">{input.missing}</span> : checking ? <span className="text-muted">Checking…</span>

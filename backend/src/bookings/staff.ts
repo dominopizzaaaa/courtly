@@ -8,7 +8,7 @@ import { enqueueCalendarSync } from '../calendar-sync.js';
 import { prisma, retryingTransaction } from '../db.js';
 import { HttpError } from '../http.js';
 import { lockCoaches, lockOutlets, lockWallet } from '../locks.js';
-import { allotBundles, lockCoachingCatalogue, notEnoughHours, redeemBundle, resizeBundlePlace } from '../money/coaching-bundles.js';
+import { allotBundles, bundleStatus, lockCoachingCatalogue, notEnoughHours, redeemBundle, resizeBundlePlace, shortOfHours } from '../money/coaching-bundles.js';
 import { creditBalance, spendCredits } from '../money/credits.js';
 import { formatDuration, tablesName } from '../money/format.js';
 import { claimStaffWrite, recordCounterPlaceOrder } from '../money/orders.js';
@@ -93,19 +93,20 @@ async function workOut(db: Db, club: Business, input: StaffBookingInput, { plan,
   const total = prices.reduce((sum, price) => sum + price, 0);
   // Only ever "enough" or "not enough": coaches may not know the balance.
   const enough = 'method' in input && input.method === 'CREDITS' ? await creditBalance(db as Tx, { businessId: club.id, userId: player!.userId! }, now) >= total : null;
-  // Prepaid hours pay a whole session or nothing, so only yes or no, like `enough`.
-  const bundleIds = input.kind === 'COACHING' && player?.userId
-    ? await allotBundles(db as Tx, { businessId: club.id, userId: player.userId }, plan.coachTierId, plan.coachingTypeId, plan.minutes, slots.length) : null;
+  // Prepaid hours pay a whole session or nothing. Coaches may see what is left in them.
+  const holder = input.kind === 'COACHING' && player?.userId ? { businessId: club.id, userId: player.userId } : null;
+  const bundleIds = holder ? await allotBundles(db as Tx, holder, plan.coachTierId, plan.coachingTypeId, plan.minutes, slots.length) : null;
   const prepaidHours = bundleIds ? bundleIds.every(Boolean) : null;
+  const prepaidStatus = holder ? await bundleStatus(db as Tx, holder, plan.coachTierId, plan.coachingTypeId, plan.minutes, slots.length) : null;
   const closed = slots.flatMap(slot => { const closure = times.closureDuring(slot); return closure ? [{ startAt: slot.startAt, text: `${clubWhen(club, slot.startAt)}${closure.reason ? ` (${closure.reason})` : ''}` }] : []; });
-  return { clashes, closed, tablesAt, prices, passIds, total, enough, bundleIds, prepaidHours };
+  return { clashes, closed, tablesAt, prices, passIds, total, enough, bundleIds, prepaidHours, prepaidStatus };
 }
 
 export async function previewByStaff(actor: Actor, input: StaffBookingInput): Promise<StaffBookingPreview> {
   const now = new Date();
   const prepared = await prepare(prisma, actor, input, now);
-  const { clashes, closed, prices, total, enough, prepaidHours } = await workOut(prisma, actor.club, input, prepared, now);
-  return { total, enough, prepaidHours, clashes: clashes.map(clashJson), closed: closed.map(clashJson), each: prepared.slots.map((slot, index) => ({ startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(), price: prices[index]! })) };
+  const { clashes, closed, prices, total, enough, prepaidHours, prepaidStatus } = await workOut(prisma, actor.club, input, prepared, now);
+  return { total, enough, prepaidHours, prepaidStatus, clashes: clashes.map(clashJson), closed: closed.map(clashJson), each: prepared.slots.map((slot, index) => ({ startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(), price: prices[index]! })) };
 }
 
 /** Book several dates at once, or none: every date that clashes is named, and
@@ -122,11 +123,11 @@ export async function createByStaff(actor: Actor, input: StaffBookingInput): Pro
     if (player?.userId) await lockWallet(tx, club.id, player.userId);
     const prepared = await prepare(tx, actor, input, now);
     const { plan, slots } = prepared;
-    const { clashes, tablesAt, prices, passIds, enough, bundleIds, prepaidHours } = await workOut(tx, club, input, prepared, now);
+    const { clashes, tablesAt, prices, passIds, enough, bundleIds, prepaidHours, prepaidStatus } = await workOut(tx, club, input, prepared, now);
     if (clashes.length) throw clashError(clashes, 'Nothing was booked.');
     if (enough === false) throw notEnough();
     const byBundle = 'method' in input && input.method === 'BUNDLE';
-    if (byBundle && !prepaidHours) throw notEnoughHours(slots.length > 1 ? 'The player’s prepaid hours for this coach don’t cover every date in full. Nothing was booked. Use their credits instead, or book fewer dates.' : undefined);
+    if (byBundle && !prepaidHours) throw notEnoughHours(prepaidStatus ? shortOfHours(prepaidStatus) : undefined);
 
     const seriesId = slots.length > 1 ? randomUUID() : null;
     const ids: string[] = [];

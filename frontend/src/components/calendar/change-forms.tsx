@@ -27,7 +27,7 @@ function useWrite({ onDone, onFailed }: Pick<Props, 'onDone' | 'onFailed'>) {
   return { busy, failure, send: async (path: string, body: unknown, success: string) => {
     setBusy(true); setFailure(null);
     try { onDone(await apiPost<CalendarBooking>(path, body)); toast.success(success); }
-    catch (cause) { setFailure(errorCode(cause) === 'NOT_ENOUGH_HOURS' ? notEnoughHoursText('move') : errorMessage(cause)); onFailed(); } finally { setBusy(false); }
+    catch (cause) { setFailure(errorCode(cause) === 'NOT_ENOUGH_HOURS' ? notEnoughHoursText() : errorMessage(cause)); onFailed(); } finally { setBusy(false); }
   } };
 }
 const Buttons = ({ busy, label, danger, disabled, onBack }: { busy: boolean; label: ReactNode; danger?: boolean; disabled?: boolean; onBack: () => void }) =>

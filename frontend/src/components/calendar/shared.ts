@@ -1,7 +1,7 @@
-import type { BookingOptions, CalendarBooking, ManagePlace, MapTable, PlaceStatus } from '@/lib/contract';
+import type { BookingOptions, CalendarBooking, ManagePlace, MapTable, PlaceStatus, StaffBookingPreview } from '@/lib/contract';
 import type { Tone } from '@/components/ui/surface';
 import { tableText } from '@/lib/booking/words';
-import { atClubMinute, credits, dateKey, money, shortDate, time } from '@/lib/utils';
+import { atClubMinute, credits, dateKey, duration, money, shortDate, time } from '@/lib/utils';
 
 /** Small facts about bookings that every staff screen words the same way. */
 
@@ -74,11 +74,18 @@ export const paidWithHours = (booking: Pick<CalendarBooking, 'places'>) => booki
  * fixed-length session type paid with a bundle session keeps its length. */
 export const mayResize = (booking: CalendarBooking) => booking.kind !== 'CLASS'
   && !(booking.coachingTypeId !== null && paidWithHours(booking));
-/** NOT_ENOUGH_HOURS, said the same way wherever staff or a coach meet it. Only yes
- * or no: coaches may not know what is left. */
-export const notEnoughHoursText = (what: 'booking' | 'move') => what === 'booking'
-  ? 'The player’s prepaid hours don’t cover this whole session any more, so nothing was booked. Check how it is paid now, then book again.'
-  : 'The player’s prepaid hours don’t cover the new length, so nothing changed. Pick a shorter length, or keep it as it was.';
+/** What the player's prepaid 1-1 time for this coach holds and what this booking needs.
+ * Coaches see this, never the player's credits (owner decision, 2026-12-08). */
+export function prepaidStatusText(status: NonNullable<StaffBookingPreview['prepaidStatus']>) {
+  const amount = (value: number) => status.unit === 'SESSIONS' ? `${value} session${value === 1 ? '' : 's'}` : duration(value);
+  const has = status.left === 0 ? `No ${status.tierName} prepaid time left`
+    : `${status.tierName} prepaid time: ${amount(status.left)} left${status.packages > 1 ? ` in ${status.packages} packages, at most ${amount(status.largest)} in one` : ''}`;
+  const needs = status.dates > 1 ? `${amount(status.need)} on each of ${status.dates} dates` : amount(status.need);
+  return `${has}. This needs ${needs}.`;
+}
+/** NOT_ENOUGH_HOURS on a move, said the same way wherever staff or a coach meet it. A
+ * refused booking shows the API's own sentence, which says what is left. */
+export const notEnoughHoursText = () => 'The player’s prepaid hours don’t cover the new length, so nothing changed. Pick a shorter length, or keep it as it was.';
 /** The people a 1-1 is for, as a player knows them: "Pat Player and Ann". */
 export const playerNames = (booking: CalendarBooking) => {
   const names = [...new Set(people(booking).map(place => place.guestName || place.name).filter(Boolean))];
