@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Banknote, Bell, CalendarDays, CreditCard, ExternalLink, GraduationCap, LayoutDashboard, Map, Menu, Package, Radio, ReceiptText, Settings, UserCog, UserRound, Users, Wallet, X } from 'lucide-react';
 import { CourtlyLogo } from '@/components/courtly-logo';
@@ -10,7 +10,7 @@ import { AccountMenu } from './account-menu';
 import { RequireSignIn } from './require-sign-in';
 import { SkipLink } from './skip-link';
 import type { ClubPermission, MyClubRole } from '@/lib/contract';
-import { may, useSession } from '@/lib/session';
+import { coachingHref, may, usesClubTools, useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
 type Item = { path: string; label: string; icon: typeof Map; needs?: ClubPermission[]; coach?: boolean };
@@ -41,6 +41,8 @@ const groups: Array<{ label: string; items: Item[] }> = [
 const visible = (role: MyClubRole, item: Item) => !item.needs || (item.coach && role.isCoach) || item.needs.some(permission => role.permissions.includes(permission));
 
 const RoleContext = createContext<MyClubRole | null>(null);
+/** Gives club screens a role outside the club tools, as the Coaching page does. */
+export const ClubRoleProvider = RoleContext.Provider;
 /** The signed-in person's role at the club in the address bar. */
 export function useClubRole() {
   const role = useContext(RoleContext);
@@ -67,9 +69,15 @@ function Shell({ slug, children }: { slug: string; children: ReactNode }) {
     document.addEventListener('keydown', close); wide.addEventListener('change', widened);
     return () => { document.removeEventListener('keydown', close); wide.removeEventListener('change', widened); };
   }, [open]);
+  const router = useRouter();
   const base = `/manage/${slug}`;
   const role = me?.clubs.find(club => club.slug === slug);
-  if (!me) return <Loading />;
+  // Someone who only coaches works from the Coaching page; links and emails still say /manage.
+  const coachOnly = role !== undefined && !usesClubTools(role);
+  useEffect(() => {
+    if (coachOnly) router.replace(coachingHref(slug, pathname.slice(base.length), window.location.search));
+  }, [coachOnly, router, slug, pathname, base]);
+  if (!me || coachOnly) return <Loading />;
   if (!role) return <main className="mx-auto max-w-xl px-4 py-16"><EmptyState title="You’re not on this club’s team" action={<Link href="/clubs" className="font-semibold underline">See clubs</Link>}>Ask the club owner to invite {me.user.email}.</EmptyState></main>;
   const isOpen = (path: string) => (path ? pathname === base + path || pathname.startsWith(`${base}${path}/`) : pathname === base);
   // Someone can type an address their menu does not show. The API refuses

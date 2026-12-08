@@ -2,11 +2,11 @@
 
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { BadgeCheck, CalendarDays, ChevronDown, LogOut, Search, UserRound, Wallet } from 'lucide-react';
+import { BadgeCheck, CalendarDays, ChevronDown, GraduationCap, LogOut, Search, UserRound, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { errorMessage } from '@/lib/api';
 import type { MyClubRole } from '@/lib/contract';
-import { useSession } from '@/lib/session';
+import { usesClubTools, useSession } from '@/lib/session';
 import { cn, initials } from '@/lib/utils';
 
 const playing = [
@@ -15,7 +15,7 @@ const playing = [
   { href: '/wallet', label: 'Credits', icon: Wallet },
   { href: '/account', label: 'Account settings', icon: UserRound },
 ];
-const roleWord = (club: MyClubRole) => (club.isOwner ? 'Owner' : club.isCoach && club.permissions.length ? 'Coach and staff' : club.isCoach ? 'Coach' : 'Staff');
+const roleWord = (club: MyClubRole) => (club.isOwner ? 'Owner' : club.isCoach ? 'Coach and staff' : 'Staff');
 const row = 'flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm font-medium hover:bg-sunken pointer-coarse:min-h-11';
 
 /**
@@ -40,6 +40,8 @@ export function AccountMenu({ opensUp = false, showName = false, currentSlug, cl
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('focusin', away); };
   }, [open]);
   if (!me) return null;
+  const runs = me.clubs.filter(usesClubTools);
+  const coaches = me.clubs.some(club => club.isCoach);
   const close = () => setOpen(false);
   async function leave() {
     setLeaving(true);
@@ -57,10 +59,11 @@ export function AccountMenu({ opensUp = false, showName = false, currentSlug, cl
     <div id={panelId} hidden={!open} className={cn('absolute z-50 max-h-[min(32rem,calc(100dvh-5rem))] overflow-y-auto overscroll-contain rounded-2xl border border-line bg-surface p-2 shadow-lg',
       opensUp ? 'inset-x-0 bottom-full mb-2' : 'right-0 top-full mt-2 w-72 max-w-[calc(100vw-2rem)]')}>
       <div className="px-3 pb-2 pt-1"><p className="wrap-anywhere font-semibold">{me.user.name}</p><p className="break-all text-sm text-muted">{me.user.email}</p></div>
-      {me.clubs.length > 0 && <Group label="Club tools">{me.clubs.map(club => <li key={club.slug}>
+      {runs.length > 0 && <Group label="Club tools">{runs.map(club => <li key={club.slug}>
         <Link href={`/manage/${club.slug}`} onClick={close} aria-current={club.slug === currentSlug ? 'page' : undefined} className={cn(row, club.slug === currentSlug && 'bg-sunken')}>
           <BadgeCheck size={18} aria-hidden className="shrink-0 text-muted" /><span className="min-w-0"><span className="block wrap-anywhere">{club.name}</span><span className="block text-xs font-normal text-muted">{roleWord(club)}</span></span>
         </Link></li>)}</Group>}
+      {coaches && <Group label="Coaching"><li><Link href="/coaching" onClick={close} className={row}><GraduationCap size={18} aria-hidden className="shrink-0 text-muted" />Requests, sessions and pay</Link></li></Group>}
       <Group label="Playing">{playing.map(({ href, label, icon: Icon }) => <li key={href}>
         <Link href={href} onClick={close} className={row}><Icon size={18} aria-hidden className="shrink-0 text-muted" />{label}</Link></li>)}</Group>
       <div className="mt-1 border-t border-line pt-1">

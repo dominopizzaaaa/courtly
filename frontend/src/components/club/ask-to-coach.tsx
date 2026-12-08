@@ -34,7 +34,7 @@ export function AskToCoach({ slug, clubName }: { slug: string; clubName: string 
     <h2 id="coach-here" className="text-lg font-semibold">Coach table tennis?</h2>{body}</section>;
 
   if (me === null) return box(<p className="mt-1 text-muted"><Link href={signInHref(pathname)} className="font-semibold text-ink underline tap-around">Sign in</Link> to ask {clubName} to add you as a coach.</p>);
-  if (role?.isCoach) return box(<p className="mt-1 text-muted">You coach here. <Link href={`/manage/${slug}/my-coach-page`} className="font-semibold text-ink underline tap-around">Edit your coach card</Link></p>);
+  if (role?.isCoach) return box(<p className="mt-1 text-muted">You coach here. <Link href={`/coaching?club=${slug}&tab=card`} className="font-semibold text-ink underline tap-around">Edit your coach card</Link></p>);
   // A page the club's team previews before it is live has nothing to ask yet.
   if (request.error) return null;
   const mine = request.data;

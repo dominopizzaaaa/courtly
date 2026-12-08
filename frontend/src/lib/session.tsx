@@ -103,5 +103,15 @@ export function useSession() {
   if (!session) throw new Error('SessionProvider is missing');
   return session;
 }
+/** Whether this role opens the club tools. Someone who only coaches has the Coaching page
+ * (`/coaching`) instead, which holds everything a coach does. */
+export const usesClubTools = (role: MyClubRole) => role.isOwner || role.permissions.length > 0;
+/** Where a coach's club-tools address lives on the Coaching page, so old links and emails still land. */
+export function coachingHref(slug: string, path: string, search = '') {
+  const tab = ({ '/calendar': 'calendar', '/my-pay': 'pay', '/my-coach-page': 'card' } as Record<string, string>)[path];
+  const params = new URLSearchParams(tab === 'calendar' ? search : '');
+  params.delete('club'); params.delete('tab');
+  return `/coaching?${new URLSearchParams([['club', slug], ...(tab ? [['tab', tab]] : []), ...params])}`;
+}
 /** What the screen may offer. The API decides again on every request. */
 export const may = (role: MyClubRole, ...permissions: ClubPermission[]) => permissions.some(permission => role.permissions.includes(permission));

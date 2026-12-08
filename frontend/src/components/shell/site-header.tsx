@@ -8,7 +8,7 @@ import { CourtlyLogo } from '@/components/courtly-logo';
 import { Button } from '@/components/ui/button';
 import { signInHref } from '@/lib/account-security';
 import type { Wallet as ClubWallet } from '@/lib/contract';
-import { useSession } from '@/lib/session';
+import { usesClubTools, useSession } from '@/lib/session';
 import { useApi } from '@/lib/use-api';
 import { cn, credits } from '@/lib/utils';
 import { AccountMenu } from './account-menu';
@@ -31,7 +31,10 @@ export function SiteHeader() {
   const { me } = useSession();
   const clubSlug = /^\/c\/([^/]+)/u.exec(pathname)?.[1];
   // Account settings live in the account menu at the top, the same menu club tools have.
-  const links = me ? playerLinks.slice(0, 3) : playerLinks.slice(0, 1);
+  const coaches = me?.clubs.some(club => club.isCoach) ?? false;
+  const links = me ? [...playerLinks.slice(0, 3), ...(coaches ? [{ href: '/coaching', label: 'Coaching' }] : [])] : playerLinks.slice(0, 1);
+  // Phones keep four tabs: Coaching opens from Account, so Account stays lit there.
+  const tabActive = (href: string) => isActive(pathname, href) || (href === '/account' && isActive(pathname, '/coaching'));
   return <>
     <SkipLink to="content" />
     <header className={cn('sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur', scrollsAway)}>
@@ -40,7 +43,7 @@ export function SiteHeader() {
         <nav aria-label="Main" className={cn('min-w-0 items-center gap-1', me ? 'hidden md:flex' : 'flex')}>
           {links.map(link => <Link key={link.href} href={link.href} aria-current={isActive(pathname, link.href) ? 'page' : undefined}
             className={cn('inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-lg px-3 text-sm font-medium hover:bg-sunken pointer-coarse:min-h-11', isActive(pathname, link.href) ? 'bg-sunken text-ink' : 'text-muted')}>{link.label}</Link>)}
-          {me?.clubs.map(club => <Link key={club.slug} href={`/manage/${club.slug}`} title={`Club tools for ${club.name}`} className="min-w-12 max-w-56 truncate rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold pointer-coarse:py-3"><span className="sr-only">Club tools for </span>{club.name}</Link>)}
+          {me?.clubs.filter(usesClubTools).map(club => <Link key={club.slug} href={`/manage/${club.slug}`} title={`Club tools for ${club.name}`} className="min-w-12 max-w-56 truncate rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold pointer-coarse:py-3"><span className="sr-only">Club tools for </span>{club.name}</Link>)}
         </nav>
         {me && clubSlug && <ClubCredits key={`${me.user.id}:${clubSlug}`} slug={clubSlug} pathname={pathname} />}
         {me ? <><Link href="/notifications" aria-label={me.unreadNotifications ? `Notifications, ${me.unreadNotifications} unread` : 'Notifications'} className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl text-muted hover:bg-sunken">
@@ -55,7 +58,7 @@ export function SiteHeader() {
     </header>
     {me && <nav aria-label="Main" className={cn('fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] keyboard-away md:hidden', scrollsAway)}><ul className="grid grid-cols-4">
       {playerLinks.map(({ href, label, icon: Icon }) => <li key={href}><Link href={href} aria-current={isActive(pathname, href) ? 'page' : undefined}
-        className={cn('flex min-h-14 flex-col items-center justify-center gap-0.5 px-0.5 text-center text-xs font-medium', isActive(pathname, href) ? 'text-brand' : 'text-muted')}><Icon size={20} aria-hidden className="shrink-0" /><span className="max-w-full wrap-anywhere">{label}</span></Link></li>)}
+        className={cn('flex min-h-14 flex-col items-center justify-center gap-0.5 px-0.5 text-center text-xs font-medium', tabActive(href) ? 'text-brand' : 'text-muted')}><Icon size={20} aria-hidden className="shrink-0" /><span className="max-w-full wrap-anywhere">{label}</span></Link></li>)}
     </ul></nav>}
   </>;
 }

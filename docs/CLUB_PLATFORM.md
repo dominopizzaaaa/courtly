@@ -70,8 +70,15 @@ tennis. Do not bring them back without an owner decision.
   hourly pay (Coach pay). The team page says which of those a coach still lacks.
   Until a coach is in an hourly tier, players cannot book them for 1-1.
 - Every page, player side and club tools, has the same account menu (the
-  person's initials): their clubs' tools, their bookings, credits, account
-  settings and signing out.
+  person's initials): their clubs' tools, Coaching, their bookings, credits,
+  account settings and signing out.
+- Club tools (`/manage/<slug>`) are for owners and staff. Someone who only coaches
+  at a club never sees them (owner decision, 2026-12-08): they work from
+  **Coaching** (`/coaching`) in the main menu (on phones, at the top of Account),
+  with tabs Today (requests to answer, next sessions, Book a 1-1), Calendar, My pay
+  and Coach card, and a choice of club when they coach at several. Any club-tools
+  address, as in emails and alerts, opens the same screen there. A coach who is
+  also staff or the owner keeps club tools too.
 - An invitation is for one email address, works once and lasts 14 days. It is
   accepted from its link, or from the alert in Courtly when the account's address
   is verified. A new invitation replaces the old one. It stops working when whoever

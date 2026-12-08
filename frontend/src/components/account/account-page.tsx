@@ -14,7 +14,7 @@ import { Card, Notice } from '@/components/ui/surface';
 import { updateMe } from '@/lib/account-api';
 import { errorMessage } from '@/lib/api';
 import type { Me } from '@/lib/contract';
-import { useSession } from '@/lib/session';
+import { usesClubTools, useSession } from '@/lib/session';
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => <Card className="sm:p-6"><h2 className="mb-4 text-lg font-semibold tracking-tight">{title}</h2>{children}</Card>;
 const RowLink = ({ href, title, detail }: { href: string; title: string; detail: string }) =>
@@ -30,14 +30,15 @@ export function AccountPage() {
   }
   return <div className="space-y-4">
     {!me.user.emailVerified && <EmailVerificationNotice email={me.user.email} />}
+    {me.clubs.some(club => club.isCoach) && <RowLink href="/coaching" title="Coaching" detail="Requests to answer, your sessions, pay and coach card" />}
     <Section title="Your details"><Details key={me.user.id} me={me} /></Section>
     <RowLink href="/account/security" title="Security" detail="Email address, password, two-step sign-in and devices" />
     <Section title="Emails"><NotificationSettings /></Section>
     <CalendarConnectionCard />
     <PrivacyRequestsPanel emailVerified={me.user.emailVerified} />
-    {me.clubs.map(club => <RowLink key={club.slug} href={`/manage/${club.slug}`} title={club.name} detail={club.isOwner ? 'You own this club' : club.isCoach ? 'You coach here' : 'You work here'} />)}
+    {me.clubs.filter(usesClubTools).map(club => <RowLink key={club.slug} href={`/manage/${club.slug}`} title={club.name} detail={club.isOwner ? 'You own this club' : 'You work here'} />)}
     {!me.clubs.some(club => club.isCoach) && <Card className="sm:p-6"><h2 className="font-semibold">Coach at a club?</h2>
-      <p className="mt-1 text-sm text-muted">Your coaching uses this same account. Open the club’s page and press Ask to coach here, or ask the club to invite <span className="break-all font-medium text-ink">{me.user.email}</span>. Once you’re a coach there, its club tools open from the menu with your name, where you edit your coach card and see your pay.</p></Card>}
+      <p className="mt-1 text-sm text-muted">Your coaching uses this same account. Open the club’s page and press Ask to coach here, or ask the club to invite <span className="break-all font-medium text-ink">{me.user.email}</span>. Once you’re a coach there, Coaching appears here and in the menu, with your requests, sessions, pay and coach card.</p></Card>}
     <RowLink href="/create-club" title={me.clubs.some(club => club.isOwner) ? 'Create another club' : 'Run a club? Create it'} detail="Take bookings for your tables, classes and coaches" />
     <Button variant="outline" size="lg" className="w-full" busy={leaving} onClick={() => void leave()}><LogOut size={18} aria-hidden />Sign out</Button>
   </div>;

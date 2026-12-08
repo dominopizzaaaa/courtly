@@ -43,7 +43,7 @@ describe('search engines', () => {
 
   it('leaves private pages crawlable so their noindex can be read', () => {
     expect(robots().rules).toEqual({ userAgent: '*', allow: '/', disallow: '/api/' });
-    for (const page of ['manage/[slug]/layout.tsx', '(site)/account/layout.tsx', '(site)/bookings/page.tsx', '(site)/bookings/[placeId]/page.tsx', '(site)/bookings/[placeId]/move/page.tsx', '(site)/c/[slug]/confirm/page.tsx', '(site)/notifications/page.tsx', 'auth/mfa/page.tsx', 'forgot-password/page.tsx', 'reset-password/page.tsx']) {
+    for (const page of ['manage/[slug]/layout.tsx', '(site)/account/layout.tsx', '(site)/bookings/page.tsx', '(site)/coaching/page.tsx', '(site)/bookings/[placeId]/page.tsx', '(site)/bookings/[placeId]/move/page.tsx', '(site)/c/[slug]/confirm/page.tsx', '(site)/notifications/page.tsx', 'auth/mfa/page.tsx', 'forgot-password/page.tsx', 'reset-password/page.tsx']) {
       expect(readFileSync(join(src, 'app', page), 'utf8'), page).toContain('index: false');
     }
   });

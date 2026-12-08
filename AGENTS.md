@@ -1,6 +1,6 @@
 # AGENTS.md — Courtly
 
-**Version 5.21.0** · Last updated 2026-12-08
+**Version 5.22.0** · Last updated 2026-12-08
 
 Read this page before exploring; it should save you most of the exploring.
 
@@ -45,6 +45,7 @@ Pages in `frontend/src/app` are thin and only place a component.
 | Alerts and emails | `notify.ts`, then the sender (`bookings/news.ts`, `money/`) | `account/notifications.tsx` | | `outbound-*` |
 | Repeated work | the area's `jobs.ts` | | | `*-jobs` |
 | Menus | | `shell/site-header.tsx`, `manage-shell.tsx`, `account-menu.tsx` | | |
+| A coach's own work | the club's `/manage` routes | `coaching/coaching-page.tsx` | 2, 6 | `coaching` (e2e) |
 
 ## Words
 
@@ -232,6 +233,10 @@ frontend/               Next.js App Router, Tailwind
   code (`lib/qr-code.ts`): draw it in the browser, never through a service, because
   it holds a secret.
 - Every shell starts with `SkipLink`, and its target has `tabIndex={-1}`.
+- Club tools are for owners and staff (`usesClubTools()` in `lib/session.tsx`). Someone
+  who only coaches is sent from any `/manage/<slug>` address to `/coaching`
+  (`coachingHref()`), which shows the same club screens under `ClubRoleProvider`. A new
+  coach screen goes in its tabs, not only in the club-tools menu.
 - Both shells carry the one `AccountMenu` (`shell/account-menu.tsx`): club tools, the
   player's own pages and Sign out. Put a link for everyone there, not in one shell only.
 - On a touch screen every control is 44px under the finger: `Button size="sm"` and
@@ -426,6 +431,13 @@ schema `legacy_20261204`. Nothing reads it.
   marked `OPEN` or `BLOCKED`.
 
 ## Changelog
+
+### 5.22.0 — 2026-12-08
+
+Coaches work from a Coaching page in the main menu (on phones, at the top of
+Account): requests to answer, next sessions, booking a 1-1, calendar, pay and
+coach card, for each club they coach at. Someone who only coaches no longer sees
+the club tools; links to them, including in emails, open Coaching instead.
 
 ### 5.21.0 — 2026-12-08
 

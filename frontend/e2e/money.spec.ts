@@ -83,8 +83,11 @@ test('a coach sees their own pay and the owner sets separate hourly rates', asyn
   await expect(page.getByRole('heading', { name: 'My pay' })).toBeVisible();
   await expect(page.getByText('Not paid yet')).toBeVisible();
   await expectReadable(page);
+  await expect(page).toHaveURL(new RegExp(`/coaching\\?club=${CLUB}&tab=pay$`, 'u'));
+  // Someone who only coaches never sees the club tools: any of its addresses opens Coaching.
   await page.goto(`/manage/${CLUB}/orders`);
-  await expect(page.getByText('Your role at this club doesn’t include this page')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/coaching\\?club=${CLUB}$`, 'u'));
+  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
   await signIn(page, 'owner');
   await page.goto(`/manage/${CLUB}/coach-pay`);
   await page.getByRole('link', { name: /Chen Coach/ }).click();
