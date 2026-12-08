@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Missing, orMissing } from '@/components/booking/missing';
 import { Button } from '@/components/ui/button';
 import { CheckRow } from '@/components/ui/form';
 import { Badge, Card, LoadError, Loading, Notice, PageHeader } from '@/components/ui/surface';
@@ -28,14 +29,15 @@ export function OrderPage({ orderId }: { orderId: string }) {
   // A bank's own page sends people back with its verdict in the address.
   const returned = search.get('redirect_status');
   const [waiting, setWaiting] = useState(returned !== null && returned !== 'failed');
-  const order = useApi<OrderDetail>(`/me/orders/${orderId}`);
+  const order = useApi<OrderDetail | null>(`/me/orders/${orderId}`, { load: orMissing });
   const { setData } = order;
   useEffect(() => {
     if (returned !== null) router.replace(`/orders/${orderId}${next ? `?${new URLSearchParams({ next })}` : ''}`);
   }, [returned, router, orderId, next]);
 
   if (order.error && !order.data) return <LoadError message={order.error} retry={order.reload} />;
-  if (!order.data) return <Loading />;
+  if (order.loading) return <Loading />;
+  if (!order.data) return <Missing what="payment" />;
   const detail = order.data;
   if (detail.status === 'CANCELLED' && detail.saleChange) return <><PageHeader title={detail.description} description={detail.club.name} /><SaleChanged order={detail} /></>;
   if (detail.status !== 'PENDING') return <Settled order={detail} next={next} />;

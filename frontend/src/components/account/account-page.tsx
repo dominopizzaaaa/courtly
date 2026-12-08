@@ -50,17 +50,25 @@ function Details({ me }: { me: Me }) {
   const [phone, setPhone] = useState(me.user.phone);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Said under the box itself: a phone's own pop-up bubble hides behind the keyboard and fades.
+  const [wrong, setWrong] = useState<{ name?: string; phone?: string }>({});
   const changed = name.trim() !== me.user.name || phone.trim() !== me.user.phone;
-  async function save(event: FormEvent) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const found = {
+      ...(name.trim().length < 2 && { name: 'Type your name, at least 2 letters.' }),
+      ...(phone.trim().replace(/\D/gu, '').length < 6 && { phone: 'Type a phone number the club can reach you on.' }),
+    };
+    setWrong(found);
+    if (found.name || found.phone) { event.currentTarget.querySelector<HTMLInputElement>(found.name ? '[name=name]' : '[name=phone]')?.focus(); return; }
     setBusy(true); setError(null);
     try { setMe(await updateMe({ name: name.trim(), phone: phone.trim() })); toast.success('Saved'); }
     catch (cause) { setError(errorMessage(cause)); }
     finally { setBusy(false); }
   }
-  return <form onSubmit={event => void save(event)} className="space-y-4">
-    <div className="grid gap-4 sm:grid-cols-2"><Field label="Name"><input autoComplete="name" required minLength={2} maxLength={120} value={name} onChange={event => setName(event.target.value)} /></Field>
-      <Field label="Phone"><input type="tel" autoComplete="tel" required minLength={6} maxLength={40} value={phone} onChange={event => setPhone(event.target.value)} /></Field></div>
+  return <form onSubmit={event => void save(event)} noValidate className="space-y-4">
+    <div className="grid gap-4 sm:grid-cols-2"><Field label="Name" error={wrong.name}><input name="name" autoComplete="name" required minLength={2} maxLength={120} value={name} onChange={event => { setName(event.target.value); setWrong(current => ({ ...current, name: undefined })); }} /></Field>
+      <Field label="Phone" error={wrong.phone}><input name="phone" type="tel" autoComplete="tel" required minLength={6} maxLength={40} value={phone} onChange={event => { setPhone(event.target.value); setWrong(current => ({ ...current, phone: undefined })); }} /></Field></div>
     <p className="text-sm text-muted">You sign in with <span className="break-all font-semibold text-ink">{me.user.email}</span>. Change it under Security.</p>
     {error && <Notice tone="danger">{error}</Notice>}
     <Button type="submit" busy={busy} disabled={!changed}>Save</Button>
