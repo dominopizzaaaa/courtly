@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Printer } from 'lucide-react';
+import { Missing, orMissing } from '@/components/booking/missing';
 import { Button } from '@/components/ui/button';
 import { Card, EmptyState, LoadError, Loading, PageHeader } from '@/components/ui/surface';
 import type { OrderDetail, Receipt } from '@/lib/contract';
@@ -10,10 +11,11 @@ import { useApi } from '@/lib/use-api';
 import { money, time } from '@/lib/utils';
 
 export function ReceiptPage({ orderId }: { orderId: string }) {
-  const order = useApi<OrderDetail>(`/me/orders/${orderId}`);
+  const order = useApi<OrderDetail | null>(`/me/orders/${orderId}`, { load: orMissing });
   const receipt = useApi<Receipt>(order.data?.receiptId ? `/me/receipts/${order.data.receiptId}` : null);
   const failed = order.error ? order : receipt.error ? receipt : null;
   if (failed) return <LoadError message={failed.error!} retry={failed.reload} />;
+  if (!order.loading && !order.data) return <Missing what="payment" />;
   if (order.data && !order.data.receiptId) return <EmptyState title="No receipt here" action={<Button asChild variant="outline"><Link href={`/orders/${orderId}`}>See the purchase</Link></Button>}>Only payments made online have a Courtly receipt. For anything paid at the counter, ask the club.</EmptyState>;
   if (!receipt.data) return <Loading />;
   const { data } = receipt;

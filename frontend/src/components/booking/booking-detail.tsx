@@ -7,6 +7,7 @@ import { ArrowLeft, CalendarPlus, CheckCircle2, Hourglass, MapPin, MessageCircle
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Missing, orMissing } from './missing';
 import { Badge, Card, Loading, LoadError, Notice } from '@/components/ui/surface';
 import { api, apiPost, errorCode, errorMessage } from '@/lib/api';
 import { bookingCalendarFile } from '@/lib/booking/calendar-file';
@@ -20,10 +21,10 @@ import { money, shortDate, timeRange } from '@/lib/utils';
 
 /** One booking: the result page right after booking, and everything about it later. */
 export function BookingDetail({ placeId }: { placeId: string }) {
-  const { data: booking, error, loading, reload, setData } = useApi<MyBooking>(`/me/bookings/${encodeURIComponent(placeId)}`);
+  const { data: booking, error, loading, reload, setData } = useApi<MyBooking | null>(`/me/bookings/${encodeURIComponent(placeId)}`, { load: orMissing });
   const fresh = useSearchParams().get('new') === '1';
   if (loading) return <Loading label="Loading your booking…" />;
-  if (!booking) return <LoadError message={error ?? ''} retry={() => void reload()} />;
+  if (!booking) return error ? <LoadError message={error} retry={() => void reload()} /> : <Missing what="booking" />;
   return <Detail booking={booking} fresh={fresh} onChange={setData} />;
 }
 

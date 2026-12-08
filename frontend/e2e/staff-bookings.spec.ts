@@ -223,7 +223,8 @@ test('a player books a 1-1 at once, the coach sees it, and books a session with 
   await expect(dialog.getByText('Paid at the counter')).toHaveCount(0);
   await dialog.getByLabel('Start').selectOption({ label: '11 pm' });
   await choosePlayer(page);
-  await expect(dialog.getByText('This player has enough credits.')).toBeVisible();
+  // Pat's prepaid hours don't cover this session, so the notice says the credits will do (5.24.0).
+  await expect(dialog.getByText(/(?:This player has|They have) enough credits\./u)).toBeVisible();
   // Only once the student agrees (owner decision, 2026-12-08).
   await expect(dialog.getByText('Tick that your student agrees.')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Book', exact: true })).toBeDisabled();

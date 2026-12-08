@@ -23,8 +23,8 @@ export function LoginForm() {
   useLeaveWhenSignedIn(next, login.busy);
   return <AuthShell title="Sign in" description={next?.includes('/confirm?') ? 'Your booking is waiting for you on the next page.' : undefined}>
     <LoginFields login={login} />
-    <div className="mt-6 space-y-2 text-sm"><p><Link href={signInHref(next, '/forgot-password')} className={`${textLink} tap`}>Forgot your password?</Link></p>
-      <p className="text-muted">New to Courtly? <Link href={signInHref(next, '/signup')} className={`${textLink} text-ink`}>Create an account</Link></p>
-      <p className="text-muted">Run a club? <Link href={CLUB_LOGIN_PATH} className={`${textLink} tap-around text-ink`}>Club sign in</Link></p></div>
+    <div className="mt-6 space-y-2 text-sm pointer-coarse:space-y-0"><p><Link href={signInHref(next, '/forgot-password')} className={`${textLink} tap`}>Forgot your password?</Link></p>
+      <p className="text-muted">New to Courtly? <Link href={signInHref(next, '/signup')} className={`${textLink} tap text-ink`}>Create an account</Link></p>
+      <p className="text-muted">Run a club? <Link href={CLUB_LOGIN_PATH} className={`${textLink} tap text-ink`}>Club sign in</Link></p></div>
   </AuthShell>;
 }

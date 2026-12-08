@@ -16,6 +16,9 @@ type Policy = {
   sections: Array<{ id: string; title: string; blocks: Block[] }>;
 };
 
+/** A link in a sentence: a finger's area around it, and a long address may break. */
+const inlineLink = 'tap-around wrap-anywhere';
+
 function inlineContent(text: string) {
   const parts: Array<string | ReactNode> = [];
   const pattern = /\[([^\]]+)\]\(([^)]+)\)/gu;
@@ -25,8 +28,8 @@ function inlineContent(text: string) {
     if (match.index > cursor) parts.push(text.slice(cursor, match.index));
     const href = match[2];
     parts.push(href.startsWith('/')
-      ? <Link key={`${match.index}:${href}`} href={href}>{match[1]}</Link>
-      : <a key={`${match.index}:${href}`} href={href}>{match[1]}</a>);
+      ? <Link key={`${match.index}:${href}`} href={href} className={inlineLink}>{match[1]}</Link>
+      : <a key={`${match.index}:${href}`} href={href} className={inlineLink}>{match[1]}</a>);
     cursor = match.index + match[0].length;
   }
   if (cursor < text.length) parts.push(text.slice(cursor));

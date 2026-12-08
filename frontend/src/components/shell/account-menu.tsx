@@ -37,8 +37,14 @@ export function AccountMenu({ opensUp = false, showName = false, onInk = false, 
     if (!open) return;
     // Pressing or tabbing anywhere else puts it away.
     const away = (event: Event) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
-    document.addEventListener('pointerdown', away); document.addEventListener('focusin', away);
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('focusin', away); };
+    // Safari never focuses a pressed button, so Escape after a press reaches the page, not the menu.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      setOpen(false);
+      if (document.activeElement === document.body || root.current?.contains(document.activeElement)) button.current?.focus();
+    };
+    document.addEventListener('pointerdown', away); document.addEventListener('focusin', away); document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('focusin', away); document.removeEventListener('keydown', escape); };
   }, [open]);
   if (!me) return null;
   const coaches = me.clubs.some(club => club.isCoach);

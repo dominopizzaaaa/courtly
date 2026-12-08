@@ -31,7 +31,7 @@ export function SignupForm() {
   const signIn = signInHref(next);
   return <AuthShell title="Create your account" description="One account for every club on Courtly.">
     <SignupFields signup={signup} signIn={signIn} submitLabel="Create account" />
-    <p className="mt-6 text-sm text-muted">Already have an account? <Link href={signIn} className={`${textLink} text-ink`}>Sign in</Link></p>
-    {!inviteToken && <p className="mt-2 text-sm text-muted">Setting up a club? <Link href={CLUB_SIGNUP_PATH} className={`${textLink} tap-around text-ink`}>Start here</Link></p>}
+    <p className="mt-6 text-sm text-muted">Already have an account? <Link href={signIn} className={`${textLink} tap text-ink`}>Sign in</Link></p>
+    {!inviteToken && <p className="mt-2 text-sm text-muted">Setting up a club? <Link href={CLUB_SIGNUP_PATH} className={`${textLink} tap text-ink`}>Start here</Link></p>}
   </AuthShell>;
 }

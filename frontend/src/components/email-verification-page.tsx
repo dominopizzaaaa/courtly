@@ -79,6 +79,6 @@ export function EmailVerificationPage() {
     <Notice tone="danger">{error}</Notice>
     <div className="mt-5 grid gap-2"><Button size="lg" busy={sending} onClick={() => void resend()}>Send a new link</Button>{token && <Button size="lg" variant="outline" onClick={() => void verify(token)}>Try this one again</Button>}</div>
     <p role="status" className={sent ? 'mt-4 font-semibold' : 'sr-only'}>{sent}</p>
-    <p className="mt-5 text-sm text-muted">Still stuck? Email <a className={textLink} href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a>. Don’t forward the link.</p>
+    <p className="mt-5 text-sm text-muted">Still stuck? Email <a className={`${textLink} tap-around wrap-anywhere`} href={`mailto:${COURTLY_CONTACT_EMAIL}`}>{COURTLY_CONTACT_EMAIL}</a>. Don’t forward the link.</p>
   </AuthShell>;
 }
