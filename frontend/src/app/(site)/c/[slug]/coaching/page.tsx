@@ -15,7 +15,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function Page({ params }: Props) {
   const club = await loadClubSite((await params).slug);
   return <>
-    <PageHeader title="1-1 coaching" description="One coach and you, table included. The coach confirms each session." />
+    <PageHeader title="1-1 coaching" description="One coach and you, table included. Agree the time with your coach, then book it here." />
     <Bookable club={club} offered={clubOffers(club).coaching} use="COACHING"><BookCoaching club={club} today={dateKey(new Date(), club.timezone)} /></Bookable>
   </>;
 }

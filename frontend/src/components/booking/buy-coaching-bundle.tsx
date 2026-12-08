@@ -67,7 +67,7 @@ export function BuyCoachingBundle({ club, coachingTypeId, sessionName, offer, si
     <Dialog open={open} onOpenChange={next => { if (!busy) setOpen(next); }}>
       <DialogContent>
         <DialogTitle className="text-xl font-semibold tracking-tight">Buy {hourly ? `${amount} of coaching` : `${offer.sessions} coaching sessions`}?</DialogTitle>
-        <DialogDescription className="mt-2 text-muted">You’ll spend {credits(offer.credits)} from your balance at {club.name}. {hourly ? 'Your prepaid time appears in your wallet.' : 'After buying, you can use a session to send this booking request.'}</DialogDescription>
+        <DialogDescription className="mt-2 text-muted">You’ll spend {credits(offer.credits)} from your balance at {club.name}. {hourly ? 'Your prepaid time appears in your wallet.' : 'After buying, you can use a session for this booking.'}</DialogDescription>
         {error && <p role="alert" className="mt-4 text-sm text-danger">{error}</p>}
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>

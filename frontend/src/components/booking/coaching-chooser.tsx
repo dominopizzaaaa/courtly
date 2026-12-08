@@ -19,9 +19,11 @@ export function CoachPhoto({ coach, className }: { coach: Pick<CoachCard, 'name'
 }
 
 /** Which session, which coach, where, which day, what time. Moving a 1-1 fixes
- * everything except the day and the time. */
-export function CoachingChooser({ club, today, choices, onChange, moving, children }: {
+ * everything except the day and the time, and the length unless it is given
+ * `lengths` to choose from. */
+export function CoachingChooser({ club, today, choices, onChange, moving, lengths: allowed, children }: {
   club: ClubSite; today: string; choices: CoachingChoices; /** The place being moved. */ moving?: string;
+  /** Lengths an hourly 1-1 being moved may take. */ lengths?: number[];
   onChange: (changes: Partial<Record<'session' | 'coach' | 'outlet' | 'date' | 'start' | 'minutes', string | null>>) => void;
   children: (choice: { startAt: string; price: number } | null) => ReactNode;
 }) {
@@ -37,7 +39,7 @@ export function CoachingChooser({ club, today, choices, onChange, moving, childr
   if (!moving && (!coaches.length || !outlets.length)) return <EmptyState title="1-1 coaching can’t be booked online yet">Ask the club about coaching.</EmptyState>;
   const chosen = slots.data?.slots.find(slot => slot.startAt === choices.startAt);
   const showSessionChoice = hourly ? club.coachingTypes.length > 0 : club.coachingTypes.length > 1;
-  const lengths = coachingLengths(club.rules);
+  const lengths = allowed ?? coachingLengths(club.rules);
   return <div>
     {!moving && <Step title="Which coach" hint={!coaches.some(item => item.hourlyPrice !== undefined) && club.coachingTypes.length === 1 && type ? [duration(type.minutes), type.description].filter(Boolean).join('. ') : undefined}>
       <fieldset className="min-w-0"><legend className="sr-only">Coach</legend><div className="grid gap-3 md:grid-cols-2">{coaches.map(item => <label key={item.memberId}
@@ -55,7 +57,7 @@ export function CoachingChooser({ club, today, choices, onChange, moving, childr
         options={[...(hourly ? [{ value: '', label: 'Choose a length' }] : []), ...club.coachingTypes.map(item => ({ value: item.id, label: `${item.name}, ${duration(item.minutes)}` }))]} />
       {type?.description && <p className="mt-3 max-w-2xl whitespace-pre-line text-sm text-muted">{type.description}</p>}
     </Step>}
-    {!moving && coach?.hourlyPrice !== undefined && !type && <Step title="How long" hint={`${money(previewHourlyPrice(coach.hourlyPrice, choices.minutes), club.currency)} for ${duration(choices.minutes)}, table included.`}>
+    {(!moving || allowed) && coach?.hourlyPrice !== undefined && !type && <Step title="How long" hint={`${money(previewHourlyPrice(coach.hourlyPrice, choices.minutes), club.currency)} for ${duration(choices.minutes)}, table included.`}>
       {lengths.length > 1 && <Field label="Session length" className="max-w-xs"><select value={choices.minutes} onChange={event => onChange({ minutes: event.target.value, start: null })}>
         {lengths.map(minutes => <option key={minutes} value={minutes}>{duration(minutes)}</option>)}
       </select></Field>}

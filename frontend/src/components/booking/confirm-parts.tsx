@@ -72,7 +72,7 @@ export function SignInFirst({ club, kind, here, startAt }: { club: ClubSite; kin
     {club.onlinePayment ? <p className="mt-1.5 text-muted">Your choice is kept. You’ll come straight back here to pay and confirm.</p>
       : <><PayAtClub club={club} use={kind} className="mt-3" /><p className="mt-4">Do you have credits{passes && ' or a membership'} here already? Then sign in. Your choice is kept, and you’ll come straight back here.</p></>}
     <div className="mt-4 grid gap-2 sm:flex"><Button asChild size="lg"><Link href={signInHref(here)}>Sign in</Link></Button><Button asChild size="lg" variant="outline"><Link href={signInHref(here, '/signup')}>Create an account</Link></Button></div>
-    <p className="mt-5 text-sm text-muted">{club.onlinePayment && `Pay for this booking by card or PayNow, or use credits${passes ? ' or a membership' : ''}. `}{kind === 'COACHING' && 'The coach has to say yes first. '}{freeCancelText(until, club.timezone)}</p>
+    <p className="mt-5 text-sm text-muted">{club.onlinePayment && `Pay for this booking by card or PayNow, or use credits${passes ? ' or a membership' : ''}. `}{kind === 'COACHING' && 'Check the time with your coach before you book. '}{freeCancelText(until, club.timezone)}</p>
   </section>;
 }
 
@@ -113,7 +113,7 @@ export function MethodRow({ method, club, price, minutes, needsApproval, checked
     : method.method === 'BUNDLE' ? {
       icon: BadgeCheck,
       label: `Use ${method.remainingMinutes === undefined ? '1 session' : duration(minutes)} from your ${method.tierName} bundle`,
-      detail: method.remainingMinutes === undefined ? `${method.remaining} ${method.remaining === 1 ? 'session' : 'sessions'} available. The request uses one.`
+      detail: method.remainingMinutes === undefined ? `${method.remaining} ${method.remaining === 1 ? 'session' : 'sessions'} available. This booking uses one.`
         : `${duration(method.remainingMinutes)} available. ${method.remainingMinutes === minutes ? 'This booking uses the remaining time.' : `${duration(method.remainingMinutes - minutes)} left after booking.`}`,
     }
     : { icon: CreditCard, label: `Pay ${money(price, club.currency)} for this booking`, detail: needsApproval ? 'Pay by card or PayNow after approval.' : 'Pay by card or PayNow on the next page.' };

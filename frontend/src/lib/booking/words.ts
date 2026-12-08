@@ -116,8 +116,8 @@ export function freeCancelText(until: string, timezone: string, now = Date.now()
   if (paid?.method === 'BUNDLE') {
     const what = paid.bundleMinutes === undefined ? 'the session' : 'the coaching time';
     return Date.parse(until) <= now
-      ? `If you cancel after the coach accepts, ${what} still counts as used.`
-      : `Cancel by ${moment(until, timezone)} to get ${what} back in your bundle. After that, an accepted booking still uses your bundle.`;
+      ? `It’s too close to the start to cancel for free. If you cancel, ${what} still counts as used.`
+      : `Cancel by ${moment(until, timezone)} to get ${what} back in your bundle. After that, ${what} still counts as used.`;
   }
   const nothing = paid?.method === 'PASS' ? 'it can still count as one of your membership bookings that day.' : 'you get nothing back.';
   if (Date.parse(until) <= now) return `It’s too close to the start to cancel for free. If you cancel, ${nothing}`;
@@ -145,22 +145,24 @@ export function refusedPassText({ pass, reason }: Quote['refusedPasses'][number]
   return `${your} doesn’t cover ${club.tiers.find(tier => tier.id === quote.table?.tierId)?.name ?? 'these'} tables. It works for ${covered.length ? new Intl.ListFormat('en-SG').format(covered) : 'other'} tables.`;
 }
 
-/** What moving a paid booking does to someone's credits. */
+/** What moving a paid booking does to someone's credits. Both ways it is
+ * credits: more is taken from the balance, less comes back to it. */
 export function moveDifference(booking: Pick<MyBooking, 'method' | 'price'>, newPrice: number) {
   if (booking.method === 'PASS' || booking.method === 'FREE') return 'Moving costs nothing.';
+  if (booking.method === 'BUNDLE') return 'It keeps its length, so it uses no more of your bundle.';
   const difference = newPrice - booking.price;
   if (!difference) return 'The price is the same.';
-  return difference > 0 ? `The new time costs ${credits(difference)} more, taken from your credits.` : `The new time costs less. You get ${credits(-difference)} back.`;
+  return difference > 0 ? `This costs ${credits(difference)} more, taken from your credits.` : `This costs less: ${credits(-difference)} come${-difference === 100 ? 's' : ''} back to your credits.`;
 }
 
 /** Why this booking can't move there, when the quote already says so. */
 export function moveProblem(booking: Pick<MyBooking, 'method' | 'price'>, quote: Pick<Quote, 'price' | 'methods' | 'startAt' | 'table' | 'refusedPasses'>, club: Pick<ClubSite, 'tiers' | 'timezone'>) {
   if (booking.method === 'PASS') return quote.methods.some(method => method.method === 'PASS') ? null
     : `${quote.refusedPasses[0] ? refusedPassText(quote.refusedPasses[0], quote, club) : 'Your membership doesn’t cover that time or table.'} Pick another, or cancel and book again.`;
-  if (booking.method === 'FREE') return null;
+  if (booking.method === 'FREE' || booking.method === 'BUNDLE') return null;
   const balance = quote.methods.find(method => method.method === 'CREDITS')?.balance ?? 0;
   const extra = quote.price - booking.price;
-  return extra > balance ? `The new time costs ${credits(extra)} more, and you have ${credits(balance)} at this club. Buy more, or pick a time that costs less.` : null;
+  return extra > balance ? `This costs ${credits(extra)} more, and you have ${credits(balance)} at this club. Buy more, or pick a time or length that costs less.` : null;
 }
 
 /** "4 min left", for a place that is held. */

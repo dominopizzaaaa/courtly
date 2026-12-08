@@ -1,4 +1,4 @@
-import type { BookingTarget, ClubSite } from '../contract';
+import type { BookingTarget, ClubSite, MyBooking } from '../contract';
 import { addDaysKey } from '../utils';
 
 /**
@@ -32,6 +32,25 @@ export function bookingLengths(rules: ClubSite['rules']) {
 }
 /** A player can use the last half hour in a coaching bundle. */
 export const coachingLengths = (rules: ClubSite['rules']) => bookingLengths({ ...rules, minBookingMinutes: 30 });
+/** The lengths a booking being moved may take: the usual ones, and always the
+ * one it has now, which staff may have made outside them. */
+export const moveLengths = (lengths: number[], current: number) => [...new Set([...lengths, current])].sort((x, y) => x - y);
+/** The length chosen in the address, or the one it has now. */
+export function movedMinutes(params: Params, lengths: number[], current: number) {
+  const asked = Number(params.get('minutes'));
+  return lengths.includes(asked) ? asked : current;
+}
+/** Whether the player may make it longer or shorter as they move it. A booking the
+ * club made free, a 1-1 paid from a bundle and one of an old fixed-length session
+ * type keep their length; an hourly 1-1 needs its coach's hourly price. */
+export function canResize(booking: Pick<MyBooking, 'kind' | 'method' | 'coaching'>, club: Pick<ClubSite, 'coaches'>) {
+  if (booking.method === 'FREE' || booking.method === 'BUNDLE') return false;
+  if (booking.kind === 'TABLE') return true;
+  if (booking.kind !== 'COACHING' || !booking.coaching || booking.coaching.coachingTypeId) return false;
+  const { memberId } = booking.coaching;
+  return club.coaches.find(coach => coach.memberId === memberId)?.hourlyPrice !== undefined;
+}
+
 export const outletsWithTables = (club: ClubSite) => club.outlets.filter(outlet => outlet.floors.some(floor => floor.tables.length));
 
 export type TableChoices = { outletId: string; minutes: number; date: string; tierId: string | null; startAt: string | null; tableId: string | null };

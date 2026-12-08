@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { club, sampleBooking } from '../e2e/fixtures/club';
 import { bookingCalendarFile } from '../src/lib/booking/calendar-file';
-import { bookingLengths, chooseAgainHref, classFrom, confirmHref, groupTimes, readCoachingChoices, readConfirmTarget, readTableChoices } from '../src/lib/booking/choices';
+import { bookingLengths, canResize, chooseAgainHref, classFrom, confirmHref, groupTimes, movedMinutes, moveLengths, readCoachingChoices, readConfirmTarget, readTableChoices } from '../src/lib/booking/choices';
 import { forgetGuest, readGuest, saveGuest } from '../src/lib/booking/guest';
 import { approvalText, bookingStatus, cameBackText, cancellationInput, cancelOutcome, freeCancelText, holdEnded, moveDifference, moveProblem, paidText, refusedPassText, tableName, tableText, timeLeft } from '../src/lib/booking/words';
 import type { BookingTarget, PassRefusal, Quote } from '../src/lib/contract';
@@ -41,6 +41,24 @@ describe('choices in the address', () => {
   });
   it('keeps everything but the taken table when choosing again', () => {
     expect(Object.fromEntries(params(chooseAgainHref(club.slug, targets[0]!, '2026-12-11')))).toEqual({ outlet: 'outlet-bm', date: '2026-12-11', minutes: '90', start: '2026-12-11T11:30:00.000Z', tier: 'tier-normal' });
+  });
+  it('offers a new length when moving only where the price follows the length', () => {
+    const hourly = { coaches: [{ ...club.coaches[0]!, hourlyPrice: 10_000 }, club.coaches[1]!] };
+    const coaching = (changes: Parameters<typeof sampleBooking>[0]) => sampleBooking({ kind: 'COACHING', coaching: { coachingTypeId: null, memberId: 'coach-chen' }, ...changes });
+    expect(canResize(sampleBooking(), club)).toBe(true);
+    expect(canResize(sampleBooking({ method: 'CARD' }), club)).toBe(true);
+    expect(canResize(sampleBooking({ method: 'FREE', price: 0 }), club)).toBe(false);
+    expect(canResize(coaching({}), hourly)).toBe(true);
+    expect(canResize(coaching({ method: 'BUNDLE', price: 0 }), hourly)).toBe(false);
+    expect(canResize(coaching({ coaching: { coachingTypeId: 'coaching-1', memberId: 'coach-chen' } }), hourly)).toBe(false);
+    expect(canResize(coaching({ coaching: { coachingTypeId: null, memberId: 'coach-lin' } }), hourly)).toBe(false);
+    expect(canResize(sampleBooking({ kind: 'CLASS' }), club)).toBe(false);
+    // A length staff gave it stays on offer, and the address can only pick an offered one.
+    const lengths = moveLengths(bookingLengths(club.rules), 240);
+    expect(lengths).toEqual([60, 90, 120, 150, 180, 240]);
+    expect(movedMinutes(new URLSearchParams('minutes=90'), lengths, 240)).toBe(90);
+    expect(movedMinutes(new URLSearchParams('minutes=75'), lengths, 240)).toBe(240);
+    expect(movedMinutes(new URLSearchParams(), lengths, 60)).toBe(60);
   });
   it('splits a day into parts and leaves empty ones out', () => {
     const slots = [8, 11, 12, 18, 21].map(hour => ({ startAt: String(hour) }));
@@ -122,12 +140,15 @@ describe('what a booking says', () => {
     expect(freeCancelText('2026-12-08T11:30:00Z', club.timezone, now, { method: 'CARD', price: 1200, creditsBackNow: 0 })).toBe('You can cancel until Tue, 8 Dec, 7:30 pm. The club already refunded what you paid, so nothing more comes back.');
     expect(approvalText('COACH', 'Chen Coach', 'CARD')).toMatch(/^Chen Coach has to say yes first\..*You pay only after a yes\.$/u);
     expect(approvalText('CLUB', null, 'CREDITS')).toBe('The club has to say yes first. Your place is held while you wait. If the answer is no, you get everything back.');
-    expect(moveDifference(sampleBooking(), 1800)).toBe('The new time costs 6 credits more, taken from your credits.');
-    expect(moveDifference(sampleBooking(), 1100)).toBe('The new time costs less. You get 1 credit back.');
+    expect(moveDifference(sampleBooking(), 1800)).toBe('This costs 6 credits more, taken from your credits.');
+    expect(moveDifference(sampleBooking(), 1100)).toBe('This costs less: 1 credit comes back to your credits.');
+    expect(moveDifference(sampleBooking(), 600)).toBe('This costs less: 6 credits come back to your credits.');
+    expect(moveDifference(sampleBooking({ kind: 'COACHING', method: 'BUNDLE', price: 0 }), 8000)).toBe('It keeps its length, so it uses no more of your bundle.');
+    expect(moveProblem(sampleBooking({ kind: 'COACHING', method: 'BUNDLE', price: 0 }), quoted(8000, [{ method: 'CREDITS', balance: 0, enough: false }]), club)).toBeNull();
     expect(moveDifference(sampleBooking({ method: 'PASS', price: 0 }), 1800)).toBe('Moving costs nothing.');
     expect(moveProblem(sampleBooking({ method: 'PASS', price: 0 }), quoted(1200, [{ method: 'CREDITS', balance: 0, enough: false }]), club)).toContain('doesn’t cover that time or table');
     expect(moveProblem(sampleBooking({ method: 'PASS', price: 0 }), quoted(1200, [{ method: 'PASS', passId: 'p', name: 'Off-peak' }]), club)).toBeNull();
-    expect(moveProblem(sampleBooking(), quoted(1800, [{ method: 'CREDITS', balance: 500, enough: false }]), club)).toBe('The new time costs 6 credits more, and you have 5 credits at this club. Buy more, or pick a time that costs less.');
+    expect(moveProblem(sampleBooking(), quoted(1800, [{ method: 'CREDITS', balance: 500, enough: false }]), club)).toBe('This costs 6 credits more, and you have 5 credits at this club. Buy more, or pick a time or length that costs less.');
     expect(moveProblem(sampleBooking(), quoted(1800, [{ method: 'CREDITS', balance: 600, enough: false }]), club)).toBeNull();
     const pass = { id: 'p', name: 'Off-peak membership', startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-31T00:00:00Z', windows: club.passPlans[0]!.windows, tierIds: ['tier-normal'], maxBookingsPerDay: 2 };
     const why = (reason: PassRefusal) => refusedPassText({ pass, reason }, quoted(1200, []), club);

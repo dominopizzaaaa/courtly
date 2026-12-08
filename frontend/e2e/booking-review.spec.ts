@@ -1,5 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
-import type { ClubSite, MyBooking, StaffBookingInput } from '../src/lib/contract';
+import type { ClubSite, MyBooking, StaffBookingInput, Wallet } from '../src/lib/contract';
 import { atClubMinute } from '../src/lib/utils';
 import { usesFixtures } from './fixtures';
 import { clubDay, expectGoodPage, sampleOwner, signIn } from './fixtures/pages';
@@ -83,5 +83,54 @@ test('a stale equal-price move shows the newer booking before explicit reconfirm
   await page.waitForURL(`/bookings/${placeId}`);
   const stored: MyBooking = await (await page.request.get(path)).json();
   expect(stored.startAt).toBe(atClubMinute(day, 12 * 60, original.club.timezone).toISOString());
+  await cancel(page);
+});
+
+test('a table booking made half an hour longer keeps the new length and takes the extra credits', async ({ page }) => {
+  const day = clubDay(10);
+  await signIn(page, `/c/sample-club/tables?date=${day}`);
+  await page.getByText('10:00 am', { exact: true }).click();
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: /^Book with credits$/u }).click();
+  await expect(page.getByText('You’re booked')).toBeVisible();
+  const placeId = new URL(page.url()).pathname.split('/').at(-1)!;
+  const path = `/api/me/bookings/${placeId}`;
+  const original: MyBooking = await (await page.request.get(path)).json();
+  const balance = async () => ((await (await page.request.get('/api/clubs/sample-club/wallet')).json()) as Wallet).balance;
+  const before = await balance();
+  await page.getByRole('link', { name: 'Move', exact: true }).click();
+  await page.getByText('1.5 hours', { exact: true }).click();
+  await page.getByText('10:00 am', { exact: true }).click();
+  await expect(page.getByText(/^This costs \d+ credits more, taken from your credits\.$/u)).toBeVisible();
+  await page.getByRole('button', { name: 'Move booking', exact: true }).click();
+  await page.waitForURL(`/bookings/${placeId}`);
+  const stored: MyBooking = await (await page.request.get(path)).json();
+  expect(stored).toMatchObject({ status: 'CONFIRMED', startAt: original.startAt, endAt: new Date(Date.parse(original.startAt) + 90 * 60_000).toISOString() });
+  expect(stored.price).toBeGreaterThan(original.price);
+  expect(await balance()).toBe(before - (stored.price - original.price));
+  await cancel(page);
+});
+
+test('a 1-1 the coach agreed is booked and moved at once', async ({ page }) => {
+  const day = clubDay(11);
+  const time = /^\d{1,2}:\d{2} [ap]m/u;
+  await signIn(page, `/c/sample-club/coaching?date=${day}`);
+  await page.getByRole('group', { name: 'Start time' }).getByRole('radio', { name: time }).first().click({ force: true });
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.getByLabel('I have checked with my coach and they agree to this booking').check();
+  await page.getByRole('button', { name: 'Book with credits' }).click();
+  await expect(page.getByText('You’re booked')).toBeVisible();
+  const placeId = new URL(page.url()).pathname.split('/').at(-1)!;
+  const path = `/api/me/bookings/${placeId}`;
+  const original: MyBooking = await (await page.request.get(path)).json();
+  expect(original.status).toBe('CONFIRMED');
+  await page.getByRole('link', { name: 'Move', exact: true }).click();
+  await page.getByRole('group', { name: 'Start time' }).getByRole('radio', { name: time }).last().click({ force: true });
+  await page.getByLabel('I have checked with my coach and they agree to this change').check();
+  await page.getByRole('button', { name: 'Move booking', exact: true }).click();
+  await page.waitForURL(`/bookings/${placeId}`);
+  const stored: MyBooking = await (await page.request.get(path)).json();
+  expect(stored).toMatchObject({ status: 'CONFIRMED', price: original.price, moveToStartAt: null });
+  expect(stored.startAt).not.toBe(original.startAt);
   await cancel(page);
 });
