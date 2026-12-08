@@ -1,7 +1,25 @@
-import { describe, expect, it } from 'vitest';
+import { Children, createElement, isValidElement, type FormEventHandler, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { toast } from 'sonner';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clashAt, draggedSpan } from '@/components/calendar/drag';
+import { MoveConfirm } from '@/components/calendar/move-confirm';
 import { agreeLabel, mayReschedule, mayResize, paidWithHours } from '@/components/calendar/shared';
-import type { CalendarBooking, ManagePlace } from '@/lib/contract';
+import type { BookingOptions, CalendarBooking, ManagePlace } from '@/lib/contract';
+
+vi.mock('@/components/shell/manage-shell', () => ({ useClubRole: () => ({ slug: 'club', memberId: 'desk', permissions: ['BOOKINGS'] }) }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+let submit: FormEventHandler<HTMLFormElement> | undefined;
+vi.mock('@/components/ui/dialog', async importOriginal => ({
+  ...await importOriginal<typeof import('@/components/ui/dialog')>(),
+  // Capture the form at the portal boundary so this test can run without a DOM.
+  DialogContent: ({ children }: { children: ReactNode }) => {
+    const form = Children.toArray(children).find(node => isValidElement<{ onSubmit: FormEventHandler<HTMLFormElement> }>(node) && node.type === 'form');
+    if (isValidElement<{ onSubmit: FormEventHandler<HTMLFormElement> }>(form)) submit = form.props.onSubmit;
+    return null;
+  },
+}));
 
 const place = (extra: Partial<ManagePlace>): ManagePlace => ({
   id: 'p', userId: 'u', name: 'Pat Player', guestName: '', guestAge: null, phone: '', status: 'CONFIRMED', method: 'CREDITS',
@@ -32,6 +50,34 @@ describe('dragging a booking on the day grid', () => {
     expect(clashAt(rows, self, ['t1'], { from: 630, to: 690 })).toBeNull();
     expect(clashAt(rows, self, ['t2'], { from: 630, to: 690 })?.id).toBe('other');
     expect(clashAt(rows, self, ['t2'], { from: 600, to: 660 })).toBeNull();
+  });
+});
+
+describe('a refused drag confirmation', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
+  it.each([
+    { refusal: 'a taken slot', body: { error: 'That time was just taken. Please pick another.', code: 'SLOT_TAKEN' } },
+    { refusal: 'a changed booking', body: { error: 'Someone else changed this booking while you had it open. Nothing was moved. Go back to see how it is now.' } },
+  ])('asks the calendar to close and reload after $refusal and shows the error', async ({ body }) => {
+    const send = vi.fn(async () => Response.json(body, { status: 409 }));
+    vi.stubGlobal('fetch', send);
+    const options: BookingOptions = {
+      timezone: 'Asia/Singapore', currency: 'SGD', outlets: [], tiers: [], classTypes: [], coachingTypes: [], coaches: [],
+      rules: { minBookingMinutes: 30, maxBookingMinutes: 180, noticeMinutes: 0, advanceDays: 60, tableCancelHours: 72, classCancelHours: 24, coachingCancelHours: 24 },
+    };
+    const onSettled = vi.fn();
+    submit = undefined;
+    renderToStaticMarkup(createElement(MoveConfirm, {
+      options, change: { booking: booking({}), startAt: '2099-12-10T11:00:00.000Z', endAt: '2099-12-10T12:00:00.000Z', tableIds: ['t1'] },
+      onClose: vi.fn(), onSettled,
+    }));
+    expect(submit).toBeTypeOf('function');
+    const event = { preventDefault: vi.fn() } as unknown as Parameters<FormEventHandler<HTMLFormElement>>[0];
+    submit!(event);
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledOnce());
+    expect(send).toHaveBeenCalledOnce();
+    expect(toast.error).toHaveBeenCalledWith(body.error);
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });
 

@@ -2,8 +2,7 @@
 
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError, errorMessage } from './api';
-import { loadMe, logoutAccount } from './account-api';
-import { forgetGuest } from './booking/guest';
+import { forgetSignedOutDrafts, loadMe, logoutAccount } from './account-api';
 import type { ClubPermission, Me, MyClubRole } from './contract';
 import { askToSignIn, finishSignIn, isAskingToSignIn } from './sign-in-coordinator';
 
@@ -37,7 +36,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const apply = useCallback((next: Me | null, how: 'here' | 'elsewhere', explicitSignOut = false) => {
     const somebodyElse = next !== null && lastPerson.current !== null && lastPerson.current !== next.user.id;
-    if (explicitSignOut || somebodyElse) forgetGuest();
+    if (explicitSignOut || somebodyElse) forgetSignedOutDrafts(lastPerson.current ?? undefined);
     if (next) lastPerson.current = next.user.id;
     if (somebodyElse) setPersonTurn(current => current + 1);
     const news = detailsOf(next) !== detailsOf(known.current) || (next !== null && isAskingToSignIn());
@@ -76,11 +75,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     tabs.current = channel;
     channel?.addEventListener('message', ({ data }: MessageEvent<string | null>) => {
       // Null is an explicit sign-out, even while this tab is asking to sign
-      // in again. It cancels pending retries and removes this tab's guest data.
+      // in again. It cancels pending retries and removes this tab's drafts.
       if (data === null) {
         turn.current += 1;
         // Do not echo sign-outs: they are commands, not a failed session check.
-        forgetGuest();
+        forgetSignedOutDrafts(lastPerson.current ?? undefined);
         apply(null, 'elsewhere');
       }
       else if (isAskingToSignIn() || data !== detailsOf(known.current)) void refresh();

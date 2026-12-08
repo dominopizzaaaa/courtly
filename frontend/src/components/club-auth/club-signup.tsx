@@ -10,10 +10,10 @@ import { useLookAgainOnReturn } from '@/components/email-verification-notice';
 import { ClubFields, useCreateClub, type NewClub } from '@/components/setup/create-club';
 import { SessionLoading } from '@/components/shell/require-sign-in';
 import { Button } from '@/components/ui/button';
-import { Notice } from '@/components/ui/surface';
+import { Loading, Notice } from '@/components/ui/surface';
 import { isAccountEmailAvailable, resendAccountEmailVerification } from '@/lib/account-api';
 import { errorMessage } from '@/lib/api';
-import { keepClubDraft, readClubDraft } from '@/lib/club-auth';
+import { keepClubDraft, ownedClubMembershipIds, readClubDraft, type ClubDraft } from '@/lib/club-draft';
 import { CLUB_LOGIN_PATH } from '@/lib/club-paths';
 import type { Me } from '@/lib/contract';
 import { setClubWaitsForEmail } from '@/lib/email-verification';
@@ -53,12 +53,13 @@ function ClubStep({ me, emailAvailable }: { me: Me; emailAvailable: boolean }) {
   const { refresh, signOut } = useSession();
   const userId = me.user.id;
   // A club typed before the email was confirmed waits in this tab for one press.
-  const [draft] = useState(() => readClubDraft(userId));
+  const [draft, setDraft] = useState(() => readClubDraft(userId));
   const [club, setClub] = useState<NewClub>(() => draft ? { name: draft.name, address: draft.address } : { name: '', address: '' });
   // A club already made only lacks its address: that is the club step's "Try again".
   const [waiting, setWaiting] = useState(draft !== null && draft.slug === null);
-  const keepSlug = useCallback((slug: string, typed: NewClub) => keepClubDraft(userId, { ...typed, slug }), [userId]);
-  const creator = useCreateClub(draft?.slug ?? null, keepSlug);
+  const keepSlug = useCallback((slug: string, typed: NewClub) => keepClubDraft(userId, { ...typed, slug, ownedMembershipIds: null }), [userId]);
+  const creator = useCreateClub(me, draft, keepSlug);
+  useLookAgainOnReturn();
   // Only the API knows whether Courtly sends email here, so it alone asks for a confirmed address.
   const mayNeedEmail = emailAvailable && !me.user.emailVerified;
   const step = waiting ? 'email' : 'club';
@@ -67,7 +68,8 @@ function ClubStep({ me, emailAvailable }: { me: Me; emailAvailable: boolean }) {
     event.preventDefault();
     if (await creator.create(club) !== EMAIL_FIRST) return;
     creator.clearFailure();
-    keepClubDraft(userId, { ...club, slug: null }); setClubWaitsForEmail(true); setWaiting(true);
+    const pending: ClubDraft = { ...club, slug: null, ownedMembershipIds: draft?.ownedMembershipIds ?? ownedClubMembershipIds(me) };
+    keepClubDraft(userId, pending); setDraft(pending); setClubWaitsForEmail(userId); setWaiting(true);
     void refresh();
   }
   const edit = () => { setWaiting(false); creator.clearFailure(); };
@@ -77,6 +79,7 @@ function ClubStep({ me, emailAvailable }: { me: Me; emailAvailable: boolean }) {
     <ClubSteps current={step} withEmail={mayNeedEmail || step === 'email'} />
   </>;
 
+  if (creator.existingHref) return <ClubAuthShell title="Your club has been created"><Loading label="Opening your club…" /></ClubAuthShell>;
   if (step === 'email') return <EmailStep me={me} club={club} above={steps} creator={creator} onEdit={edit} confirmed={me.user.emailVerified} />;
   return <ClubAuthShell title="Tell us about your club" above={steps}
     description="Its name and where people play. Next you add your tables, prices and opening hours, then publish when you’re ready.">
@@ -93,7 +96,6 @@ function EmailStep({ me, club, above, creator, onEdit, confirmed }: {
   me: Me; club: NewClub; above: ReactNode; creator: ReturnType<typeof useCreateClub>; onEdit: () => void; confirmed: boolean;
 }) {
   const { refresh } = useSession();
-  useLookAgainOnReturn();
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; failed: boolean } | null>(null);
   async function resend() {

@@ -61,13 +61,17 @@ export function useBlockDrag({ grid, rowPx, bounds, enabled, onDrop }: {
       pressed.current = next;
       setDrag(next);
     },
-    onPointerUp: () => {
+    onPointerUp: event => {
       const now = pressed.current;
       pressed.current = null;
       if (!now?.active) return;
       swallowClick.current = true;
       setDrag(null);
-      if (now.span.from !== now.origin.from || now.span.to !== now.origin.to || now.column !== now.fromColumn) onDrop(now);
+      if (now.span.from !== now.origin.from || now.span.to !== now.origin.to || now.column !== now.fromColumn) {
+        // The dialog returns focus to this block, even in browsers that did not focus it on press.
+        event.currentTarget.focus({ preventScroll: true });
+        onDrop(now);
+      }
     },
     onPointerCancel: () => { pressed.current = null; setDrag(null); },
   };
