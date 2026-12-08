@@ -132,7 +132,7 @@ describe('public policy contract', () => {
       'You must be 13 or older to have an account.', 'you need the permission of a parent or guardian before you buy anything',
       'you may book for a child or another person by typing their name', 'that you may give them to Courtly and the club',
       'They cannot be exchanged for cash, sold, or moved to another person or another club.', 'Credits pay for any table, class, or 1-1 coaching booking at that club.',
-      'It does not renew', 'A 1-1 session is a request until the coach or the club accepts it.', 'Each club sets its own limits for free cancellation.',
+      'It does not renew', 'after you confirm that you have checked the time with your coach and they agree.', 'Each club sets its own limits for free cancellation.',
     ]) expect(content).toContain(rule);
   });
 
